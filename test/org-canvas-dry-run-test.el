@@ -287,6 +287,70 @@ record what it is handed through `org-canvas-dry-run--record'."
                               dry-lines)
                   :not :to-equal nil))))))
 
+;;;; A New Quiz by heading under a dry run (issue #692)
+;;
+;; The file sync previews in the pipeline, before the push; the at-point
+;; command called the push itself, stamped CANVAS_ASSIGNMENT_ID: dry-run
+;; and sent each item's PATCH to quizzes/dry-run/items.  The three ways
+;; in -- at point, by name and through `org-canvas-sync-headings' -- take
+;; a heading, so they are run here rather than from the command list.
+
+(defconst org-canvas-dry-run--new-quiz-title "Quiz 01: Data Science Fundamentals"
+  "A stamped New Quiz of the demo course, with stamped items.")
+
+(defun org-canvas-dry-run--new-quiz-outcome (fn dir)
+  "Run FN as a dry run over the demo course in DIR; return (OUTCOME . RESULT).
+OUTCOME is what FN returned, RESULT the plist of
+`org-canvas-dry-run--exercise'."
+  (let* ((outcome nil)
+         (result (org-canvas-dry-run--exercise
+                  (lambda () (setq outcome (funcall fn))) dir)))
+    (cons outcome result)))
+
+(describe "a New Quiz dry run by heading (issue #692)"
+
+  (it "sends nothing and writes nothing at point, and says dry-run"
+    (org-canvas-dry-run--with-course dir
+      (let* ((run (org-canvas-dry-run--new-quiz-outcome
+                   (lambda ()
+                     (with-current-buffer (org-canvas--find-file-noselect
+                                           org-canvas-new-quizzes-file)
+                       (goto-char (point-min))
+                       (search-forward org-canvas-dry-run--new-quiz-title)
+                       (org-canvas-sync-new-quiz-at-point)))
+                   dir))
+             (result (cdr run)))
+        (expect (plist-get result :writes) :to-equal nil)
+        (expect (plist-get result :after) :to-equal (plist-get result :before))
+        (expect (car run) :to-equal 'dry-run)
+        (expect (seq-filter (lambda (l) (string-match-p "\\[DRY-RUN\\].*Data Science" l))
+                            (plist-get result :log))
+                :not :to-equal nil))))
+
+  (it "sends nothing and writes nothing by name, and says dry-run"
+    (org-canvas-dry-run--with-course dir
+      (let* ((run (org-canvas-dry-run--new-quiz-outcome
+                   (lambda ()
+                     (org-canvas-sync-new-quiz org-canvas-dry-run--new-quiz-title))
+                   dir))
+             (result (cdr run)))
+        (expect (plist-get result :writes) :to-equal nil)
+        (expect (plist-get result :after) :to-equal (plist-get result :before))
+        (expect (plist-get (car run) :outcome) :to-equal 'dry-run))))
+
+  (it "sends nothing and writes nothing through sync-headings, and says dry-run"
+    (org-canvas-dry-run--with-course dir
+      (let* ((run (org-canvas-dry-run--new-quiz-outcome
+                   (lambda ()
+                     (org-canvas-sync-headings
+                      (list (cons "new-quiz" org-canvas-dry-run--new-quiz-title))))
+                   dir))
+             (result (cdr run)))
+        (expect (plist-get result :writes) :to-equal nil)
+        (expect (plist-get result :after) :to-equal (plist-get result :before))
+        (expect (mapcar (lambda (r) (plist-get r :outcome)) (car run))
+                :to-equal '(dry-run))))))
+
 ;;;; Body links under a dry run (issue #630)
 ;;
 ;; Inline images and local file links are resolved during the Parse

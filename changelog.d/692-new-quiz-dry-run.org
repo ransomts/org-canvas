@@ -1,0 +1,2 @@
+* Fixed
+- #692 A dry run of one New Quiz, at point, by name (=org-canvas-sync-new-quiz=, =scripts/org-canvas --dry-run push new-quiz:...=) or through =org-canvas-sync-headings=, now sends nothing, leaves the file untouched and reports =dry-run=; before, it stamped =CANVAS_ASSIGNMENT_ID: dry-run= over the real id and sent every item's update to =quizzes/dry-run/items=.

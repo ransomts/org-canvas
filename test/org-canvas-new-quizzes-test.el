@@ -663,7 +663,9 @@ Quiz description.
         (let* ((data (list :title "Test" :canvas-id nil :pom (point-marker)))
                (payload (make-hash-table :test 'equal))
                (response (org-canvas--new-quiz-push-to-api data payload)))
-          (expect (alist-get 'assignment_id response) :to-equal "dry-run")))))
+          ;; The shared sentinel, so a caller can tell a preview from a
+          ;; reply and finalize nothing (issue #692).
+          (expect (org-canvas--dry-run-response-p response) :to-be-truthy)))))
 
   (it "retries as POST on 404 for PATCH"
     (with-org-canvas-test-config
@@ -1803,6 +1805,17 @@ Click the heart.
          data (make-hash-table :test 'equal))
         (expect-api-called 'PATCH "quizzes/42/items/item-99"))))
 
+  (it "sends nothing under a dry run and returns the dry-run sentinel"
+    ;; Hard rule 1 is a per-module obligation (issue #692).
+    (with-test-api
+      (let* ((org-canvas--dry-run t)
+             (data (list :title "Existing Item" :canvas-id "item-99"
+                         :quiz-assignment-id "42" :pom (point-marker)))
+             (response (org-canvas--new-quiz-item-push-to-api
+                        data (make-hash-table :test 'equal))))
+        (expect (org-canvas--dry-run-response-p response) :to-be-truthy)
+        (expect test-org-canvas-api-calls :to-equal nil))))
+
   (it "retries as POST on 404 for PATCH"
     (with-org-canvas-test-config
       (let ((call-count 0))
@@ -1878,6 +1891,21 @@ Click the heart.
 ;;;; Item Finalize
 
 (describe "org-canvas--new-quiz-item-finalize"
+  (it "writes no CANVAS_ITEM_ID for the dry-run sentinel"
+    (with-temp-org-buffer
+     "* Quiz
+** Previewed Item
+:PROPERTIES:
+:END:
+"
+     (search-forward "Previewed Item")
+     (org-back-to-heading)
+     (let* ((pom (point-marker))
+            (before (buffer-string))
+            (data (list :title "Previewed Item" :pom pom)))
+       (org-canvas--new-quiz-item-finalize data org-canvas--dry-run-response)
+       (expect (buffer-string) :to-equal before))))
+
   (it "saves CANVAS_ITEM_ID from response"
     (with-temp-org-buffer
      "* Quiz
@@ -3671,7 +3699,7 @@ URL, a POST with 900."
         (let ((org-canvas-new-quizzes-file buffer-file-name)
               (synced nil))
           (cl-letf (((symbol-function 'org-canvas-sync-new-quiz-at-point)
-                     (lambda () (push (org-get-heading t t t t) synced))))
+                     (lambda () (push (org-get-heading t t t t) synced) 'synced)))
             (expect (org-canvas-sync-new-quiz "Quiz Two") :to-equal '(:outcome synced))
             (org-canvas-sync-new-quiz 41 'canvas-id))
           (expect (nreverse synced) :to-equal '("Quiz Two" "Quiz One"))

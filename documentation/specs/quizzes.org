@@ -578,17 +578,21 @@ A New Quiz's payload hash must cover everything below its heading, as QUIZ-10 sa
 - Untested (gap): the at-point tests stub the finalize step, so none sees the second pass over the items.
 - Source: #287, #399
 
-*** QUIZ-45 A dry run of the New Quizzes file sends nothing; one at point does not hold today
+*** QUIZ-45 A dry run of a New Quiz sends nothing and writes nothing, from the file or by heading
 :PROPERTIES:
 :CUSTOM_ID: quiz-45
 :END:
 
-Under a dry run =org-canvas-sync-new-quizzes= must send no write and change no file ([[file:push-pipeline.org::#push-10][PUSH-10]]). =org-canvas-sync-new-quiz-at-point=, =org-canvas-sync-new-quiz= and =org-canvas-sync-headings= on a New Quiz do not hold to it today: they stamp the heading's =CANVAS_ASSIGNMENT_ID= as =dry-run= and send each item's create or update to that id (OQ-12).
+Under a dry run =org-canvas-sync-new-quizzes=, =org-canvas-sync-new-quiz-at-point=, =org-canvas-sync-new-quiz= and =org-canvas-sync-headings= on a New Quiz must send no request other than GET and change no file ([[file:push-pipeline.org::#push-10][PUSH-10]]): the quiz's push must return the dry-run sentinel, and by heading nothing must be stamped, no item and no rubric association sent, and the outcome must be =dry-run=. An item's push must itself send nothing under a dry run and return the sentinel, and its finalize must never stamp the sentinel as =CANVAS_ITEM_ID=.
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-push-to-api" › "returns dry-run response when dry-run active"
-- Untested (gap): no test runs the New Quiz push at point under a dry run.
-- Source: hard rule 1; #34
+- Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing at point, and says dry-run"
+- Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing by name, and says dry-run"
+- Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing through sync-headings, and says dry-run"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-item-push-to-api" › "sends nothing under a dry run and returns the dry-run sentinel"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-item-finalize" › "writes no CANVAS_ITEM_ID for the dry-run sentinel"
+- Source: hard rule 1; #34, #692
 
 ** New Quizzes: Items
 
@@ -751,9 +755,9 @@ Each needs the user's decision. Until then the statement it names says what the 
 - *OQ-9. A New Quiz title Canvas holds twice is adopted, not skipped* (QUIZ-40). For any other top-level feature several twins mean the heading is skipped with their ids named ([[file:push-pipeline.org::#push-28][PUSH-28]]); the New Quiz guard looks at the first quiz of the title only and offers to adopt it. Reading A: list every New Quiz of the title and skip with their ids when there are several, as PUSH-28 says. Reading B: keep it and amend PUSH-28 to name the exception. /Decided 2026-12-02, to be built in #692:/ (default) A New Quiz title Canvas holds more than once must be skipped with the ids named, as PUSH-28 says.
 - *OQ-10. A New Quiz push never checks for a conflict* (QUIZ-42). A setting changed in Canvas after the last pull is overwritten by the next push of a heading with any edit, with no prompt. Reading A: read the quiz before each PATCH and compare its =updated_at= with the baseline, as [[file:push-pipeline.org::#push-20][PUSH-20]] does. Reading B: keep it, since a New Quiz reply's timestamps have not been checked on a live course. /Decided 2026-12-02, to be built in #692:/ A New Quiz push must read the quiz and check for a conflict as PUSH-20 does; confirm its timestamps on a live course first.
 - *OQ-11. A New Quiz pushed at point sends its items and rubric twice* (QUIZ-44). The finalize step pushes the items and associates the rubric, and the at-point command then does both again: a quiz of 30 items sends 60 item requests and two associations. Reading A: the at-point command stops repeating what finalize did. Reading B: finalize stops doing it, and both the file sync and the at-point command push the items after it. /Decided 2026-12-02, to be built in #692:/ The at-point New Quiz push must stop repeating the item and rubric pass finalize already did.
-- *OQ-12. A dry run of a New Quiz at point writes and sends* (QUIZ-45). =scripts/org-canvas --dry-run push new-quiz:"Quiz 1"= stamps =CANVAS_ASSIGNMENT_ID: dry-run= over the real id, then sends each item's PATCH or POST to =quizzes/dry-run/items=, contrary to hard rule 1. Reading A: the at-point push previews like the file sync, sending nothing and writing nothing, and reports =dry-run=. Reading B: refuse a dry run at point for New Quizzes with a =user-error= until it can preview. /Decided 2026-12-02, to be built in #692:/ (hard rule 1) A New Quiz dry run at point, by name or through =org-canvas-sync-headings= must send nothing and write nothing, and report =dry-run=.
 - *OQ-13. A New Quiz item pull never writes the answer key* (QUIZ-54). Pulling a New Quiz into an empty file gives every item its prompt and no answer list, and the next push sends each choice item with no choices and no correct answer; what Canvas does with that has not been seen. Reading A: write each type's answer list from =interaction_data= and =scoring_data=, as the classic pull does (QUIZ-27). Reading B: keep the pull prompt-only and make the push refuse an item with no answer list when its type needs one. /Decided 2026-12-02, to be built in #692:/ The New Quiz item pull must write each type's answer list from =interaction_data= and =scoring_data=.
 - *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
+OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
 
 * Gaps
 
@@ -770,6 +774,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: nothing pins that a New Quiz push makes no conflict read.
 - QUIZ-44: the at-point tests stub finalize, which hides the second pass over the items.
-- QUIZ-45: no test runs a New Quiz push at point under a dry run; the dry-run test covers the file sync only.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.

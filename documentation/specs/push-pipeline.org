@@ -66,11 +66,12 @@ A push run that stamps at least one heading must write the file's =#+LAST_SYNCED
 :CUSTOM_ID: push-04
 :END:
 
-A push of one heading (at point or by name) must return one outcome of =synced=, =unchanged=, =conflict=, =pulled=, =duplicate=, =fragment= or =dry-run=. Only =synced= stamps the heading. =conflict=, =pulled=, =duplicate= and =fragment= must each say in the echo area why the heading was not pushed. Files are an exception today: a heading whose stored hash is only migrated to the current form reports =unchanged= although its =PAYLOAD_HASH= is written, and a pull or skip at a conflict reports =unchanged= (open in [[file:files.org::*Open Questions][files.org]], OQ-4). =org-canvas-sync-new-quiz= is an exception today: it reports =synced= even under a dry run, and a duplicate is a =user-error= rather than an outcome ([[file:quizzes.org::*Open Questions][quizzes.org]], QUIZ-45).
+A push of one heading (at point or by name) must return one outcome of =synced=, =unchanged=, =conflict=, =pulled=, =duplicate=, =fragment= or =dry-run=. Only =synced= stamps the heading. =conflict=, =pulled=, =duplicate= and =fragment= must each say in the echo area why the heading was not pushed. Files are an exception today: a heading whose stored hash is only migrated to the current form reports =unchanged= although its =PAYLOAD_HASH= is written, and a pull or skip at a conflict reports =unchanged= (open in [[file:files.org::*Open Questions][files.org]], OQ-4). =org-canvas-sync-new-quiz= is an exception today: a duplicate is a =user-error= rather than an outcome ([[file:quizzes.org::#quiz-40][QUIZ-40]]).
 
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime outcomes" › "records a dry run and stamps nothing, instead of writing CANVAS_ID dry-run"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime stopped push (issues #85, #86)" › "reports a duplicate instead of finalizing a symbol"
 - Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--push-at-point-runtime and a body fragment" › "refuses the create under noninteractive and reports the outcome"
+- Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing by name, and says dry-run"
 - Source: #287, #391; [[file:../architecture/decisions/push-and-publish.org::*A Push Takes Its Heading by Name, Not Only from Point (issue #287)][push decisions, "A Push Takes Its Heading by Name"]]
 
 *** PUSH-05 A push by name finds exactly one heading or refuses
@@ -136,11 +137,12 @@ A feature's per-heading follow-up (an assignment's overrides table is the one to
 :CUSTOM_ID: push-10
 :END:
 
-With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). A New Quiz pushed at point, by name or through =org-canvas-sync-headings= is an exception today: its dry run writes =CANVAS_ASSIGNMENT_ID: dry-run= over the real id and sends its items' requests (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-12). Deletes are outside this statement today (open in [[file:course-lifecycle.org::*Open Questions][course-lifecycle.org]], OQ-4).
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). Deletes are outside this statement today (open in [[file:course-lifecycle.org::*Open Questions][course-lifecycle.org]], OQ-4).
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
-- Source: hard rule 1; #34, #630; [[file:../architecture/api-interaction.org::*Dry-Run Mode][api-interaction.org, "Dry-Run Mode"]]
+- Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing at point, and says dry-run"
+- Source: hard rule 1; #34, #630, #692; [[file:../architecture/api-interaction.org::*Dry-Run Mode][api-interaction.org, "Dry-Run Mode"]]
 
 *** PUSH-11 A dry run counts what it would send apart from what was sent
 :PROPERTIES:
