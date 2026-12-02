@@ -452,7 +452,8 @@ Deletion order is reverse of sync order to respect dependencies."
         (when (and (boundp file-var)
                    (file-exists-p (expand-file-name (symbol-value file-var))))
           (let ((counts (org-canvas--status-count-entries
-                         (expand-file-name (symbol-value file-var)) id-prop)))
+                         (expand-file-name (symbol-value file-var)) id-prop
+                         (org-canvas--feature-heading-query (car entry)))))
             (setq synced-count (+ synced-count (plist-get counts :synced)))))))
     (unless (yes-or-no-p
              (format "WARNING: This will DELETE ALL content from Canvas course %s (~%d synced items).  Are you sure? "
@@ -687,7 +688,8 @@ with Canvas's copy is what a pull does; it deletes nothing."
                    (file-exists-p (expand-file-name (symbol-value file-var))))
           (let ((counts (org-canvas--status-count-entries
                          (expand-file-name (symbol-value file-var))
-                         (caddr entry))))
+                         (caddr entry)
+                         (org-canvas--feature-heading-query (car entry)))))
             (setq existing (+ existing (plist-get counts :synced)))))))
     (when (> existing 0)
       (unless (org-canvas--confirm

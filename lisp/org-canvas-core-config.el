@@ -509,6 +509,17 @@ differently cannot silently miss (issue #572)."
   (gethash (symbol-name (org-canvas--feature-id feature))
            org-canvas--registry))
 
+(defun org-canvas--feature-heading-query (feature)
+  "Return the Org match selecting FEATURE's headings in its file.
+FEATURE is a registry entry or any spelling of a name.  The query is
+the one the feature's property registration declares (the one its sync
+reads), else \"LEVEL=1\".  Adoption, the orphan scan and the status
+overview all read a file through it, so a type whose headings sit below
+the top level, assignment groups under their container, counts as
+local in each of them (issue #695)."
+  (or (plist-get (org-canvas--registry-entry feature) :query)
+      "LEVEL=1"))
+
 (defun org-canvas--registry-merge (entry plist)
   "Set ENTRY's keys from PLIST, in order, and return ENTRY.
 ENTRY may be nil, in which case the plist is the entry."

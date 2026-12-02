@@ -17,10 +17,13 @@
 
 ;;;; Orphan Cleanup
 
-(defun org-canvas--collect-local-ids (file id-property)
-  "Collect all values of ID-PROPERTY from level-1 headings in FILE.
-Returns a list of strings (CANVAS_ID or CANVAS_URL values).
-Returns nil if file does not exist."
+(defun org-canvas--collect-local-ids (file id-property query)
+  "Collect ID-PROPERTY values from the headings of FILE matching QUERY.
+QUERY is the feature's own heading query
+\(`org-canvas--feature-heading-query'), so assignment groups under
+their container count as local (issue #695).  Returns a list of
+strings (CANVAS_ID or CANVAS_URL values), or nil if FILE does not
+exist."
   (let ((file (expand-file-name file)))
     (when (file-exists-p file)
       (let (ids)
@@ -31,7 +34,7 @@ Returns nil if file does not exist."
              (lambda ()
                (let ((id (org-entry-get (point) id-property)))
                  (when id (push id ids))))
-             "LEVEL=1" 'file)))
+             query 'file)))
         (nreverse ids)))))
 
 (defun org-canvas--log-protected-items (name items skip-fn reason)
@@ -73,7 +76,9 @@ or nil if no orphans found."
     (unless file
       (org-canvas--log-info org-canvas--logger "[Orphan] %s: file var not set, skipping" name)
       (cl-return-from org-canvas--find-orphans-for-feature nil))
-    (let ((local-ids (org-canvas--collect-local-ids file id-property)))
+    (let ((local-ids (org-canvas--collect-local-ids
+                      file id-property
+                      (org-canvas--feature-heading-query feature))))
       (condition-case err
           (let* ((url (org-canvas--feature-list-url feature))
                  (remote-items (org-canvas-api-request-all-pages

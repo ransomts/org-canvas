@@ -70,11 +70,13 @@ autoloaded-with-core-only case."
 
 ;;;; Status Overview
 
-(defun org-canvas--status-count-entries (file id-prop)
+(defun org-canvas--status-count-entries (file id-prop query)
   "Count synced and pending entries in FILE using ID-PROP.
-Returns a plist (:synced N :pending N :legacy N :deleted N
-:last-synced TS-OR-NIL).  LAST-SYNCED reads the file-level
-#+LAST_SYNCED header.  LEGACY counts entries with a Canvas ID but
+QUERY selects the entries: the type's own heading query
+\(`org-canvas--feature-heading-query'), so assignment groups under
+their container are counted (issue #695).  Returns a plist
+\(:synced N :pending N :legacy N :deleted N :last-synced TS-OR-NIL).
+LAST-SYNCED reads the file-level #+LAST_SYNCED header.  LEGACY counts entries with a Canvas ID but
 missing a file header (i.e., the file has no #+LAST_SYNCED, indicating
 it has not been re-pulled since the schema cutover).  DELETED counts
 the entries a pull marked deleted on Canvas (issue #392)."
@@ -93,7 +95,7 @@ the entries a pull marked deleted on Canvas (issue #392)."
                    (setq synced (1+ synced))
                    (unless last-synced (setq legacy (1+ legacy))))
                (setq pending (1+ pending)))))
-         "LEVEL=1" 'file)))
+         query 'file)))
     (list :synced synced :pending pending :legacy legacy :deleted deleted
           :last-synced last-synced)))
 
@@ -107,7 +109,9 @@ ID-PROP is the property used to identify synced items."
       (insert (format "\n%s" label))
       (if (or (not file) (not (file-exists-p file)))
           (insert " — file not found, skipped\n")
-        (let* ((counts (org-canvas--status-count-entries file id-prop))
+        (let* ((counts (org-canvas--status-count-entries
+                        file id-prop
+                        (org-canvas--feature-heading-query label)))
                (synced (plist-get counts :synced))
                (pending (plist-get counts :pending))
                (legacy (plist-get counts :legacy))

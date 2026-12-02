@@ -202,7 +202,7 @@
             (let ((org-canvas-assignments-file assignments-file))
               (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
                         ((symbol-function 'org-canvas--status-count-entries)
-                         (lambda (file _id-prop)
+                         (lambda (file _id-prop _query)
                            (setq count-arg-file file)
                            (list :synced 7 :pending 0 :legacy 0 :unsaved 0))))
                 (with-sync-test-env
@@ -453,7 +453,7 @@
               (insert "* Item A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n\n")
               (insert "* Item B\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n\n")
               (insert "* Item C\n:PROPERTIES:\n:END:\n"))
-            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_ID")))
+            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_ID" "LEVEL=1")))
               (expect ids :to-equal '("100" "200"))))
         (let ((buf (find-buffer-visiting test-file)))
           (when buf (kill-buffer buf)))
@@ -467,14 +467,14 @@
             (with-temp-file test-file
               (insert "* Page A\n:PROPERTIES:\n:CANVAS_URL: page-a\n:END:\n\n")
               (insert "* Page B\n:PROPERTIES:\n:CANVAS_URL: page-b\n:END:\n"))
-            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_URL")))
+            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_URL" "LEVEL=1")))
               (expect ids :to-equal '("page-a" "page-b"))))
         (let ((buf (find-buffer-visiting test-file)))
           (when buf (kill-buffer buf)))
         (delete-directory temp-dir t))))
 
   (it "returns nil for nonexistent file"
-    (expect (org-canvas--collect-local-ids "/tmp/nonexistent.org" "CANVAS_ID")
+    (expect (org-canvas--collect-local-ids "/tmp/nonexistent.org" "CANVAS_ID" "LEVEL=1")
             :to-be nil))
 
   (it "returns empty list when no items have IDs"
@@ -484,7 +484,7 @@
           (progn
             (with-temp-file test-file
               (insert "* Item A\n:PROPERTIES:\n:END:\n"))
-            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_ID")))
+            (let ((ids (org-canvas--collect-local-ids test-file "CANVAS_ID" "LEVEL=1")))
               (expect ids :to-equal nil)))
         (let ((buf (find-buffer-visiting test-file)))
           (when buf (kill-buffer buf)))
@@ -1214,7 +1214,7 @@
 :PROPERTIES:
 :END:
 "))
-            (let ((counts (org-canvas--status-count-entries test-file "CANVAS_ID")))
+            (let ((counts (org-canvas--status-count-entries test-file "CANVAS_ID" "LEVEL=1")))
               (expect (plist-get counts :synced) :to-equal 1)
               (expect (plist-get counts :pending) :to-equal 1)
               (expect (plist-get counts :last-synced) :to-match "2026")))
@@ -1245,7 +1245,7 @@
 :PROPERTIES:
 :END:
 "))
-            (let ((counts (org-canvas--status-count-entries test-file "CANVAS_ID")))
+            (let ((counts (org-canvas--status-count-entries test-file "CANVAS_ID" "LEVEL=1")))
               (expect (plist-get counts :synced) :to-equal 3)
               (expect (plist-get counts :pending) :to-equal 1)
               (expect (plist-get counts :last-synced) :to-match "2026-03-01")))
@@ -1307,7 +1307,7 @@
 :PROPERTIES:
 :END:
 "))
-            (let ((counts (org-canvas--status-count-entries temp-file "CANVAS_ID")))
+            (let ((counts (org-canvas--status-count-entries temp-file "CANVAS_ID" "LEVEL=1")))
               (expect (plist-get counts :synced) :to-equal 2)
               (expect (plist-get counts :pending) :to-equal 1)
               ;; Both synced items are legacy because the file has no
@@ -1328,7 +1328,7 @@
 :CANVAS_ID: 100
 :END:
 "))
-            (let ((counts (org-canvas--status-count-entries temp-file "CANVAS_ID")))
+            (let ((counts (org-canvas--status-count-entries temp-file "CANVAS_ID" "LEVEL=1")))
               (expect (plist-get counts :legacy) :to-equal 0)))
         (let ((buf (find-buffer-visiting temp-file)))
           (when buf (kill-buffer buf)))
@@ -1513,7 +1513,7 @@
                   ((symbol-function 'y-or-n-p) (lambda (_) nil))
                   ((symbol-function 'file-exists-p) (lambda (_) t))
                   ((symbol-function 'org-canvas--status-count-entries)
-                   (lambda (_file _id-prop)
+                   (lambda (_file _id-prop _query)
                      (list :synced 5 :pending 0 :legacy 0 :unsaved 0))))
           (expect (org-canvas-pull-all) :to-throw 'user-error))))))
 
@@ -2745,7 +2745,7 @@ and a heading with no stamp.")
 :CANVAS_ID: 101
 :END:
 "))
-            (expect (plist-get (org-canvas--status-count-entries file "CANVAS_ID")
+            (expect (plist-get (org-canvas--status-count-entries file "CANVAS_ID" "LEVEL=1")
                                :deleted)
                     :to-equal 1)
             (let ((test-org-canvas--status-deleted-file file))
@@ -2757,5 +2757,128 @@ and a heading with no stamp.")
         (let ((buf (find-buffer-visiting file)))
           (when buf (kill-buffer buf)))
         (delete-file file)))))
+
+;;;; The orphan scan and status read each type's heading query (issue #695)
+
+(defconst test-org-canvas--695-groups-text
+  "#+LAST_SYNCED: [2026-02-15 Sun 09:38]
+* Assignment Groups
+** Labs
+:PROPERTIES:
+:WEIGHT:   30.0
+:CANVAS_ID: 684198
+:END:
+** Homework
+:PROPERTIES:
+:WEIGHT:   20.0
+:CANVAS_ID: 684199
+:END:
+"
+  "An assignment groups file shaped like the demo course's (PULL-02).")
+
+(defun test-org-canvas--695-registry ()
+  "Return a registry holding assignment groups and a level-1 type."
+  (test-org-canvas-make-registry
+   (list :name "Assignment Groups"
+         :file-var 'org-canvas-assignment-groups-file
+         :endpoint "assignment_groups" :id-field 'id :title-field 'name
+         :id-property "CANVAS_ID"
+         :query "LEVEL=2+WEIGHT={.}")
+   (list :name "Pages"
+         :file-var 'org-canvas-pages-file
+         :endpoint "pages" :id-field 'url :title-field 'title
+         :id-property "CANVAS_URL")))
+
+(defmacro test-org-canvas--with-695-files (&rest body)
+  "Run BODY with the groups and pages files and the registry bound."
+  (declare (indent 0))
+  `(let* ((dir (make-temp-file "org-canvas-695-" t))
+          (org-canvas-assignment-groups-file
+           (expand-file-name "assignment-groups.org" dir))
+          (org-canvas-pages-file (expand-file-name "pages.org" dir))
+          (org-canvas--registry (test-org-canvas--695-registry))
+          (org-canvas--pull-feature-registry nil))
+     (unwind-protect
+         (progn
+           (with-temp-file org-canvas-assignment-groups-file
+             (insert test-org-canvas--695-groups-text))
+           (with-temp-file org-canvas-pages-file
+             (insert "#+LAST_SYNCED: [2026-02-15 Sun 09:38]
+* Syllabus
+:PROPERTIES:
+:CANVAS_URL: syllabus
+:END:
+** Notes on the syllabus
+:PROPERTIES:
+:CANVAS_URL: not-a-page
+:END:
+"))
+           ,@body)
+       (dolist (f (list org-canvas-assignment-groups-file
+                        org-canvas-pages-file))
+         (let ((buf (find-buffer-visiting f)))
+           (when buf (kill-buffer buf))))
+       (delete-directory dir t))))
+
+(defun test-org-canvas--695-orphans (name items)
+  "Return the orphan ids the scan finds for feature NAME given ITEMS."
+  (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+             (lambda (&rest _) items)))
+    (with-org-canvas-test-config
+      (mapcar (lambda (item)
+                (format "%s" (or (alist-get 'id item) (alist-get 'url item))))
+              (org-canvas--find-orphans-for-feature
+               (org-canvas--registry-entry name))))))
+
+(describe "the orphan scan and status read each type's heading query (issue #695)"
+  (it "answers a feature's registered query, else LEVEL=1"
+    (let ((org-canvas--registry (test-org-canvas--695-registry)))
+      (expect (org-canvas--feature-heading-query "Assignment Groups")
+              :to-equal "LEVEL=2+WEIGHT={.}")
+      (expect (org-canvas--feature-heading-query "Pages")
+              :to-equal "LEVEL=1")
+      (expect (org-canvas--feature-heading-query "Sections")
+              :to-equal "LEVEL=1")))
+
+  (it "calls no assignment group under the container an orphan"
+    (test-org-canvas--with-695-files
+      (expect (test-org-canvas--695-orphans
+               "Assignment Groups"
+               '(((id . 684198) (name . "Labs"))
+                 ((id . 684199) (name . "Homework"))
+                 ((id . 684250) (name . "Stray"))))
+              :to-equal '("684250"))))
+
+  (it "still reads only the top level for a level-1 type"
+    (test-org-canvas--with-695-files
+      (expect (test-org-canvas--695-orphans
+               "Pages"
+               '(((url . "syllabus") (title . "Syllabus"))
+                 ((url . "not-a-page") (title . "Notes"))))
+              :to-equal '("not-a-page"))))
+
+  (it "counts the groups under the container in the status row"
+    (test-org-canvas--with-695-files
+      (with-temp-buffer
+        (org-canvas--status-report-file
+         (current-buffer) "Assignment Groups"
+         'org-canvas-assignment-groups-file "CANVAS_ID")
+        (expect (buffer-string) :to-match "Synced: 2 +Pending: 0 "))))
+
+  (it "counts the top-level headings only for a level-1 type's status row"
+    (test-org-canvas--with-695-files
+      (with-temp-buffer
+        (org-canvas--status-report-file
+         (current-buffer) "Pages" 'org-canvas-pages-file "CANVAS_URL")
+        (expect (buffer-string) :to-match "Synced: 1 +Pending: 0 "))))
+
+  (it "counts the groups in the course-wide delete's first question"
+    (test-org-canvas--with-695-files
+      (let ((asked nil))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (prompt) (push prompt asked) nil)))
+          (with-sync-test-env
+            (expect (org-canvas-delete-all) :to-throw 'user-error)))
+        (expect (car asked) :to-match "(~3 synced items)")))))
 
 ;;; org-canvas-test.el ends here

@@ -1,0 +1,2 @@
+* Fixed
+- #695 The orphan scan (=org-canvas-cleanup-orphans=) no longer offers to delete every assignment group: it reads each content type's own heading query, as adoption does, so the groups under their container count as local. =org-canvas-status= counts them too, instead of showing a fully synced assignment groups file as "Synced: 0 Pending: 1", and the first question of =org-canvas-delete-all= includes them in its count.
