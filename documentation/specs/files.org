@@ -329,15 +329,18 @@ A stamped heading whose =PAYLOAD_HASH= is a single hash, not the split form, mus
 :CUSTOM_ID: file-26
 :END:
 
-A re-upload of a stamped file into the folder Canvas holds it in must replace it there through =on_duplicate= =overwrite= and must never send a DELETE. A DELETE of the old file before the upload must happen only when a read of the file shows Canvas holding it in another folder than its heading now names. A file whose current folder cannot be read (a timeout, a 403) is unknown, never moved: the heading must fail with the read's error, counted as a failure with one error line, and no DELETE and no upload may be sent, so its =CANVAS_ID= and =PAYLOAD_HASH= stay as they were. A failed DELETE must be a warning, and the upload must go on.
+A re-upload of a stamped file into the folder Canvas holds it in must replace it there through =on_duplicate= =overwrite= and must never send a DELETE. A DELETE of the old file before the upload must happen only when a read of the file shows Canvas holding it in another folder than its heading now names. A read answered with a 404 means the file is gone from Canvas: it must be uploaded fresh with no DELETE, and the heading must take the new id. A read that fails any other way (a timeout, a 403) leaves the folder unknown, never moved: the heading must fail with the read's error, counted as a failure with one error line, and no DELETE and no upload may be sent, so its =CANVAS_ID= and =PAYLOAD_HASH= stay as they were. A failed DELETE must be a warning, and the upload must go on.
 
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-clear-way-for-upload"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-replace-in-place-p"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api delete warning" › "logs warning when delete of old file fails"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "sends no DELETE and no upload when the file's folder cannot be read"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "overwrites in place when the read shows the same folder"
+- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "uploads fresh with no DELETE when the read is a 404"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "deletes first when the read shows another folder"
+- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-replacement-route"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas-sync-files with an unreadable file folder" › "fails the heading, sends no DELETE or upload, and keeps its stamps"
+- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas-sync-files with an unreadable file folder" › "uploads a file gone from Canvas afresh and stamps the new id"
 - Source: hard rule 6; #71, #77, #691; [[file:../architecture/api-interaction.org::*When a File Is Re-uploaded: Three Tiers (issues #49, #70, #71, #77)][api-interaction.org, "When a File Is Re-uploaded"]]
 
 *** FILE-27 A push says which files changed id, and leaves the module items to the modules push
