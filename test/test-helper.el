@@ -1093,7 +1093,7 @@ EDIT is passed on.  A `user-error' comes back as (error MESSAGE)."
    (append
     `((attachments
        . [((display_name . "homework1.pdf")
-           (url . "https://canvas.example.com/files/999/download"))]))
+           (url . "https://test.canvas.example.com/files/999/download"))]))
     overrides)))
 
 ;;;; Status Normalization

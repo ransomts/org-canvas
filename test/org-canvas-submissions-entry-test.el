@@ -170,7 +170,7 @@
 
   (it "downloads attachment files"
     (with-temp-org-buffer
-     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][hw.pdf]]\n"
+     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][hw.pdf]]\n"
      (org-back-to-heading)
      (setq-local org-canvas-submissions--current-view 'detail)
      (setq-local org-canvas-submissions--assignment-name "HW")
@@ -186,7 +186,7 @@
 
   (it "falls back to submissions-directory when org-canvas-directory is nil"
     (with-temp-org-buffer
-     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][hw.pdf]]\n"
+     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][hw.pdf]]\n"
      (org-back-to-heading)
      (setq-local org-canvas-submissions--current-view 'detail)
      (setq-local org-canvas-submissions--assignment-name "HW")
@@ -202,7 +202,7 @@
 
   (it "stops collecting at next sub-heading after Attachments"
     (with-temp-org-buffer
-     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][hw.pdf]]\n** Comments\n- *Prof* <2026-01-01 Thu 00:00> :: Comment with [[https://example.com/not-an-attachment][link]]\n"
+     "* Adams, Alice\n:PROPERTIES:\n:SUBMISSION_ID: 50001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][hw.pdf]]\n** Comments\n- *Prof* <2026-01-01 Thu 00:00> :: Comment with [[https://test.canvas.example.com/not-an-attachment][link]]\n"
      (org-back-to-heading)
      (setq-local org-canvas-submissions--current-view 'detail)
      (setq-local org-canvas-submissions--assignment-name "HW")
@@ -224,7 +224,7 @@
       (cl-letf (((symbol-function 'url-copy-file)
                  (lambda (url _path &rest _) (setq copied-url url))))
         (org-canvas--submissions-download-file
-         "https://example.com/download" "/tmp" "test.pdf"))
+         "https://test.canvas.example.com/download" "/tmp" "test.pdf"))
       (expect copied-url :to-match "access_token=test-token")
       (expect copied-url :to-match "\\?access_token")))
 
@@ -234,7 +234,7 @@
       (cl-letf (((symbol-function 'url-copy-file)
                  (lambda (url _path &rest _) (setq copied-url url))))
         (org-canvas--submissions-download-file
-         "https://example.com/download?foo=bar" "/tmp" "test.pdf"))
+         "https://test.canvas.example.com/download?foo=bar" "/tmp" "test.pdf"))
       (expect copied-url :to-match "&access_token=test-token")))
 
   (it "re-signals a failure without the token (issue #435)"
@@ -246,15 +246,77 @@
                    ;; A non-string datum rides along untouched
                    (signal 'file-missing
                            (list "Opening URL" 404
-                                 "https://example.com/download?access_token=secret-token-value")))))
+                                 "https://test.canvas.example.com/download?access_token=secret-token-value")))))
         (let ((err (condition-case e
                        (progn (org-canvas--submissions-download-file
-                               "https://example.com/download" "/tmp" "test.pdf")
+                               "https://test.canvas.example.com/download" "/tmp" "test.pdf")
                               nil)
                      (error e))))
           (expect (cdr err) :to-equal
                   '("Opening URL" 404
-                    "https://example.com/download?access_token=***MASKED***")))))))
+                    "https://test.canvas.example.com/download?access_token=***MASKED***")))))))
+
+(describe "org-canvas--submissions-download-file off the configured instance (issue #690)"
+  (it "never fetches a URL whose scheme, host or port differs, or that has none"
+    (let ((org-canvas-base-url "https://canvas.school.edu")
+          (copied nil))
+      (cl-letf (((symbol-function 'url-copy-file)
+                 (lambda (url &rest _) (push url copied))))
+        (dolist (url '("https://elsewhere.example.org/files/1/download"
+                       "http://canvas.school.edu/files/1/download"
+                       "https://canvas.school.edu:8443/files/1/download"
+                       "//canvas.school.edu/files/1/download"
+                       "/files/1/download"
+                       "canvas.school.edu/files/1/download"))
+          (expect (org-canvas--submissions-download-file url "/tmp" "x.pdf")
+                  :to-throw 'user-error)))
+      (expect copied :to-be nil)))
+  (it "fetches a URL on the configured instance, its host in any case"
+    (let ((org-canvas-base-url "https://canvas.school.edu/")
+          (copied nil))
+      (cl-letf (((symbol-function 'url-copy-file)
+                 (lambda (url &rest _) (push url copied))))
+        (org-canvas--submissions-download-file
+         "https://Canvas.School.edu:443/files/1/download" "/tmp" "x.pdf"))
+      (expect (length copied) :to-equal 1))))
+
+(describe "downloads skip an Attachments line off the instance (issue #690)"
+  (it "downloads the lines on the instance and names the others, unfetched"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n"
+                               "- [[https://test.canvas.example.com/files/1/download][a.pdf]]\n"
+                               "- [[https://elsewhere.example.org/files/2/download][b.pdf]]\n")
+      (org-canvas--submissions-goto-user 5001)
+      (let ((fetched nil) (said nil))
+        (cl-letf (((symbol-function 'url-copy-file)
+                   (lambda (url path &rest _)
+                     (push url fetched)
+                     (with-temp-file path (insert "pdf"))))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas-submissions-download-attachments))
+        (expect (length fetched) :to-equal 1)
+        (expect (car fetched) :to-match "\\`https://test\\.canvas\\.example\\.com/files/1/download\\?")
+        (expect said :to-match "^Downloaded 1 file(s) to ")
+        (expect said :to-match
+                (regexp-quote "; 1 Attachments line(s) not on https://test.canvas.example.com were not downloaded: Adams, Alice (b.pdf, https://elsewhere.example.org/files/2/download)"))
+        (expect (buffer-string) :to-match "file:files/HW/Adams__Alice/a\\.pdf")
+        (expect (buffer-string) :not :to-match "file:files/HW/Adams__Alice/b\\.pdf"))))
+  (it "names a student whose only line is off the instance in the bulk download"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n"
+                               "- [[https://test.canvas.example.com/files/1/download][a.pdf]]\n\n"
+                               "* Cruz, Cal\n:PROPERTIES:\n:USER_ID: 5003\n:END:\n\n** Attachments\n"
+                               "- [[http://test.canvas.example.com/files/2/download][c.pdf]]\n")
+      (let ((fetched nil) (said nil))
+        (cl-letf (((symbol-function 'url-copy-file)
+                   (lambda (url &rest _) (push url fetched)))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas-submissions-download-all-attachments))
+        (expect (length fetched) :to-equal 1)
+        (expect said :to-match
+                (regexp-quote "Downloaded attachments for 2 student(s); 1 Attachments line(s) not on https://test.canvas.example.com were not downloaded: Cruz, Cal (c.pdf, http://test.canvas.example.com/files/2/download)"))))))
 
 ;;;; Refresh Error Paths
 
@@ -987,7 +1049,7 @@ the header.  Return the path."
 (describe "org-canvas-submissions-download-all-attachments"
   (it "downloads for every student with attachments and skips the rest"
     (with-grading-file (concat test-grading-file-header
-                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][a.pdf]]\n\n* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:END:\n\n* Cruz, Cal\n:PROPERTIES:\n:USER_ID: 5003\n:END:\n\n** Attachments\n- [[https://example.com/files/2/download][c.pdf]]\n")
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][a.pdf]]\n\n* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:END:\n\n* Cruz, Cal\n:PROPERTIES:\n:USER_ID: 5003\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/2/download][c.pdf]]\n")
       (let ((downloaded nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-download-file)
                    (lambda (_url _dir filename) (push filename downloaded)))
@@ -996,10 +1058,10 @@ the header.  Return the path."
         (expect (sort downloaded #'string<) :to-equal '("a.pdf" "c.pdf")))))
   (it "names a student whose Attachments lines do not parse (#676)"
     (with-grading-file (concat test-grading-file-header
-                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][a.pdf]]\n\n"
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][a.pdf]]\n\n"
                                "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:END:\n\n"
                                "* Cruz, Cal\n:PROPERTIES:\n:USER_ID: 5003\n:END:\n\n** Attachments\n- [[example.com/files/2/download][c.pdf]]\n\n"
-                               "* Diaz, Dee\n:PROPERTIES:\n:USER_ID: 5004\n:END:\n\n** Attachments\n- [[https://example.com/files/3/download][d.pdf]]\n- [[example.com/files/4/download][e.pdf]]\n")
+                               "* Diaz, Dee\n:PROPERTIES:\n:USER_ID: 5004\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/3/download][d.pdf]]\n- [[example.com/files/4/download][e.pdf]]\n")
       (let ((downloaded nil) (said nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-download-file)
                    (lambda (_url _dir filename) (push filename downloaded)))
@@ -1027,7 +1089,7 @@ the header.  Return the path."
            (calls 0))
       (unwind-protect
           (with-temp-org-buffer
-           "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://example.com/files/1/download][hw.pdf]]\n\n** Comments\n- *Prof* :: fine\n"
+           "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n- [[https://test.canvas.example.com/files/1/download][hw.pdf]]\n\n** Comments\n- *Prof* :: fine\n"
            (org-back-to-heading)
            (setq-local org-canvas-submissions--current-view 'detail)
            (setq-local org-canvas-submissions--assignment-name "HW")
@@ -1039,7 +1101,7 @@ the header.  Return the path."
              (org-canvas-submissions-download-attachments)
              (expect calls :to-equal 1)
              (expect (buffer-string)
-                     :to-match "- \\[\\[file:files/HW/Adams__Alice/hw\\.pdf\\]\\[hw\\.pdf\\]\\] (\\[\\[https://example\\.com/files/1/download\\]\\[Canvas\\]\\])\n\n\\*\\* Comments")
+                     :to-match "- \\[\\[file:files/HW/Adams__Alice/hw\\.pdf\\]\\[hw\\.pdf\\]\\] (\\[\\[https://test\\.canvas\\.example\\.com/files/1/download\\]\\[Canvas\\]\\])\n\n\\*\\* Comments")
              (expect (buffer-modified-p) :to-be nil)
              (org-canvas-submissions-download-attachments)
              (expect calls :to-equal 1)))
