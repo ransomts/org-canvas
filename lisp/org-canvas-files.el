@@ -82,6 +82,8 @@
                                 &optional force))
 (declare-function org-canvas--file-pull-set-properties "org-canvas-files-pull"
                   (pos item))
+(declare-function org-canvas--file-pull-folder-heading-p
+                  "org-canvas-files-pull" ())
 
 ;;;; Configuration
 
@@ -132,6 +134,9 @@ uses (issue #50)."
   :label "Files"
   :file-var 'org-canvas-files-file
   :query "LEVEL>0"
+  ;; The query selects folder headings too; the status row counts files
+  ;; only, so a fully synced files.org reads Pending 0 (issue #695).
+  :container-heading-p #'org-canvas--file-pull-folder-heading-p
   :properties
   `((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
      :remote-fn org-canvas--file-remote-published

@@ -202,7 +202,7 @@
             (let ((org-canvas-assignments-file assignments-file))
               (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
                         ((symbol-function 'org-canvas--status-count-entries)
-                         (lambda (file _id-prop _query)
+                         (lambda (file &rest _)
                            (setq count-arg-file file)
                            (list :synced 7 :pending 0 :legacy 0 :unsaved 0))))
                 (with-sync-test-env
@@ -1513,7 +1513,7 @@
                   ((symbol-function 'y-or-n-p) (lambda (_) nil))
                   ((symbol-function 'file-exists-p) (lambda (_) t))
                   ((symbol-function 'org-canvas--status-count-entries)
-                   (lambda (_file _id-prop _query)
+                   (lambda (&rest _)
                      (list :synced 5 :pending 0 :legacy 0 :unsaved 0))))
           (expect (org-canvas-pull-all) :to-throw 'user-error))))))
 
@@ -2830,6 +2830,38 @@ and a heading with no stamp.")
               (org-canvas--find-orphans-for-feature
                (org-canvas--registry-entry name))))))
 
+(defconst test-org-canvas--695-files-text
+  "#+LAST_SYNCED: [2026-02-15 Sun 09:38]
+* Course Files
+** Week 1
+*** [[file:content/a.pdf][a.pdf]]
+:PROPERTIES:
+:CANVAS_ID: 501
+:END:
+*** [[file:content/b.pdf][b.pdf]]
+:PROPERTIES:
+:CANVAS_ID: 502
+:END:
+** [[file:content/syllabus.pdf][syllabus.pdf]]
+:PROPERTIES:
+:CANVAS_ID: 503
+:END:
+"
+  "A files.org of folder headings holding three stamped files.")
+
+(defmacro test-org-canvas--with-695-files-org (&rest body)
+  "Run BODY with `org-canvas-files-file' bound to a foldered files.org."
+  (declare (indent 0))
+  `(let ((org-canvas-files-file (make-temp-file "org-canvas-695-files-" nil ".org")))
+     (unwind-protect
+         (progn
+           (with-temp-file org-canvas-files-file
+             (insert test-org-canvas--695-files-text))
+           ,@body)
+       (let ((buf (find-buffer-visiting org-canvas-files-file)))
+         (when buf (kill-buffer buf)))
+       (delete-file org-canvas-files-file))))
+
 (describe "the orphan scan and status read each type's heading query (issue #695)"
   (it "answers a feature's registered query, else LEVEL=1"
     (let ((org-canvas--registry (test-org-canvas--695-registry)))
@@ -2879,6 +2911,27 @@ and a heading with no stamp.")
                    (lambda (prompt) (push prompt asked) nil)))
           (with-sync-test-env
             (expect (org-canvas-delete-all) :to-throw 'user-error)))
-        (expect (car asked) :to-match "(~3 synced items)")))))
+        (expect (car asked) :to-match "(~3 synced items)"))))
+
+  (it "counts the files of a foldered files.org, leaving its folders out"
+    (test-org-canvas--with-695-files-org
+      (with-temp-buffer
+        (org-canvas--status-report-file
+         (current-buffer) "Files" 'org-canvas-files-file "CANVAS_ID")
+        (expect (buffer-string) :to-match "Synced: 3 +Pending: 0 "))))
+
+  (it "calls no file inside a folder an orphan"
+    (test-org-canvas--with-695-files-org
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _)
+                   '(((id . 501) (display_name . "a.pdf"))
+                     ((id . 502) (display_name . "b.pdf"))
+                     ((id . 503) (display_name . "syllabus.pdf"))
+                     ((id . 599) (display_name . "stray.pdf"))))))
+        (with-org-canvas-test-config
+          (expect (mapcar (lambda (item) (alist-get 'id item))
+                          (org-canvas--find-orphans-for-feature
+                           (org-canvas--registry-entry "files")))
+                  :to-equal '(599)))))))
 
 ;;; org-canvas-test.el ends here
