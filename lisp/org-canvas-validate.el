@@ -993,7 +993,7 @@ the report's.  The accepted findings are counted, and listed under
 (defun org-canvas-validate (&optional verbose all)
   "Validate all course org files without contacting the Canvas API.
 Checks property types, enum values, date ordering, and structural
-requirements across all 12 content types.
+requirements across every content type.
 
 Results are displayed in a `*canvas-validate*' buffer with
 `compilation-mode' navigation (\\[next-error] / \\[previous-error]),

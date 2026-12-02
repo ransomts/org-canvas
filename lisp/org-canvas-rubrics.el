@@ -36,7 +36,6 @@
 ;; PROPERTIES
 ;; ==========
 ;; FREE_FORM_CRITERION_COMMENTS - Allow freeform feedback (t or nil)
-;; HIDE_SCORE_TOTAL            - Hide total from students
 ;;
 ;; RUBRIC ASSOCIATION
 ;; ==================

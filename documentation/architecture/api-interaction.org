@@ -33,6 +33,8 @@ Every API call flows through a single entry point:
 
 ** The Token's Path
 
+Spec: [[file:../specs/push-pipeline.org::#push-54][PUSH-54]]
+
 The lifecycle above is one call's story; this is the token's, as a
 data flow — the one flow in the package where the diagram is a
 checklist rather than documentation.  The token lives in exactly two
@@ -189,6 +191,8 @@ signalled the bare struct, which is why this shipped. Signal
 
 ** Redaction Reaches the User, Not Only the Log (issue #154)
 
+Spec: [[file:../specs/pull.org::#pull-26][PULL-26]]
+
 =org-canvas--log-dispatch= masks every line it writes, and it works. But
 redaction was a property of the /logger/, so the same error text handed
 to =message= reached the echo area, =*Messages*=, and under =--batch=
@@ -232,6 +236,8 @@ seeing the escaping error) and assert the token is not in them.
 
 ** A Role Refusal Is a Skip (issue #155)
 
+Spec: [[file:../specs/push-pipeline.org::#push-40][PUSH-40]], [[file:../specs/pull.org::#pull-22][PULL-22]], [[file:../specs/pull.org::#pull-23][PULL-23]], [[file:../specs/pull.org::#pull-24][PULL-24]], [[file:../specs/pull.org::#pull-25][PULL-25]]
+
 Pulling a course you were added to as a Designer — adopting or
 inheriting one you do not own yet — 403s on =group_categories= and
 =late_policy= purely because of the enrolment. Reporting that as the
@@ -263,6 +269,8 @@ error as real.
 
 ** Read-Only Courses (issue #163)
 
+Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]], [[file:../specs/pull.org::#pull-12][PULL-12]], [[file:../specs/course-lifecycle.org::#life-03][LIFE-03]], [[file:../specs/course-lifecycle.org::#life-12][LIFE-12]]
+
 Adopting or inheriting a course points org-canvas at a Canvas course
 someone else may be teaching right now, mid-semester, with students
 enrolled. Pull, =org-canvas-status= and =org-canvas-diff= are exactly
@@ -291,6 +299,8 @@ erroring when a command is chosen.
 assignments, pages, quizzes and modules without complaint.
 
 ** The Write Allowlist (issue #550)
+
+Spec: [[file:../specs/push-pipeline.org::#push-42][PUSH-42]], [[file:../specs/course-lifecycle.org::#life-12][LIFE-12]]
 
 Read-only is the right granularity for an adopted course and the wrong
 one for a collaborator: the multi-instructor workflow divides a course
@@ -352,6 +362,8 @@ allowlist before loading the next credentials file, so a course whose
 file does not mention scoping cannot inherit another's.
 
 ** Error Handling Conventions
+
+Spec: [[file:../specs/push-pipeline.org::#push-37][PUSH-37]], [[file:../specs/push-pipeline.org::#push-38][PUSH-38]]
 
 - Wrap API calls in =condition-case=
 - API-layer signals carry a single concise message: Canvas 4xx JSON bodies are parsed into it via =org-canvas--api-error-message= (e.g. ="The front page cannot be unpublished (HTTP 400)"=); full URL/body detail logs at DEBUG. Each item failure produces exactly one =[ERROR]= line — the =[FAILED]= summary
@@ -463,6 +475,8 @@ Grading File" and "A Module Item Moved Between Modules Keeps Its Id".
 
 * Rate Limiting and Retries
 
+Spec: [[file:../specs/push-pipeline.org::#push-35][PUSH-35]]
+
 Canvas enforces rate limits and responds with either HTTP 429 or
 (non-standardly) HTTP 403 with "rate" in the body.
 
@@ -517,6 +531,8 @@ The generic push function =org-canvas--push-to-api= (in
 
 ** Timeout Recovery
 
+Spec: [[file:../specs/push-pipeline.org::#push-34][PUSH-34]]
+
 When a request times out, the item may have been created on Canvas
 despite the timeout. The recovery pattern:
 
@@ -538,6 +554,8 @@ regex matching "Timeout" or "timed out" in both the error message and
 error-thrown fields (different callers place the indicator differently).
 
 ** 404-on-PUT Recovery (Stale ID)
+
+Spec: [[file:../specs/push-pipeline.org::#push-33][PUSH-33]]
 
 If a PUT returns 404, the CANVAS_ID stored locally may be stale (item
 was deleted on Canvas). Recovery:
@@ -569,6 +587,8 @@ matching item alist or nil. Catches and logs search failures gracefully.
 
 ** Generic Push and Finalize Helpers
 
+Spec: [[file:../specs/push-pipeline.org::#push-02][PUSH-02]]
+
 *Push/Search/Finalize Helpers:*
 #+begin_src elisp
 ;; Generic search - replaces duplicated find-by-title/name functions
@@ -597,6 +617,8 @@ sync.
 
 ** Detection
 
+Spec: [[file:../specs/push-pipeline.org::#push-20][PUSH-20]]
+
 =org-canvas--conflict-check= compares timestamps:
 
 1. Read the baseline (=org-canvas--conflict-baseline=): the entry's
@@ -610,6 +632,8 @@ sync.
    and the push proceeds
 
 ** Resolution
+
+Spec: [[file:../specs/push-pipeline.org::#push-23][PUSH-23]]
 
 =org-canvas--resolve-conflict= shows an interactive diff buffer:
 
@@ -632,9 +656,11 @@ resolved automatically and no later run inherits the answer.
 
 ** Pull During Conflict
 
+Spec: [[file:../specs/push-pipeline.org::#push-25][PUSH-25]]
+
 When the user chooses "pull", =org-canvas--conflict-pull-local= calls
 the module's =pull-item-fn= to overwrite the local heading with remote
-data. It then updates =LAST_SYNCED=, =CANVAS_UPDATED_AT=, and deletes
+data. It then refreshes the file's =#+LAST_SYNCED= header, sets =CANVAS_UPDATED_AT=, and deletes
 =PAYLOAD_HASH= (stale after pulling).
 
 The sync pipeline tracks pulled items separately with a =:pulled=
@@ -654,6 +680,8 @@ The push function checks this return value and either proceeds,
 returns ='pulled=, or returns ='conflict= (for skip).
 
 ** Baseline, Drift-Aware Skip, and Strategy Rules
+
+Spec: [[file:../specs/push-pipeline.org::#push-03][PUSH-03]], [[file:../specs/push-pipeline.org::#push-16][PUSH-16]]
 
 - Baseline is =org-canvas--conflict-baseline=: the entry's own =CANVAS_UPDATED_AT= (the remote =updated_at= finalize recorded on the last push — Canvas's clock, so no skew allowance, and present on push-only courses), falling back to the file-level =#+LAST_SYNCED= header. Pushes now write that header too, stamped from the newest remote =updated_at= of the run and rounded up a minute (issue #48). The write is forward-only (=org-canvas--sync-advance-file-header=) and every single-entry push advances it from the stamp finalize just wrote (=org-canvas--sync-advance-header-from-entry=, issue #104: a file maintained at point read 13 days stale). Since that advance never compared the file's other entries, the verified-skip path backfills =CANVAS_UPDATED_AT= on a legacy entry from the snapshot (=org-canvas--sync-backfill-baseline=) so the header stops being anyone's baseline after one full sync
 - The payload-hash skip is drift-aware: =org-canvas--sync-fetch-remote-snapshot= takes one list snapshot per feature and =org-canvas--sync-remote-drifted-p= pulls any remotely-modified entry off the skip path so it goes through the normal conflict comparison. A matching hash only proves the /local/ file is unchanged — without this, an item edited only in the web UI was skipped forever. When the snapshot is unavailable, =org-canvas--sync-warn-unverified-skips= says how many entries went unchecked
@@ -724,6 +752,8 @@ one full sync.
 
 * Duplicate-Title Guard (issue #85)
 
+Spec: [[file:../specs/push-pipeline.org::#push-27][PUSH-27]], [[file:../specs/course-lifecycle.org::#life-13][LIFE-13]]
+
 =org-canvas--push-to-api= chooses POST purely on the absence of an id, and every recovery from a partial create (POST succeeded, stamp never written) left the course one sync away from a second copy students could submit to. Before any POST, =org-canvas--push-guard-duplicate= looks the title up and asks adopt/skip/create — =org-canvas--resolve-duplicate= mirrors the conflict machinery: the run context's =:duplicate-apply-all= (capitals, per run), =org-canvas-duplicate-title-strategy= (the caller's seam; =create= also disables the lookup), skip under =noninteractive=. Adopt stamps the id /and/ =CANVAS_UPDATED_AT= from the item before the PUT so the conflict check that follows compares against the item's own clock. The lookup source is the run context's =:remote-titles=: the drift snapshot's title index (built by =org-canvas--sync-fetch-remote-snapshot= from the same one list request) inside a sync, the symbol =none= when a sync had no snapshot (an unregistered feature such as new quizzes, a failed fetch, detection off — check nothing rather than spend a GET per entry), and nil in a context outside a sync, where a single-entry push asks the module's =:find-fn=. The pipeline counts a =duplicate= return as a skip with a named =:skipped-titles= entry; =org-canvas--push-at-point-runtime= reports =conflict=/=pulled=/=duplicate= instead of finalizing a symbol. =org-canvas-diff= reports the same situation as =UNCLAIMED= via =org-canvas--diff-pair-unclaimed=.
 
 The guard as a picture:
@@ -744,6 +774,8 @@ graph TD
 
 * Dry-Run Mode
 
+Spec: [[file:../specs/push-pipeline.org::#push-10][PUSH-10]]
+
 When =org-canvas--dry-run= is non-nil, =push-to-api= logs the
 operation but makes no API call:
 
@@ -757,6 +789,8 @@ The sync pipeline counts these as =:dry-run= instead of =:success=.
 Invoked via =M-x org-canvas-sync-dry-run=.
 
 ** Dry Run Reports Conflicts (issue #84)
+
+Spec: [[file:../specs/push-pipeline.org::#push-12][PUSH-12]]
 
 The dry-run branch of =org-canvas--sync-execute-pipeline= returns before the push, where the conflict check lives, so it used to count every pending entry as a push. =org-canvas--sync-dry-run-entry= answers from the snapshot in ctx (=:remote-updated= via =org-canvas--sync-remote-newer-at=, =:remote-titles= via =org-canvas--sync-remote-items-titled=) and counts a would-stop entry as =:dry-run-conflict=, which is in =org-canvas--sync-stat-keys= (a key left out is silently dropped — issue #66). Dry-run mode detection is =org-canvas--sync-stats-dry-run-p=, which also consults =org-canvas--dry-run= itself: a run where every pending entry would conflict has a =:dry-run= total of zero.
 
@@ -772,14 +806,14 @@ The grade push of a grading file (=org-canvas-push-submission-grades=, =S=) is s
 
 * File Upload (3-Step Process)
 
+Spec: [[file:../specs/files.org::#file-01][FILE-01]], [[file:../specs/files.org::#file-09][FILE-09]], [[file:../specs/files.org::#file-10][FILE-10]], [[file:../specs/files.org::#file-11][FILE-11]], [[file:../specs/files.org::#file-12][FILE-12]], [[file:../specs/files.org::#file-13][FILE-13]]
+
 Canvas requires a 3-step file upload, handled by functions in
 =lisp/org-canvas-core-api.el=.
 
 ** Step 1: Notify
 
-POST to =/api/v1/courses/:id/files= with filename, size, and
-content_type. Canvas returns an =upload_url= and =upload_params= (form
-fields to include in the multipart upload).
+POST with filename, size, and content_type to the folder the file goes in, =/api/v1/folders/:id/files=, for a =files.org= upload (=org-canvas-files-upload.el=) and for an inline image (=org-canvas-core-html.el=); only the course image, uploaded from settings, notifies =/api/v1/courses/:id/files=, the default of =org-canvas--upload-file=. Canvas returns an =upload_url= and =upload_params= (form fields to include in the multipart upload).
 
 ** Step 2: Upload
 
@@ -854,6 +888,8 @@ throughout:
 
 ** When a File Is Re-uploaded: Three Tiers (issues #49, #70, #71, #77)
 
+Spec: [[file:../specs/files.org::#file-14][FILE-14]], [[file:../specs/files.org::#file-16][FILE-16]], [[file:../specs/files.org::#file-19][FILE-19]], [[file:../specs/files.org::#file-20][FILE-20]], [[file:../specs/files.org::#file-21][FILE-21]], [[file:../specs/files.org::#file-22][FILE-22]], [[file:../specs/files.org::#file-23][FILE-23]], [[file:../specs/files.org::#file-24][FILE-24]], [[file:../specs/files.org::#file-25][FILE-25]], [[file:../specs/files.org::#file-26][FILE-26]], [[file:../specs/files.org::#file-27][FILE-27]], [[file:../specs/files.org::#file-28][FILE-28]]
+
 The decision as a picture (the paragraphs after it are the detail):
 
 #+begin_src mermaid
@@ -886,6 +922,8 @@ Files sync in three tiers rather than always re-uploading: =PAYLOAD_HASH= stores
 
 * Rubric Association
 
+Spec: [[file:../specs/rubrics.org::#rub-20][RUB-20]], [[file:../specs/rubrics.org::#rub-21][RUB-21]], [[file:../specs/rubrics.org::#rub-22][RUB-22]]
+
 =org-canvas--associate-rubric= links a rubric to an assignment or
 discussion after both are synced:
 
@@ -898,6 +936,12 @@ discussion after both are synced:
 This is called as a =:post-fn= callback during finalize. Errors are
 caught and logged as warnings (non-fatal — the assignment still syncs).
 
+The payload always carries =rubric_id=, =association_id=, =association_type= and =purpose: grading=. The optional FLAGS plist adds =use_for_grading= and =hide_score_total= (=t= or =:json-false=) when its =:use-for-grading= or =:hide-score-total= is non-nil; a nil flag is not sent, so Canvas keeps its value. Assignments pass the flags from =RUBRIC_USE_FOR_GRADING= and =RUBRIC_HIDE_SCORE_TOTAL= on every push (issue #118); discussions and New Quizzes pass none.
+
+A New Quiz associates through its backing assignment: both New Quiz finalize paths (=lisp/org-canvas-new-quizzes.el=) call =org-canvas--associate-rubric= with the response's =assignment_id= and type ="Assignment"=.
+
+A failed association is shown in the echo area (=org-canvas--user-message=, "WARNING: Rubric association failed for ...") as well as logged, and the function returns nil; it returns t when the association was written.
+
 * Canvas Quiz Questions API
 
 Quizzes and questions are *separate API resources*. The quiz description field is just introductory text - actual questions must be synced via the Quiz Questions API:
@@ -909,6 +953,8 @@ POST /api/v1/courses/:course_id/quizzes/:quiz_id/questions
 The question payload includes =question_name=, =question_text=, =question_type=, =points_possible=, and an =answers= array. Different question types have different answer formats (see =org-canvas--question-build-answers=).
 
 * Credentials
+
+Spec: [[file:../specs/course-lifecycle.org::#life-05][LIFE-05]]
 
 ** Storage
 
@@ -923,24 +969,15 @@ The question payload includes =question_name=, =question_text=, =question_type=,
 
 ** Loading
 
-In =org-canvas-core-config.el=:
-
-#+begin_src elisp
-(require 'org-canvas-credentials nil t)
-#+end_src
-
-The =nil t= arguments mean: don't signal error if file is missing. This
-allows the package to load without credentials (functions will error on
-first API call with a helpful message).
+In =org-canvas-core-config.el=, =org-canvas--load-credentials-file= runs when the file loads. It finds =org-canvas-credentials.el= on =load-path= by name (=org-canvas--credentials-source-file=) and loads that =.el= itself, never a =.elc=: a compiled copy beside it is named and ignored, since it is a second copy of the token and can be older than the source (#631). A missing file is passed over silently, so the package loads without credentials and the first API call errors with a helpful message; a file that signals while loading is reported through =org-canvas--user-message= and the run carries on. A file already provided as the feature =org-canvas-credentials= is not loaded again.
 
 ** Validation
 
-=org-canvas--ensure-credentials= is called at the start of every API
-request. It checks that both =org-canvas-api-token= and
-=org-canvas-course-id= are non-nil and non-empty, signaling an error
-with "Run M-x org-canvas-init" if not.
+=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
 
 ** Preflight Check
+
+Spec: [[file:../specs/push-pipeline.org::#push-50][PUSH-50]]
 
 =org-canvas--preflight-check= (in =lisp/org-canvas-core-org.el=)
 validates connectivity before a sync session:
@@ -984,6 +1021,8 @@ The =org-canvas--build-curl-command= function logs curl commands that can be cop
 
 ** Log Clearing
 
+Spec: [[file:../specs/push-pipeline.org::#push-53][PUSH-53]]
+
 =org-canvas-clear-log= clears the =*canvas-log*= buffer and log file.
 Each individual sync function calls it at the start.
 
@@ -994,6 +1033,8 @@ logs. The result is a single continuous log for the entire sync session.
 * Delete Operations
 
 ** Delete All
+
+Spec: [[file:../specs/course-lifecycle.org::#life-31][LIFE-31]], [[file:../specs/course-lifecycle.org::#life-32][LIFE-32]], [[file:../specs/course-lifecycle.org::#life-33][LIFE-33]], [[file:../specs/course-lifecycle.org::#life-34][LIFE-34]], [[file:../specs/course-lifecycle.org::#life-35][LIFE-35]]
 
 =org-canvas--delete-all-items= orchestrates bulk deletion:
 
@@ -1027,19 +1068,20 @@ the others. Progress messages show =[N/M]= counts.
 
 ** Delete at Point
 
+Spec: [[file:../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../specs/course-lifecycle.org::#life-27][LIFE-27]], [[file:../specs/course-lifecycle.org::#life-28][LIFE-28]], [[file:../specs/course-lifecycle.org::#life-29][LIFE-29]]
+
 =org-canvas--delete-item-at-point= deletes a single item:
 
-1. Read CANVAS_ID from heading (error if absent)
+1. Read CANVAS_ID from heading (error if absent), and refuse a heading whose file the write allowlist leaves out (#550)
 2. Under =org-canvas--dry-run=, log what would go and return =dry-run=:
    nothing asked, sent or written (Hard Rule 1, #525)
 3. Confirm through =org-canvas--delete-confirm=: yes without asking when
    =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=; a no
    returns =declined=
-4. DELETE from Canvas
-5. Clean local sync properties, the registered id stamps included, on
-   the heading and every heading below it (#331)
-6. Optional =post-delete-fn= callback; return =deleted=, or nil when the
-   DELETE failed
+4. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
+5. DELETE from Canvas
+6. Optional =post-delete-fn= callback
+7. Clean local sync properties, the registered id stamps included, on the heading and every heading below it (#331); return =deleted=, or nil when any step from the read on failed
 
 =org-canvas-define-delete-at-point= also registers the generated command
 in =org-canvas--delete-heading-fns=, which =org-canvas-delete-headings=
@@ -1051,6 +1093,8 @@ unconfirmed =org-canvas-delete-headings= is refused before anything is
 read (#525).
 
 ** Delete Macros
+
+Spec: [[file:../specs/course-lifecycle.org::#life-40][LIFE-40]], [[file:../specs/course-lifecycle.org::#life-41][LIFE-41]]
 
 =org-canvas-define-delete-all= and =org-canvas-define-delete-at-point=
 generate module-specific delete functions declaratively, similar to how

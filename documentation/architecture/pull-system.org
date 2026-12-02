@@ -24,6 +24,8 @@ There are three contexts where pulling occurs:
 
 * Pull Macro (org-canvas-define-pull)
 
+Spec: [[file:../specs/pull.org::#pull-01][PULL-01]], [[file:../specs/pull.org::#pull-10][PULL-10]], [[file:../specs/pull.org::#pull-15][PULL-15]], [[file:../specs/pull.org::#pull-40][PULL-40]], [[file:../specs/pull.org::#pull-41][PULL-41]]
+
 Located in =lisp/org-canvas-core-pull.el=. Generates an interactive
 =org-canvas-pull-{feature}= function.
 
@@ -46,8 +48,7 @@ Located in =lisp/org-canvas-core-pull.el=. Generates an interactive
 
 The generated function executes five steps:
 
-1. *Initialize* — clear log, display buffer, validate credentials via
-   =org-canvas--preflight-check=
+1. *Initialize* — =org-canvas--start-operation= clears the log, displays the log buffer and logs the banner. It runs no =org-canvas--preflight-check=: only =org-canvas-pull-all= does, so a one-type pull with bad credentials fails at its first read (open: specs/pull.org, OQ-3).
 2. *Fetch* — call =org-canvas-api-request-all-pages= to get all remote
    items
 3. *Confirm overwrite* — if the file exists and has content, prompt
@@ -233,16 +234,16 @@ across all modules.
 
 ** Pull Tiers
 
-| Tier | Modules                                                    |
-|------+------------------------------------------------------------|
-|    0 | Settings                                                   |
-|    1 | Sections, the pull-only reports (people, gradebook, rubric |
-|      | and quiz results, discussion replies), grading periods and |
-|      | schemes, files (first), assignment groups, group categories |
-|      | and groups, outcomes, rubrics, pages, discussions,          |
-|      | announcements, calendar                                     |
-|    2 | Assignments, quizzes, new quizzes                          |
-|    3 | Modules                                                    |
+Spec: [[file:../specs/pull.org::#pull-27][PULL-27]]
+
+| Tier | Modules |
+|------+---------|
+|    0 | Settings |
+|    1 | Sections, people, gradebook, rubric results, quiz results, grading periods, grading schemes, files, assignment groups, group categories, groups, outcomes, rubrics, pages, discussions, discussion replies, announcements, calendar events |
+|    2 | Assignments, quizzes, question banks, New Quizzes |
+|    3 | Modules |
+
+The tier number is the tier's position in =org-canvas--pull-tiers=, counted from 0, and each tier lists its types in the order they run.
 
 Tiers ensure dependencies are pulled first. Assignments (tier 2) may
 reference rubrics and assignment groups (tier 1). Modules (tier 3)
@@ -260,16 +261,18 @@ the send stamped rather than by a course list.
 
 ** Overwrite Protection
 
-Before pulling, =pull-all= checks for existing content:
+Spec: [[file:../specs/pull.org::#pull-28][PULL-28]]
 
-1. Counts headings with CANVAS_ID across all files
-2. First prompt: "Pull will overwrite N existing local headings.
-   Continue?"
-3. Second prompt: "This is a destructive operation. Continue?"
-4. If declined: suggests using individual =org-canvas-pull-{feature}=
-   commands instead
+Before pulling, =pull-all= asks at most two questions (=org-canvas--pull-all-confirm=, =lisp/org-canvas.el=):
+
+1. When pandoc is not installed: "Pandoc not found.  HTML will be stored raw.  Continue?"
+2. It counts the headings carrying a Canvas id across every content type's file and, when there are any: "Pull will overwrite N existing local headings.  Continue?"
+
+Both go through =org-canvas--confirm=, so batch Emacs and =org-canvas-assume-yes= answer yes. A no to either stops the pull with a =user-error= ("Aborted"); nothing else is suggested.
 
 ** Safe Pull Wrapper
+
+Spec: [[file:../specs/pull.org::#pull-22][PULL-22]], [[file:../specs/pull.org::#pull-23][PULL-23]], [[file:../specs/pull.org::#pull-24][PULL-24]]
 
 =org-canvas--safe-pull= wraps each module's pull function. If the pull
 fails, the error is logged and the counter incremented, but pulling
@@ -336,6 +339,8 @@ the feature registry at all; their pull entry is registered with
 Modules without (no single-item pull): outcomes.
 
 * Pull at Point
+
+Spec: [[file:../specs/pull.org::#pull-33][PULL-33]], [[file:../specs/pull.org::#pull-34][PULL-34]], [[file:../specs/pull.org::#pull-36][PULL-36]]
 
 =org-canvas-pull-at-point= (issue #67) refreshes the single heading at
 point from Canvas -- no conflict prompt, and none of the whole-file
@@ -433,6 +438,8 @@ Org's units (issue #321).  See decisions.org for each.
 
 ** Custom Pull: Modules
 
+Spec: [[file:../specs/modules.org::#mod-29][MOD-29]], [[file:../specs/modules.org::#mod-30][MOD-30]], [[file:../specs/modules.org::#mod-31][MOD-31]]
+
 Modules have parent-child structure (module → items). The pull:
 
 1. Fetches modules with =include[]=items= parameter
@@ -447,6 +454,8 @@ heading, with folder paths represented as heading hierarchy.
 
 ** Pull-Only: Sections
 
+Spec: [[file:../specs/pull.org::#pull-03][PULL-03]], [[file:../specs/pull.org::#pull-17][PULL-17]]
+
 Sections are never pushed — they're pulled from Canvas and used locally
 for override management. The pull:
 
@@ -455,6 +464,8 @@ for override management. The pull:
 3. Warns about stale local headings (CANVAS_ID not on Canvas)
 
 ** Custom Pull: Settings (issue #277)
+
+Spec: [[file:../specs/pull.org::#pull-25][PULL-25]]
 
 One heading, the course, with two optional pieces read separately: the
 late policy (properties) and the navigation tabs (the =** Navigation=
@@ -479,6 +490,8 @@ The warning says the file "keeps what it had" rather than that it was
 and is no longer true of the tabs.
 
 * Files: Three Pull Modes (issue #158)
+
+Spec: [[file:../specs/pull.org::#pull-42][PULL-42]], [[file:../specs/pull.org::#pull-43][PULL-43]], [[file:../specs/pull.org::#pull-44][PULL-44]]
 
 =org-canvas--file-pull-mode= reads the buffer and answers =fresh=,
 =flat= or =hierarchical=, and each has its own emitter.
@@ -529,18 +542,20 @@ This resolution depends on tier ordering — pages and assignments (tier
 
 * Sync State After Pull
 
-Every pulled heading receives:
+Spec: [[file:../specs/pull.org::#pull-05][PULL-05]], [[file:../specs/pull.org::#pull-06][PULL-06]]
 
-| Property             | Value                        | Purpose                 |
-|----------------------+------------------------------+-------------------------|
-| =CANVAS_ID=          | From API response            | Match in future syncs   |
-| =LAST_SYNCED=        | Current time                 | When this side last synced |
-| =CANVAS_UPDATED_AT=  | Remote =updated_at=          | The conflict baseline going forward |
-| Module-specific props | From API response           | Feature data            |
-| Body                 | HTML converted to Org        | Content                 |
+A whole-file pull (=org-canvas-pull-<feature>=, and each type =org-canvas-pull-all= runs) writes, for every heading it pulls:
 
-=PAYLOAD_HASH= is not set during pull (it's set during push). After
-pulling, the next sync will compute a fresh hash.
+| What                  | Value                  | Written by                                  |
+|-----------------------+------------------------+---------------------------------------------|
+| =CANVAS_ID=           | From API response      | =org-canvas-org-save-sync-state=            |
+| =CANVAS_DELETED=      | Removed                | =org-canvas-org-save-sync-state=            |
+| Module-specific props | From API response      | the module's item function                  |
+| Body                  | HTML converted to Org  | the module's item function                  |
+
+and, once per file, the =#+LAST_SYNCED= header (=org-canvas--pull-write-file-header=). It writes no per-heading =LAST_SYNCED=, writes no =CANVAS_UPDATED_AT=, and leaves =PAYLOAD_HASH= as it was, so a heading keeps whatever baseline its last push stamped (open: specs/pull.org, OQ-1).
+
+A pull of one heading (=org-canvas-pull-at-point=, and the pull choice at a conflict prompt) goes through =org-canvas--conflict-pull-local=, which does more: it stamps =CANVAS_UPDATED_AT= from the item's =updated_at=, deletes =PAYLOAD_HASH=, removes =CANVAS_DELETED= and refreshes the file's =#+LAST_SYNCED=.
 
 * Full Pull vs Conflict Pull
 
@@ -549,16 +564,20 @@ pulling, the next sync will compute a fresh hash.
 | Trigger          | =org-canvas-pull-{feature}=       | User chooses "pull" during push  |
 | Scope            | All items in module               | Single item                      |
 | Direction        | Canvas → Org (import)             | Canvas → Org (conflict resolve)  |
-| Confirmation     | Overwrite prompt before starting  | Per-item choice in diff buffer   |
-| PAYLOAD_HASH     | Not set                           | Deleted (stale after pull)       |
+| Confirmation     | Overwrite prompt for some types (below) | Per-item choice in diff buffer |
+| PAYLOAD_HASH     | Left as it was                    | Deleted (stale after pull)       |
 | Failure handling | Continues with next item          | Returns ='pulled= to pipeline   |
 | File creation    | Creates file if missing           | File must exist (item exists)    |
+
+Only some full pulls ask before writing into a file that exists and is not empty (=org-canvas--pull-confirm-overwrite=): the macro-generated pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings and grading periods. The pulls of classic quizzes, New Quizzes, modules, outcomes and files do not ask (open: specs/pull.org, OQ-2).
 
 * Single-Item Pull: Registration Rules
 
 =org-canvas-pull-at-point= refreshes the heading at point from Canvas by handing one fetched item to =org-canvas--conflict-pull-local= — the same function the conflict prompt's pull option uses, which stamps =CANVAS_UPDATED_AT= and drops the stale =PAYLOAD_HASH= (get those wrong by hand and the entry re-triggers drift forever while looking clean). Dispatch is generic: the feature registry carries =:pull-item-fn=, written by =org-canvas-register-pull-item-fn= from whichever of =org-canvas-define-sync= or =org-canvas-define-pull= the module uses, and =org-canvas--registry-feature-for-file= maps the current buffer to its feature. *A module with a custom sync /and/ a custom pull registers its own* (files.el and quizzes.el do; new-quizzes.el, outside the feature registry, registers a pull entry with =org-canvas-register-pull-feature=; outcomes have no pull-item fn at all and the command says which whole-file command to use instead). Generated =org-canvas-pull-<feature>= commands also take a prefix arg that restricts the pull to ids the file already claims (issue #67).
 
 * A :skip-fn Must Say So (issues #81, #82)
+
+Spec: [[file:../specs/pull.org::#pull-20][PULL-20]], [[file:../specs/pull.org::#pull-21][PULL-21]], [[file:../specs/course-lifecycle.org::#life-32][LIFE-32]]
 
 A skipped item used to leave no trace: no log line, no counter, nothing in the
 =.org= file. The number a pull prints is the number /written/, which reads as the
@@ -587,6 +606,8 @@ serves that page as the home page — two headings claiming it is not a state
 Canvas can be in.
 
 * Registry-Driven Pull (issue #135)
+
+Spec: [[file:../specs/pull.org::#pull-07][PULL-07]]
 
 Every property a pull writes comes from the module's
 =org-canvas-register-properties= entry.  Push parse, validation, the

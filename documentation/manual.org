@@ -732,12 +732,12 @@ These files have no outgoing links to other course files:
 
 *** Tier 1.75: Depends on Tier 0 + 1
 
-| File           | Depends On                     |
-|----------------+--------------------------------|
-| =sections.org=   | sections (Tier 0), assignments |
-| (overrides)    | quizzes (from Tier 1)          |
+| What                    | Depends On                                      |
+|-------------------------+-------------------------------------------------|
+| Overrides               | sections (pulled in Tier 0), assignments (Tier 1) |
+| Quiz accommodations     | quizzes (Tier 1)                                |
 
-Per-section date overrides are defined as tables in =assignments.org= and require both sections and assignments to exist first.
+Per-section date overrides are defined as tables in =assignments.org= and require both sections and assignments to exist first; per-student quiz accommodations need their quizzes.
 
 *** Tier 2: Depends on Tier 1
 
@@ -1841,22 +1841,18 @@ Course navigation structure with ordered content.
 
 | Property               | Type    | Description                                                                    |
 |------------------------+---------+--------------------------------------------------------------------------------|
-| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool |
+| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool (open: specs/modules.org, OQ-2) |
 | =INDENT=                 | number  | Indentation level (0-5)                                                        |
 | =COMPLETION_REQUIREMENT= | string  | must_view, must_submit, must_contribute, min_score                             |
 | =MIN_SCORE=              | number  | Required score for min_score completion                                        |
 | =EXTERNAL_URL=           | string  | URL for ExternalUrl items                                                      |
 | =NEW_TAB=                | boolean | Open external URL in new tab                                                   |
-| =PUBLISHED=              | boolean | Publish state; omit to keep the linked content's own state                     |
+| =PUBLISHED=              | boolean | Publish state; SubHeader and ExternalUrl items default to true, content items omit it unless set |
 | =PUBLISH_AT=             | timestamp | Release date for this item; overrides the module's own =PUBLISH_AT=          |
 
-A module item only carries a publish state of its own when the heading sets
-=PUBLISHED= explicitly.  Left unset, org-canvas omits the field and Canvas
-gives the item the publish state of the content it links to, so
-=PUBLISHED: false= in =files.org= or =pages.org= is respected.  Setting
-=PUBLISHED= on the item overrides that: in Canvas, publishing a module item
-publishes the content behind it.  =PUBLISHED= on the module itself controls
-only the module and never cascades to the items it lists.
+A SubHeader or ExternalUrl item has no content behind it, so its publish state is its own: the push always sends =published=, true unless the heading says =PUBLISHED: false=.
+
+An item that points at content (Assignment, Quiz, Page, Discussion, File) sends =published= only when its heading sets =PUBLISHED=.  Left unset, org-canvas omits the field and Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  When the item heading does set =PUBLISHED=, the push sends it and Canvas applies it to the content behind the item, overriding the content's own heading.  A pull writes =PUBLISHED= on every item as Canvas reports it, content items included, so after a pull the item's value is what a push sends (open: specs/modules.org, OQ-3).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
 
 *** Item Type Resolution
 
@@ -1868,6 +1864,8 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 | Quiz        | quizzes.org           |
 | Page        | pages.org             |
 | Discussion  | discussions.org       |
+| Discussion  | announcements.org     |
+| Page        | any other Org file    |
 | File        | files.org (or direct file path) |
 | SubHeader   | (no link - text only) |
 | ExternalUrl | (uses EXTERNAL_URL)   |
@@ -2043,31 +2041,44 @@ Grading rubrics with criteria.
 *** Structure
 
 - Level 1 headings = Rubrics
-- Tables under headings = Criteria rows
+- Level 2 headings under a rubric = Criteria, one heading each, in file order
+- A table under a criterion heading = that criterion's ratings
+
+A rubric with no level-2 heading under it is never sent: the push fails with "No criteria found" and =org-canvas-validate= reports it as an error.  A table written directly under the rubric heading is not read as criteria.
 
 *** Properties
 
 | Property                     | Type    | Description                     |
 |------------------------------+---------+---------------------------------|
-| =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments         |
-| =HIDE_SCORE_TOTAL=             | boolean | Hide rubric total from students |
+| =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments; sent on every push, false when absent |
 
+Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property.
 
-*** Table Format
+*** Criterion Headings
 
-| Criterion Description | Points | Long Description (optional) | Outcome (optional)                                                |
-|-----------------------+--------+-----------------------------+-------------------------------------------------------------------|
-| Code Quality          |     10 | Well-formatted, readable    | [[file:outcomes.org::*Python Proficiency][Python Proficiency]]   |
-| Correctness           |     15 | Passes all test cases       |                                                                   |
+Each criterion heading carries:
 
-- Column 1: Criterion name (shown in rubric)
-- Column 2: Maximum points
+- *Description*: the heading text.
+- *Points*: a trailing =:Npt:= tag, such as =:10pt:=.  Org tags hold no dot, so a fraction is written with an underscore: =:3_5pt:= is 3.5 points.  A criterion with no such tag is worth 0.
+- *Long description*: the body text between the heading's drawer and its first table.  It is read only when the criterion has a table; a criterion without one sends an empty long description, whatever its body says.
+- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.  A pull writes a bare outcome id here when =outcomes.org= has no heading for it, and a push does not send that id back (open: specs/rubrics.org, OQ-1).
+- *=CANVAS_CRITERION_ID=*: written by the first push or a pull; leave it in place (see below).
+
+*** Ratings Table
+
+The first table under a criterion heading lists its ratings.  Its first row is a header and is skipped, as is the separator; each row after that is one rating:
+
+| Rating    | Points | Description           |
+|-----------+--------+-----------------------|
+| Excellent |     10 | Outstanding work      |
+| Good      |      7 | Solid quality         |
+| Poor      |      0 | Not acceptable        |
+
+- Column 1: Rating name (a row whose first cell is empty is not a rating)
+- Column 2: Points for that rating
 - Column 3: Optional longer description
-- Column 4: Optional link to an outcome in =outcomes.org= (for mastery tracking)
 
-The 4th column is backward compatible---3-column tables work as before.  When present, the link is resolved to a =CANVAS_ID= and sent as =learning_outcome_id= on the criterion.
-
-Tables without =>=  rows use the default 2-level rating (Full Marks / No Marks).
+A criterion heading with no table gets the default two ratings: "Full Marks", worth the criterion's points, and "No Marks", worth 0.  You can mix criteria with and without tables in the same rubric.
 
 *** Updates Keep the Canvas Rubric
 
@@ -2102,21 +2113,6 @@ a different rubric id, the log says what happened and what to do: the
 assignments stay on the rubric they had, so either re-push them to move to
 the new id, or restore the old =CANVAS_ID= and delete the copy in Canvas.
 
-*** Multi-Level Ratings
-
-To define custom rating levels per criterion, add rows prefixed with => = after the criterion row:
-
-| Criterion    | Points | Description           |
-|--------------+--------+-----------------------|
-| Code Quality |     10 | Well-formatted code   |
-| > Excellent  |     10 | Outstanding work      |
-| > Good       |      7 | Solid quality         |
-| > Fair       |      3 | Needs improvement     |
-| > Poor       |      0 | Not acceptable        |
-| Correctness  |     15 | Correct output        |
-
-Criteria without => = rows keep the default 2-level rating.  You can mix criteria with and without custom ratings in the same table.
-
 *** Example
 
 #+begin_src org
@@ -2124,18 +2120,23 @@ Criteria without => = rows keep the default 2-level rating.  You can mix criteri
 :PROPERTIES:
 :FREE_FORM_CRITERION_COMMENTS: true
 :END:
-
-| Criterion     | Points | Description                      | Outcome                                                            |
-|---------------+--------+----------------------------------+--------------------------------------------------------------------|
-| Correctness   |     50 | Code produces correct output     | [[file:outcomes.org::*Python Proficiency][Python Proficiency]]    |
-| > Excellent   |     50 | All tests pass, edge cases too   |                                                                    |
-| > Good        |     35 | Most tests pass                  |                                                                    |
-| > Fair        |     20 | Some tests pass                  |                                                                    |
-| > Poor        |      0 | Does not compile                 |                                                                    |
-| Style         |     20 | Follows coding conventions       |                                                                    |
-| Documentation |     15 | Clear comments and docstrings    |                                                                    |
-| Efficiency    |     15 | Reasonable time/space complexity  |                                                                    |
+,** Correctness :50pt:
+:PROPERTIES:
+:OUTCOME: [[file:outcomes.org::*Python Proficiency][Python Proficiency]]
+:END:
+Code produces correct output
+| Rating    | Points | Description                    |
+|-----------+--------+--------------------------------|
+| Excellent |     50 | All tests pass, edge cases too |
+| Good      |     35 | Most tests pass                |
+| Fair      |     20 | Some tests pass                |
+| Poor      |      0 | Does not compile               |
+,** Style :20pt:
+,** Documentation :15pt:
+,** Efficiency :15pt:
 #+end_src
+
+Correctness has four ratings and an outcome.  Style, Documentation and Efficiency have no table, so each gets Full Marks and No Marks.
 
 ** outcomes.org
 
@@ -2363,21 +2364,13 @@ Supported link formats:
 
 *** What a Change Costs
 
-Canvas has no endpoint that replaces a file's bytes in place, so a content
-change means deleting the Canvas file and uploading a new one -- which mints a
-new file id.  Anything that referenced the old id breaks: a link typed into a
-Page or Announcement body, a syllabus link, a student's bookmark.  Module items
-are repaired within the same run; nothing outside the managed Org files is.
+Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted and the run names the files whose module items that cost.
 
 Everything else is one =PUT= and keeps the id.  Renaming a heading, moving a
 file to a different folder, flipping =PUBLISHED= or =HIDDEN=, changing the
 dates or the usage rights -- none of those re-upload anything.
 
-org-canvas tracks the two halves separately in =PAYLOAD_HASH=, which is stored
-as =BYTES:METADATA=.  An entry whose whole hash matches is skipped; one whose
-bytes match is updated in place; only a genuine content change re-uploads.
-Entries synced before this split carry a single hash and re-upload once more,
-after which they too carry both halves.
+org-canvas tracks the two halves separately in =PAYLOAD_HASH=, which is stored as =BYTES:METADATA=. An entry whose whole hash matches is skipped; one whose bytes match is updated in place; only a genuine content change re-uploads. An entry synced before this split carries a single hash, so its bytes are compared with the copy Canvas serves: when they agree, the split hash is written and the entry keeps its id without an upload; only when they differ is it uploaded again.
 
 Before either kind of write, a file that already exists on Canvas is checked
 for remote modification, and a file changed in the Canvas web UI opens the same
@@ -3626,12 +3619,12 @@ When you choose *Pull* (=l= or =L=):
 
 1. The heading title is updated to match the remote version
 2. The module-specific pull function updates properties and body content (the same function used by =org-canvas-pull-*= commands)
-3. =LAST_SYNCED= is refreshed to the current time
+3. The file's =#+LAST_SYNCED= header is refreshed
 4. =CANVAS_UPDATED_AT= is set from the remote response
 5. =PAYLOAD_HASH= is deleted (so the next sync will detect the item as changed)
 6. The buffer is saved
 
-Pull is available for modules that have a pull-item function: assignments, pages, discussions, announcements, assignment groups, rubrics, group categories, and calendar events.
+Pull is available for every content type that can pull one item (it declares a =:pull-item-fn=); for one that cannot, choosing pull leaves the heading as a conflict.
 
 ** Configuration
 
@@ -4630,10 +4623,9 @@ sequenceDiagram
     participant S as push (S)
     participant A as Canvas
     participant J as Progress job
-    F->>S: the headings where SCORE, Rubric rows, LATE_STATUS<br/>or a draft differs from its baseline
+    F->>S: the headings where SCORE, Rubric rows, LATE_STATUS,<br/>a sent comment or a draft differs from its baseline,<br/>and the Comment Bank's new and edited items
     Note over S: a CONFLICT heading sends nothing until<br/>t or k resolves it (#440)
     S->>S: the checks: an unreadable SCORE, a SCORE against the<br/>rubric total, a hand-emptied table or a bad LATE_STATUS<br/>stops everything, naming it
-    S->>A: read the Comment Bank: an item the library already<br/>holds is labelled, not saved twice
     S->>A: each changed LATE_STATUS, one GraphQL<br/>request per student, before the grades (#665)
     alt one change
         S->>A: a single PUT
@@ -4645,7 +4637,9 @@ sequenceDiagram
         end
     end
     Note over S,J: only a completed job counts as pushed: a failure or a<br/>timeout records no baselines and offers no posting,<br/>so the next S sends them again
+    S->>A: each edited or deleted sent comment,<br/>only the grader's own (#419)
     S->>A: each drafted comment, one request each<br/>(a posted one moves under Comments)
+    S->>A: read the Comment Bank, then send its pending items:<br/>one the library already holds is labelled, not saved twice
     S->>F: record CANVAS_SCORE, CANVAS_RUBRIC, CANVAS_LATE_STATUS,<br/>empty the cells, save the file
     opt a manual post policy
         S->>A: post the column, offered once the job completed
@@ -5290,13 +5284,18 @@ Content is pulled in dependency order so that cross-references can be reconstruc
 
 1. Settings (course-level configuration and navigation tabs)
 2. Sections (course sections)
-3. Assignment Groups (grade categories)
-4. Group Categories (group sets)
-5. Outcomes, Rubrics, Pages, Files, Discussions, Announcements, Calendar Events
-6. Assignments (reconstructs GROUP and GROUP_CATEGORY_ID links)
-7. Quizzes (fetches questions as sub-headings)
-8. New Quizzes (fetches items as sub-headings)
-9. Modules (reconstructs cross-file links to assignments, pages, etc.)
+3. The pull-only reports: People, Gradebook, Rubric Results, Quiz Results
+4. Grading Periods, Grading Schemes
+5. Files (before the content whose bodies link to them, so Canvas file URLs become local links)
+6. Assignment Groups (grade categories)
+7. Group Categories (group sets), Groups
+8. Outcomes, Rubrics, Pages, Discussions, Discussion Replies, Announcements, Calendar Events
+9. Assignments (reconstructs GROUP and GROUP_CATEGORY_ID links)
+10. Quizzes (fetches questions as sub-headings), Question Banks
+11. New Quizzes (fetches items as sub-headings)
+12. Modules (reconstructs cross-file links to assignments, pages, etc.)
+
+The order is =org-canvas--pull-tiers= in =lisp/org-canvas.el=.
 
 ** Per-Module Pull Commands
 
@@ -5445,7 +5444,7 @@ after the fact, when the stamp died and the guard was never asked.
 
 ** Scoping a Pull to What You Manage
 
-Every =org-canvas-pull-<type>= command takes a prefix argument:
+The pull commands generated by =org-canvas-define-pull= take a prefix argument: =org-canvas-pull-announcements=, =-assignment-groups=, =-assignments=, =-discussions=, =-grading-schemes=, =-group-categories=, =-pages= and =-rubrics=. The other pull commands (settings, sections, grading periods, groups, people, gradebook, rubric results, quiz results, discussion replies, calendar events, classic quizzes, question banks, New Quizzes, outcomes, files and modules) take none and always pull everything Canvas lists. With the prefix:
 
 #+begin_src
 C-u M-x org-canvas-pull-assignments
@@ -5514,13 +5513,7 @@ to protect a *push* — and a course marked read-only will never make one:
 (setq org-canvas-read-only t)
 #+end_src
 
-With that set, validation reports only what describes the course — title
-collisions and superseded twins, broken cross-file links, malformed
-properties, structural problems — and holds back the advice that only
-matters before a write: links whose target has no =CANVAS_ID= yet, and a
-past date on a heading that has none (see [[*Dates Already Past][Dates
-Already Past]]; a pulled mirror has few of either).  What was held back is
-named in a line of its own rather than dropped silently:
+With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is reported as pending first sync, like one whose target is merely unsynced, so a read-only course holds it back too (open: specs/validation.org, OQ-1). What was held back is named in a line of its own rather than dropped silently:
 
 #+begin_example
 32 push-only finding(s) suppressed (org-canvas-read-only is set); M-x org-canvas-validate-all shows them
@@ -6304,7 +6297,7 @@ Adopting org-canvas for a course that already has content on Canvas.
 
 2. *Install pandoc.*  HTML content (page bodies, assignment descriptions) requires [[https://pandoc.org/][pandoc]] for conversion to Org format.  Without it, HTML is stored as raw markup.
 
-3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives a =CANVAS_ID= and =LAST_SYNCED= property so org-canvas treats them as existing items on future syncs.
+3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives its Canvas id (=CANVAS_ID=, or =CANVAS_URL= for a page) so org-canvas treats it as an existing item on future syncs, and each file gets a =#+LAST_SYNCED= header. A whole-file pull writes no per-heading =LAST_SYNCED= or =CANVAS_UPDATED_AT=; only a pull of one heading (=org-canvas-pull-at-point=) stamps =CANVAS_UPDATED_AT= (open: specs/pull.org, OQ-1).
 
 4. *Review the import.*  Open each =.org= file and verify the converted content.  Fix any pandoc conversion artifacts (e.g., stray HTML tags in complex formatting).
 
@@ -6502,7 +6495,7 @@ has a =CANVAS_ID=.  See [[*Links to Other Local Files][Links to Other Local File
 
 *** "Rate limited after N retries"
 
-Canvas throttles API requests. org-canvas automatically retries on 429 responses with a per-second countdown in the echo area so Emacs doesn't appear frozen.  If the rate limit persists after all retries, try waiting a few minutes. Configure retry behavior:
+Canvas throttles API requests. org-canvas automatically retries on 429 responses, and on a 403 whose body names a rate limit, with a per-second countdown in the echo area so Emacs doesn't appear frozen.  If the rate limit persists after all retries, try waiting a few minutes. Configure retry behavior:
 
 | Variable                        | Default | Description                    |
 |---------------------------------+---------+--------------------------------|
@@ -6544,7 +6537,7 @@ settings sync has no headings to list one by one, so it prints
 write the run would send, keeping the per-feature lines adding up to the
 global total (#636).
 
-Note for files specifically: Canvas cannot update file content in place, so a real sync of a changed file deletes the old file object and uploads a new one under a new ID.  A dry run reports this as "Would REPLACE" and performs neither step.
+Note for files specifically: a real sync of a file whose content changed uploads the new content over the old file, and Canvas gives it a new ID while keeping the old one working and its module items pointing at it; the old file is deleted first only when the file moved to another folder (see "When a File Is Re-uploaded" in =architecture/api-interaction.org=).  A dry run reports this as "Would REPLACE" and performs neither step.
 
 ** Unmanaged Assignment Groups
 
@@ -6825,7 +6818,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =HIDDEN= | boolean | true, false |  | Published but unlisted: reachable only by direct link |
 | =UNLOCK_AT= | timestamp |  |  | Date to make file available |
 | =LOCK_AT= | timestamp |  |  | Date to hide file |
-| =USE_JUSTIFICATION= | enum | own_copyright, used_by_permission, fair_use, public_domain, creative_commons |  | How to resolve a name collision on upload (rename vs overwrite) |
+| =USE_JUSTIFICATION= | enum | own_copyright, used_by_permission, fair_use, public_domain, creative_commons |  | Usage-rights justification: why the file may be used |
 | =USAGE_LICENSE= | string |  |  | Usage-rights license code (for example cc_by, public_domain) |
 | =COPYRIGHT= | string |  |  | Copyright holder recorded with the usage rights |
 

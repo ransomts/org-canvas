@@ -1,0 +1,484 @@
+#+TITLE: Spec: Rubrics
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =rubrics.org= and the rubrics it holds: the Org shape of a rubric, what a push sends and how an update keeps the rubric, its criterion ids and its assignments (=org-canvas-sync-rubrics=, =org-canvas-sync-rubric-at-point=), how a rubric is attached to an assignment, discussion or New Quiz through =RUBRIC_LINK=, what =org-canvas-pull-rubrics= writes, and how a rubric is deleted. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+A rubric is the one content type whose identity other things hang off: assignments grade with it through associations, students' assessments are stored against its criterion ids, and every grading file keys its =** Rubric= table by those ids. The early push deleted a rubric and created a new one, and every assignment silently lost its rubric (#123). Updating in place then turned out to rotate every criterion id (#256) and, on a rubric several assignments grade with, to fork a copy instead of updating (#255); the fix for both took associations off and put them back around the PUT, which in turn moved the assignments' conflict baselines (#470). Those rules were recorded in two decision entries, the manual, a commentary block and hard rule 7, and the manual still describes an older file layout. This file is the one list of rules for rubrics; the others keep the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-rubrics.el=, the rubric association in =lisp/org-canvas-core-api.el= or the =RUBRIC_*= properties of assignments, discussions and New Quizzes, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of a rubric heading and its criteria; the requests a rubric push sends and the properties it writes; the association of a rubric with an assignment, discussion or New Quiz, and its flags; what a rubric pull writes; deleting rubrics at point and all at once; duplicate rubric titles; reading a rubric back in =show= and =verify=.
+
+Not in scope, each specified elsewhere or left for its own area spec:
+
+- Everything every push does whatever it sends (create versus update, duplicate-title guard, retries, dry run, summary counts, the course sync's order, in which rubrics come before assignments, discussions and New Quizzes): [[file:push-pipeline.org][push-pipeline.org]]. Where a rubric behavior is a case of one of its statements, the statement here links to it rather than restating it.
+- Pipeline-wide pull behavior (which headings are added, matched, marked deleted, the file header): the pull spec.
+- Rubric assessments: scoring a submission against a rubric, the grading file's =** Rubric= table, its comments and its baselines (=org-canvas-push-submission-grades= and its kin). These read and write the criterion ids this file keeps stable, but how they do it is the grading file's spec. See [[file:../architecture/decisions/grading-and-submissions.org::*Rubric Assessments Come From the Grading File's Table (issue #250)][grading decisions, "Rubric Assessments Come From the Grading File's Table"]].
+- Rubric results (=rubric-results.org=, =org-canvas-pull-rubric-results=): a pull-only report of how many submissions were assessed. It writes nothing a rubric push reads.
+- The drift report's comparison of a rubric heading's fields, beyond the rubric flags in RUB-25 and the delete guard in RUB-32.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape of a Rubric
+
+*** RUB-01 A rubric is a level-1 heading and each criterion a level-2 heading under it
+:PROPERTIES:
+:CUSTOM_ID: rub-01
+:END:
+
+A rubric must be read from a level-1 heading in =rubrics.org=, its title the heading text. Each level-2 heading under it must be one criterion, in file order: its description is the heading text; its points are the trailing =:Npt:= tag (=N_Mpt= for a fraction, since a tag holds no dot, so =:3_5pt:= is 3.5), and 0 when it has no such tag; its long description is the body text between its drawer and its first table line; its ratings are the rows of that first table after the header row and the separator, each row giving a rating's description, points and, in a third column, its long description. A row with an empty first cell must not be a rating.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-parse-entry" › "extracts criterion description and points from heading"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-parse-entry" › "extracts ratings from criterion sub-table"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-parse-entry" › "extracts long description from body before sub-table"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-decode-points-tag" › "decodes underscore-fractional tag"
+- Source: #256
+
+*** RUB-02 A rubric without a criterion heading is never sent
+:PROPERTIES:
+:CUSTOM_ID: rub-02
+:END:
+
+A level-1 rubric heading with no level-2 heading under it must never be sent to Canvas: its push must fail with a validation error naming the rubric, which counts as a failure of that heading ([[file:push-pipeline.org::#push-38][PUSH-38]]), and =org-canvas-validate= must report it as an error. A table written directly under the rubric heading, with no criterion headings, is not a criterion.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-parse-entry" › "errors when no criteria found"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-rubric-structure" › "returns error when no criterion sub-headings"
+
+*** RUB-03 A criterion without a ratings table has Full Marks and No Marks
+:PROPERTIES:
+:CUSTOM_ID: rub-03
+:END:
+
+A criterion heading with no table must be sent with exactly two ratings, "Full Marks" worth the criterion's points and "No Marks" worth 0.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "builds default Full Marks/No Marks ratings when no ratings list"
+
+*** RUB-04 A criterion's outcome is an Org link to a stamped outcome
+:PROPERTIES:
+:CUSTOM_ID: rub-04
+:END:
+
+When a criterion's =OUTCOME= property is an Org file link that resolves to a heading carrying a =CANVAS_ID=, the criterion must be sent with that id as =learning_outcome_id=. Any other value (a link whose target has no =CANVAS_ID=, or text that is not a file link, a bare id included) must send no =learning_outcome_id=. Validation must warn about a file link whose target has no =CANVAS_ID= and must say nothing about a value that is not a file link.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-criterion with outcome-link" › "resolves outcome-link to learning_outcome_id"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-criterion with outcome-link" › "omits learning_outcome_id when outcome-link is nil"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-rubric-criterion-outcome" › "reports a criterion whose OUTCOME link has no CANVAS_ID"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-rubric-structure with outcome links" › "validates :OUTCOME: property as a file link"
+- Untested (gap): no test pushes a criterion whose =OUTCOME= is a bare id and checks that no =learning_outcome_id= is sent; see OQ-1.
+
+*** RUB-05 The rubric's one property is FREE_FORM_CRITERION_COMMENTS
+:PROPERTIES:
+:CUSTOM_ID: rub-05
+:END:
+
+A rubric heading's =FREE_FORM_CRITERION_COMMENTS= must be sent on every push as =free_form_criterion_comments=, =true= when the property says true and =false= otherwise, absent included. A =HIDE_SCORE_TOTAL= property on a rubric heading must never be read or sent: whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= (RUB-21).
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "sets free_form_criterion_comments"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "sets free_form_criterion_comments to :json-false when nil"
+- Untested (gap): no test checks that a rubric heading's =HIDE_SCORE_TOTAL= is ignored; see OQ-2.
+
+** What a Push Sends
+
+*** RUB-06 A push sends the whole rubric with a course association
+:PROPERTIES:
+:CUSTOM_ID: rub-06
+:END:
+
+Every rubric push, create or update, must send the title, the free-form flag (RUB-05) and every criterion of the heading in file order, each with its description, points, long description and ratings; a rubric push must never send a subset of the criteria, since Canvas reads missing criteria as none. Beside the rubric it must send a =rubric_association= of type =Course= naming the course id.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "preserves criterion order"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api (mocked)" › "sends a CREATE body reflecting the org rubric title and criteria"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "includes rubric_association"
+- Source: [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]] (a PUT without criteria wipes them)
+
+** Create and Update in Place
+
+*** RUB-07 A stamped rubric is updated in place, never deleted and recreated
+:PROPERTIES:
+:CUSTOM_ID: rub-07
+:END:
+
+A rubric heading with a =CANVAS_ID= must be sent as a PUT to =rubrics/ID=; a rubric push must never send a DELETE for the rubric it updates, nor for a rubric Canvas holds under the same title. A heading without one is created as [[file:push-pipeline.org::#push-01][PUSH-01]] and [[file:push-pipeline.org::#push-27][PUSH-27]] say, its title looked up among the course's rubrics first; a PUT that 404s follows [[file:push-pipeline.org::#push-33][PUSH-33]], and a timed-out create [[file:push-pipeline.org::#push-34][PUSH-34]].
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api (mocked)" › "updates a known rubric in place, without deleting anything (issue #123)"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api (mocked)" › "does not delete a rubric Canvas already holds under the same title"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api (mocked)" › "retries a stale id as a create"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api (mocked)" › "recovers from timeout by searching for created rubric"
+- Source: hard rule 7; #123, #85; [[file:../architecture/decisions/push-and-publish.org::*Rubrics Update In Place (issue #123)][push decisions, "Rubrics Update In Place"]]
+
+*** RUB-08 An update reads the rubric and its associations first; a create reads nothing
+:PROPERTIES:
+:CUSTOM_ID: rub-08
+:END:
+
+Before the PUT of a stamped rubric, the push must read the rubric as Canvas holds it, with its associations (=include[]=associations=). When that read fails, the push must log a warning and still send the PUT, with the criterion ids the headings store (RUB-11) and no association taken off (RUB-15). A create must send its POST without reading the rubric first.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "reads the rubric with its associations and sends the pinned ids"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "still PUTs, with the stored ids, when the rubric cannot be read first"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "creates without reading anything first"
+- Source: #255, #256
+
+*** RUB-09 A rubric update never stops at a conflict
+:PROPERTIES:
+:CUSTOM_ID: rub-09
+:END:
+
+A rubric PUT must never be stopped as a conflict ([[file:push-pipeline.org::#push-20][PUSH-20]]): Canvas reports no time a rubric last changed, so there is nothing to compare with the baseline, and an edit made to a rubric in the web UI is overwritten by the next push of a changed heading. No =CANVAS_UPDATED_AT= is written on a rubric heading.
+
+- Untested (gap): no test runs a rubric PUT with conflict detection on. The statement rests on the Rubric object in =canvas-openapi3.yaml=, which has no =updated_at=; a live course has not been probed for one.
+- Source: [[file:../architecture/decisions/push-and-publish.org::*Rubrics Update In Place (issue #123)][push decisions, "Rubrics Update In Place"]]
+
+*** RUB-10 A dry run of an update previews the PUT and nothing else
+:PROPERTIES:
+:CUSTOM_ID: rub-10
+:END:
+
+Under a dry run, a rubric update must send no request at all: no read of the rubric or its assignments, no association taken off or put back, and no restamp; it reports the PUT it would send ([[file:push-pipeline.org::#push-10][PUSH-10]]).
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "does nothing but the PUT preview under a dry run"
+- Source: hard rule 1
+
+** Criterion and Rating Ids
+
+*** RUB-11 An update sends each criterion under the id Canvas already has
+:PROPERTIES:
+:CUSTOM_ID: rub-11
+:END:
+
+On an update, each criterion must be sent with an =id=, chosen in this order: the heading's =CANVAS_CRITERION_ID= when the rubric Canvas holds still lists it; else the live criterion at the same position when its description matches; else the first live criterion with that description that no earlier criterion took; else the heading's =CANVAS_CRITERION_ID= even though Canvas no longer lists it, with an info line saying so. A criterion with none of these must be sent without an id, so Canvas mints one. No live id may be sent for two criteria. When the live rubric could not be read, only the stored ids are sent.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "pins criterion and rating ids from the live rubric by position and description"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "follows a criterion that moved to another position by its description"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "lets a stored CANVAS_CRITERION_ID win over the description, so a reworded criterion keeps its id"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "sends no id for a criterion Canvas does not have, and the stored id for one it dropped"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "gives two criteria of one description two different live ids"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "sends the stored ids alone when the live rubric could not be read"
+- Source: hard rule 7; #256; [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]]
+
+*** RUB-12 A rating keeps its id by description and points, never by position
+:PROPERTIES:
+:CUSTOM_ID: rub-12
+:END:
+
+On an update, each rating of a criterion matched to a live criterion must be sent with the id of a live rating of that criterion with the same description and points, else of the same description alone; position must not count, and no live rating id may be sent twice. The default Full Marks and No Marks pair (RUB-03) is matched the same way. A rating that matches nothing, and every rating of a criterion matched to no live criterion, must be sent without an id.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "pins criterion and rating ids from the live rubric by position and description"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "lets a stored CANVAS_CRITERION_ID win over the description, so a reworded criterion keeps its id"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pin-ids (issue #256)" › "pins the default Full Marks/No Marks ratings of a criterion without a table"
+- Source: #256
+
+*** RUB-13 A successful push stamps each criterion heading with its id
+:PROPERTIES:
+:CUSTOM_ID: rub-13
+:END:
+
+After Canvas accepts a rubric push, the rubric heading must be stamped as [[file:push-pipeline.org::#push-02][PUSH-02]] says, and when Canvas's reply lists exactly as many criteria as the rubric has criterion headings, the i-th criterion heading must get the i-th listed id as =CANVAS_CRITERION_ID=. When the counts differ, no criterion heading may be stamped. Rating ids are never stored in the file.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-finalize stamps criterion ids (issue #256)" › "writes CANVAS_CRITERION_ID on each criterion heading, in response order"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-finalize stamps criterion ids (issue #256)" › "stamps nothing when Canvas lists a different number of criteria"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-finalize" › "saves CANVAS_ID from response"
+- Source: #256
+
+*** RUB-14 Criterion ids never change the rubric's payload hash
+:PROPERTIES:
+:CUSTOM_ID: rub-14
+:END:
+
+A rubric's =PAYLOAD_HASH= must be computed from its content only: stamping =CANVAS_CRITERION_ID= on its criteria, or the ids an update sends, must never make an unchanged rubric look changed to the skip in [[file:push-pipeline.org::#push-15][PUSH-15]].
+
+- Untested (gap): no test pushes a rubric, stamps its criterion ids and checks that the next run hashes it the same.
+- Source: #256; [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]]
+
+** A Rubric Several Assignments Grade With
+
+*** RUB-15 The surplus assignment associations come off for the PUT and go back after it
+:PROPERTIES:
+:CUSTOM_ID: rub-15
+:END:
+
+When the rubric read before an update (RUB-08) lists more than one association of type =Assignment=, every one but the first must be deleted, each through =rubric_associations/ID= with the association's own id, before the PUT; after the PUT, whether it succeeded or failed, each association deleted must be created again with a POST to =rubric_associations= on the same rubric id, carrying its =association_id=, =association_type=, =purpose= (=grading= when it had none) and each of =use_for_grading=, =hide_score_total=, =hide_points= and =hide_outcome_results= it carried as true or false. The rubric must never stand without an assignment association during the update, and associations of other types must not be touched. A rubric with one assignment association, or none, must be updated with the read and the PUT alone.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "takes all but one assignment off, PUTs, and puts them back with their flags"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "puts the assignments back even when the PUT fails"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "leaves a rubric one assignment grades with alone (issue #123)"
+- Verified: manual, live course: update a rubric that several assignments grade with and check that its id is unchanged, no "Title (1)" copy appears, and every assignment still grades with it, flags included (the Closer Rubric of #255 is the case it was built on).
+- Source: hard rule 7; #255; [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]]
+
+*** RUB-16 Only what came off goes back, and a failed restore names its assignment
+:PROPERTIES:
+:CUSTOM_ID: rub-16
+:END:
+
+An association whose delete failed must not be created again. An association that cannot be put back must be logged as one error naming its assignment (its title, or "assignment ID" when the read gave none) and saying to push that assignment again; it must not change the rubric push's own outcome.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "puts back only the associations it managed to take off"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "names the assignment to push again when an association cannot be put back"
+- Source: #255
+
+*** RUB-17 A changed total warns about the assignments it regrades
+:PROPERTIES:
+:CUSTOM_ID: rub-17
+:END:
+
+When an update changes the rubric's total points and the rubric read before it lists at least one assignment association with =use_for_grading= true, the push must log a warning naming the new and old totals and the number of such assignments, since Canvas sets their points to the rubric's total. The warning must cost no request of its own, and no =POINTS= in =assignments.org= may be changed by it.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-warn-points-moved (issue #255)"
+- Source: #255
+
+*** RUB-18 A rubric that comes back under another id says what to do
+:PROPERTIES:
+:CUSTOM_ID: rub-18
+:END:
+
+When Canvas answers an update with a rubric id other than the heading's =CANVAS_ID=, the heading must take the new id, and the push must log a warning naming both ids, saying that the assignments still grade with the old one, and that the way out is to re-push the assignments whose =RUBRIC_LINK= names the rubric, or to restore the old =CANVAS_ID= and delete the copy. An update that keeps the id must say nothing.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-finalize" › "warns when Canvas answers an update with a different rubric (issue #123)"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-finalize" › "says nothing when the update kept the id"
+- Source: #123, #255
+
+*** RUB-19 A rubric update restamps the assignments that agreed with Canvas
+:PROPERTIES:
+:CUSTOM_ID: rub-19
+:END:
+
+Before a rubric update, each assignment association whose assignment has a heading in =assignments.org= with its own =CANVAS_UPDATED_AT= must be checked against Canvas. After the update, whether or not the PUT succeeded, each heading that agreed must have =CANVAS_UPDATED_AT= set to the assignment's new =updated_at=, its =PAYLOAD_HASH= kept, and the file saved; a heading that had drifted must be left as it was, with an info line, so its next push still reports the conflict. A failed restamp must warn and keep the old stamp. When =assignments.org= does not exist, no assignment may be read. This is the rubric's case of [[file:push-pipeline.org::#push-26][PUSH-26]].
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api restamps its assignments (issue #470)"
+- Source: #470, #453
+
+** Attaching a Rubric to an Item
+
+*** RUB-20 RUBRIC_LINK attaches the rubric after the item's own push
+:PROPERTIES:
+:CUSTOM_ID: rub-20
+:END:
+
+When an assignment, discussion or New Quiz heading has a =RUBRIC_LINK= that resolves to a rubric heading with a =CANVAS_ID=, its push must, after the item's own write, POST to =rubric_associations= with that =rubric_id=, =purpose= =grading=, and the item: =association_type= =Assignment= with the assignment's id, =Discussion= with the topic's id, or =Assignment= with a New Quiz's backing assignment id. It must do so each time the heading is sent, not only the first, since Canvas updates the existing association for the pair. A heading without a resolvable =RUBRIC_LINK= must send no association.
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric" › "sends correct payload for Assignment type"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric" › "sends correct payload for Discussion type"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "associates rubric when rubric-id present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "skips rubric association when no rubric-id"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-post-finalize" › "calls associate-rubric when rubric-id present"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point RUBRIC_LINK integration" › "calls associate-rubric when RUBRIC_LINK is set"
+- Source: #118; [[file:../architecture/api-interaction.org::*Rubric Association][api-interaction.org, "Rubric Association"]]
+
+*** RUB-21 An assignment's grading flags travel on the association, and only when written
+:PROPERTIES:
+:CUSTOM_ID: rub-21
+:END:
+
+An assignment's =RUBRIC_USE_FOR_GRADING= and =RUBRIC_HIDE_SCORE_TOTAL= must be sent on its rubric association as =use_for_grading= and =hide_score_total=, =true= or =false= as written; a flag the drawer leaves out must not be sent, so Canvas keeps its value. Neither may appear in the assignment's own payload. A discussion's or New Quiz's association carries no flags.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-associate-rubric (mocked)" › "sends the grading flags it is given, and only those (#118)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-associate-rubric (mocked)" › "leaves an unset flag out of the payload so Canvas keeps its value"
+- Verified: =test/org-canvas-assignments-test.el= › "rubric flag properties"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "passes RUBRIC_USE_FOR_GRADING through to the association (#118)"
+- Source: #118
+
+*** RUB-22 A failed association warns and never fails the item
+:PROPERTIES:
+:CUSTOM_ID: rub-22
+:END:
+
+When the association request fails, the push must log a warning and show one in the echo area naming the item's id and the error (with any credential masked), and the item's own push must still count as synced. When the association is written, the item's =CANVAS_UPDATED_AT= must be re-read afterwards ([[file:push-pipeline.org::#push-26][PUSH-26]]); when none was written, no re-read is owed.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-associate-rubric (mocked)" › "handles association error gracefully"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric failure message" › "shows warning in echo area on failure"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric failure message" › "masks a credential the failure text carried (issue #154)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "reports the association so the baseline is re-read (issue #124)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "reports nothing when there was no rubric to associate"
+- Source: #124, #154
+
+*** RUB-23 Changing the link or a flag makes the item changed
+:PROPERTIES:
+:CUSTOM_ID: rub-23
+:END:
+
+Adding or changing an assignment's =RUBRIC_LINK=, =RUBRIC_USE_FOR_GRADING= or =RUBRIC_HIDE_SCORE_TOTAL=, or a New Quiz's =RUBRIC_LINK=, must change the heading's payload hash, so the skip in [[file:push-pipeline.org::#push-15][PUSH-15]] does not hide it; a heading carrying none of them must hash as it would without this rule.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-rubric-hash-extra" › "is empty for a heading without rubric data, so its hash is unchanged"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-rubric-hash-extra" › "dirties the payload hash when the rubric or a flag changes"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-items-digest" › "changes when the rubric link changes"
+- Source: #120
+
+*** RUB-24 Removing RUBRIC_LINK never takes the rubric off
+:PROPERTIES:
+:CUSTOM_ID: rub-24
+:END:
+
+A push of an item whose =RUBRIC_LINK= was removed must send no request that removes its rubric association; the rubric stays attached on Canvas until it is removed there. This is intended (decided 2026-12-02): an association is never removed unasked, in the spirit of hard rule 16, so a property lost by accident never changes how an assignment is graded.
+
+- Untested (gap): no test pushes an assignment whose =RUBRIC_LINK= was removed and checks that no association is deleted.
+
+*** RUB-25 The drift report reads the rubric flags where Canvas nests them
+:PROPERTIES:
+:CUSTOM_ID: rub-25
+:END:
+
+The drift report must compare an assignment's =RUBRIC_USE_FOR_GRADING= with its =use_rubric_for_grading= and =RUBRIC_HIDE_SCORE_TOTAL= with =rubric_settings.hide_score_total=, so an assignment whose flags match its heading reports no drift. =RUBRIC_LINK= is a link property and is never compared today: an assignment given another rubric on Canvas shows no changed field (open in [[file:drift-report.org::*Open Questions][drift-report.org]], OQ-3). A pull reads the rubric's id from =rubric_settings=.
+
+- Verified: =test/org-canvas-assignments-test.el= › "drift report on the rubric flags" › "compares RUBRIC_USE_FOR_GRADING with the assignment's use_rubric_for_grading"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment pull reads the registry (issues #134, #135)" › "reads the rubric id from rubric_settings"
+- Source: hard rule 18; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+
+** What a Pull Writes
+
+*** RUB-26 A pull writes each criterion as a level-2 heading in the shape a push reads
+:PROPERTIES:
+:CUSTOM_ID: rub-26
+:END:
+
+=org-canvas-pull-rubrics= must write each rubric as a level-1 heading with its =CANVAS_ID= and =FREE_FORM_CRITERION_COMMENTS=, and each criterion, in Canvas's order, as a level-2 heading: the description converted from HTML to inline Org text with every =|= turned into =/=, a =:Npt:= tag (RUB-01), a drawer holding =CANVAS_CRITERION_ID= and, when the criterion has an outcome, =OUTCOME= (RUB-28), the long description as its body, and a table headed =Rating | Points | Description= holding the ratings sorted by points, highest first, converted the same way. A push of what a pull wrote must read back the same criteria and criterion ids.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "emits a child heading per criterion with sub-table"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "sorts rating rows by points descending"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "escapes pipe characters in criterion descriptions"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-emit-criterion HTML conversion"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item writes criterion ids (issue #256)" › "puts CANVAS_CRITERION_ID in each criterion's drawer, beside OUTCOME when there is one"
+- Verified: =test/org-canvas-rubrics-test.el= › "rubric pull reads the registry (issue #135)" › "writes FREE_FORM_CRITERION_COMMENTS from Canvas's field"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas-pull-rubrics" › "pulls rubrics from Canvas"
+- Source: #256, #135
+
+*** RUB-27 A pull replaces a rubric's criteria wholesale, and a re-pull changes nothing
+:PROPERTIES:
+:CUSTOM_ID: rub-27
+:END:
+
+When Canvas's reply for a rubric carries a criteria list, the pull must replace everything under the rubric heading's drawer with the criteria it writes (RUB-26), so a criterion deleted on Canvas leaves the file and a local-only criterion heading is lost. A reply that carries no criteria field must leave the body as it was. Pulling the same rubric twice must leave the file as the first pull did.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "does nothing for nil criteria"
+- Verified: =test/org-canvas-roundtrip-test.el= › "pull idempotence (round-trip guard)" › "rubric pull is idempotent"
+- Untested (gap): no test checks that a reply with an empty criteria list empties the rubric's body, nor that local criterion headings are dropped by a pull that carries criteria.
+
+*** RUB-28 A pulled outcome is a link when outcomes.org knows it, else the bare id
+:PROPERTIES:
+:CUSTOM_ID: rub-28
+:END:
+
+When a criterion has a =learning_outcome_id=, the pull must write =OUTCOME= as an Org link to the level-2 heading of =outcomes.org= with that =CANVAS_ID=, =[[file:outcomes.org::*TITLE][TITLE]]=; when no such heading exists (or =outcomes.org= does not), it must write the bare id. A criterion with no outcome gets no =OUTCOME=.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item with outcome links"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "emits OUTCOME property when criterion has learning_outcome_id"
+- Source: see OQ-1, since a push does not send a bare id back (RUB-04)
+
+** Deleting Rubrics
+
+*** RUB-29 A rubric deleted at point takes its criterion ids with it
+:PROPERTIES:
+:CUSTOM_ID: rub-29
+:END:
+
+=org-canvas-delete-rubric-at-point= must refuse a heading without a =CANVAS_ID= with a =user-error=, and otherwise, after confirmation, send =DELETE rubrics/ID= and remove =CANVAS_ID= from the rubric heading and =CANVAS_CRITERION_ID= from every criterion heading under it. It does not look at the rubric's associations first (see OQ-5).
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas-delete-rubric-at-point" › "deletes rubric and clears properties"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas-delete-rubric-at-point" › "errors when no CANVAS_ID"
+- Verified: =test/org-canvas-rubrics-test.el= › "deleting a rubric clears its criteria's ids (#331)" › "clears CANVAS_CRITERION_ID under a rubric deleted at point"
+- Source: #331
+
+*** RUB-30 Deleting every rubric takes the assignments off first and records what went
+:PROPERTIES:
+:CUSTOM_ID: rub-30
+:END:
+
+=org-canvas-delete-all-rubrics= must ask for confirmation and stop with a =user-error= when declined (inside a course-wide delete, which asked already, it does not ask). It must then take rubrics off the course's assignments (RUB-31), write a snapshot of every rubric Canvas lists before any rubric DELETE, and send =DELETE rubrics/ID= for each. When a DELETE fails, it must read the rubric: a failed read counts the rubric as deleted; a rubric still there is not counted, and diagnostics about it are logged. Afterwards it must remove =CANVAS_ID= and every =CANVAS_CRITERION_ID= under the headings of the rubrics it deleted, leaving =OUTCOME= and every other property alone.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas-delete-all-rubrics confirmation" › "aborts when user declines"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas-delete-all-rubrics (mocked)"
+- Verified: =test/org-canvas-rubrics-test.el= › "deleting a rubric clears its criteria's ids (#331)" › "clears CANVAS_CRITERION_ID under a rubric delete-all removed"
+- Source: #331, #555; [[file:../architecture/decisions/course-lifecycle.org::*A Delete-All Snapshots What It Is About to Delete (issue #555)][lifecycle decisions, "A Delete-All Snapshots What It Is About to Delete"]]
+
+*** RUB-31 The delete-all dissociation goes by each assignment's rubric settings
+:PROPERTIES:
+:CUSTOM_ID: rub-31
+:END:
+
+Before deleting every rubric, the command must read all of the course's assignments, every page of them, and for each one whose read carries =rubric_settings= send =DELETE rubric_associations/ID= with ID taken from =rubric_settings.id=; a failed delete must be logged as a warning and the rest must go on.
+
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-dissociate-all (mocked)"
+- Source: see OQ-3: the id this sends is the rubric's, not the association's.
+
+*** RUB-32 The drift report's batch delete refuses a rubric an assignment grades with, unless forced
+:PROPERTIES:
+:CUSTOM_ID: rub-32
+:END:
+
+A delete from the drift report must read the rubric with its associations first. The batch delete (=org-canvas-diff-delete-rows=) must refuse a rubric with an =Assignment= association, naming the assignment ids as its reason, unless forced; the row key =k= must name those assignments in its question and delete on a yes. A rubric held only by its course association must be deleted.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses a rubric an assignment grades with, read with its associations"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a rubric only a course association holds"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a refused object under :force, keeping the reason"
+- Source: #345; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
+
+** Duplicate Titles
+
+*** RUB-33 Validation reports rubrics that share a title
+:PROPERTIES:
+:CUSTOM_ID: rub-33
+:END:
+
+=org-canvas-validate= must compare the titles of the level-1 rubric headings, with course-copy debris (Canvas's =(n)= suffixes, =(OLD)=, semester stamps, case and spacing) stripped, and report each group of rubrics sharing a title as one warning naming every heading and its line. Criterion headings must never be compared. On a push, a title Canvas already holds is the duplicate-title guard's ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-28][PUSH-28]]).
+
+- Verified: =test/org-canvas-validate-test.el= › "duplicate-titles wiring (issue #164)" › "is declared for the content types that accumulate copies"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "warns about twins that differ only in course-copy debris"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "groups all of a run together, not pairwise"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "names the line of each twin, so next-error reaches them"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "compares only the level the feature declares (issue #164)"
+- Source: #164; [[file:../architecture/design.org::*Duplicate and Superseded Titles (issue #164)][design.org, "Duplicate and Superseded Titles"]]
+
+** Reading a Rubric Back
+
+*** RUB-34 Show and verify compare a rubric and never write
+:PROPERTIES:
+:CUSTOM_ID: rub-34
+:END:
+
+=show= on an assignment heading must show the rubric its =RUBRIC_LINK= resolves to beside the one Canvas attaches, as title, id, criterion count and total points, starred when any of those differ; =verify= must compare the same and then each criterion's description and points by position, and a =rubrics:TITLE= argument must compare a rubric heading with =rubrics/ID=. A link that resolves outside =rubrics.org= is no rubric. Neither may send anything but GET, nor write any file.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-show-rubric (issue #567)"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings and rubrics (issue #567)"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-link-source (issue #567)" › "yields nil for a heading in a file that is not rubrics.org"
+- Source: #567; [[file:../architecture/decisions/grading-and-submissions.org::*The Rubric Is Read Back, Not Only Written (issue #567)][grading decisions, "The Rubric Is Read Back, Not Only Written"]]
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The order of the requests around an update, beyond what RUB-08, RUB-15 and RUB-19 fix: when the conflict read happens, and whether the assignment reads come before or after the associations are taken off.
+- Which assignment association is kept on during an update, as long as exactly one stays and the others come back (RUB-15).
+- The wording of log lines and warnings, beyond what a statement says they must name.
+- The keys under which the criteria and ratings are sent in the payload (Canvas takes an indexed map; the indices are the payload's, not ids).
+- How a pulled long description is placed in the body (blank lines, wrapping of the converted text), as long as RUB-27's re-pull holds.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A pulled bare outcome id is not pushed back* (RUB-04, RUB-28). A pull writes =OUTCOME= as a bare id when =outcomes.org= has no heading for it, and a push sends a =learning_outcome_id= only for a file link, so pushing a rubric pulled that way sends its criteria with no outcome, and Canvas may drop the alignment. One reading: a bare numeric =OUTCOME= is an outcome id and must be sent as =learning_outcome_id=, as the pull meant. The other: a bare id is a marker for the instructor to fix (pull outcomes, then re-pull rubrics), and validation should warn about it, since today it says nothing (RUB-04). /Decided 2026-12-02, to be built in #689:/ A numeric =OUTCOME= must be sent as the criterion's =learning_outcome_id=, so a pulled rubric pushed back keeps its alignment.
+- *OQ-2. =HIDE_SCORE_TOTAL= on a rubric heading* (RUB-05). The manual's rubrics.org property table and the module's commentary list =HIDE_SCORE_TOTAL= as a rubric property; the code never reads it, the registry does not declare it, and a pull never writes it, though Canvas's Rubric object has a =hide_score_total= field. One reading: it is per assignment (=RUBRIC_HIDE_SCORE_TOTAL=, RUB-21) and the manual and commentary should drop the rubric-level property. The other: the rubric-level property should be declared, sent, pulled and compared. /Decided 2026-12-02, partly built; the rest in #689:/ the rubric-level property is dropped: hiding the total is per assignment (=RUBRIC_HIDE_SCORE_TOTAL=), and the manual and the module commentary no longer list it. Still to build: validation must warn when a rubric heading sets =HIDE_SCORE_TOTAL=.
+- *OQ-3. The delete-all dissociation sends the rubric id, not the association id* (RUB-31). It deletes =rubric_associations/ID= with ID from the assignment's =rubric_settings.id=, which the #255/#256 investigation found to be the rubric's id; the update path (RUB-15) uses the association's own id from the rubric's =include[]=associations= read. One reading: the dissociation is wrong and should read each rubric's associations and delete by association id, as the update does. The other: =rubric_settings.id= works on Canvas for this endpoint (the delete-all has run on live courses), and the statement should say so once a live probe confirms it. The decision entry leaves it "for its own issue". To be settled by a live probe on a sandbox course (#689).
+- *OQ-5. Deleting a rubric at point that assignments grade with* (RUB-29, RUB-30, RUB-32). The three delete paths disagree: the drift report refuses such a rubric unless forced, delete-all takes the associations off first, and delete at point sends the DELETE with no check (Canvas has answered such a delete with a 500, the reason delete-all dissociates first). One reading: delete at point should refuse as the drift report does, naming the assignments. The other: the confirmation is enough, and delete at point should dissociate first, as delete-all does. /Decided 2026-12-02, to be built in #689:/ Delete at point must refuse a rubric that assignments grade with, naming them, as the drift report's batch delete does; a prefix argument forces it.
+- *OQ-6. A criterion's long description without a ratings table* (RUB-01). The text under a criterion heading is read as its long description only when a ratings table follows it; with no table, the text is ignored and an empty long description is sent, so a hand-written criterion loses its description without a word. A pull always writes a table, so only hand-written rubrics meet this. One reading: the text under a criterion is its long description whether or not a table follows. The other: a criterion must carry a ratings table, and validation must say so when it does not. /Decided 2026-12-02, to be built in #689:/ The text under a criterion heading must be its long description whether or not a ratings table follows.
+
+OQ-4 (an emptied =RUBRIC_LINK= leaves the rubric attached) was settled as intended on 2026-12-02; RUB-24 now says so.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- RUB-04: no test sends a criterion whose =OUTCOME= is a bare id.
+- RUB-05: no test checks that a rubric heading's =HIDE_SCORE_TOTAL= is ignored.
+- RUB-09: no test runs a rubric PUT with conflict detection on; the absence of =updated_at= rests on the OpenAPI file, not a live probe.
+- RUB-14: no test checks that stamping criterion ids leaves the rubric's next payload hash unchanged.
+- RUB-24: no test checks that removing =RUBRIC_LINK= sends no association delete.
+- RUB-27: no test covers a reply with an empty criteria list, nor that a pull with criteria drops local-only criterion headings.
+- RUB-15: the behavior it guards (Canvas forking a rubric several assignments grade with) is confirmed only on a live course; the tests hold the requests, not Canvas's answer.

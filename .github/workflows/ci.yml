@@ -208,6 +208,14 @@ jobs:
         # "Keeping this file true").
         run: python3 scripts/stories-check.py
 
+      - name: Check specs
+        # Every spec statement names the test that holds it; a renamed
+        # `it' string would leave it citing nothing.  Each citation must
+        # name a describe and it that exist, each statement must say how
+        # it is held, and every link to a statement must resolve
+        # (documentation/specs/README.org, issue #685).
+        run: python3 scripts/specs-check.py
+
       - name: Check API replies are treated as vectors
         # Canvas sends a JSON array, `json-read' hands back a vector, so
         # `car', `nth', `last' or `dolist' on a whole reply fails on a

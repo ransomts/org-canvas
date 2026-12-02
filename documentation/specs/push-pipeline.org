@@ -1,0 +1,688 @@
+#+TITLE: Spec: The Push Pipeline
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules every push follows, whatever it sends: a whole course (=org-canvas-sync=), one content type (=org-canvas-sync-{feature}=), one heading (=org-canvas-sync-{singular}-at-point=, =org-canvas-sync-{singular}=, =org-canvas-sync-headings=). Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+The push rules were learned one failure at a time on live courses, and they were written down where each failure was analysed: the hard rules, =conventions.md=, =api-interaction.org=, =design.org=, the push decisions and the manual. Read together those documents disagreed in places, and nothing said which sentence was the rule and which the story. An agent changing the pipeline had to read all of them and guess. This file is the one list of rules; the others keep the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-core-push.el=, =-core-sync.el=, =-core-heading.el=, =-core-conflict.el= or =-core-api.el=, adding a sync command or a content type, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: what every push does, whatever the content type, as seen at the boundary: the Org properties and file headers written, the requests sent to Canvas, the summary counts, the messages and log lines a user acts on, and what a command returns.
+
+Not in scope, each left for its own area spec: how a content type builds its payload; quiz publish sequencing (hard rule 14); rubric updates (hard rule 7); file uploads and their three tiers (hard rule 6); module-item reconciliation; the grading file and its pushes; pulls; the drift report. Where a pipeline rule has a content-specific exception, the statement names it and stops there.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagreed, the statement says what the code does today, and the older document was corrected; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** Create and Update
+
+*** PUSH-01 A heading with an id is updated; one without is created
+:PROPERTIES:
+:CUSTOM_ID: push-01
+:END:
+
+A heading carrying its feature's id property (=CANVAS_ID=, or =CANVAS_URL= for pages) must be sent as a PUT to that item; a heading without one must be sent as a POST, and only after the duplicate-title guard has run (PUSH-27).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "sends POST when no canvas-id (new item)"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "sends PUT when canvas-id present (update)"
+- Source: [[file:../architecture/design.org::*Sync State Properties][design.org, "Sync State Properties"]]
+
+*** PUSH-02 A successful push stamps the heading
+:PROPERTIES:
+:CUSTOM_ID: push-02
+:END:
+
+After Canvas accepts a push, the heading must carry the id from the reply, =CANVAS_UPDATED_AT= from the reply's =updated_at= (or the feature's declared modified field) when the reply has one, and the payload hash as =PAYLOAD_HASH= unless the feature declares that its push owns the hash; any =CANVAS_DELETED= mark must be removed. No per-heading =LAST_SYNCED= is written. A reply with no id must count as a failure of that heading.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item" › "saves CANVAS_ID from response"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item saves CANVAS_UPDATED_AT" › "stores updated_at from response"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas-define-sync payload hashing" › "saves PAYLOAD_HASH property after first sync"
+- Verified: =test/org-canvas-core-sync-test.el= › "sync spec :hash and :dry-run, and the push results they allow" › "never skips and never stamps when the push owns the hash"
+- Source: #94, #399; [[file:../architecture/api-interaction.org::*Generic Push and Finalize Helpers][api-interaction.org, "Generic Push and Finalize Helpers"]]
+
+*** PUSH-03 A push run advances the file's baseline, forward only
+:PROPERTIES:
+:CUSTOM_ID: push-03
+:END:
+
+A push run that stamps at least one heading must write the file's =#+LAST_SYNCED= header, and must never move an existing header to an earlier time. A dry run and a push stopped at a conflict must leave the header alone.
+
+- Verified: =test/org-canvas-core-push-test.el= › "a push run writes the #+LAST_SYNCED baseline (issue #48)" › "gives a push-only file the header conflict detection needs"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-advance-file-header (issue #104)" › "leaves a later header alone"
+- Verified: =test/org-canvas-core-push-test.el= › "a push run writes the #+LAST_SYNCED baseline (issue #48)" › "leaves the file alone during a dry run"
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime refreshes #+LAST_SYNCED (issue #104)" › "leaves the header alone when the push stops at a conflict"
+- Source: #48, #104; [[file:../architecture/api-interaction.org::*Baseline, Drift-Aware Skip, and Strategy Rules][api-interaction.org, "Baseline, Drift-Aware Skip, and Strategy Rules"]]
+
+*** PUSH-04 One heading's push ends in exactly one named outcome
+:PROPERTIES:
+:CUSTOM_ID: push-04
+:END:
+
+A push of one heading (at point or by name) must return one outcome of =synced=, =unchanged=, =conflict=, =pulled=, =duplicate=, =fragment= or =dry-run=. Only =synced= stamps the heading. =conflict=, =pulled=, =duplicate= and =fragment= must each say in the echo area why the heading was not pushed. Files are an exception today: a heading whose stored hash is only migrated to the current form reports =unchanged= although its =PAYLOAD_HASH= is written, and a pull or skip at a conflict reports =unchanged= (open in [[file:files.org::*Open Questions][files.org]], OQ-4). =org-canvas-sync-new-quiz= is an exception today: it reports =synced= even under a dry run, and a duplicate is a =user-error= rather than an outcome ([[file:quizzes.org::*Open Questions][quizzes.org]], QUIZ-45).
+
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime outcomes" › "records a dry run and stamps nothing, instead of writing CANVAS_ID dry-run"
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime stopped push (issues #85, #86)" › "reports a duplicate instead of finalizing a symbol"
+- Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--push-at-point-runtime and a body fragment" › "refuses the create under noninteractive and reports the outcome"
+- Source: #287, #391; [[file:../architecture/decisions/push-and-publish.org::*A Push Takes Its Heading by Name, Not Only from Point (issue #287)][push decisions, "A Push Takes Its Heading by Name"]]
+
+*** PUSH-05 A push by name finds exactly one heading or refuses
+:PROPERTIES:
+:CUSTOM_ID: push-05
+:END:
+
+=org-canvas-sync-{singular}= must find its heading by exact title (a prefix never matches: =R1= is not =R10=) or, when asked, by its id stamp. When no heading or more than one heading matches, it must signal a =user-error= naming the file, and send nothing.
+
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "does not let a prefix of a title match (R1 is not R10)"
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error naming the file when nothing matches"
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error when two headings carry the title"
+- Source: #287
+
+*** PUSH-06 A list of headings is pushed one by one, and one failure stops nothing
+:PROPERTIES:
+:CUSTOM_ID: push-06
+:END:
+
+=org-canvas-sync-headings= must refuse the whole list before anything is sent when an entry names a feature it does not know. Otherwise it must push each entry in order, continue past a heading that fails, and return one result per entry carrying its outcome (and its error, for a failure).
+
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas-sync-headings" › "stops before anything is sent when a feature is not known"
+- Verified: =test/org-canvas-core-heading-test.el= › "org-canvas-sync-headings" › "reports a failed heading with its error and pushes the next one"
+- Source: #287
+
+*** PUSH-07 A heading Canvas deleted is never pushed
+:PROPERTIES:
+:CUSTOM_ID: push-07
+:END:
+
+A heading a pull marked =CANVAS_DELETED= must never be parsed or sent. A full sync must skip it and name it among the skipped; a push at point must refuse it and say how to recreate or remove it. A heading below a marked heading is skipped too, with a note naming the marked one.
+
+- Verified: =test/org-canvas-core-sync-test.el= › "a push of a heading a pull marked deleted on Canvas (issue #392)" › "is skipped by a full sync, named among the skipped, never parsed or sent"
+- Verified: =test/org-canvas-core-sync-test.el= › "a push of a heading a pull marked deleted on Canvas (issue #392)" › "is refused at point with the way out"
+- Verified: =test/org-canvas-core-sync-test.el= › "a heading under one a pull marked deleted (issue #399)" › "is skipped by a full sync with a note naming the heading above"
+- Source: #392, #399
+
+*** PUSH-08 Headings that lost their id are named before a sync
+:PROPERTIES:
+:CUSTOM_ID: push-08
+:END:
+
+When a file has headings with a =LAST_SYNCED= property but no id, a sync of that file must warn once, listing all of them, before it sends anything. Interactively it must ask whether to go on and stop if the answer is no.
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-warn-stale-headings" › "lists all stale headings in single warning when multiple exist"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-warn-stale-headings" › "aborts when user declines stale heading prompt"
+
+*** PUSH-09 A heading's follow-up runs only when its push went through
+:PROPERTIES:
+:CUSTOM_ID: push-09
+:END:
+
+A feature's per-heading follow-up (an assignment's overrides table is the one today) must run after an outcome of =synced=, =unchanged= or =dry-run=, and never after =conflict=, =pulled=, =duplicate= or =fragment=. A failed follow-up must be reported as failed without failing the heading's own push.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-sync-assignment reconciles the heading's overrides (issue #380)" › "PUTs the moved override with the assignment and reports the counts"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-sync-assignment reconciles the heading's overrides (issue #380)" › "reports a reconcile that signalled as failed, the assignment still synced"
+- Source: #380; [[file:../architecture/decisions/push-and-publish.org::*A Push of One Assignment Sends Its Overrides Table (issue #380)][push decisions, "A Push of One Assignment Sends Its Overrides Table"]]
+
+** Dry Run
+
+*** PUSH-10 A dry run writes nothing anywhere
+:PROPERTIES:
+:CUSTOM_ID: push-10
+:END:
+
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). A New Quiz pushed at point, by name or through =org-canvas-sync-headings= is an exception today: its dry run writes =CANVAS_ASSIGNMENT_ID: dry-run= over the real id and sends its items' requests (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-12). Deletes are outside this statement today (open in [[file:course-lifecycle.org::*Open Questions][course-lifecycle.org]], OQ-4).
+
+- Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
+- Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
+- Source: hard rule 1; #34, #630; [[file:../architecture/api-interaction.org::*Dry-Run Mode][api-interaction.org, "Dry-Run Mode"]]
+
+*** PUSH-11 A dry run counts what it would send apart from what was sent
+:PROPERTIES:
+:CUSTOM_ID: push-11
+:END:
+
+An entry a dry run would push must be counted as =:dry-run=, never =:success=, and the summary must label that column "Would sync".
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "replaces Success with Would sync when the run was a dry run"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-execute-pipeline dry-run" › "skips API call in dry-run mode"
+- Source: hard rule 15; #66
+
+*** PUSH-12 A dry run reports where a real run would stop
+:PROPERTIES:
+:CUSTOM_ID: push-12
+:END:
+
+When the run's snapshot shows that a real push would meet a conflict (Canvas newer than the baseline) or a duplicate title, a dry run must count that entry as =:dry-run-conflict=, not as a would-sync, and its line must name the reason and what a real run would do (the standing strategy, "skip" under batch, or "ask"). Files are an exception today: their dry run checks no conflict (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a remotely newer entry as a conflict, not a push"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a create whose title Canvas already holds as a conflict (issue #85)"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--dry-run-decision-note (issue #84)" › "says a batch sync would skip"
+- Source: #84; [[file:../architecture/api-interaction.org::*Dry Run Reports Conflicts (issue #84)][api-interaction.org, "Dry Run Reports Conflicts"]]
+
+*** PUSH-13 A dry run says why each update would be sent
+:PROPERTIES:
+:CUSTOM_ID: push-13
+:END:
+
+A would-update line must name each compared property whose local value differs from Canvas's, or say that the local payload changed when every compared property matches.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-dry-run-reason (issue #636)" › "names each compared property whose local value differs"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-dry-run-reason (issue #636)" › "says the payload changed when every compared property matches"
+- Source: #636
+
+*** PUSH-14 A dry run answers every question as a batch run would
+:PROPERTIES:
+:CUSTOM_ID: push-14
+:END:
+
+A dry run must never prompt; where a real push would ask, the dry run must take the answer a batch run takes, so its report previews the unattended run.
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--dry-run-decision-note (issue #84)" › "says a batch sync would skip"
+- Source: #566; [[file:../architecture/decisions/push-and-publish.org::*A Dry Run Answers as the Batch Push Does, and =--prune-overrides= Is the Consent (issue #566)][push decisions, "A Dry Run Answers as the Batch Push Does"]]
+
+** Skipping Unchanged Headings
+
+*** PUSH-15 An unchanged heading that Canvas has not touched is not sent
+:PROPERTIES:
+:CUSTOM_ID: push-15
+:END:
+
+In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip.
+
+- Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "skips an unchanged entry Canvas has not touched"
+- Source: [[file:../architecture/design.org::*Why PAYLOAD_HASH?][design.org, "Why PAYLOAD_HASH?"]]
+
+*** PUSH-16 An unchanged heading that Canvas changed is not skipped
+:PROPERTIES:
+:CUSTOM_ID: push-16
+:END:
+
+When the hash matches but the snapshot shows Canvas changed the item after the baseline, the heading must leave the skip path and go through conflict detection (PUSH-20), so a change made in Canvas is never silently kept or silently lost. With conflict detection off, the hash alone decides. Files are an exception today: a file whose hash matches is skipped without reading Canvas (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
+
+- Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "pushes an unchanged entry that Canvas has since modified"
+- Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "still skips when detection is off"
+- Source: #48; [[file:../architecture/api-interaction.org::*Baseline, Drift-Aware Skip, and Strategy Rules][api-interaction.org, "Baseline, Drift-Aware Skip, and Strategy Rules"]]
+
+*** PUSH-17 A skip that could not be checked says so
+:PROPERTIES:
+:CUSTOM_ID: push-17
+:END:
+
+When a run skips headings by hash without being able to check them against Canvas (no baseline yet, or the snapshot could not be read), it must say how many it did not check. A run that did check must say nothing.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-warn-unverified-skips" › "says so when the snapshot could not be fetched"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-warn-unverified-skips" › "stays quiet when the snapshot was consulted"
+
+*** PUSH-18 A verified skip fills in a missing baseline
+:PROPERTIES:
+:CUSTOM_ID: push-18
+:END:
+
+When a skip was verified against the snapshot and the heading has no =CANVAS_UPDATED_AT=, the run must stamp it with the =updated_at= the snapshot showed, and send nothing. A dry run must not stamp it.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-backfill-baseline (issue #104)" › "stamps a legacy entry with the remote updated_at the skip verified"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-backfill-baseline (issue #104)" › "writes nothing during a dry run"
+- Source: #104
+
+** Conflicts
+
+*** PUSH-19 The baseline is the heading's stamp, then the file's
+:PROPERTIES:
+:CUSTOM_ID: push-19
+:END:
+
+The time a heading was last known to match Canvas must be its =CANVAS_UPDATED_AT=, or, when it has none, its file's =#+LAST_SYNCED= header. With neither, there is no baseline, and a heading without a baseline must never be reported as a conflict.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-baseline" › "prefers the entry's own CANVAS_UPDATED_AT"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-baseline" › "falls back to the file header when the entry has no stamp"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns nil when no #+LAST_SYNCED header exists"
+- Source: #48, #104
+
+*** PUSH-20 An update is checked against Canvas first; a create is not
+:PROPERTIES:
+:CUSTOM_ID: push-20
+:END:
+
+With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must read the item and treat it as a conflict when its =updated_at= (or the feature's declared modified field) is later than the baseline. A POST must not be checked. If that read fails, it must warn and go on with the push.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns conflict cons when remote is newer"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns nil when local is newer"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict detection" › "skips conflict check for POST (new items)"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "warns (does not silently swallow) on GET failure"
+- Source: [[file:../architecture/api-interaction.org::*Detection][api-interaction.org, "Detection"]]
+
+*** PUSH-21 Turning conflict detection off skips the check entirely
+:PROPERTIES:
+:CUSTOM_ID: push-21
+:END:
+
+With =org-canvas-detect-conflicts= nil, or inside =org-canvas-force-push=, no conflict read must be made and every changed heading must be pushed.
+
+- Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "still skips when detection is off"
+- Source: [[file:../architecture/design.org::*Sync State Properties][design.org, "Sync State Properties"]]
+
+*** PUSH-22 A bump at a scheduled date is not a conflict
+:PROPERTIES:
+:CUSTOM_ID: push-22
+:END:
+
+For a feature that declares its scheduled dates (assignments today), a Canvas change at most 60 seconds after an unlock or lock date that falls after the baseline must not count as a conflict, and the push must log one line naming the date. When the dates cannot be read, the conflict must stand, with a warning.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check with scheduled dates (issue #453)" › "lets the push past a bump its unlock date explains, and says why"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check with scheduled dates (issue #453)" › "keeps the conflict, with a warning, when the dates cannot be read"
+- Source: #453; [[file:../architecture/decisions/push-and-publish.org::*A Bump at a Scheduled Date Is Not a Conflict (issue #453)][push decisions, "A Bump at a Scheduled Date Is Not a Conflict"]]
+
+*** PUSH-23 A conflict is resolved by push, pull or skip, and a capital answer lasts one run
+:PROPERTIES:
+:CUSTOM_ID: push-23
+:END:
+
+At a conflict the user must be asked to push, pull or skip that heading. The capital answers must apply to every later conflict of the same run and must be forgotten when the run ends.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "proceeds with PUT when user chooses push"
+- Verified: =test/org-canvas-core-conflict-test.el= › "conflict batch flow" › "auto-pushes second conflict after user chooses Push All on first"
+- Verified: =test/org-canvas-core-conflict-test.el= › "conflict batch flow" › "forgets a capital answer once its run context is gone (issue #141)"
+- Source: #141; [[file:../architecture/api-interaction.org::*Resolution][api-interaction.org, "Resolution"]]
+
+*** PUSH-24 An unattended run never blocks at a conflict
+:PROPERTIES:
+:CUSTOM_ID: push-24
+:END:
+
+When =org-canvas-conflict-strategy= is set, its answer must be taken without asking. Under =noninteractive= with no strategy set, the answer must be skip, and the skipped heading named in the log. The pipeline must never rebind the strategy itself.
+
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "takes skip under batch when nothing is configured"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "honours a configured strategy, batch or not"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--resolve-conflict unattended" › "resolves without prompting under batch"
+- Source: #72
+
+*** PUSH-25 Choosing pull rewrites the heading from Canvas and sends nothing
+:PROPERTIES:
+:CUSTOM_ID: push-25
+:END:
+
+Pull must be offered only for a feature that can pull one item. Choosing it must rewrite the heading's title, properties and body from Canvas's copy, set =CANVAS_UPDATED_AT= from it, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED=, save the file, count the heading as =:pulled=, and send no write for it. Without a pull for the feature, the choice must fall back to a conflict. Files are an exception today: a pull or a skip at a file conflict counts as a skip (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "returns pulled when user chooses pull"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "falls back to conflict when pull chosen but no pull-fn"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local" › "calls pull-item-fn and refreshes file-level LAST_SYNCED header"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local and a deleted mark (issue #392)" › "removes CANVAS_DELETED, since Canvas answered with the item"
+- Source: [[file:../architecture/api-interaction.org::*Pull During Conflict][api-interaction.org, "Pull During Conflict"]]
+
+*** PUSH-26 A push never causes its own next conflict
+:PROPERTIES:
+:CUSTOM_ID: push-26
+:END:
+
+When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused. A failed re-read must only warn.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item restamps after a post-fn write (issue #124)"
+- Source: #124, #410; [[file:../architecture/decisions/push-and-publish.org::*An Override-Only Push Restamps a Drifted Heading (issue #410)][push decisions, "An Override-Only Push Restamps a Drifted Heading"]]
+
+** Duplicate Titles
+
+*** PUSH-27 A create first looks for the title on Canvas
+:PROPERTIES:
+:CUSTOM_ID: push-27
+:END:
+
+Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. Files are an exception today: a new file heading runs no title lookup, and its upload overwrites a same-named file already in the folder (open in [[file:files.org::*Open Questions][files.org]], OQ-1).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api duplicate guard (issue #85)" › "adopts the existing item and updates it in place"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "stamps the id, the clock, and drops the hash"
+- Source: hard rule 20; #85, #101; [[file:../architecture/api-interaction.org::*Duplicate-Title Guard (issue #85)][api-interaction.org, "Duplicate-Title Guard"]]
+
+*** PUSH-28 A title held more than once is skipped, never guessed
+:PROPERTIES:
+:CUSTOM_ID: push-28
+:END:
+
+For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02). New Quizzes are an exception today: the guard looks only at the first New Quiz with the title and offers to adopt it (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-9).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "skips an ambiguous title even under adopt, and says why"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
+- Source: #85
+
+*** PUSH-29 A skipped duplicate is named; an unattended run skips
+:PROPERTIES:
+:CUSTOM_ID: push-29
+:END:
+
+A heading skipped as a duplicate must be counted as a skip and named among the skipped titles, and a push at point must report =duplicate=. Under =noninteractive= with no strategy set, the answer must be skip. The capital answers last one run, as at a conflict (PUSH-23).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api duplicate guard (issue #85)" › "returns duplicate instead of POSTing when the heading is skipped"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--duplicate-unattended-action" › "takes skip under batch, as the conflict machinery does"
+
+*** PUSH-30 Every create path adopts its twin, and twins are never deleted
+:PROPERTIES:
+:CUSTOM_ID: push-30
+:END:
+
+Every path that creates an item (child items such as module items and quiz questions, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted. Files are an exception today, as under PUSH-27 (open in [[file:files.org::*Open Questions][files.org]], OQ-1). Classic question groups are also an exception today: an unstamped group is always created (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-5).
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "leaves alone a twin a sibling claims"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "PUTs the item the module already holds when the target gains its id this run"
+- Source: hard rule 20; #179, #308; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
+
+*** PUSH-31 A list that could not be read is unknown, never empty
+:PROPERTIES:
+:CUSTOM_ID: push-31
+:END:
+
+When the list of a parent's children cannot be read, nothing must be adopted and nothing pruned on its account, and the module items' end-of-run retry pass must create nothing: the unstamped child stays pending with a warning. The first module pass is an exception today: it still creates an unstamped item it could not match against the unread list (open in [[file:modules.org::*Open Questions][modules.org]], OQ-4). Children Canvas holds that no heading claims must never be pruned unless the user asked for it.
+
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "leaves an unstamped item pending, and POSTs nothing, when the list cannot be read"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--child-twins (issue #179)" › "yields nothing for a list that could not be read"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts nothing when the item list could not be fetched"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "reconciles nothing when the item list cannot be fetched"
+- Source: hard rule 16; #105, #308
+
+*** PUSH-32 A lost stamp is recovered by adoption, never by a second create
+:PROPERTIES:
+:CUSTOM_ID: push-32
+:END:
+
+The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item and sends no write. No command may recover a lost stamp by creating the item again.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "writes nothing for an item with no id"
+- Source: hard rule 20; #101
+
+** Retries and Recovery
+
+*** PUSH-33 An update to an item Canvas lost looks for its twin, then creates
+:PROPERTIES:
+:CUSTOM_ID: push-33
+:END:
+
+When a PUT returns 404, the pipeline must look for an item with the heading's title and update it if one is found; only when none is found may it POST, logging that it is retrying as a create because the id was stale. A 404 on a POST is not retried.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "retries as POST on 404"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--handle-404-retry adopts the title's twin (issue #179)" › "updates the item Canvas holds under the title instead of POSTing"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--404-on-put-p" › "is nil for a 404 on a non-PUT method"
+- Source: #179; [[file:../architecture/api-interaction.org::*404-on-PUT Recovery (Stale ID)][api-interaction.org, "404-on-PUT Recovery (Stale ID)"]]
+
+*** PUSH-34 A timed-out create is looked for before it fails
+:PROPERTIES:
+:CUSTOM_ID: push-34
+:END:
+
+When a push times out and the feature can search by title, Canvas must be searched; if the item is there, the push must count as a success and the heading be stamped from it. Otherwise, or when the feature cannot search, the timeout must fail the heading.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "recovers from timeout with find-fn"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "signals error when timeout recovery fails"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api nested recovery" › "does not attempt timeout recovery without find-fn"
+- Source: [[file:../architecture/api-interaction.org::*Timeout Recovery][api-interaction.org, "Timeout Recovery"]]
+
+*** PUSH-35 A rate limit is waited out a bounded number of times
+:PROPERTIES:
+:CUSTOM_ID: push-35
+:END:
+
+A 429, or a 403 whose body names a rate limit, must be retried after =org-canvas-rate-limit-wait= seconds, at most =org-canvas-rate-limit-retries= times after the first attempt; after that, the request must fail with an error saying it was rate limited.
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request rate limit handling" › "retries on 429 response"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request rate limit handling" › "fails after exhausting retries"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 403 handling" › "retries 403 with rate limit indication"
+- Verified: =test/org-canvas-core-push-test.el= › "rate-limit retry through push pipeline" › "succeeds after 429 retry on PUT"
+- Source: [[file:../architecture/api-interaction.org::*Rate Limiting and Retries][api-interaction.org, "Rate Limiting and Retries"]]
+
+*** PUSH-36 Requests are spaced by the configured interval
+:PROPERTIES:
+:CUSTOM_ID: push-36
+:END:
+
+When =org-canvas-request-min-interval= is above zero, no request must start sooner than that interval after the previous one. At the default, requests are not delayed.
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-pace (issue #101)" › "sleeps out what remains of the interval since the previous request"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-pace (issue #101)" › "does not sleep at the default, or before the first request"
+- Source: #101
+
+*** PUSH-37 An expired token stops the run with a message that says so
+:PROPERTIES:
+:CUSTOM_ID: push-37
+:END:
+
+A 401 must signal a credentials error (not a per-item API error) whose message says the token is expired or invalid and how to replace it.
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 401 handling" › "provides actionable error message for 401"
+- Source: [[file:../architecture/api-interaction.org::*Error Handling Conventions][api-interaction.org, "Error Handling Conventions"]]
+
+** Failures, Skips and Deferrals
+
+*** PUSH-38 One heading's failure never stops the others
+:PROPERTIES:
+:CUSTOM_ID: push-38
+:END:
+
+When one heading's push signals an error, the run must count it as =:fail=, name it among the failed titles, write exactly one error-level log line for it (=[FAILED]= and the error), and go on to the next heading. One content type's failure must not stop the next type in a course sync.
+
+- Verified: =test/org-canvas-test.el= › "cascading failure resilience in org-canvas-sync" › "continues after multiple features error in different tiers"
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-sync" › "does not throw on any error"
+- Source: [[file:../architecture/api-interaction.org::*Error Handling Conventions][api-interaction.org, "Error Handling Conventions"]]
+
+*** PUSH-39 A rejection Canvas will accept later is deferred, not failed
+:PROPERTIES:
+:CUSTOM_ID: push-39
+:END:
+
+A rejection that resolves itself on a later sync (a drop rule larger than its group's assignment count) must be counted as =:deferred=, not =:fail=, with a warning saying it will apply on a future sync.
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-process-entry deferred counter" › "counts deferred drop-rule rejections separately from failures"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-log-summary deferred count" › "logs a Deferred line when counters include :deferred"
+
+*** PUSH-40 A role refusal and a disabled feature are their own errors
+:PROPERTIES:
+:CUSTOM_ID: push-40
+:END:
+
+A 403 that is not a rate limit must signal =org-canvas-permission-error=, and a 404 saying the feature is disabled for the course must signal =org-canvas-feature-disabled-error=; both must still be caught by a handler for =org-canvas-api-error=. On a push today, each counts as a failure of its heading under PUSH-38; OQ-1 records the decided change, a separate refused count (#686).
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 403 handling" › "provides permission denied message for 403"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-handle-plz-error fault matrix" › "404 for a disabled tab -> feature-disabled error, an api error still (issue #486)"
+- Source: #155, #171, #486; [[file:../architecture/api-interaction.org::*A Role Refusal Is a Skip (issue #155)][api-interaction.org, "A Role Refusal Is a Skip"]]
+
+** Read-Only Courses and the Write Allowlist
+
+*** PUSH-41 A read-only course refuses every write before it is built
+:PROPERTIES:
+:CUSTOM_ID: push-41
+:END:
+
+With =org-canvas-read-only= set, every request other than GET must be refused with =org-canvas-read-only-error= before it is built or credentials are read, whatever command sent it; the message must say how to allow writes and what still works. GET requests must still go through.
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--check-writable (issue #163)" › "refuses every writing method"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--check-writable (issue #163)" › "still allows GET on a read-only course"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--check-writable (issue #163)" › "says how to allow writes, and what still works"
+- Source: #163; [[file:../architecture/api-interaction.org::*Read-Only Courses (issue #163)][api-interaction.org, "Read-Only Courses"]]
+
+*** PUSH-42 The write allowlist refuses a file before anything is read
+:PROPERTIES:
+:CUSTOM_ID: push-42
+:END:
+
+With =org-canvas-write-allowlist= set, a push of a file or feature it does not name must be refused before any request, naming what to add and where. Inside =org-canvas-sync=, a refused file must be a skip with a warning, not a failure, and the run must go on. A buffer visiting no file must be refused while the list is set.
+
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--sync-run-pipeline write scope" › "refuses a file outside the allowlist before anything is read"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--safe-sync write scope" › "skips a refused file with a warning and a skip, not a failure"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-scope" › "refuses a buffer that visits no file, and only when scoped"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-feature" › "names the feature and where to grant it"
+- Source: #550; [[file:../architecture/api-interaction.org::*The Write Allowlist (issue #550)][api-interaction.org, "The Write Allowlist"]]
+
+** Publish State
+
+*** PUSH-43 Publish state is sent from the object's own heading
+:PROPERTIES:
+:CUSTOM_ID: push-43
+:END:
+
+An object's published state must be sent from its own heading, as declared there, and must never be inferred: a module item whose heading does not declare =PUBLISHED= must never send =published= for the object it points at. Today an item heading that does declare =PUBLISHED= sends it, and Canvas applies it to the object; whether that override should stay is open in [[file:modules.org::*Open Questions][modules.org]], OQ-3. SubHeader and external-URL items have no object behind them and always send their own.
+
+- Verified: =test/org-canvas-module-items-test.el= › "module item publish state vs. the file that owns it (issue #47)" › "does not send published for a file item that files.org unpublishes"
+- Source: hard rule 17; #47; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** PUSH-44 Releases that are due are applied before the course sync
+:PROPERTIES:
+:CUSTOM_ID: push-44
+:END:
+
+=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "publishes a module whose PUBLISH_AT has passed and no other"
+- Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "is idempotent once the release has been applied"
+- Source: [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** PUSH-45 Publishing one heading sends only the flag
+:PROPERTIES:
+:CUSTOM_ID: push-45
+:END:
+
+=org-canvas-publish-at-point= and =org-canvas-unpublish-at-point= must send only =published= for the heading's item, and must refuse an unpublish Canvas would refuse before sending anything.
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-publish-at-point and org-canvas-unpublish-at-point (issue #466)" › "are commands that publish and unpublish"
+- Source: #466; [[file:../architecture/decisions/push-and-publish.org::*One Heading Publishes Alone (issue #466)][push decisions, "One Heading Publishes Alone"]]
+
+** What Canvas Stored
+
+*** PUSH-46 A value Canvas stored differently is a warning, never a failure
+:PROPERTIES:
+:CUSTOM_ID: push-46
+:END:
+
+For a feature that checks its replies (classic quizzes today), each sent property that Canvas's reply holds with a different value must produce one =[Verify]= warning naming it; the push itself must still succeed.
+
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--registry-warn-echo" › "logs one warning per property Canvas changed and returns them"
+- Verified: =test/org-canvas-core-push-test.el= › "org-canvas--registry-warn-echo" › "logs nothing when Canvas stored what it was sent"
+- Source: #349; [[file:../architecture/decisions/push-and-publish.org::*A Push Compares What Canvas Stored With What It Sent (issue #349)][push decisions, "A Push Compares What Canvas Stored With What It Sent"]]
+
+** The Course Sync
+
+*** PUSH-47 Content types are pushed in dependency order
+:PROPERTIES:
+:CUSTOM_ID: push-47
+:END:
+
+=org-canvas-sync= must push in this order, each tier after the one before: grading schemes, then settings; outcomes, rubrics, assignment groups, group categories, sections (pulled), grading periods (pulled), files, pages, discussions, announcements, calendar events; quizzes, New Quizzes, assignments; assignment groups again; overrides and quiz accommodations; modules. Messages are never part of a sync.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "calls all sync functions in dependency order"
+- Source: [[file:../architecture/design.org::*Tier-Based Ordering][design.org, "Tier-Based Ordering"]]
+
+*** PUSH-48 The second assignment-group pass runs only when it has work
+:PROPERTIES:
+:CUSTOM_ID: push-48
+:END:
+
+The second assignment-group pass must run only when the first one deferred a drop rule (PUSH-39).
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "re-syncs assignment groups when the first pass deferred a drop rule"
+- Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "calls all sync functions in dependency order"
+- Source: #635
+
+*** PUSH-49 A missing course file is a skip with a way forward
+:PROPERTIES:
+:CUSTOM_ID: push-49
+:END:
+
+When a content type's file does not exist, a course sync must skip that type, not fail it, and say which pull or setup command would create the file.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-sync" › "skips gracefully when file not found"
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-sync" › "suggests pull command and init when file not found"
+- Source: [[file:../architecture/design.org::*Safe Sync Wrapper][design.org, "Safe Sync Wrapper"]]
+
+*** PUSH-50 A course sync proves the connection before it writes
+:PROPERTIES:
+:CUSTOM_ID: push-50
+:END:
+
+=org-canvas-sync= must check that a token and a course id are set and that the course can be read, before any write; when a check fails it must stop with a message saying what to fix. (A one-type sync and a push at point do not yet; OQ-3 records the decision that they will.)
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-sync with preflight" › "calls preflight check before syncing"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when API token is empty"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "signals connection error with actionable message"
+- Source: [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
+
+*** PUSH-51 Only one sync runs at a time
+:PROPERTIES:
+:CUSTOM_ID: push-51
+:END:
+
+Starting a sync while another is running must signal a =user-error= and send nothing, except for the per-type syncs that =org-canvas-sync= runs itself.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas--sync-in-progress guard" › "blocks sync when already in progress"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas--sync-in-progress guard" › "allows sub-syncs during master sync when inhibit-log-clear is set"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas--sync-in-progress guard" › "resets flag after sync completes"
+
+*** PUSH-52 Every count a run records reaches its summary
+:PROPERTIES:
+:CUSTOM_ID: push-52
+:END:
+
+Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=) must appear in the run's summary; the Conflicts and Pulled columns appear only when the run had some.
+
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Conflicts column only when the run hit conflicts"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Pulled column only when something was pulled"
+- Untested (gap): no test checks that every counter a push records is in =org-canvas--sync-stat-keys=; a new counter left out is silently dropped (hard rule 15).
+- Source: hard rule 15; #66; [[file:../architecture/design.org::*Global Sync Summary][design.org, "Global Sync Summary"]]
+
+** The Log
+
+*** PUSH-53 A sync starts a fresh log, except inside a course sync
+:PROPERTIES:
+:CUSTOM_ID: push-53
+:END:
+
+Each sync command run on its own must clear the log before it starts; the per-type syncs run by =org-canvas-sync= must not clear it, so one course sync leaves one complete log.
+
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas-clear-log" › "clears the canvas log buffer"
+- Untested (gap): no test runs =org-canvas-sync= and checks that an early type's lines survive the later types.
+- Source: [[file:../architecture/api-interaction.org::*Log Clearing][api-interaction.org, "Log Clearing"]]
+
+*** PUSH-54 No secret reaches the log or the echo area
+:PROPERTIES:
+:CUSTOM_ID: push-54
+:END:
+
+An API token or bearer credential must never appear in a log line, in a message shown to the user, or in the data of an error a push signals.
+
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas--log-dispatch redaction" › "redacts secrets before they reach the log buffer"
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas--user-message (issue #154)" › "masks a credential on its way to the echo area"
+- Source: #154, #178; [[file:../architecture/api-interaction.org::*The Token's Path][api-interaction.org, "The Token's Path"]]
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording of log lines and messages, except where a statement quotes it or says what a message must contain.
+- The column order and layout of the summary table, beyond PUSH-11 and PUSH-52.
+- How the run's snapshot is fetched and cached, and whether a feature has one; a feature with no snapshot skips by hash alone and says so (PUSH-17).
+- The payload hash function and what each feature folds into it, as long as an unchanged heading hashes the same and a changed one differently.
+- Which features run the shared pipeline and which run their own loop; every statement here holds for both.
+- The order of headings within one content type's file.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A role refusal or a disabled feature on a push* (PUSH-38, PUSH-40). /Decided 2026-12-02, to be built in #686./ A push must count a non-rate-limit 403 and a "disabled for this course" 404 as neither a failure nor a skip, but under a counter of its own, =refused=, listed in =org-canvas--sync-stat-keys= (hard rule 15) and shown in the summary. It must log one line per refused content type, not one per heading, naming the type and the reason. A pull keeps counting them as skips (#155, #486).
+- *OQ-3. Preflight before every writing command* (PUSH-50). /Decided 2026-12-02, to be built in #686./ Every command that can write to Canvas, the one-type syncs such as =org-canvas-sync-pages= and the pushes at point and by title included, must run the same check as =org-canvas-sync= before its first write, and stop with one message saying what to fix. Inside a course sync the check runs once, not once per type.
+- *OQ-4. The skip at point is not drift-aware* (PUSH-15, PUSH-16). /Decided 2026-12-02, to be built in #686./ A push at point whose hash matches must read the item from Canvas, and when Canvas changed it after the baseline, go through conflict detection (PUSH-20) as a file or course sync does, with the same push, pull or skip answers. Today it skips on the hash alone and reports =unchanged=.
+
+OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) was settled as intended on 2026-12-02; PUSH-28 now says so.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- PUSH-40: no test pushes a heading and receives a 403 or a disabled-feature 404; the counting is held only by PUSH-38's general test.
+- PUSH-52: =org-canvas--sync-stat-keys= is not checked against the counters the pipeline records.
+- PUSH-53: no test checks that a course sync keeps one log across its types.
+- PUSH-26: only the finalize restamp is tested here; the override restamp is tested with assignments (#410) and not cited.
+- PUSH-08: the batch behavior (no prompt, the sync goes on) is not tested.

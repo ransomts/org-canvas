@@ -1,0 +1,50 @@
+#+TITLE: org-canvas Specs
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+This directory holds the rules org-canvas follows, one numbered statement at a time, each naming the test that holds it. It is the rule layer: the hard rules summarize it, and the architecture documents and the decision log keep the reasoning and link here. [[file:../architecture/writing-specs.org][writing-specs.org]] says what a spec is and how to write and check one; this file says how the specs here are laid out.
+
+* The Specs
+
+| File                | Area                                                                                        | Status                                    |
+|---------------------+---------------------------------------------------------------------------------------------+-------------------------------------------|
+| [[file:push-pipeline.org][push-pipeline.org]] | Every push, whatever it sends: create and update, dry run, skips, conflicts, duplicates, retries, write guards, the course sync | Pilot; the template for the rest          |
+| [[file:pull.org][pull.org]] | Every pull: matching headings, what a pull writes and leaves alone, headings Canvas deleted, skips and refusals, the course pull, one heading, the files pull modes | Draft |
+| [[file:modules.org][modules.org]] | Modules and their items: item types and links, unresolved links, publish state, reconciling items, twins, pruning, the module pull | Draft |
+| [[file:rubrics.org][rubrics.org]] | Rubrics: the Org shape, update in place with ids and associations kept, attaching a rubric, pull, delete, duplicate titles | Draft |
+| [[file:files.org][files.org]] | Files: the files.org shape, folders, the upload, change detection and re-uploads, overwrite in place, visibility and usage rights, deletes, images and file links in bodies, the course card image | Draft |
+| [[file:quizzes.org][quizzes.org]] | Classic quizzes and New Quizzes: shape, publish sequencing, questions and groups, accommodations, regrade, items, what the quiz pulls write | Draft |
+| [[file:validation.org][validation.org]] | Validation and verify: what it reads, severities, read-only courses, accepted findings, property values, titles, links, course state, grading checks, reading a pushed heading back | Draft |
+| [[file:drift-report.org][drift-report.org]] | The drift report: rows and what counts, comparisons, child sections, exclusions, the heading check and show, and the verbs that write | Draft |
+| [[file:grading.org][grading.org]] | The grading file: pull and re-pull, typed values, the grade push, conflicts, posting, sent comments, the Comment Bank, attachments, local commands, reports | Draft |
+| [[file:course-lifecycle.org][course-lifecycle.org]] | Setup and credentials, activation, adoption by title, new semester, publishing one heading, deletes, prune, the orphan scan, status | Draft |
+
+Every area org-canvas has today now has a spec. A new area gets its own file, with its own prefix, in the pull request that adds it. Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
+
+* The Shape of a Statement
+
+Each spec file has the sections =writing-specs.org= lists (Problem, Reader, Scope and Non-Goals, Statements, Left Open, Open Questions, Gaps). Under Statements, a topic heading holds the statements, and each statement is a heading of its own:
+
+#+begin_example
+,*** PUSH-07 A heading Canvas deleted is never pushed
+:PROPERTIES:
+:CUSTOM_ID: push-07
+:END:
+
+A heading a pull marked =CANVAS_DELETED= must never be parsed or sent. ...
+
+- Verified: =test/org-canvas-core-sync-test.el= › "a push of a heading ..." › "is refused at point with the way out"
+- Source: #392, #399
+#+end_example
+
+- *The id.* A prefix for the file (=PUSH= for the push pipeline) and a two-digit number. An id is never renumbered or reused: a statement that stops being true is changed in place, and one that is withdrawn keeps its heading, marked =Retired= with the pull request that retired it. Other documents link to =file:…/specs/push-pipeline.org::#push-07=, which is why the =CUSTOM_ID= is there.
+- *The statement.* One or a few sentences using "must" and "never", about what can be seen from outside the code: Org properties and headers, requests sent to Canvas, counts, messages and return values. Nothing about function names or internals, except a public command or a user option by name.
+- *=Verified:=* One line per test that holds the statement: the test file, then the =describe= string, then the =it= string, each copied exactly and separated by =›=. A =describe= alone cites every =it= under it. A statement no test reaches says =Untested (gap):= and why, and appears under the file's Gaps; one only a live course can check says =Verified: manual, live course= and what to look at.
+- *=Source:=* The issues the statement came from, the hard rule it backs if any, and an Org link to the heading that holds the reasoning.
+
+* Keeping the Specs True
+
+- A pull request that changes behavior a statement describes changes the statement in the same pull request, and its tests with it. A change that makes a statement false and leaves it is a bug in the pull request.
+- A new rule learned from a failure gets a statement here as well as its story in =decisions/=. The story links to the statement; the statement links back.
+- An open question is settled by the user, never by the implementer. When the decision matches the code, the statement it names is rewritten and the question removed. When it needs a change to the code, the question stays, marked /Decided/ with the decision and the date, and the statement keeps describing the code until the pull request that builds the change rewrites the statement and removes the question.
+- A citation has to match the test exactly. Renaming an =it= string means fixing the citation too. =python3 scripts/specs-check.py= checks it: every statement has a =Verified:= or =Untested= line and a "must" or "never", every cited =describe= is a top-level one and holds the cited =it=, ids are unique and in order, and every link to a statement resolves. CI runs it beside the user-story check, so a renamed test fails the pull request that renamed it.

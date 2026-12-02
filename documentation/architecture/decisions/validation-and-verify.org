@@ -10,6 +10,8 @@ file, not to the index.
 
 * Cross-Course Links Are the Validator's Business (issue #172)
 
+Spec: [[file:../../specs/validation.org::#val-36][VAL-36]], [[file:../../specs/validation.org::#val-37][VAL-37]]
+
 A course copied forward carries links to the shell it came from; they resolve for the instructor, who is enrolled in both, and 404 for every student. org-canvas noticed exactly one narrow case: =org-canvas--rewrite-canvas-file-urls= matches =org-canvas--canvas-file-url-re=, which requires =/files/<digits>=, so a hotlinked *file* got a pull-summary entry and a link to another shell's *page* passed in silence. On CPSC 3720 F26 that was two links seen and one missed — and the missed one was the deciding difference between the two =Sprint 1= twins #164 reports, invisible without grepping for it by hand.
 
 *A validate check, not a pull-time fetch.* =org-canvas--validate-cross-course-links= is pure string work over the Org files: no request, so it runs on a read-only course (#168) and in =org-canvas-validate-batch= (#169) like everything else in validate. It anchors on =org-canvas--validate-canvas-host= — the host of the configured instance — so a link to some other site is nobody's business here, and compares the course id in the path with =org-canvas-course-id=. Top-level =/users/= and =/accounts/= routes are reported too; a course-scoped =/courses/ID/users/...= is the course check's business, which is why the alternation anchors both directly after the host.
@@ -24,6 +26,8 @@ The report lists each link and then groups them by target (=org-canvas--validate
 
 * Validation Is Read-Only Aware (issue #168)
 
+Spec: [[file:../../specs/validation.org::#val-13][VAL-13]], [[file:../../specs/validation.org::#val-14][VAL-14]], [[file:../../specs/validation.org::#val-15][VAL-15]]
+
 Run over a pulled mirror of Clemson CPSC 3720 F26 with =org-canvas-read-only= set, validate produced 102 findings of which 52 protected a push the course had declared it will never make: 32 "timestamp is in the past" warnings (on a Fall section pulled in September, every historical date is /supposed/ to be in the past — it is a faithful record, not a mistake) and, once #167 removed the 20 false =online_quiz= errors, the pre-first-sync link warnings. Adopting an inherited course is the workflow where validate has the most to say and where its signal-to-noise is worst.
 
 =org-canvas--validate-push-only= marks a finding as push-protecting; =org-canvas-validate= drops the marked ones when =org-canvas-read-only= is set, counts what it dropped, and says so in a line of its own — suppression is visible, never silent. =org-canvas-validate-all= (transient =V=) keeps them, for the moment you are about to clear the flag and adopt the course for real. On a writable course the two commands are identical.
@@ -31,6 +35,8 @@ Run over a pulled mirror of Clemson CPSC 3720 F26 with =org-canvas-read-only= se
 *What is marked, and what is not.* Marked: the past-timestamp warning, and the =:pending-sync= link warning ("link target has no CANVAS_ID (sync target first)"), whose whole subject is a sync that will not happen. Not marked, and this is the line: anything true of the course whatever you intend to do next — title collisions and superseded twins (#164), date /ordering/ (a due date before its unlock date is wrong on any course), an =external_tool= naming no tool, drop rules, weight sums, quiz point totals, malformed property syntax. The test to apply to a new check is not "is this a warning" but "would a reader of a course they will never write to want to know".
 
 * A Published Heading No Module Holds Is a Validate Note (issue #413)
+
+Spec: [[file:../../specs/validation.org::#val-04][VAL-04]], [[file:../../specs/validation.org::#val-06][VAL-06]], [[file:../../specs/validation.org::#val-42][VAL-42]]
 
 Students reach a course through its modules. A column pushed from =assignments.org= and never given a =modules.org= item is published, dated and graded, and still missing from the Modules page; before #413, validate checked only that each item's link resolved and the drift report only paired items with Canvas's, so nothing went the other way. Finding such a column took a hand script paging every module's items.
 
@@ -47,6 +53,8 @@ The live-side counterpart the issue offered (an assignment Canvas holds that no 
 
 * A Column Its Module Keeps Locked Is a Validate Warning (issue #675)
 
+Spec: [[file:../../specs/validation.org::#val-43][VAL-43]]
+
 Canvas keeps an item locked while a module holding it is locked, whatever the item's own dates say. On course 297530 an essay milestone carried =UNLOCK_AT= Aug 19 and =DUE_AT= Nov 16 23:59, and its item sat in a week module unlocking Nov 16 00:00: students had under a day, validate and the drift report were both clean, and finding it took GETs over the assignment, the module list and the module's items. Everything that answer needed is already in the Org files, so the check is offline.
 
 =org-canvas--validate-module-reach= runs from the assignment spec's structural function, per heading, rather than as a run-wide pass like #413's coverage: a heading's =VALIDATE_ACCEPT= is applied in =org-canvas--validate-entry-at-marker= to that heading's own findings, so a check that should be acceptable has to report there. To keep that from reading =modules.org= once per assignment, =org-canvas--validate-run-all-specs= binds =org-canvas--validate-module-holders= to an unread cell that the first assignment fills (=org-canvas--validate-read-module-holders=: heading key to the modules holding it, with the same link resolution and deleted-item rule as #413); outside a run each call reads afresh.
@@ -61,6 +69,8 @@ Canvas keeps an item locked while a module holding it is locked, whatever the it
 
 * An Announcement Is Verified Through the Existing =verify= (issue #502)
 
+Spec: [[file:../../specs/validation.org::#val-60][VAL-60]], [[file:../../specs/validation.org::#val-61][VAL-61]], [[file:../../specs/validation.org::#val-62][VAL-62]], [[file:../../specs/validation.org::#val-63][VAL-63]], [[file:../../specs/validation.org::#val-64][VAL-64]], [[file:../../specs/validation.org::#val-65][VAL-65]], [[file:../../specs/validation.org::#val-69][VAL-69]]
+
 A pushed announcement had no read-back: the drift report is often told to leave announcements out (=org-canvas-diff-excluded-features=), and confirming that a reminder posted now, not on a leftover =DELAYED_POST_AT=, with comments off and its text intact took a script listing every topic. =org-canvas-announcements-verify.el=, a command file requiring diff and announcements, reads each named topic on its own through the feature registry's item URL and compares five rows: title, =PUBLISHED=, posting, =ALLOW_COMMENTS= against =locked=, and the body.
 
 - *One =verify= command, two kinds of argument.* =scripts/org-canvas verify= already meant "read back what was just pushed and exit 1 on a difference" (#450). An argument spelled =announcement(s):TITLE= or =announcement(s)#ID= is an announcement heading; everything else is still a grading file, as before. A column is named by an assignment id, a path or a title, and a title starting =announcements:= is the one spelling that changes meaning. Both kinds may share one line and both are read, so one report does not hide the other. A separate subcommand was rejected as a second word for the same job.
@@ -69,6 +79,8 @@ A pushed announcement had no read-back: the drift report is often told to leave 
 - *Read-only.* The body is exported offline, as the drift report exports it (Hard Rule 19): links unresolved and images not uploaded, which changes markup only, and the comparison is on text. A heading that is missing, never pushed or gone from Canvas is a result naming why, counted as a difference, and the next heading is still read.
 
 * Assignments, Modules and Files Are Verified Through the Same =verify= (issue #524)
+
+Spec: [[file:../../specs/validation.org::#val-60][VAL-60]], [[file:../../specs/validation.org::#val-61][VAL-61]], [[file:../../specs/validation.org::#val-62][VAL-62]], [[file:../../specs/validation.org::#val-63][VAL-63]], [[file:../../specs/validation.org::#val-64][VAL-64]], [[file:../../specs/validation.org::#val-66][VAL-66]], [[file:../../specs/validation.org::#val-67][VAL-67]], [[file:../../specs/validation.org::#val-68][VAL-68]], [[file:../../specs/validation.org::#val-69][VAL-69]]
 
 =org-canvas-sync-headings= pushes an assignment, a module and files by heading in one call and reports each =synced=, which is what Canvas answered. A module sync creates, updates and reorders items, a module item can publish the file it links, and a re-upload gives a file a new id, so confirming such a push took raw GETs read by eye. =org-canvas-heading-verify.el=, a command file, reads each named heading's object on its own through the feature registry's item URL and parameters (Hard Rule 13) and reports in the announcement verify's rows (#502).
 
@@ -81,9 +93,11 @@ A pushed announcement had no read-back: the drift report is often told to leave 
 
 * Validate Accepts One Check With a Reason (issue #538)
 
+Spec: [[file:../../specs/validation.org::#val-16][VAL-16]], [[file:../../specs/validation.org::#val-17][VAL-17]], [[file:../../specs/validation.org::#val-18][VAL-18]], [[file:../../specs/validation.org::#val-19][VAL-19]], [[file:../../specs/validation.org::#val-20][VAL-20]], [[file:../../specs/validation.org::#val-21][VAL-21]], [[file:../../specs/validation.org::#val-56][VAL-56]], [[file:../../specs/validation.org::#val-57][VAL-57]]
+
 A course rule in validate, such as #536's late window, is useful only if every finding is either fixed or carries a written reason. On a live course the rule found eighteen columns: fourteen were decisions (in-class work locking at its due time, a debate week with a longer window), four were mistakes. Widening the rule to allow the decisions would have stopped it catching the mistakes, and the course-wide read-only hold-back (#168) does not apply to a course one writes to.
 
-- *A finding a course may keep names its check.* =org-canvas--validate-checks= lists the ids (=date-order=, =lock-window=, =require-unlock=) with what each finds; a check opts in by wrapping its findings in =org-canvas--validate-checked=, which appends =:check=. Every other finding has none and cannot be accepted. Retrofitting every finding was rejected: a stable id is a promise, made one check at a time as a course needs to keep one.
+- *A finding a course may keep names its check.* =org-canvas--validate-checks= lists the ids (=date-order=, =lock-window=, =require-unlock=, =module-reach=) with what each finds; a check opts in by wrapping its findings in =org-canvas--validate-checked=, which appends =:check=. Every other finding has none and cannot be accepted. Retrofitting every finding was rejected: a stable id is a promise, made one check at a time as a course needs to keep one.
 - *An accept is local, specific and argued.* =VALIDATE_ACCEPT: <check-id> <reason>= on a heading covers that check's findings on that heading's own line, never on its override rows; a row has its own =Accept= cell, accepts separated by =;=. One accept names one check, so any other finding on the column still prints. Org reads =PROP+= lines by joining them with spaces (=org-entry-get=) or splitting at every space (=org-entry-get-multivalued-property=), and a reason has spaces, so validate reads each drawer line whole.
 - *An accept that takes nothing is a finding.* An unknown id and an accept without a reason are warnings; so is an accept whose check found an error, since only warnings and notes can be kept (an error is a push that fails or sends something wrong). An accept that matched nothing is a note, so a reason does not outlive its fix. Those findings carry no check id and cannot themselves be accepted.
 - *Accepted is a count, and a list on request.* =org-canvas--validate-collect= takes the accepted findings out after the read-only hold-back (a push-only finding on a read-only course is counted as suppressed, not accepted). The text report names their count in one line; =--all= lists them with their reasons, so the decisions read as one log, versioned with the columns. =--json= adds =accepted= beside =suppressed=, =check= on each finding, and =accepted_findings= (each finding with its =reason=), always present and filled only under =--all=, the same rule as the text.

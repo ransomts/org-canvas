@@ -400,6 +400,8 @@ All boolean properties use =:json-false= for false values. The
 
 * Duplicate and Superseded Titles (issue #164)
 
+Spec: [[file:../specs/pull.org::#pull-31][PULL-31]], [[file:../specs/rubrics.org::#rub-33][RUB-33]], [[file:../specs/validation.org::#val-32][VAL-32]], [[file:../specs/validation.org::#val-33][VAL-33]]
+
 Duplicate detection existed only for files, keyed on size and
 content-type — and files are where duplication matters least. A real
 course carried forward for years arrived with 46 pages under 29
@@ -435,6 +437,8 @@ for the groups.
 
 * Sync State Properties
 
+Spec: [[file:../specs/push-pipeline.org::#push-01][PUSH-01]], [[file:../specs/push-pipeline.org::#push-21][PUSH-21]]
+
 Every synced heading carries these Org properties:
 
 | Property          | Set by      | Purpose                                 |
@@ -445,6 +449,8 @@ Every synced heading carries these Org properties:
 | =PAYLOAD_HASH=      | Sync runner | Skip optimization (unchanged = skip)    |
 
 ** Why PAYLOAD_HASH?
+
+Spec: [[file:../specs/push-pipeline.org::#push-15][PUSH-15]]
 
 Without payload hashing, every sync would PUT all items, even unchanged
 ones. This wastes API quota and hits rate limits on large courses.
@@ -617,6 +623,8 @@ wrapper binds around a command that takes no arguments:
 
 * Validation Engine
 
+Spec: [[file:../specs/validation.org::#val-01][VAL-01]], [[file:../specs/validation.org::#val-05][VAL-05]]
+
 ** Why Offline Validation?
 
 Running =M-x org-canvas-validate= checks all Org files for errors
@@ -644,6 +652,8 @@ errors with =M-g n= / =M-g p= and visit source with =RET=.
 4. Faster feedback loop (no network round-trips)
 
 * One Registry Entry per Feature
+
+Spec: [[file:../specs/drift-report.org::#diff-22][DIFF-22]], [[file:../specs/drift-report.org::#diff-24][DIFF-24]], [[file:../specs/validation.org::#val-08][VAL-08]]
 
 *One registry, both halves:* a module registers a feature twice — what
 Canvas lists it as (=org-canvas-register-feature=) and what its
@@ -697,6 +707,8 @@ Every validation target self-registers its property definitions at load time. Th
 
 ** Tier-Based Ordering
 
+Spec: [[file:../specs/push-pipeline.org::#push-47][PUSH-47]], [[file:../specs/course-lifecycle.org::#life-38][LIFE-38]]
+
 The master sync (=org-canvas-sync=) runs modules in dependency order:
 
 | Tier | Modules                                                  | Reason                      |
@@ -748,6 +760,8 @@ In =org-canvas--assignment-group-build-payload=, only include rules when updatin
 
 ** Safe Sync Wrapper
 
+Spec: [[file:../specs/push-pipeline.org::#push-49][PUSH-49]]
+
 =org-canvas--safe-sync= wraps each feature's sync call. If the
 feature's Org file doesn't exist, it logs a skip message instead of
 erroring. This means users only need to create Org files for the
@@ -761,6 +775,8 @@ sub-phases preserve each other's logs, producing one continuous log for
 the entire session.
 
 ** Global Sync Summary
+
+Spec: [[file:../specs/push-pipeline.org::#push-52][PUSH-52]]
 
 =org-canvas-sync= ends with a per-type table plus named failed/skipped items, rendered by =org-canvas--sync-log-global-summary=. Feature syncs record stats via =org-canvas--sync-record-feature-stats= — automatic in the macro pipeline (=org-canvas--sync-log-summary=), explicit in the custom syncs (settings, files, overrides). Recording is a no-op outside a global sync (gated on =org-canvas--sync-global-counters=).
 
@@ -850,6 +866,8 @@ rest of the cluster is read-only until the push.
 
 * Credential Management
 
+Spec: [[file:../specs/course-lifecycle.org::#life-05][LIFE-05]]
+
 ** Why a Separate File?
 
 =org-canvas-credentials.el= is gitignored and contains only variable
@@ -862,10 +880,7 @@ assignments. This design:
 
 ** Graceful Loading
 
-=(require 'org-canvas-credentials nil t)= loads the file if it exists
-and silently continues if it doesn't. Functions that need credentials
-call =org-canvas--ensure-credentials= which provides an actionable
-error message pointing to =org-canvas-init=.
+=org-canvas--load-credentials-file= finds =org-canvas-credentials.el= on =load-path= by name and loads that =.el=, never a =.elc=, which it names and ignores (#631). It continues silently only when there is no such file; a file that signals while loading is reported and the run carries on. Functions that need credentials call =org-canvas--ensure-credentials=, which provides an actionable error message pointing to =org-canvas-init=.
 
 * Testing Strategy
 
@@ -932,6 +947,8 @@ Key plz detail: methods must be lowercase symbols (='post=, not
 API boundary.
 
 * Image Resolution
+
+Spec: [[file:../specs/files.org::#file-34][FILE-34]], [[file:../specs/files.org::#file-35][FILE-35]], [[file:../specs/files.org::#file-36][FILE-36]], [[file:../specs/files.org::#file-37][FILE-37]], [[file:../specs/files.org::#file-38][FILE-38]], [[file:../specs/files.org::#file-39][FILE-39]], [[file:../specs/files.org::#file-40][FILE-40]]
 
 When Org content references local images (=[[file:images/diagram.png]]=),
 the HTML export produces =<img src="images/diagram.png">=, which won't
@@ -1022,12 +1039,16 @@ This bug silently returns nil (or the wrong property) because =org-entry-get= su
 
 ** Canvas Upload API Returns Null Values
 
+Spec: [[file:../specs/files.org::#file-09][FILE-09]]
+
 Canvas Step 1 returns ={"filename": null, "content_type":
 "unknown/unknown"}= in =upload_params=. The multipart builder must
 override these with actual values, or files upload with
 =display_name: "nil"=.
 
 ** Unibyte String Discipline for File Uploads
+
+Spec: [[file:../specs/files.org::#file-10][FILE-10]]
 
 Emacs =concat= of multibyte + unibyte strings produces multibyte,
 re-encoding bytes 0x80-0xFF. All form parts must be encoded as
@@ -1055,5 +1076,7 @@ When parsing question headings, the prompt text should exclude answer lists. Sto
 This ensures ="What is 2+2?\n- [X] 4\n- [ ] 5"= extracts only ="What is 2+2?"= as the question text, with answers parsed separately.
 
 ** Property Drawers Must Not Reach the Body Link Resolver
+
+Spec: [[file:../specs/files.org::#file-44][FILE-44]]
 
 =org-canvas--export-subtree-body-to-html= strips property drawers from its temp buffer before =org-canvas--resolve-body-links= runs. Drawer links (=GROUP:=, =RUBRIC_LINK:=) can't resolve to Canvas URLs (assignment groups and rubrics have no user-facing page) and would emit false "Unresolved" warnings; the HTML exporter drops drawers anyway, so output is unchanged.

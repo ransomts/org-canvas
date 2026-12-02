@@ -1,0 +1,112 @@
+#+TITLE: Writing and Checking Specs
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+For any agent or contributor who writes a spec, reviews one, or has to decide whether a document is a spec at all. Read it before adding a file or a statement under [[file:../specs/README.org][documentation/specs/]], before writing a design section in an issue, and before treating a document as the authority on behavior.
+
+* What a Spec Is
+
+A spec is an explicit, inspectable statement of intended behavior, precise enough that its reader can build or check the thing without inventing any behavior that matters.
+
+The wording follows specdriven.com's "What Are Specs?" page. That definition says what a spec is for but gives no test, so this guide adds three.
+
+* The Three Tests
+
+A document, or one statement in it, is spec content only if it passes all three.
+
+** 1. It can judge any run (the oracle test)
+
+Given any behavior of the system, the document decides whether that behavior conforms. A spec splits possible behaviors into allowed and forbidden. If you cannot say from the text whether an observed run passes, the text is not specifying that behavior.
+
+- Fails: "pulls should be robust", "the summary should be clear", rationale of any kind.
+- Passes: "a 404 on PUT is retried once as POST", "a misread remote list is =unknown=, never empty" (hard rule 16).
+
+** 2. It leaves room for more than one implementation (the freedom test)
+
+A spec says what, not how. If only one exact program could satisfy it, it is code or pseudocode. Name a data layout or a function only when that is the interface itself: an Org property name, an API field, a public command.
+
+- Fails: "loop over the headings with =outline-next-heading= and call =org-canvas--foo= on each".
+- Passes: "every heading with a =CANVAS_ID= is pushed once; headings without one are created after the duplicate-title guard runs".
+
+Freedom is the honest way to tell spec from code. It also marks what an implementer may vary: anything the spec does not pin is theirs to choose.
+
+** 3. A named reader can build it without guessing (the reader test)
+
+Name the reader (an agent implementing the issue, a reviewer, the test writer). Imagine two of them working apart from the same text. Wherever their results could differ in a way a user or Canvas would notice, the spec is silent or ambiguous there, so fix that statement. This is the IETF's two-implementation rule shrunk to one document, and it is specdriven.com's "without inventing consequential behavior" made concrete.
+
+* Supporting Checks
+
+Use these when the three tests leave a statement in doubt.
+
+- *The boundary check.* Each statement should mention only what is observable at the interface: Org properties and headings, files written, requests sent to Canvas, messages and summary counts, return values of public commands. A statement about the world the package cannot control ("instructors keep one course per file") is a requirement or an assumption, so label it that way. A statement about internals is design, so move it to =design.org=. (Zave and Jackson's split between requirement, domain knowledge and specification.)
+- *The contract check.* Rewrite the statement as an obligation on one party: a precondition the caller or the Org file must meet, a postcondition the command guarantees, or an invariant that always holds. If no party is at fault when it fails, it is not spec content. (Meyer, Design by Contract.)
+- *The change check.* When the intended behavior changes, this statement must change too. If the code could change the behavior while the text stays true, the text is not specifying it.
+- *The statement checklist.* Each statement is necessary, unambiguous, singular (one claim), feasible, verifiable and traceable to an issue. (ISO/IEC/IEEE 29148.)
+
+* What Is Not a Spec
+
+These have their place, but none of them settles what the code must do.
+
+| Artifact                         | Why it is not spec content on its own                                       | Where it belongs                     |
+|----------------------------------+-----------------------------------------------------------------------------+--------------------------------------|
+| Rationale, post-mortem           | Explains why; cannot judge a run                                            | =decisions.org= and =decisions/=     |
+| Plan or task list                | Describes work to do, not behavior                                          | =plans/=, the issue, the PR          |
+| Prompt to an agent               | Used once, never maintained, usually leaves cases open                     | nowhere durable                      |
+| Examples alone                   | Pin a few points, not the whole set of allowed behaviors                    | inside a spec, as illustrations      |
+| Tests alone                      | Same as examples, unless agreed to be the authority (see below)             | =test/=                              |
+| Code                             | Admits exactly one implementation                                           | =lisp/=                              |
+| Aspirations ("fast", "friendly") | No pass or fail                                                             | the issue, until made measurable     |
+
+A single document often mixes these. That is fine as long as each part is labeled, and a reader can find the statements that pass the three tests.
+
+* Executable Specs
+
+A test is a spec when the project agrees that it is the authority, so a change in behavior means changing the test first. org-canvas already works this way in several places:
+
+- each hard rule names the issue it came from, and several are enforced by a test (=test/org-canvas-dry-run-test.el= for rule 1, the read-parameter contract test for rule 13);
+- the manual's Property Reference is generated from the registry and checked by =test/org-canvas-doc-reference-test.el=;
+- =test/org-canvas-module-tree-test.el= checks the module tree in the architecture guide;
+- the contract tests (=test/org-canvas-contract-test.el=, =test/org-canvas-graphql-contract-test.el=) check requests against =canvas-openapi3.yaml= and the GraphQL schema.
+
+Two limits apply. A passing test is narrower than proof that the system matches the intent: examples can miss cases, and an assertion can watch the wrong thing. And a test cannot hold the reason for the rule, so the reason goes in =decisions.org= and the test names the issue.
+
+* How to Write One
+
+Specs live in [[file:../specs/README.org][documentation/specs/]], one Org file per area, one logical line per paragraph or list item (no hard wrapping). That directory's README fixes the shape of a statement: its =PREFIX-NN= id and =CUSTOM_ID=, the =Verified:= line citing the test file, =describe= and =it= exactly, and the =Source:= line linking the reasoning; [[file:../specs/push-pipeline.org][push-pipeline.org]] is the worked example. The older Markdown files in =architecture/specs/= are historical design notes that mix spec with plan; do not copy their layout.
+
+1. *Problem.* What failed or what is missing, with the issue number and, for a field failure, the course and log that showed it.
+2. *Reader.* Who builds from this spec, and who checks it.
+3. *Scope and non-goals.* What the spec covers, and what it deliberately leaves alone. A non-goal is a promise not to change something, so write it as a statement too.
+4. *Statements.* Number them, one heading each (the README's shape). One claim each, stated in terms observable at the boundary, using "must" and "never" rather than "should". For each, say how it is verified: the spec name to be written, a contract test, a validate check, or "manual, on a live course" when nothing else can reach it.
+5. *Examples.* Under the statement they illustrate, with a line saying what they generalize to. An example with no statement above it is a gap.
+6. *Left open.* What the implementer may choose (the freedom test, written down).
+7. *Open questions.* Anything that still needs the user's decision. Do not resolve these by guessing; ask.
+
+Rules that come from this repo's history:
+
+- Never put counts in a spec (spec totals, coverage, number of modules); give the command that produces them (hard rule 21).
+- Name Canvas behavior that was confirmed by a live probe, and say which statements rest on the OpenAPI file alone. Canvas often differs from its spec (rules 4 and 18 are both examples).
+- Say what happens on failure, not only on success: the error class, whether the run continues, and which summary counter moves (rule 15).
+- Say what is never deleted or pruned unasked (rules 6, 16 and 20 show what was learned the hard way).
+
+* How to Check One
+
+Before implementing from a spec, or when asked to review one:
+
+1. Mark every statement as passing or failing the three tests. Quote each failing statement and say which test it fails.
+2. Run the reader test as two people: write down, for each ambiguous statement, two implementations that both satisfy the text but behave differently. Each pair is a finding.
+3. List the behaviors the spec leaves open. Ask the user whether each is meant to be open, rather than choosing quietly.
+4. Check each statement against the hard rules and the relevant =decisions.org= heading. A spec that contradicts one is wrong until the user says otherwise.
+5. Check that every statement has a verification route, and that each route exists or is part of the work. =python3 scripts/specs-check.py= confirms the cited tests exist; whether they test what the statement says is the reviewer's to read.
+
+When implementing, if the code needs a behavior the spec does not decide, stop and ask the user, or record the choice under "Left open" in the spec, in the same pull request. A choice made only in code is a spec gap that the next agent cannot see.
+
+* Sources
+
+- specdriven.com, "What Are Specs?" (the working definition and the reader criterion)
+- Leslie Lamport, /Specifying Systems/ (2002): a spec as a set of allowed behaviors
+- David Parnas, "On the Criteria To Be Used in Decomposing Systems into Modules" (1972): specify what, hide how
+- Pamela Zave and Michael Jackson, "Four Dark Corners of Requirements Engineering" (1997): requirement, domain knowledge and specification kept apart
+- Bertrand Meyer, Design by Contract: preconditions, postconditions, invariants
+- ISO/IEC/IEEE 29148:2018: qualities of a single requirement statement
+- IETF RFC 2026, section 4.1.2: independent, interoperable implementations before a standard advances
