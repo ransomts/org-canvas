@@ -491,11 +491,12 @@ After a delete-all, every heading of the file whose item Canvas deleted, and eve
 :CUSTOM_ID: life-37
 :END:
 
-=org-canvas-delete-all= must ask two yes-or-no questions, the first naming the course id and roughly how many headings in the course files carry an id, and must stop with a =user-error=, having read nothing from Canvas and sent nothing, on a no to either.
+=org-canvas-delete-all= must ask two yes-or-no questions, the first naming the course id and roughly how many headings in the course files carry an id, counted as the status overview counts them (LIFE-47), assignment groups under their container included, and must stop with a =user-error=, having read nothing from Canvas and sent nothing, on a no to either.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "aborts on first confirmation refusal"
 - Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "aborts on second confirmation refusal"
 - Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "counts synced items in existing manifest files before confirming"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the groups in the course-wide delete's first question"
 
 *** LIFE-38 The course-wide delete runs the types in reverse order, and no others
 :PROPERTIES:
@@ -557,9 +558,12 @@ A prune must log each orphan by title and id and ask once, listing their titles,
 :CUSTOM_ID: life-42
 :END:
 
-=org-canvas-cleanup-orphans= must list the items of every registered content type and compare their ids with the id property of the top-level headings of its file (OQ-1); the items no such heading carries, and no skip rule protects, are orphans. It must show them in =*canvas-orphans*= grouped by type with id and title, and when there are none, say so and ask nothing. A type whose list cannot be read must be warned about and contribute no orphans; a type whose file variable is unset must contribute none; a type whose file does not exist contributes every item it lists (OQ-2). The count of protected items must be logged with the reason.
+=org-canvas-cleanup-orphans= must list the items of every registered content type and compare their ids with the id property of the headings its file holds under the type's own heading query (=org-canvas--feature-heading-query=: the query its property registration declares, else level 1), the query adoption reads, so it must never call an assignment group under its container an orphan; the items no such heading carries, and no skip rule protects, are orphans. It must show them in =*canvas-orphans*= grouped by type with id and title, and when there are none, say so and ask nothing. A type whose list cannot be read must be warned about and contribute no orphans; a type whose file variable is unset must contribute none; a type whose file does not exist contributes every item it lists (OQ-2). The count of protected items must be logged with the reason.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas--collect-local-ids" › "collects CANVAS_ID values from level-1 headings"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "answers a feature's registered query, else LEVEL=1"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "calls no assignment group under the container an orphan"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "still reads only the top level for a level-1 type"
 - Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "finds items on Canvas but not in local file"
 - Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "respects skip-fn to exclude items"
 - Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "handles API errors gracefully"
@@ -621,16 +625,18 @@ The status buffer must hold one row for every content-type file a feature or pul
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "skips a registry entry that names no id property"
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "shows file not found for missing files"
 
-*** LIFE-47 A status row counts the file's top-level headings
+*** LIFE-47 A status row counts the headings the type's query selects
 :PROPERTIES:
 :CUSTOM_ID: life-47
 :END:
 
-For each existing file, the row must count the top-level headings (OQ-1): =Synced= those carrying the id property, =Pending= those without; =Legacy= the synced ones when the file has no =#+LAST_SYNCED= header; =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than Synced and Pending, must not be shown.
+For each existing file, the row must count the headings the type's own heading query selects (=org-canvas--feature-heading-query=, as LIFE-42 reads them), so a fully synced assignment groups file must never show its groups as missing: =Synced= those carrying the id property, =Pending= those without; =Legacy= the synced ones when the file has no =#+LAST_SYNCED= header; =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than Synced and Pending, must not be shown.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "reports synced and pending counts for existing files"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries legacy items"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the groups under the container in the status row"
+- Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the top-level headings only for a level-1 type's status row"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved"
 - Verified: =test/org-canvas-test.el= › "org-canvas-status and headings deleted on Canvas (issue #392)" › "counts and reports them"
 - Source: #392
@@ -651,7 +657,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. The orphan scan and the status overview read only top-level headings* (LIFE-42, LIFE-47). Both take ids from level-1 headings, while the assignment groups file keeps its groups as level-2 headings under a container (PULL-02, and the demo course). So =org-canvas-cleanup-orphans= reports every assignment group the course has as an orphan and, on yes, deletes them all, groups the file manages included; status shows Assignment Groups as "Synced: 0 Pending: 1" for a fully synced file, and the course-wide delete's count leaves them out. A prune reads every level and an adoption reads the feature's registered heading query, so neither has this fault. One reading: the scan and status read each type's own heading query, as adoption does. The other: keep level 1 and exclude types whose headings sit deeper from the scan. Read from the code (=lisp/org-canvas-orphans.el=, =org-canvas--collect-local-ids=; =lisp/org-canvas-status.el=, =org-canvas--status-count-entries=); no test reaches it. /Decided 2026-12-02, to be built in #695:/ The orphan scan and the status overview must read each type's own heading query, as adoption and prune do.
 - *OQ-2. A missing file makes every item an orphan in the scan, but stops a prune* (LIFE-40, LIFE-42). =org-canvas-prune-pages= without =pages.org= refuses ("every remote item would count as orphaned"); =org-canvas-cleanup-orphans= in the same course lists every page as an orphan and offers to delete them. One reading: the scan skips a type whose file does not exist, naming it in the report. The other: keep it, since the report shows the list before anything is deleted. /Decided 2026-12-02, to be built in #695:/ (default) The orphan scan must skip a type whose file does not exist, naming it.
 - *OQ-3. Two of the four bulk deletes write no snapshot* (LIFE-41, LIFE-44). A delete-all (#555), a delete at point (#669) and the drift report's delete (#345) each write the JSON of what goes before the DELETE; a prune and the orphan delete write none, though both delete exactly the Canvas-only material #555 calls unrecoverable. One reading: both snapshot their orphans before the first DELETE, as a delete-all does. The other: keep it, since each lists what it will delete and asks first. /Decided 2026-12-02, to be built in #695:/ (default) A prune and the orphan delete must snapshot what they delete before the first DELETE (#555).
 - *OQ-4. Which deletes honour a dry run* (LIFE-27, LIFE-31, LIFE-37, LIFE-41, LIFE-43). A delete at point, =org-canvas-delete-headings=, =org-canvas-prune-module-items= (MOD-28) and the shell's =cleanup-orphans --dry-run= send nothing under a dry run; every delete-all never checks the dry run, neither the generated ones nor the custom ones (=org-canvas-delete-all-files= in =lisp/org-canvas-files.el=, outcomes, rubrics, New Quizzes), so with the dry run bound a delete-all, =org-canvas-delete-all=, a prune and =org-canvas-cleanup-orphans= called from Lisp list, snapshot, DELETE and clear stamps exactly as a real run does. No command offers a dry run of those today, so the gap is reached only from Lisp. One reading: every command that writes to Canvas, deletes included, must send nothing and write nothing under a dry run, as [[file:push-pipeline.org::#push-10][PUSH-10]] says of every sync entry point, and the dry-run test's list gains them (hard rule 1). The other: keep it, since hard rule 1 and PUSH-10 name sync commands and each of these asks first. /Decided 2026-12-02, to be built in #695:/ Every command that writes to Canvas, deletes included, must send nothing and write nothing under a dry run, and the dry-run test's list gains them (hard rule 1).
@@ -661,6 +666,7 @@ Each needs the user's decision. Until then the statement it names says what the 
 - *OQ-8. The orphan scan's closing message counts refused orphans as deleted* (LIFE-44). It says "N deleted" with N the total less the failures, so the orphans of a type the allowlist left alone are counted as deleted. One reading: count only what Canvas accepted, and name what was left. The other: none; this reads as a bug, recorded here because no statement may assume the fix. /Decided 2026-12-02, to be built in #695:/ (default) The closing message must count only what Canvas accepted and name what was left.
 - *OQ-9. The rollover does not clear the allowlist before loading the copy's credentials* (LIFE-20). Activation clears =org-canvas-write-allowlist= first so a file that does not mention scoping cannot inherit another course's (#550); the rollover loads the rewritten file without clearing it, so a session scoped for the old course stays scoped for the new one when the copy's file sets nothing. One reading: the rollover clears it as activation does. The other: keep it; the copy's file is normally the same person's and sets the same list. /Decided 2026-12-02, to be built in #695:/ (default) The rollover must clear the write allowlist before loading the copy's credentials, as activation does.
 - *OQ-10. A delete at point leaves its file unsaved* (LIFE-29). The command at point clears the stamps in the buffer and does not save; =org-canvas-delete-headings= saves, and the other at-point writers (a push, adoption, a publish) save. Until saved, the file on disk still carries the id of an item Canvas no longer holds. One reading: the command saves, as the others do. The other: keep it, leaving the save to the user who ran it interactively. /Decided 2026-12-02, to be built in #695:/ (default) A delete at point must save its file.
+- OQ-1 (the orphan scan and status read only top-level headings) was built in #695 on 2026-12-02; LIFE-42 and LIFE-47 now say so.
 
 * Gaps
 
@@ -675,4 +681,4 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - LIFE-31: no test checks that a delete-all run by the course-wide delete asks nothing.
 - LIFE-38: the order test checks only the first and last type.
 - LIFE-39: no test makes a type fail with an error other than a refusal.
-- LIFE-42 and LIFE-47: no test has a content type whose headings sit below the top level (OQ-1), and none runs the scan with a missing file (OQ-2).
+- LIFE-42: no test runs the scan with a missing file (OQ-2).

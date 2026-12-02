@@ -5737,7 +5737,7 @@ M-x org-canvas-cleanup-orphans
 This command:
 
 1. Scans all pushable content types (assignments, pages, quizzes, new quizzes, discussions, announcements, files, rubrics, assignment groups, outcomes, modules, group categories)
-2. For each type, fetches all items from Canvas and compares against local =CANVAS_ID= values
+2. For each type, fetches all items from Canvas and compares them against the ids of the headings the type's sync reads (its registered heading query, so the assignment groups under their container count as local, as =org-canvas-status= counts them; #695)
 3. Items on Canvas with no corresponding Org heading are reported as orphans
 4. Displays an orphan report in a =*canvas-orphans*= buffer
 5. Prompts whether to delete the orphaned items from Canvas

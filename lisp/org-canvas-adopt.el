@@ -44,10 +44,8 @@ their pull entry (issue #297)."
 Reads the feature's id property off every heading its registry query
 selects, so an id another heading owns is never adopted twice."
   (let ((id-property (or (plist-get feature :id-property) "CANVAS_ID"))
-        (query (or (plist-get (org-canvas--diff-find-properties
-                               (plist-get feature :name))
-                              :query)
-                   "LEVEL=1")))
+        (query (org-canvas--feature-heading-query
+                (plist-get feature :name))))
     (save-excursion
       (delq nil (org-map-entries
                  (lambda () (org-entry-get (point) id-property))
