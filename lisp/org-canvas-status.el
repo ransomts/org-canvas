@@ -75,11 +75,13 @@ autoloaded-with-core-only case."
 QUERY selects the entries: the type's own heading query
 \(`org-canvas--feature-heading-query'), so assignment groups under
 their container are counted (issue #695).  Returns a plist
-\(:synced N :pending N :legacy N :deleted N :last-synced TS-OR-NIL).
-LAST-SYNCED reads the file-level #+LAST_SYNCED header.  LEGACY counts entries with a Canvas ID but
-missing a file header (i.e., the file has no #+LAST_SYNCED, indicating
-it has not been re-pulled since the schema cutover).  DELETED counts
-the entries a pull marked deleted on Canvas (issue #392)."
+\(:synced N :pending N :legacy N :deleted N
+:last-synced TS-OR-NIL).
+LAST-SYNCED reads the file-level #+LAST_SYNCED header.  LEGACY counts
+entries with a Canvas ID but missing a file header (i.e., the file
+has no #+LAST_SYNCED, indicating it has not been re-pulled since the
+schema cutover).  DELETED counts the entries a pull marked deleted on
+Canvas (issue #392)."
   (let ((synced 0) (pending 0) (legacy 0) (deleted 0) (last-synced nil))
     (with-current-buffer (org-canvas--find-file-noselect file)
       (setq last-synced (org-canvas--pull-read-file-header))
