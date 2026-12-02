@@ -400,6 +400,8 @@ All boolean properties use =:json-false= for false values. The
 
 * Duplicate and Superseded Titles (issue #164)
 
+Spec: [[file:../specs/pull.org::#pull-31][PULL-31]], [[file:../specs/rubrics.org::#rub-33][RUB-33]]
+
 Duplicate detection existed only for files, keyed on size and
 content-type — and files are where duplication matters least. A real
 course carried forward for years arrived with 46 pages under 29

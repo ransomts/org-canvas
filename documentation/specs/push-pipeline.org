@@ -378,10 +378,11 @@ Every path that creates an item (child items such as module items and quiz quest
 :CUSTOM_ID: push-31
 :END:
 
-When the list of a parent's children cannot be read, nothing must be adopted, nothing created, and nothing pruned on its account: the unstamped child stays pending with a warning. Children Canvas holds that no heading claims must never be pruned unless the user asked for it.
+When the list of a parent's children cannot be read, nothing must be adopted and nothing pruned on its account, and the module items' end-of-run retry pass must create nothing: the unstamped child stays pending with a warning. The first module pass is an exception today: it still creates an unstamped item it could not match against the unread list (open in [[file:modules.org::*Open Questions][modules.org]], OQ-4). Children Canvas holds that no heading claims must never be pruned unless the user asked for it.
 
 - Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "leaves an unstamped item pending, and POSTs nothing, when the list cannot be read"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--child-twins (issue #179)" › "yields nothing for a list that could not be read"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts nothing when the item list could not be fetched"
 - Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "reconciles nothing when the item list cannot be fetched"
 - Source: hard rule 16; #105, #308
 
@@ -483,7 +484,7 @@ A rejection that resolves itself on a later sync (a drop rule larger than its gr
 :CUSTOM_ID: push-40
 :END:
 
-A 403 that is not a rate limit must signal =org-canvas-permission-error=, and a 404 saying the feature is disabled for the course must signal =org-canvas-feature-disabled-error=; both must still be caught by a handler for =org-canvas-api-error=. On a push today, each counts as a failure of its heading under PUSH-38; OQ-1 records the decided change, a separate refused count, not yet built.
+A 403 that is not a rate limit must signal =org-canvas-permission-error=, and a 404 saying the feature is disabled for the course must signal =org-canvas-feature-disabled-error=; both must still be caught by a handler for =org-canvas-api-error=. On a push today, each counts as a failure of its heading under PUSH-38; OQ-1 records the decided change, a separate refused count (#686).
 
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 403 handling" › "provides permission denied message for 403"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-handle-plz-error fault matrix" › "404 for a disabled tab -> feature-disabled error, an api error still (issue #486)"
@@ -523,7 +524,7 @@ With =org-canvas-write-allowlist= set, a push of a file or feature it does not n
 :CUSTOM_ID: push-43
 :END:
 
-=published= must be sent only from the heading of the object it belongs to, as declared there; a module item must never send or infer the published state of the object it points at.
+An object's published state must be sent from its own heading, as declared there, and must never be inferred: a module item whose heading does not declare =PUBLISHED= must never send =published= for the object it points at. Today an item heading that does declare =PUBLISHED= sends it, and Canvas applies it to the object; whether that override should stay is open in [[file:modules.org::*Open Questions][modules.org]], OQ-3. SubHeader and external-URL items have no object behind them and always send their own.
 
 - Verified: =test/org-canvas-module-items-test.el= › "module item publish state vs. the file that owns it (issue #47)" › "does not send published for a file item that files.org unpublishes"
 - Source: hard rule 17; #47; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
@@ -670,9 +671,9 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1. A role refusal or a disabled feature on a push* (PUSH-38, PUSH-40). /Decided 2026-12-02, not yet built./ A push must count a non-rate-limit 403 and a "disabled for this course" 404 as neither a failure nor a skip, but under a counter of its own, =refused=, listed in =org-canvas--sync-stat-keys= (hard rule 15) and shown in the summary. It must log one line per refused content type, not one per heading, naming the type and the reason. A pull keeps counting them as skips (#155, #486).
-- *OQ-3. Preflight before every writing command* (PUSH-50). /Decided 2026-12-02, not yet built./ Every command that can write to Canvas, the one-type syncs such as =org-canvas-sync-pages= and the pushes at point and by title included, must run the same check as =org-canvas-sync= before its first write, and stop with one message saying what to fix. Inside a course sync the check runs once, not once per type.
-- *OQ-4. The skip at point is not drift-aware* (PUSH-15, PUSH-16). /Decided 2026-12-02, not yet built./ A push at point whose hash matches must read the item from Canvas, and when Canvas changed it after the baseline, go through conflict detection (PUSH-20) as a file or course sync does, with the same push, pull or skip answers. Today it skips on the hash alone and reports =unchanged=.
+- *OQ-1. A role refusal or a disabled feature on a push* (PUSH-38, PUSH-40). /Decided 2026-12-02, to be built in #686./ A push must count a non-rate-limit 403 and a "disabled for this course" 404 as neither a failure nor a skip, but under a counter of its own, =refused=, listed in =org-canvas--sync-stat-keys= (hard rule 15) and shown in the summary. It must log one line per refused content type, not one per heading, naming the type and the reason. A pull keeps counting them as skips (#155, #486).
+- *OQ-3. Preflight before every writing command* (PUSH-50). /Decided 2026-12-02, to be built in #686./ Every command that can write to Canvas, the one-type syncs such as =org-canvas-sync-pages= and the pushes at point and by title included, must run the same check as =org-canvas-sync= before its first write, and stop with one message saying what to fix. Inside a course sync the check runs once, not once per type.
+- *OQ-4. The skip at point is not drift-aware* (PUSH-15, PUSH-16). /Decided 2026-12-02, to be built in #686./ A push at point whose hash matches must read the item from Canvas, and when Canvas changed it after the baseline, go through conflict detection (PUSH-20) as a file or course sync does, with the same push, pull or skip answers. Today it skips on the hash alone and reports =unchanged=.
 
 OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) was settled as intended on 2026-12-02; PUSH-28 now says so.
 

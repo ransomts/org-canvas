@@ -1,0 +1,607 @@
+#+TITLE: Spec: The Pull
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules every pull follows, whatever it reads: a whole course (=org-canvas-pull-all=), one content type (=org-canvas-pull-{feature}=), one heading (=org-canvas-pull-at-point=, =org-canvas-pull-{singular}=, =org-canvas-pull-headings=). Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+The pull rules were learned the way the push rules were, one live course at a time: a re-pull that reported 52 items while the file held 56 stamped headings (#392), a Designer enrolment whose refusals read as failures (#155), a body heading that split a quiz in two (#175), a nested files.org that could not be re-pulled at all (#158), a batch pull that hung on a prompt (#388). Each lesson was written where its failure was analysed: =pull-system.org=, the decision log, =api-interaction.org=, the conventions and the manual. Read together they disagreed in places with each other and with the code: what a pull stamps on a heading, how many questions the course pull asks, which pulls check the connection first, which take a prefix argument. This file is the one list of rules; the others keep the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-core-pull.el=, the pull half of =-core-heading.el= or =-core-conflict.el=, =org-canvas.el='s pull-all, =org-canvas-files-pull.el=, or any module's whole-file pull, adding a content type that pulls, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: what every pull does, whatever the content type, as seen at the boundary: the headings, properties, bodies and file headers written or left alone, the requests sent to Canvas, the closing lines, the pull summary and what a command returns.
+
+Not in scope, each left for its own area spec: how a content type lays out its children (rubric criteria, module items and their links, quiz questions and New Quiz items, the overrides and accommodations tables, the settings Navigation list); which Canvas field each property comes from and how it is converted (the registry and its =:remote-fn= declarations, hard rule 18; time zones); the derived, read-only report files (people, gradebook, groups, discussion replies, rubric results, quiz results, question banks, message replies), which are rewritten whole by their own pulls; the grading file and its pulls; the drift report and its pull verb; adoption (=org-canvas-adopt-at-point=); the conflict prompt's pull, which is [[file:push-pipeline.org::#push-25][PUSH-25]]. Where a pipeline rule has a content-specific exception, the statement names it and stops there.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** Matching Headings
+
+*** PULL-01 A pull updates the heading that carries the item's id, or writes one
+:PROPERTIES:
+:CUSTOM_ID: pull-01
+:END:
+
+For each item a list read returns, a whole-file pull must update the heading at the level the feature syncs whose id property (=CANVAS_ID=, =CANVAS_URL= for pages, the feature's own for others) equals the item's id. When none does, it must write a new heading at that level, at the end of the file or of the file's container heading, and stamp it. A second pull of the same list must never write a second heading for the same id.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "creates new heading when no match exists"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "finds existing heading by CANVAS_ID"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "uses custom id-property"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "finds an existing level-2 heading when given the feature's query"
+- Verified: =test/org-canvas-grading-periods-test.el= › "org-canvas-pull-grading-periods" › "upserts by CANVAS_ID on a second pull instead of duplicating"
+- Source: #638; [[file:../architecture/pull-system.org::*Pull Macro (org-canvas-define-pull)][pull-system.org, "Pull Macro (org-canvas-define-pull)"]]
+
+*** PULL-02 A heading written above its level is moved down, never copied
+:PROPERTIES:
+:CUSTOM_ID: pull-02
+:END:
+
+For a feature whose headings sit below the top level (assignment groups), when no heading at that level carries the id but a shallower one does, the pull must move that heading, with its body and children, to the feature's level under the container, and write no copy. A heading with a stamped entry beneath it must not move. A feature whose headings are at the top level must never move a heading.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "moves every group under one container, one heading per id"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "leaves a heading alone when a stamped entry sits under it"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-upsert-heading" › "never moves a heading for a query at the top level"
+- Source: #638, #671; [[file:../architecture/decisions/pulls-and-batch.org::*A Pull Moves a Shallow Heading Down Rather Than Copying It (issue #671)][pulls decisions, "A Pull Moves a Shallow Heading Down Rather Than Copying It"]]
+
+*** PULL-03 A pull takes Canvas's title, except for sections
+:PROPERTIES:
+:CUSTOM_ID: pull-03
+:END:
+
+A pull must set a matched heading's title to the item's title on Canvas. Sections are the exception: a section heading must keep the name the file gives it.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-process-item" › "updates existing heading title"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "updates properties on existing headings without changing heading name"
+- Source: [[file:../architecture/pull-system.org::*Pull-Only: Sections][pull-system.org, "Pull-Only: Sections"]]
+
+*** PULL-04 A pull never deletes a heading
+:PROPERTIES:
+:CUSTOM_ID: pull-04
+:END:
+
+A pull must never delete a heading, or the text in it, for being absent from what Canvas listed: a heading with no id, and a stamped heading Canvas did not list, must stay where they are with their text. The only whole-file replacements are the empty-file note (PULL-14) and the derived report files named under Non-Goals. Pruning is =org-canvas-cleanup-orphans=, a separate command.
+
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "leaves hand-written content and files Canvas no longer lists alone (issue #158)"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "marks a heading whose own read is a 404, keeps its text and names it"
+- Source: hard rule 16; #158, #392; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
+
+** What a Pull Writes on a Heading
+
+*** PULL-05 A pull stamps the id and nothing else of the sync state
+:PROPERTIES:
+:CUSTOM_ID: pull-05
+:END:
+
+A whole-file pull must write the item's id into the heading's id property and remove any =CANVAS_DELETED= mark, since Canvas listed the item. It must never write a per-heading =LAST_SYNCED=.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-process-item" › "upserts heading and saves sync state"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "removes the mark from a heading Canvas lists again"
+- Source: #399; [[file:../architecture/pull-system.org::*Sync State After Pull][pull-system.org, "Sync State After Pull"]]
+
+*** PULL-06 A whole-file pull leaves the push baseline as it was
+:PROPERTIES:
+:CUSTOM_ID: pull-06
+:END:
+
+A whole-file pull must leave a heading's =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= as they were: it writes neither, and removes neither. (A pull of one heading does both; PULL-34.) OQ-1 asks whether this is intended.
+
+- Untested (gap): no test pulls a heading that already carries =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= and checks both afterwards.
+- Source: [[file:../architecture/pull-system.org::*Sync State After Pull][pull-system.org, "Sync State After Pull"]]
+
+*** PULL-07 A property is written only from a field Canvas sent
+:PROPERTIES:
+:CUSTOM_ID: pull-07
+:END:
+
+For each property a feature registers, a pull must leave the property untouched when the item does not carry its field. When the value is the property's default it must delete the property, unless =org-canvas-emit-defaults= is set (then it writes the default) or the heading already spells that boolean value (then it leaves the line). A value with no Org spelling (a link to a heading the target file lacks) must leave the property unchanged, with a warning. A property org-canvas keeps for itself (=PUBLISH_AT= on modules) or one that declares what Canvas should hold must never be written by a pull.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "leaves a property alone when the item does not carry its field"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "deletes a property whose remote value is the default"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "keeps a default the heading already spells (issue #498)"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "writes the default when org-canvas-emit-defaults is set"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "leaves a value it cannot spell unchanged and says so"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "skips a :local-only spec entirely"
+- Verified: =test/org-canvas-roundtrip-test.el= › "registry round trip: pull then parse returns the pulled value (issue #137)"
+- Source: #135, #293, #320, #498; [[file:../architecture/pull-system.org::*Registry-Driven Pull (issue #135)][pull-system.org, "Registry-Driven Pull"]]
+
+*** PULL-08 A body is replaced by Canvas's, and a re-pull changes nothing
+:PROPERTIES:
+:CUSTOM_ID: pull-08
+:END:
+
+When the item carries a non-empty body, the pull must replace the heading's text above its children with the body converted to Org. Pulling the same item twice must leave the file byte-identical after the first pull. When the body is absent or empty, the heading's text must be left as it was (OQ-4).
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-insert-body" › "inserts converted HTML as Org text"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-insert-body" › "does nothing when body is nil"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-insert-body" › "does nothing when body is empty string"
+- Verified: =test/org-canvas-roundtrip-test.el= › "pull idempotence (round-trip guard)"
+- Source: #403
+
+*** PULL-09 A pulled body never introduces a heading
+:PROPERTIES:
+:CUSTOM_ID: pull-09
+:END:
+
+Text converted from Canvas HTML must never contain an Org headline: an HTML heading must become a =#+begin_hN= block, on the pandoc path and on the raw-HTML fallback alike, so a body can never end the entry it is written under.
+
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--html-to-org keeps a body free of headlines" › "turns the headline pandoc emits for <h1> into a block"
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--html-to-org keeps a body free of headlines" › "guards the raw-HTML fallback as well"
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--org-body-neutralize-headlines" › "never emits a headline, whatever the depth"
+- Source: hard rule 22; #175; [[file:../architecture/decisions/pulls-and-batch.org::*A Body Never Introduces a Headline (issue #175)][pulls decisions, "A Body Never Introduces a Headline"]]
+
+*** PULL-10 An entry the pull did not mean to write is reported
+:PROPERTIES:
+:CUSTOM_ID: pull-10
+:END:
+
+The whole-file pulls generated for a content type, and those of classic quizzes and New Quizzes, must count the top-level headings with no id before and after writing; when the count grew, they must log a warning naming the file and record a non-fatal error in the pull summary, and must not prompt. A container heading the pull wrote itself must not count.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-check-entry-count" › "warns and records when an id-less level-1 entry appeared"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-check-entry-count" › "says nothing when the id-less entries were there before"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-idless-entry-count with a written container" › "still counts a heading that split an entry (issue #673)"
+- Source: #175, #673; [[file:../architecture/decisions/pulls-and-batch.org::*A Body Never Introduces a Headline (issue #175)][pulls decisions, "A Body Never Introduces a Headline"]]
+
+*** PULL-11 A Canvas file link in a body becomes a local link
+:PROPERTIES:
+:CUSTOM_ID: pull-11
+:END:
+
+A link in a pulled body to a file of this course must become a link to its local copy under =content/=; a file =files.org= does not yet list must be fetched, downloaded and added to =files.org= first. A link into another course must be left as it is, never fetched, with one warning per file id. A fetch that fails must leave the link as it is, be tried once per file id in a run, and be recorded in the pull summary under the file whose body held it: as a skip when Canvas refused it for the role or a disabled tab, as an error otherwise.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "fetch unknown file on rewrite" › "fetches metadata, downloads, registers, and rewrites"
+- Verified: =test/org-canvas-core-pull-test.el= › "unresolved file ids on rewrite (issue #390)" › "leaves a link into another course untouched, warned once, unfetched"
+- Verified: =test/org-canvas-core-pull-test.el= › "unresolved file ids on rewrite (issue #390)" › "fetches a failed file id only once in a run"
+- Verified: =test/org-canvas-core-pull-test.el= › "unresolved file ids on rewrite (issue #390)" › "counts a same-course 403 as a skip, once, under the body's file"
+- Verified: =test/org-canvas-core-pull-test.el= › "unresolved file ids on rewrite (issue #390)" › "records any other failed fetch as an error"
+- Source: #171, #390; [[file:../architecture/api-interaction.org::*A Role Refusal Is a Skip (issue #155)][api-interaction.org, "A Role Refusal Is a Skip"]]
+
+*** PULL-12 A pull never changes Canvas
+:PROPERTIES:
+:CUSTOM_ID: pull-12
+:END:
+
+A pull must send only reads: GET requests, and GraphQL queries. It must therefore run unchanged on a course marked =org-canvas-read-only= ([[file:push-pipeline.org::#push-41][PUSH-41]]).
+
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--check-writable (issue #163)" › "still allows GET on a read-only course"
+- Verified: =test/org-canvas-core-api-test.el= › "GraphQL transport (issue #202)" › "lets a query through on a read-only course, but not a mutation"
+- Untested (gap): no test runs a pull, or =org-canvas-pull-all=, on a read-only course and checks that only reads were sent.
+- Source: #163; [[file:../architecture/api-interaction.org::*Read-Only Courses (issue #163)][api-interaction.org, "Read-Only Courses"]]
+
+** The File
+
+*** PULL-13 Every pull that writes a file sets its #+LAST_SYNCED to now
+:PROPERTIES:
+:CUSTOM_ID: pull-13
+:END:
+
+A pull that writes a course file, whole-file or one heading, must set the file's =#+LAST_SYNCED= header to the time of the pull, replacing an existing header in place, else inserting it after =#+TITLE=, else at the top. Unlike a push ([[file:push-pipeline.org::#push-03][PUSH-03]]), the pull moves the header to its own time whatever it held.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "file-level LAST_SYNCED" › "replaces an existing header instead of duplicating"
+- Verified: =test/org-canvas-core-pull-test.el= › "file-level LAST_SYNCED" › "inserts header at top when no #+TITLE present"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local" › "calls pull-item-fn and refreshes file-level LAST_SYNCED header"
+- Source: #48; [[file:../architecture/api-interaction.org::*Baseline, Drift-Aware Skip, and Strategy Rules][api-interaction.org, "Baseline, Drift-Aware Skip, and Strategy Rules"]]
+
+*** PULL-14 An empty list replaces only a file with no heading
+:PROPERTIES:
+:CUSTOM_ID: pull-14
+:END:
+
+When a list read returns no items and the file holds no heading, the generated pulls and those of New Quizzes, outcomes and calendar events must write the empty-file note (=#+TITLE=, =#+LAST_SYNCED= and "Canvas returned 0 items at this sync."). When the file holds headings, they must keep the file and check each stamped heading as PULL-15 says. Grading periods are the exception today: an empty list must replace =grading-periods.org= with the note whatever it held (OQ-5).
+
+- Verified: =test/org-canvas-core-pull-test.el= › "empty file pull header" › "writes #+TITLE, #+LAST_SYNCED, and 0-items comment"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-discussions" › "writes self-doc header when no discussions exist"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "checks every stamped heading when the list comes back empty, keeping the file"
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)" › "marks an outcome group, never an outcome, and keeps the file"
+- Verified: =test/org-canvas-grading-periods-test.el= › "org-canvas-pull-grading-periods" › "writes the empty-file note and says the course has none"
+- Source: hard rule 16; #392, #399; [[file:../architecture/decisions/course-lifecycle.org::*A List Pull Marks the Headings Canvas Deleted, on Canvas's Word (issues #392, #399)][lifecycle decisions, "A List Pull Marks the Headings Canvas Deleted"]]
+
+** Headings Canvas Deleted
+
+*** PULL-15 A heading is marked deleted only on Canvas's word
+:PROPERTIES:
+:CUSTOM_ID: pull-15
+:END:
+
+After its upserts, a list pull must read on its own each stamped heading of the feature's top level (and of its sync level, for assignment groups) whose id the list did not return. Only a 404, or a reply whose =workflow_state= is =deleted=, may mark the heading: =CANVAS_DELETED= set to an inactive timestamp of the pull that first found it so, kept on later pulls, with the heading and its text left in place. Any other answer, a 403 or a 500 included, must mark nothing.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "marks a heading whose own read is a 404, keeps its text and names it"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "takes a reply whose workflow_state is deleted as gone"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "keeps the date of the pull that first found it gone"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "leaves a heading Canvas still serves, or cannot read, unmarked and says so"
+- Source: hard rule 16; #392; [[file:../architecture/decisions/course-lifecycle.org::*A List Pull Marks the Headings Canvas Deleted, on Canvas's Word (issues #392, #399)][lifecycle decisions, "A List Pull Marks the Headings Canvas Deleted"]]
+
+*** PULL-16 What the check never reads
+:PROPERTIES:
+:CUSTOM_ID: pull-16
+:END:
+
+An item a module chose not to write (PULL-20) must count as listed, since it is on Canvas. Child headings (questions, module items, New Quiz items, outcomes under a group, rubric criteria) and folder headings in =files.org= must never be read or marked. A feature with no item URL to read from must mark nothing.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "does not count an item a skip rule held back as unlisted"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-mark-unlisted" › "marks a level-2 assignment group and never a container or a child"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-mark-unlisted" › "marks nothing for a feature the registry does not hold"
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)" › "marks a nested file heading, never its folder"
+- Source: hard rule 16; #392, #399
+
+*** PULL-17 Every list pull of a pushed content type runs the check
+:PROPERTIES:
+:CUSTOM_ID: pull-17
+:END:
+
+The check must run in the pulls of announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages and rubrics, and in those of classic quizzes, New Quizzes, modules, outcome groups, calendar events and files (in its flat and hierarchical modes; a fresh files pull has nothing stamped to check). Sections and grading periods must not mark anything today; a sections pull must instead warn about each stamped heading Canvas no longer lists (OQ-5).
+
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "warns about stale local headings"
+- Source: #392, #399; [[file:../architecture/decisions/course-lifecycle.org::*A List Pull Marks the Headings Canvas Deleted, on Canvas's Word (issues #392, #399)][lifecycle decisions, "A List Pull Marks the Headings Canvas Deleted"]]
+
+*** PULL-18 A pull names what it marked and what it left
+:PROPERTIES:
+:CUSTOM_ID: pull-18
+:END:
+
+The pull's closing line must name each heading it marked, with the date of its mark, and each unlisted heading it left unmarked. Each marked heading must be a record of its own kind in the pull summary, printed in a section of its own.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "marks a heading whose own read is a 404, keeps its text and names it"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "leaves a heading Canvas still serves, or cannot read, unmarked and says so"
+- Verified: =test/org-canvas-core-pull-test.el= › "pull summary gone records (issue #392)" › "prints them in a section of their own and counts them"
+- Source: #392
+
+*** PULL-19 A pull of one heading Canvas deleted marks it
+:PROPERTIES:
+:CUSTOM_ID: pull-19
+:END:
+
+When a pull at point or by name reads its heading's item and Canvas answers 404, or with a =deleted= state, it must mark that heading =CANVAS_DELETED=, keep its text, save the file and say so, and must never mark another heading; a pull by name must report the outcome =deleted=. Any other failure must signal and mark nothing. What a mark means to a push is [[file:push-pipeline.org::#push-07][PUSH-07]].
+
+- Verified: =test/org-canvas-core-heading-test.el= › "a pull at point of an item Canvas deleted (issue #399)" › "marks the heading, keeps its text and saves, on a 404"
+- Verified: =test/org-canvas-core-heading-test.el= › "a pull at point of an item Canvas deleted (issue #399)" › "still fails on any other error, marking nothing"
+- Verified: =test/org-canvas-core-heading-test.el= › "a pull at point of an item Canvas deleted (issue #399)" › "counts a deleted heading in the pull by name's report"
+- Source: #399
+
+** Skips, Refusals and Failures
+
+*** PULL-20 An item a module does not manage is skipped by name
+:PROPERTIES:
+:CUSTOM_ID: pull-20
+:END:
+
+When a module declares that it does not write an item (an announcement in the discussions list), the pull must not write it, must count it apart from the items written, must name the count and the module's reason in its closing line, and must record the item in the pull summary as a skip with that reason, or with a generic reason when the module gives none.
+
+- Verified: =test/org-canvas-test.el= › "pull skip reporting (issue #81)" › "counts and names items a module's skip-fn holds back"
+- Verified: =test/org-canvas-test.el= › "pull skip reporting (issue #81)" › "says nothing about skips when a module skipped nothing"
+- Verified: =test/org-canvas-core-pull-test.el= › "pull skip helpers (issue #81)" › "records a reasonless skip with a generic explanation"
+- Source: hard rule 12; #81; [[file:../architecture/pull-system.org::*A :skip-fn Must Say So (issues #81, #82)][pull-system.org, "A :skip-fn Must Say So"]]
+
+*** PULL-21 A pull never skips the front page
+:PROPERTIES:
+:CUSTOM_ID: pull-21
+:END:
+
+The pages pull must write the course's front page like any other page; only a push and a delete-all hold it back.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-pages front page (issue #82)" › "writes the course home page instead of skipping it"
+- Source: hard rule 12; #82; [[file:../architecture/pull-system.org::*A :skip-fn Must Say So (issues #81, #82)][pull-system.org, "A :skip-fn Must Say So"]]
+
+*** PULL-22 A refused list writes nothing, unless the items can be read another way
+:PROPERTIES:
+:CUSTOM_ID: pull-22
+:END:
+
+When Canvas refuses a content type's list (a 403 that is not a rate limit, or a 404 saying the feature is disabled for the course; the errors are [[file:push-pipeline.org::#push-40][PUSH-40]]'s), a one-type pull must write nothing and signal that error. The pages pull is the exception: it must read each page a module links, one at a time, write those, and record in the pull summary that the list came from modules; when that finds nothing, the refusal must stand.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--pull-list-remote (issue #485)" › "signals the refusal again without a fallback, or when it finds nothing"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-pull-pages with the Pages tab disabled (issue #485)" › "pulls each page the modules link, one request apiece"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-pull-pages with the Pages tab disabled (issue #485)" › "says in the summary that the list came from modules"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-pull-pages with the Pages tab disabled (issue #485)" › "lets the refusal stand when the modules cannot be read either"
+- Source: #155, #485, #486
+
+*** PULL-23 In a course pull a refusal is a skip, and a failure stops nothing
+:PROPERTIES:
+:CUSTOM_ID: pull-23
+:END:
+
+Inside =org-canvas-pull-all=, a content type refused for the role or for a disabled tab must be counted as skipped, not failed, and recorded in the pull summary as a skip naming the type and Canvas's message. Any other error must count the type as failed and be recorded as an error. Either way the run must go on to the next type.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-pull permission handling (issue #155)" › "counts a role refusal apart from a failure and names the type"
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-pull permission handling (issue #155)" › "records the reason in the pull summary, as a skip"
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-pull permission handling (issue #155)" › "counts a tab the course disabled as a skip, marked disabled (issue #486)"
+- Verified: =test/org-canvas-test.el= › "org-canvas--safe-pull permission handling (issue #155)" › "still counts a real failure as a failure, and records it"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all" › "handles pull function errors gracefully"
+- Source: #155, #486; [[file:../architecture/api-interaction.org::*A Role Refusal Is a Skip (issue #155)][api-interaction.org, "A Role Refusal Is a Skip"]]
+
+*** PULL-24 The course pull's closing line names what it skipped and why
+:PROPERTIES:
+:CUSTOM_ID: pull-24
+:END:
+
+=org-canvas-pull-all= must close with "Pull complete: N pulled, N failed." and, when types were skipped, ", N skipped (…)" naming the role-refused types after "insufficient permission" and the disabled ones after "tab disabled in this course", as separate groups.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-completion-line (issue #155)" › "names the types a role could not read"
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-completion-line (issue #155)" › "names a disabled tab apart from a role refusal (issue #486)"
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-completion-line (issue #155)" › "stays as it was when nothing was skipped"
+- Source: #155, #486
+
+*** PULL-25 A refused read below the type is a skip; any other failure is an error
+:PROPERTIES:
+:CUSTOM_ID: pull-25
+:END:
+
+When a pull reads a piece of an item separately (a body's file link, the settings' late policy or navigation tabs) and Canvas refuses it for the role or a disabled tab, the pull must record a skip in the pull summary; any other failure of that read must be recorded as an error. Either way the file must keep what it held for that piece and the pull must go on.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "records a role refusal on the late policy as a skip (issue #397)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "keeps any other late-policy failure an error (issue #397)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "keeps the Navigation list the file had when the tab read fails (issue #277)"
+- Verified: =test/org-canvas-core-pull-test.el= › "unresolved file ids on rewrite (issue #390)" › "counts a same-course 403 as a skip, once, under the body's file"
+- Source: #142, #390, #397; [[file:../architecture/pull-system.org::*Custom Pull: Settings (issue #277)][pull-system.org, "Custom Pull: Settings"]]
+
+*** PULL-26 The pull summary carries no secret
+:PROPERTIES:
+:CUSTOM_ID: pull-26
+:END:
+
+Every message recorded in the pull summary must be redacted on the way in, so neither the summary buffer nor its batch print shows a token or bearer credential ([[file:push-pipeline.org::#push-54][PUSH-54]]).
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-summary-record redaction" › "masks a credential in the error text it stores"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-summary-record redaction" › "keeps the printed summary clean"
+- Source: #154; [[file:../architecture/api-interaction.org::*Redaction Reaches the User, Not Only the Log (issue #154)][api-interaction.org, "Redaction Reaches the User, Not Only the Log"]]
+
+** The Course Pull
+
+*** PULL-27 Content types are pulled in dependency order
+:PROPERTIES:
+:CUSTOM_ID: pull-27
+:END:
+
+=org-canvas-pull-all= must pull each of these once, each tier after the one before: settings; sections, people, gradebook, rubric results, quiz results, grading periods, grading schemes, files, assignment groups, group categories, groups, outcomes, rubrics, pages, discussions, discussion replies, announcements, calendar events; assignments, classic quizzes, question banks, New Quizzes; modules. Files must come before every type whose bodies link files, and messages must never be part of a course pull.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all" › "calls all pull functions in dependency order"
+- Source: [[file:../architecture/pull-system.org::*Pull Tiers][pull-system.org, "Pull Tiers"]]
+
+*** PULL-28 The course pull asks once, and never in batch
+:PROPERTIES:
+:CUSTOM_ID: pull-28
+:END:
+
+Before anything is read, =org-canvas-pull-all= must ask whether to continue when pandoc is missing, and, when course files already hold stamped headings, whether to overwrite that many; a no must stop the run with a =user-error=. Under =noninteractive= or with =org-canvas-assume-yes= set, both must be answered yes without reading input.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all pandoc warning" › "aborts when user declines no pandoc"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all overwrite abort" › "aborts when user declines overwrite prompt"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all in batch (issue #388)" › "re-pulls a populated mirror without reading stdin"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all in batch (issue #388)" › "assumes yes to the missing-pandoc warning without reading stdin"
+- Source: #388; [[file:../architecture/pull-system.org::*Overwrite Protection][pull-system.org, "Overwrite Protection"]]
+
+*** PULL-29 The course pull proves the connection first
+:PROPERTIES:
+:CUSTOM_ID: pull-29
+:END:
+
+=org-canvas-pull-all= must check the token, the course id and that the course can be read before its first content type, and stop with a message saying what to fix when a check fails ([[file:push-pipeline.org::#push-50][PUSH-50]]). A one-type pull and a pull of one heading do not today (OQ-3).
+
+- Untested (gap): every =org-canvas-pull-all= test stubs the check; none shows that a failed check stops the run before any type is pulled.
+- Source: [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
+
+*** PULL-30 The course pull reports once, where its reader can see it
+:PROPERTIES:
+:CUSTOM_ID: pull-30
+:END:
+
+=org-canvas-pull-all= must start with an empty pull summary and, when anything was recorded, print it at the end in sections for errors, skips and headings deleted on Canvas: into =*org-canvas-pull-summary*= interactively, to standard output under =noninteractive=, naming no buffer there. A clean run must print no summary. The command must return its counters (=:success=, =:fail=, =:skipped=, =:disabled=).
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-all-report (issue #155)" › "prints the summary to stdout, which is all batch has"
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-all-report (issue #155)" › "renders into a buffer, and points at it, when someone is watching"
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-all-report (issue #155)" › "says nothing at all when the pull was clean"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-all" › "returns its counters, a failure counted (issue #458)"
+- Source: #155, #458; [[file:../architecture/decisions/pulls-and-batch.org::*A Report Command Describes Itself in Batch (issues #155, #169)][pulls decisions, "A Report Command Describes Itself in Batch"]]
+
+*** PULL-31 The course pull names files whose titles collapse
+:PROPERTIES:
+:CUSTOM_ID: pull-31
+:END:
+
+After a course pull, each content type whose top-level titles, compared as validation compares them, are fewer than its headings must be named in one warning with both counts and a pointer to =org-canvas-validate=; when every title is distinct, nothing must be said. No request is made for it.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-report-duplicate-titles (issue #164)" › "names a type whose titles collapse, and points at the validator"
+- Verified: =test/org-canvas-test.el= › "org-canvas--pull-report-duplicate-titles (issue #164)" › "says nothing when every title is distinct"
+- Source: #164; [[file:../architecture/design.org::*Duplicate and Superseded Titles (issue #164)][design.org, "Duplicate and Superseded Titles"]]
+
+*** PULL-32 A course pull keeps one log
+:PROPERTIES:
+:CUSTOM_ID: pull-32
+:END:
+
+=org-canvas-pull-all= must clear the log once, before it starts, and the per-type pulls it runs must not clear it again. A one-type pull run on its own must start a fresh log. Neither prints the pull summary of PULL-30 (OQ-6).
+
+- Untested (gap): no test runs =org-canvas-pull-all= and checks that an early type's lines survive the later types.
+- Source: [[file:../architecture/api-interaction.org::*Log Clearing][api-interaction.org, "Log Clearing"]]
+
+** One Heading
+
+*** PULL-33 A pull of one heading refuses what it cannot answer before any request
+:PROPERTIES:
+:CUSTOM_ID: pull-33
+:END:
+
+=org-canvas-pull-at-point= and the pulls by name must signal a =user-error= and send nothing when the buffer is not one of the course's files, when the heading carries no id, or when its content type has no single-item pull (outcomes), in which case the message must name the whole-file command.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "refuses a buffer that is not one of the course files"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "refuses a heading that has never been synced"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "points at the whole-file command for a feature with no single-item pull"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "refuses a heading with no stamp before any request"
+- Source: #67; [[file:../architecture/pull-system.org::*Pull at Point][pull-system.org, "Pull at Point"]]
+
+*** PULL-34 A pull of one heading replaces it and resets its baseline
+:PROPERTIES:
+:CUSTOM_ID: pull-34
+:END:
+
+A pull of one heading must read only that item and rewrite the heading's title, properties and body from it, set =CANVAS_UPDATED_AT= from the reply's =updated_at=, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED= (PULL-13) and save the file. Nothing else in the file must change.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "replaces the heading with the Canvas version and clears the stale hash"
+- Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local and a deleted mark (issue #392)" › "removes CANVAS_DELETED, since Canvas answered with the item"
+- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-pull-at-point on a classic quiz (issue #295)" › "fills a stub with the quiz and its questions and leaves the rest of the file alone"
+- Source: #67, #392; [[file:../architecture/pull-system.org::*Pull at Point][pull-system.org, "Pull at Point"]]
+
+*** PULL-35 A quiz is pulled whole from any of its headings
+:PROPERTIES:
+:CUSTOM_ID: pull-35
+:END:
+
+For a content type whose single-item pull writes a whole entry (classic quizzes, New Quizzes), a pull from a child heading must pull the top-level entry it belongs to.
+
+- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-pull-at-point on a classic quiz (issue #295)" › "pulls the quiz when point is on one of its questions"
+- Source: #295, #297; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+
+*** PULL-36 A pull at point asks first
+:PROPERTIES:
+:CUSTOM_ID: pull-36
+:END:
+
+=org-canvas-pull-at-point= must ask before it replaces the heading, and send no request when the answer is no; under =noninteractive= or with =org-canvas-assume-yes= the answer must be yes.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "makes no request when the confirmation is declined"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "keeps org-canvas-pull-at-point asking as before"
+- Source: #67, #346
+
+*** PULL-37 A pull by name finds one heading and never asks
+:PROPERTIES:
+:CUSTOM_ID: pull-37
+:END:
+
+=org-canvas-pull-{singular}= must find its heading by exact title, or by its id stamp when asked, as a push by name does ([[file:push-pipeline.org::#push-05][PUSH-05]]), pull it without a confirmation, save the file, and return the outcome =pulled= (or =deleted=, PULL-19). With =org-canvas--dry-run= bound it must read and write nothing and return =dry-run=. Under =noninteractive= it must never prompt for a missing title.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "pulls the named heading without asking, saves, and reports pulled"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "finds the heading by its stamp with BY canvas-id"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "reads and writes nothing under a dry run"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "names a missing title, and says to pull a repeated one at point"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "never prompts for a title in batch, and names the command"
+- Source: #346; [[file:../architecture/decisions/pulls-and-batch.org::*A Pull Takes Its Heading by Name Too (issue #346)][pulls decisions, "A Pull Takes Its Heading by Name Too"]]
+
+*** PULL-38 A list of headings is pulled one by one, and one failure stops nothing
+:PROPERTIES:
+:CUSTOM_ID: pull-38
+:END:
+
+=org-canvas-pull-headings= must refuse the whole list before anything is read when an entry names a content type it does not know. Otherwise it must pull each entry in order, continue past a heading that fails, and return one result per entry carrying its outcome (=pulled=, =dry-run=, =deleted= or =failed= with its error).
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-headings (issue #346)" › "stops before anything is pulled when a feature is not known"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-headings (issue #346)" › "reports a failed heading with its error and pulls the next one"
+- Verified: =test/org-canvas-test.el= › "org-canvas-pull-headings (issue #346)" › "pulls each entry in order with its target and BY, and returns the outcomes"
+- Source: #346; [[file:../architecture/decisions/pulls-and-batch.org::*A Pull Takes Its Heading by Name Too (issue #346)][pulls decisions, "A Pull Takes Its Heading by Name Too"]]
+
+** Unsaved Buffers, Prompts and Scope
+
+*** PULL-39 A pull never writes over unsaved edits
+:PROPERTIES:
+:CUSTOM_ID: pull-39
+:END:
+
+When a buffer visiting the file a whole-file pull writes has unsaved changes, the pull must ask to save it first, save it on yes, and stop with a =user-error= naming the file on no, before anything is written. Under =noninteractive= or with =org-canvas-assume-yes= it must save without asking.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-confirm-unsaved" › "saves the buffer when the user answers yes"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-confirm-unsaved" › "signals user-error when the user answers no"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-confirm-unsaved" › "saves without prompting in batch mode"
+- Source: #388; [[file:../architecture/decisions/pulls-and-batch.org::*Org Files in Batch Mode: Truenames and Fresh Buffers (issues #97, #121, #188, #249)][pulls decisions, "Org Files in Batch Mode"]]
+
+*** PULL-40 Some pulls ask before overwriting a file with content
+:PROPERTIES:
+:CUSTOM_ID: pull-40
+:END:
+
+The generated content-type pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings and grading periods must ask before writing into a file that exists and is not empty, and stop with a =user-error= on no. Classic quizzes, New Quizzes, modules, outcomes and files must not ask (OQ-2). Under =noninteractive= or with =org-canvas-assume-yes= the answer must be yes.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas-define-pull" › "aborts when user declines overwrite of existing file"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas-define-pull" › "proceeds without prompting when file does not exist"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-confirm-overwrite" › "does not prompt in batch mode"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "aborts when user declines overwrite of existing file"
+- Source: #388
+
+*** PULL-41 A prefix argument scopes a generated pull to what the file claims
+:PROPERTIES:
+:CUSTOM_ID: pull-41
+:END:
+
+With a prefix argument, a generated content-type pull (PULL-40's list) must write only the items whose id a heading in the file already carries, and import nothing new. Without one it must write every item listed. The other whole-file pulls take no prefix argument.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "a generated pull with a prefix argument" › "refreshes only the items the file already claims"
+- Verified: =test/org-canvas-core-pull-test.el= › "a generated pull with a prefix argument" › "imports everything when called without the prefix argument"
+- Source: #67
+
+** Files
+
+*** PULL-42 The files pull reads its layout from the file
+:PROPERTIES:
+:CUSTOM_ID: pull-42
+:END:
+
+=org-canvas-pull-files= must choose its layout from =files.org= as it stands: nested (=hierarchical=) when any heading has neither a =CANVAS_ID= nor a file link, =flat= when some heading has a =CANVAS_ID= and none is folder-only, and =fresh= otherwise. A fresh pull must build the folder tree Canvas holds, or a flat list when the folders cannot be read; a flat file must stay flat; a nested file must stay nested.
+
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-mode"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "fresh pull builds folder hierarchy from non-root files"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "re-pull on an existing flat files.org keeps flat structure"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "falls back to flat emission when folder fetch fails"
+- Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
+
+*** PULL-43 A nested files pull finds a file wherever it sits
+:PROPERTIES:
+:CUSTOM_ID: pull-43
+:END:
+
+In a nested =files.org=, each file must be matched by its =CANVAS_ID= wherever its heading sits. A file whose folder changed on Canvas must be moved under the folder Canvas names, creating any folder heading it needs and reusing one that exists, never duplicated. Hand-written text and headings must stay (PULL-04).
+
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "re-pulls a hierarchical files.org in place (issue #158)"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "moves a file whose folder changed, rather than duplicating it (issue #158)"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "finds a file the operator moved by hand, and files it where Canvas says (issue #158)"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "files a new file under a folder heading that already exists (issue #158)"
+- Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
+
+*** PULL-44 A file is downloaded only when the local copy is missing or a different size
+:PROPERTIES:
+:CUSTOM_ID: pull-44
+:END:
+
+The files pull must download a file only when nothing is at its local path, or when Canvas reports a size and the local copy is a different length. A failed download must be logged and must not stop the pull.
+
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "skips when the local copy is already the right size (issue #158)"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "fetches again when the local copy is a different length (issue #158)"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "handles download errors gracefully"
+- Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording of log lines, closing lines and messages, except where a statement quotes it or says what it must contain.
+- The order in which a whole-file pull writes new headings (today: by the feature's sort keys, then position, name and id), and where in a container a new heading goes, as long as PULL-01 holds.
+- Whether a pull keeps open the buffer of a file it created; today it closes one it created and nobody visited.
+- How the unlisted check, the file-id cache and the per-run memory of failed file links are kept, and when they are forgotten, as long as PULL-11 and PULL-15 hold within one command and one course pull.
+- How the pull summary is laid out beyond its separate sections for errors, skips and deleted headings (PULL-30).
+- Which pulls use the shared machinery and which run their own loop; every statement holds for both unless it names the pulls it covers.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A whole-file pull leaves the push baseline stale* (PULL-06). A pull at point resets =CANVAS_UPDATED_AT= and drops =PAYLOAD_HASH= (PULL-34); a whole-file pull touches neither, though it rewrites the heading from Canvas. A heading that had a stamp and that Canvas changed is therefore rewritten with Canvas's text but keeps its old =CANVAS_UPDATED_AT=, so the next push sees a changed hash, reads the item, finds Canvas newer than that stamp, and reports a conflict about a change the file already holds. Reading A: intended, the whole-file pull is an import and the baseline belongs to pushes. Reading B: a whole-file pull must stamp each heading it writes as the pull at point does (=CANVAS_UPDATED_AT= from the item, =PAYLOAD_HASH= removed); =pull-system.org=, "Sync State After Pull", already says it stamps =CANVAS_UPDATED_AT=. /Decided 2026-12-02, to be built in #687:/ Every heading a whole-file pull writes must be stamped as a pull at point stamps it: =CANVAS_UPDATED_AT= from the item, =PAYLOAD_HASH= removed.
+- *OQ-2. Which pulls ask before overwriting* (PULL-40). The generated pulls, calendar events, sections, settings and grading periods ask; classic quizzes, New Quizzes, modules, outcomes and files do not, though each rewrites headings as much as the others. Reading A: every whole-file pull of a course file asks the same question. Reading B: none does, since =org-canvas-pull-all= already asks once for the whole course and a one-type pull is the user naming what to overwrite. /Decided 2026-12-02, to be built in #687:/ Every whole-file pull of a course file must ask before overwriting existing headings, with the same question; batch and =assume-yes= answer yes, and inside =org-canvas-pull-all= it is asked once.
+- *OQ-3. Preflight before a one-type pull* (PULL-29). =org-canvas-pull-all= checks the connection first; a one-type pull and a pull of one heading do not, and fail at their first read instead. =pull-system.org= says the generated pull checks. Reading A: every pull command runs the check, as the push side decided for writing commands (push OQ-3). Reading B: a read needs no preflight, since its first request fails with the same message. /Decided 2026-12-02, to be built in #687:/ Every pull command, the one-type pulls and the pull of one heading included, must run the same preflight check as =org-canvas-pull-all= before its first read; inside a course pull it runs once.
+- *OQ-4. An empty body on Canvas leaves the local body* (PULL-08). When Canvas returns the item with an empty description, the pull leaves the heading's text as it was, so a description cleared on Canvas survives locally and the next push sends it back. Reading A: intended, an absent or empty body is treated as "not sent" (a conflict-check GET can return a partial object). Reading B: a field present and empty means Canvas holds no body, and the pull must empty the heading's text; only an absent field leaves it. /Decided 2026-12-02, to be built in #687:/ A body field present and empty must empty the heading's text; only an absent field leaves the text as it was.
+- *OQ-5. The pull-only lists and Hard Rule 16* (PULL-14, PULL-17). An empty grading-periods list replaces =grading-periods.org= with the empty-file note even when it holds headings, the overwrite #392 removed from the other pulls; and neither grading periods nor sections mark a heading Canvas deleted (sections only warn). Reading A: these files are read-only mirrors nothing pushes, so the simpler behavior is fine. Reading B: they follow PULL-14 and PULL-15 like every other list pull: the note only for a file with no heading, and =CANVAS_DELETED= on Canvas's word. /Decided 2026-12-02, to be built in #687:/ Grading periods and sections must follow PULL-14 and PULL-15: the empty-file note only for a file with no heading, and =CANVAS_DELETED= on Canvas's word.
+- *OQ-6. A one-type pull's summary is never shown* (PULL-30, PULL-32). Only =org-canvas-pull-all= resets and prints the pull summary. A one-type pull records its non-fatal errors and skips there (a body link refused, an entry the pull did not mean to write), but shows only its closing line, and the records wait, unseen, until the next course pull clears them. Reading A: intended, the log holds every record and the closing line names the skips. Reading B: each pull command starts its own summary and prints it as =org-canvas-pull-all= does. /Decided 2026-12-02, to be built in #687:/ Every pull command must start its own pull summary and print it at the end, as =org-canvas-pull-all= does.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- PULL-06: no test checks what a whole-file pull leaves of =CANVAS_UPDATED_AT= and =PAYLOAD_HASH=.
+- PULL-12: no test runs a pull on a read-only course; the statement rests on the transport tests.
+- PULL-29: no test lets the preflight check fail inside =org-canvas-pull-all=.
+- PULL-32: no test checks that a course pull keeps one log across its types.
+- PULL-17: the pulls of announcements, assignment groups, grading schemes and group categories are covered by the shared generated-pull tests, not each by its own; grading periods' lack of a check is not tested.
+- PULL-40: the files, quizzes, New Quizzes, modules and outcomes pulls are not tested for asking nothing.

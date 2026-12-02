@@ -402,6 +402,8 @@ The semester ended in a browser: the End-of-Semester workflow's last consequenti
 
 * The Rubric Is Read Back, Not Only Written (issue #567)
 
+Spec: [[file:../../specs/rubrics.org::#rub-34][RUB-34]]
+
 A rubric was the one thing org-canvas wrote and never read back.  A push reported `synced` for the rubric association and `scripts/org-canvas show` printed the assignment's every property and its body but said nothing about the rubric, so confirming a criteria rewrite meant opening the assignment's rubric page in the browser; and `verify` had nothing to compare one against.  The read is now two-sided: show names the rubric the heading's `RUBRIC_LINK` resolves to beside the one Canvas attaches, and verify compares them — and a `rubrics:TITLE` argument compares a rubric heading on its own.
 
 - *The assignment read already carries the rubric, so show needs no second request.* Canvas's assignment reply holds `rubric_settings` (the template's id, title and `points_possible`) and `rubric` (its criteria, each with description, points and long description).  Both `show` and the assignment half of `verify` use that copy, which also means the two cannot disagree about what Canvas holds at the moment of the report; a separate `GET rubrics/:id` would have been a second read of the same object.

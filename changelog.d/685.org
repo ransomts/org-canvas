@@ -1,4 +1,6 @@
 * Added
-- #685 =documentation/specs/= holds the rules org-canvas follows as numbered statements, each naming the test that holds it; =documentation/architecture/writing-specs.org= says what a spec is and how to write or check one. The push pipeline is specified first (=push-pipeline.org=), and the hard rules and the architecture documents link to its statements.
+- #685 =documentation/specs/= holds the rules org-canvas follows as numbered statements, each naming the test that holds it; =documentation/architecture/writing-specs.org= says what a spec is and how to write or check one. The push pipeline, the pull, modules and module items, and rubrics are specified first, and the hard rules and the architecture documents link to their statements.
 * Fixed
 - #685 The manual's sync-order table, file-replacement note, conflict-pull list and rate-limit text, and the conventions' lines on preflight and on a 403 during a push, now match what the code does.
+- #685 The manual's rubrics section describes the layout the code reads (one heading per criterion, with a ratings table), not the table rows it refuses; =HIDE_SCORE_TOTAL= is no longer listed as a rubric property.
+- #685 The manual and the pull architecture notes now say what a pull stamps, which pulls ask before overwriting, which take a prefix argument, and the real pull order; module item publish state and item-type resolution are described as the code does them.

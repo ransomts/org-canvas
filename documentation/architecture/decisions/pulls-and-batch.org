@@ -16,6 +16,8 @@ Every read of an assignment now carries =override_assignment_dates=false=, spell
 
 * A Pull Takes Its Heading by Name Too (issue #346)
 
+Spec: [[file:../../specs/pull.org::#pull-37][PULL-37]], [[file:../../specs/pull.org::#pull-38][PULL-38]]
+
 #287 gave pushes a caller without a point; pulls kept only =org-canvas-pull-at-point=. Taking Canvas's version of one heading from a batch Emacs — the approved "Canvas is right" half of a drift report's CHANGED row — meant finding the heading by regexp, redefining the private =org-canvas--confirm= for the rest of the session, pulling and saving.
 
 *The pull twin is generated where the push one is.* =org-canvas-define-sync= also emits =org-canvas-pull-<singular> (TARGET &optional BY)= for a feature with a single-item pull: one that hands the macro =:pull-item-fn=, or says =:pull-heading t= because it registers its pull-item function apart from the sync (classic quizzes, which keep the pull out of the conflict prompt, #295). Outcomes have no single-item pull and get none. New Quizzes, whose sync by heading is hand-written, get a hand-written =org-canvas-pull-new-quiz=. The heading is found by the same =org-canvas--sync-find-heading=, with the module's own =:file=, =:query= and =:id-property=, so a title matches exactly as it does for a push; the errors say to pull, not sync, a repeated title at point.
@@ -61,6 +63,8 @@ An assignment's =POST_POLICY= is written by pull only when it differs from the c
 
 * A Report Command Describes Itself in Batch (issues #155, #169)
 
+Spec: [[file:../../specs/pull.org::#pull-30][PULL-30]]
+
 =org-canvas-validate= in =--batch= printed =Validation: 24 error(s), 78 warning(s)= and threw the report away: the detail went into =*canvas-validate*=, and a batch Emacs has no way to show a buffer. The workaround was to know the buffer name and =princ= it yourself, which is fine once you know it and undiscoverable before. Validate is the command with the best claim to running non-interactively — it makes no API calls, so it needs no token and is the natural CI or pre-commit check over a course directory, and the natural first thing to run against a freshly pulled course. Both are batch contexts.
 
 This is the same defect #155 fixed for the pull summary, so the fix is the shared helper #169 asked for rather than a second copy of the =(if noninteractive ...)=: =org-canvas--report-display= (core-org.el) takes a buffer name, a render function and an optional mode function, renders into the buffer either way — so the report is still there to inspect, and the tests that read it still can — then displays it interactively and =princ=s it under =noninteractive=. It returns the text. The next report-producing command reaches for it.
@@ -68,6 +72,8 @@ This is the same defect #155 fixed for the pull summary, so the fix is the share
 =org-canvas-validate= returns its error count, which is what =org-canvas-validate-batch= exits on, mirroring =org-canvas-diff-batch=. *Errors only* — warnings are the ordinary state of a real course (every past due date is one) and a CI step that fails on them fails always.
 
 * A Body Never Introduces a Headline (issue #175)
+
+Spec: [[file:../../specs/pull.org::#pull-09][PULL-09]], [[file:../../specs/pull.org::#pull-10][PULL-10]]
 
 Pulled from Clemson CPSC 3720 F26: Canvas had 26 quizzes, =quizzes.org= had 27 level-1 entries; 55 assignments, 57 entries; three entries carried no =CANVAS_ID=. Quiz "Microservices HW Questions" (683589) had six questions on Canvas and one in the file — the other five hung under a phantom level-1 heading whose title was the quiz description's =<h2>= and whose drawer read =:CLASS: article-title=, pandoc's fingerprint. pandoc renders an HTML heading as an Org headline; inserted under an entry, that headline /ends/ the entry, and everything after it — the rest of the description, the questions — belongs to a new id-less one. A push would then CREATE the phantom as a second quiz and leave the real one short, validate would see only a heading with no id, and nothing in the log said a word.
 
@@ -100,6 +106,8 @@ The exporter takes a =NO-CHILDREN= flag: with it, the temp copy is cut at =outli
 The consequence is that a sub-heading an instructor writes as syllabus text (=** Office Hours=) is silently left behind by the push, so =org-canvas--validate-settings-structure=, the settings registration's =:structural-fn=, warns on every sub-heading of the course heading that is not =Navigation=, naming it, push-only (#168): the course is not at fault, the push just does not carry it.
 
 * Org Files in Batch Mode: Truenames and Fresh Buffers (issues #97, #121, #188, #249)
+
+Spec: [[file:../../specs/pull.org::#pull-39][PULL-39]]
 
 - Always =org-back-to-heading t= before property access
 - Use markers for safe position tracking
@@ -167,6 +175,8 @@ Several =:web-pages= rules came from memory of Canvas's routes. Web pages need a
 The source settles routing and redirects; what a page looks like on the instance, behind its feature flags, is still a browser's to see, and those checks are listed in coverage.org.
 
 * A Pull Moves a Shallow Heading Down Rather Than Copying It (issue #671)
+
+Spec: [[file:../../specs/pull.org::#pull-02][PULL-02]]
 
 #638 taught the upsert to search at the level the registry query names, which fixed files already at level 2 and broke files at level 1. Those are the files the pull itself wrote before #638, and 7 of 11 =assignment-groups.org= files in one instructor's courses had that shape. A group at level 1 was no longer found, so the pull wrote a copy, and =org-canvas--pull-container-end= took the last level-1 heading for the container even though that heading was a group. A 14-group file came out with 28 =CANVAS_ID= lines, and the pull reported success.
 

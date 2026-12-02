@@ -9,8 +9,11 @@ This directory holds the rules org-canvas follows, one numbered statement at a t
 | File                | Area                                                                                        | Status                                    |
 |---------------------+---------------------------------------------------------------------------------------------+-------------------------------------------|
 | [[file:push-pipeline.org][push-pipeline.org]] | Every push, whatever it sends: create and update, dry run, skips, conflicts, duplicates, retries, write guards, the course sync | Pilot; the template for the rest          |
+| [[file:pull.org][pull.org]] | Every pull: matching headings, what a pull writes and leaves alone, headings Canvas deleted, skips and refusals, the course pull, one heading, the files pull modes | Draft |
+| [[file:modules.org][modules.org]] | Modules and their items: item types and links, unresolved links, publish state, reconciling items, twins, pruning, the module pull | Draft |
+| [[file:rubrics.org][rubrics.org]] | Rubrics: the Org shape, update in place with ids and associations kept, attaching a rubric, pull, delete, duplicate titles | Draft |
 
-Not yet written, one file each when its turn comes: the pull, the drift report, validation, files, quizzes and New Quizzes, rubrics, modules and module items, the grading file, the course lifecycle (setup, new semester, delete). Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
+Not yet written, one file each when its turn comes: the drift report, validation, files, quizzes and New Quizzes, the grading file, the course lifecycle (setup, new semester, delete). Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
 
 * The Shape of a Statement
 

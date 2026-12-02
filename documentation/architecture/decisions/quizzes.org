@@ -10,6 +10,8 @@ file, not to the index.
 
 * A Classic Quiz Pulls Whole, Into One Heading (issue #295)
 
+Spec: [[file:../../specs/pull.org::#pull-35][PULL-35]]
+
 A survey built in the Canvas web UI showed up in the drift report as a Quizzes EXTRA. The recovery the report points at — write a stub with its =CANVAS_ID=, pull it — refused: quizzes had no single-item pull, and =org-canvas-pull-quizzes= rewrites every quiz in the file, which is not what you run over a file carrying hand comments and other quizzes with edits not yet pushed. What was left was writing the heading and every question drawer by hand from two GETs.
 
 *The single-item pull reuses the whole-file renderers.* =org-canvas--quiz-pull-item= is the quiz's pull-item function: the properties (=org-canvas--quiz-pull-set-properties=), the description and the questions (=org-canvas--quiz-pull-emit-body=, fetching the questions itself since =GET quizzes/:id= does not carry them), and the accommodations table, in that order — the same calls the whole-file loop makes for one quiz, so the two cannot write a quiz differently. It goes through =org-canvas--conflict-pull-local= like every other single-item pull, which renames the heading, stamps =CANVAS_UPDATED_AT= and drops =PAYLOAD_HASH=. The question writers already rewrote children in place by id and appended the rest (#239), so a stub and a stale quiz are the same case. Children Canvas no longer holds are left, as the whole-file pull leaves them (Hard Rule 16). The function is registered with =org-canvas-register-pull-item-fn= only; it is not handed to =org-canvas-define-sync=, so the conflict prompt still offers no pull for a quiz, since a pull in the middle of a quiz push would rewrite the questions the push is about to reconcile.

@@ -191,6 +191,8 @@ signalled the bare struct, which is why this shipped. Signal
 
 ** Redaction Reaches the User, Not Only the Log (issue #154)
 
+Spec: [[file:../specs/pull.org::#pull-26][PULL-26]]
+
 =org-canvas--log-dispatch= masks every line it writes, and it works. But
 redaction was a property of the /logger/, so the same error text handed
 to =message= reached the echo area, =*Messages*=, and under =--batch=
@@ -234,7 +236,7 @@ seeing the escaping error) and assert the token is not in them.
 
 ** A Role Refusal Is a Skip (issue #155)
 
-Spec: [[file:../specs/push-pipeline.org::#push-40][PUSH-40]]
+Spec: [[file:../specs/push-pipeline.org::#push-40][PUSH-40]], [[file:../specs/pull.org::#pull-22][PULL-22]], [[file:../specs/pull.org::#pull-23][PULL-23]], [[file:../specs/pull.org::#pull-24][PULL-24]], [[file:../specs/pull.org::#pull-25][PULL-25]]
 
 Pulling a course you were added to as a Designer — adopting or
 inheriting one you do not own yet — 403s on =group_categories= and
@@ -267,7 +269,7 @@ error as real.
 
 ** Read-Only Courses (issue #163)
 
-Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]]
+Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]], [[file:../specs/pull.org::#pull-12][PULL-12]]
 
 Adopting or inheriting a course points org-canvas at a Canvas course
 someone else may be teaching right now, mid-semester, with students
@@ -918,6 +920,8 @@ Files sync in three tiers rather than always re-uploading: =PAYLOAD_HASH= stores
 
 * Rubric Association
 
+Spec: [[file:../specs/rubrics.org::#rub-20][RUB-20]], [[file:../specs/rubrics.org::#rub-21][RUB-21]], [[file:../specs/rubrics.org::#rub-22][RUB-22]]
+
 =org-canvas--associate-rubric= links a rubric to an assignment or
 discussion after both are synced:
 
@@ -929,6 +933,12 @@ discussion after both are synced:
 
 This is called as a =:post-fn= callback during finalize. Errors are
 caught and logged as warnings (non-fatal — the assignment still syncs).
+
+The payload always carries =rubric_id=, =association_id=, =association_type= and =purpose: grading=. The optional FLAGS plist adds =use_for_grading= and =hide_score_total= (=t= or =:json-false=) when its =:use-for-grading= or =:hide-score-total= is non-nil; a nil flag is not sent, so Canvas keeps its value. Assignments pass the flags from =RUBRIC_USE_FOR_GRADING= and =RUBRIC_HIDE_SCORE_TOTAL= on every push (issue #118); discussions and New Quizzes pass none.
+
+A New Quiz associates through its backing assignment: both New Quiz finalize paths (=lisp/org-canvas-new-quizzes.el=) call =org-canvas--associate-rubric= with the response's =assignment_id= and type ="Assignment"=.
+
+A failed association is shown in the echo area (=org-canvas--user-message=, "WARNING: Rubric association failed for ...") as well as logged, and the function returns nil; it returns t when the association was written.
 
 * Canvas Quiz Questions API
 

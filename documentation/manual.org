@@ -1841,22 +1841,18 @@ Course navigation structure with ordered content.
 
 | Property               | Type    | Description                                                                    |
 |------------------------+---------+--------------------------------------------------------------------------------|
-| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool |
+| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool (open: specs/modules.org, OQ-2) |
 | =INDENT=                 | number  | Indentation level (0-5)                                                        |
 | =COMPLETION_REQUIREMENT= | string  | must_view, must_submit, must_contribute, min_score                             |
 | =MIN_SCORE=              | number  | Required score for min_score completion                                        |
 | =EXTERNAL_URL=           | string  | URL for ExternalUrl items                                                      |
 | =NEW_TAB=                | boolean | Open external URL in new tab                                                   |
-| =PUBLISHED=              | boolean | Publish state; omit to keep the linked content's own state                     |
+| =PUBLISHED=              | boolean | Publish state; SubHeader and ExternalUrl items default to true, content items omit it unless set |
 | =PUBLISH_AT=             | timestamp | Release date for this item; overrides the module's own =PUBLISH_AT=          |
 
-A module item only carries a publish state of its own when the heading sets
-=PUBLISHED= explicitly.  Left unset, org-canvas omits the field and Canvas
-gives the item the publish state of the content it links to, so
-=PUBLISHED: false= in =files.org= or =pages.org= is respected.  Setting
-=PUBLISHED= on the item overrides that: in Canvas, publishing a module item
-publishes the content behind it.  =PUBLISHED= on the module itself controls
-only the module and never cascades to the items it lists.
+A SubHeader or ExternalUrl item has no content behind it, so its publish state is its own: the push always sends =published=, true unless the heading says =PUBLISHED: false=.
+
+An item that points at content (Assignment, Quiz, Page, Discussion, File) sends =published= only when its heading sets =PUBLISHED=.  Left unset, org-canvas omits the field and Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  When the item heading does set =PUBLISHED=, the push sends it and Canvas applies it to the content behind the item, overriding the content's own heading.  A pull writes =PUBLISHED= on every item as Canvas reports it, content items included, so after a pull the item's value is what a push sends (open: specs/modules.org, OQ-3).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
 
 *** Item Type Resolution
 
@@ -1868,6 +1864,8 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 | Quiz        | quizzes.org           |
 | Page        | pages.org             |
 | Discussion  | discussions.org       |
+| Discussion  | announcements.org     |
+| Page        | any other Org file    |
 | File        | files.org (or direct file path) |
 | SubHeader   | (no link - text only) |
 | ExternalUrl | (uses EXTERNAL_URL)   |
@@ -2043,31 +2041,44 @@ Grading rubrics with criteria.
 *** Structure
 
 - Level 1 headings = Rubrics
-- Tables under headings = Criteria rows
+- Level 2 headings under a rubric = Criteria, one heading each, in file order
+- A table under a criterion heading = that criterion's ratings
+
+A rubric with no level-2 heading under it is never sent: the push fails with "No criteria found" and =org-canvas-validate= reports it as an error.  A table written directly under the rubric heading is not read as criteria.
 
 *** Properties
 
 | Property                     | Type    | Description                     |
 |------------------------------+---------+---------------------------------|
-| =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments         |
-| =HIDE_SCORE_TOTAL=             | boolean | Hide rubric total from students |
+| =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments; sent on every push, false when absent |
 
+Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property.
 
-*** Table Format
+*** Criterion Headings
 
-| Criterion Description | Points | Long Description (optional) | Outcome (optional)                                                |
-|-----------------------+--------+-----------------------------+-------------------------------------------------------------------|
-| Code Quality          |     10 | Well-formatted, readable    | [[file:outcomes.org::*Python Proficiency][Python Proficiency]]   |
-| Correctness           |     15 | Passes all test cases       |                                                                   |
+Each criterion heading carries:
 
-- Column 1: Criterion name (shown in rubric)
-- Column 2: Maximum points
+- *Description*: the heading text.
+- *Points*: a trailing =:Npt:= tag, such as =:10pt:=.  Org tags hold no dot, so a fraction is written with an underscore: =:3_5pt:= is 3.5 points.  A criterion with no such tag is worth 0.
+- *Long description*: the body text between the heading's drawer and its first table.  It is read only when the criterion has a table; a criterion without one sends an empty long description, whatever its body says.
+- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.  A pull writes a bare outcome id here when =outcomes.org= has no heading for it, and a push does not send that id back (open: specs/rubrics.org, OQ-1).
+- *=CANVAS_CRITERION_ID=*: written by the first push or a pull; leave it in place (see below).
+
+*** Ratings Table
+
+The first table under a criterion heading lists its ratings.  Its first row is a header and is skipped, as is the separator; each row after that is one rating:
+
+| Rating    | Points | Description           |
+|-----------+--------+-----------------------|
+| Excellent |     10 | Outstanding work      |
+| Good      |      7 | Solid quality         |
+| Poor      |      0 | Not acceptable        |
+
+- Column 1: Rating name (a row whose first cell is empty is not a rating)
+- Column 2: Points for that rating
 - Column 3: Optional longer description
-- Column 4: Optional link to an outcome in =outcomes.org= (for mastery tracking)
 
-The 4th column is backward compatible---3-column tables work as before.  When present, the link is resolved to a =CANVAS_ID= and sent as =learning_outcome_id= on the criterion.
-
-Tables without =>=  rows use the default 2-level rating (Full Marks / No Marks).
+A criterion heading with no table gets the default two ratings: "Full Marks", worth the criterion's points, and "No Marks", worth 0.  You can mix criteria with and without tables in the same rubric.
 
 *** Updates Keep the Canvas Rubric
 
@@ -2102,21 +2113,6 @@ a different rubric id, the log says what happened and what to do: the
 assignments stay on the rubric they had, so either re-push them to move to
 the new id, or restore the old =CANVAS_ID= and delete the copy in Canvas.
 
-*** Multi-Level Ratings
-
-To define custom rating levels per criterion, add rows prefixed with => = after the criterion row:
-
-| Criterion    | Points | Description           |
-|--------------+--------+-----------------------|
-| Code Quality |     10 | Well-formatted code   |
-| > Excellent  |     10 | Outstanding work      |
-| > Good       |      7 | Solid quality         |
-| > Fair       |      3 | Needs improvement     |
-| > Poor       |      0 | Not acceptable        |
-| Correctness  |     15 | Correct output        |
-
-Criteria without => = rows keep the default 2-level rating.  You can mix criteria with and without custom ratings in the same table.
-
 *** Example
 
 #+begin_src org
@@ -2124,18 +2120,23 @@ Criteria without => = rows keep the default 2-level rating.  You can mix criteri
 :PROPERTIES:
 :FREE_FORM_CRITERION_COMMENTS: true
 :END:
-
-| Criterion     | Points | Description                      | Outcome                                                            |
-|---------------+--------+----------------------------------+--------------------------------------------------------------------|
-| Correctness   |     50 | Code produces correct output     | [[file:outcomes.org::*Python Proficiency][Python Proficiency]]    |
-| > Excellent   |     50 | All tests pass, edge cases too   |                                                                    |
-| > Good        |     35 | Most tests pass                  |                                                                    |
-| > Fair        |     20 | Some tests pass                  |                                                                    |
-| > Poor        |      0 | Does not compile                 |                                                                    |
-| Style         |     20 | Follows coding conventions       |                                                                    |
-| Documentation |     15 | Clear comments and docstrings    |                                                                    |
-| Efficiency    |     15 | Reasonable time/space complexity  |                                                                    |
+,** Correctness :50pt:
+:PROPERTIES:
+:OUTCOME: [[file:outcomes.org::*Python Proficiency][Python Proficiency]]
+:END:
+Code produces correct output
+| Rating    | Points | Description                    |
+|-----------+--------+--------------------------------|
+| Excellent |     50 | All tests pass, edge cases too |
+| Good      |     35 | Most tests pass                |
+| Fair      |     20 | Some tests pass                |
+| Poor      |      0 | Does not compile               |
+,** Style :20pt:
+,** Documentation :15pt:
+,** Efficiency :15pt:
 #+end_src
+
+Correctness has four ratings and an outcome.  Style, Documentation and Efficiency have no table, so each gets Full Marks and No Marks.
 
 ** outcomes.org
 
@@ -5290,13 +5291,18 @@ Content is pulled in dependency order so that cross-references can be reconstruc
 
 1. Settings (course-level configuration and navigation tabs)
 2. Sections (course sections)
-3. Assignment Groups (grade categories)
-4. Group Categories (group sets)
-5. Outcomes, Rubrics, Pages, Files, Discussions, Announcements, Calendar Events
-6. Assignments (reconstructs GROUP and GROUP_CATEGORY_ID links)
-7. Quizzes (fetches questions as sub-headings)
-8. New Quizzes (fetches items as sub-headings)
-9. Modules (reconstructs cross-file links to assignments, pages, etc.)
+3. The pull-only reports: People, Gradebook, Rubric Results, Quiz Results
+4. Grading Periods, Grading Schemes
+5. Files (before the content whose bodies link to them, so Canvas file URLs become local links)
+6. Assignment Groups (grade categories)
+7. Group Categories (group sets), Groups
+8. Outcomes, Rubrics, Pages, Discussions, Discussion Replies, Announcements, Calendar Events
+9. Assignments (reconstructs GROUP and GROUP_CATEGORY_ID links)
+10. Quizzes (fetches questions as sub-headings), Question Banks
+11. New Quizzes (fetches items as sub-headings)
+12. Modules (reconstructs cross-file links to assignments, pages, etc.)
+
+The order is =org-canvas--pull-tiers= in =lisp/org-canvas.el=.
 
 ** Per-Module Pull Commands
 
@@ -5445,7 +5451,7 @@ after the fact, when the stamp died and the guard was never asked.
 
 ** Scoping a Pull to What You Manage
 
-Every =org-canvas-pull-<type>= command takes a prefix argument:
+The pull commands generated by =org-canvas-define-pull= take a prefix argument: =org-canvas-pull-announcements=, =-assignment-groups=, =-assignments=, =-discussions=, =-grading-schemes=, =-group-categories=, =-pages= and =-rubrics=. The other pull commands (settings, sections, grading periods, groups, people, gradebook, rubric results, quiz results, discussion replies, calendar events, classic quizzes, question banks, New Quizzes, outcomes, files and modules) take none and always pull everything Canvas lists. With the prefix:
 
 #+begin_src
 C-u M-x org-canvas-pull-assignments
@@ -6304,7 +6310,7 @@ Adopting org-canvas for a course that already has content on Canvas.
 
 2. *Install pandoc.*  HTML content (page bodies, assignment descriptions) requires [[https://pandoc.org/][pandoc]] for conversion to Org format.  Without it, HTML is stored as raw markup.
 
-3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives a =CANVAS_ID= and =LAST_SYNCED= property so org-canvas treats them as existing items on future syncs.
+3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives its Canvas id (=CANVAS_ID=, or =CANVAS_URL= for a page) so org-canvas treats it as an existing item on future syncs, and each file gets a =#+LAST_SYNCED= header. A whole-file pull writes no per-heading =LAST_SYNCED= or =CANVAS_UPDATED_AT=; only a pull of one heading (=org-canvas-pull-at-point=) stamps =CANVAS_UPDATED_AT= (open: specs/pull.org, OQ-1).
 
 4. *Review the import.*  Open each =.org= file and verify the converted content.  Fix any pandoc conversion artifacts (e.g., stray HTML tags in complex formatting).
 

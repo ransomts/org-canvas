@@ -28,6 +28,8 @@ Some writes Canvas makes on its own bump =updated_at= on entries whose content d
 
 * The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)
 
+Spec: [[file:../../specs/rubrics.org::#rub-32][RUB-32]]
+
 After a calendar reshuffle (course 297530, pinned to 750dc5e) the report listed nine EXTRA rows: six module items, one assignment and two rubrics left over from dropped sessions. The instructor approved deleting all nine, and =k= was the only way in, one =y-or-n-p= per row. So a script did it: it rebuilt =org-canvas--diff-delete-target='s choice between a module item's URL and the feature's item URL, read each object, checked that the assignment had no submissions or scores and that each rubric had no Assignment association, wrote the object's JSON to a file, and only then sent the DELETE. The report already knew every target; what the script added was the checks and the snapshot, and both belong to any delete, not to one caller.
 
 =org-canvas-diff-delete-rows= takes selectors — =(:feature NAME :id ID)= or =(:feature NAME :all t)= — resolved against =org-canvas--diff-collect-results=, the comparison the report and =org-canvas-diff-adopt-stamps= already share (or a =:results= list a caller computed once), and never prompts. Four rules.

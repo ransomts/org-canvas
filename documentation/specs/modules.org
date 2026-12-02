@@ -1,0 +1,475 @@
+#+TITLE: Spec: Modules and Module Items
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =modules.org=: how a module and the items under it reach Canvas (=org-canvas-sync-modules=, =org-canvas-sync-module-at-point=, the modules tier of =org-canvas-sync=), how an item's link becomes the Canvas object it names, how a module's items on Canvas are reconciled with its headings, who owns publish state, and how =org-canvas-pull-modules= writes the file back. Each statement is numbered, says what must or must never be observable, and names the test that holds it. Where a module behavior is a case of a pipeline rule, the statement links to [[file:push-pipeline.org][push-pipeline.org]] rather than restating it. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+Modules are the one content type with a child level that is pushed by hand-written code rather than the shared pipeline: the module goes through the pipeline, and its items go out from the module's finalize, with their own link resolution, reconciliation, moves, twin adoption and retry pass. Those rules were learned one live-course failure at a time (#47, #105, #177, #179, #279, #308, #352, #403) and written down in the push decisions, the manual and the code's commentary, which by now disagree in places (see the report under Open Questions). This file is the one list of what the module and item code does today.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-modules.el=, =lisp/org-canvas-module-items.el= or =lisp/org-canvas-publish.el=, adding an item type, or reviewing such a change; and the test writer filling the Gaps below. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope, as seen at the boundary: the module and item payloads sent to Canvas, the requests a module push makes for its items (create, update, move, delete), the properties written to =modules.org= and to the headings an item links to, the summary counts under "Module Items", the bulk-publish and release commands as they touch modules, =org-canvas-prune-module-items=, and the layout =org-canvas-pull-modules= writes.
+
+Not in scope, each left for its own spec: everything every push does whatever it sends (create or update, conflicts, the duplicate-title guard for a level-1 heading, retries, write guards, the course sync order), which is [[file:push-pipeline.org][push-pipeline.org]]; what every pull does (upserting by id, the deleted mark, the file header, summaries); the drift report's Module Items section; the validator's module checks (links, duplicate item ids, coverage, module reach); the delete commands (=org-canvas-delete-module-at-point=, =org-canvas-delete-all-modules=, =org-canvas-prune-modules=), which belong to the course lifecycle.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Module and Its Items
+
+*** MOD-01 A module's payload carries its own attributes and stops its publish state at the module
+:PROPERTIES:
+:CUSTOM_ID: mod-01
+:END:
+
+A module push must send the heading's title as =name=, =published= (true unless =PUBLISHED= is =false=), and =skip_content_tags= true on every create and update, so the module's publish state never cascades to the content its items point at. It must send =position= only when =POSITION= is a positive number, =unlock_at= and =prerequisite_module_ids= (the Canvas ids in =PREREQUISITE_MODULE_IDS=, comma separated) only when the heading sets them, and =require_sequential_progress= and =publish_final_grade= only when their property is =true=. =PUBLISH_AT= must never be sent. A property set to =false= or removed sends nothing for that field (OQ-5).
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-transform-props" › "converts position to number and omits zero"
+- Source: #47, #137; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** MOD-02 A module is found again by its exact name
+:PROPERTIES:
+:CUSTOM_ID: mod-02
+:END:
+
+Where the pipeline looks a module up by title (the duplicate-title guard before a create, PUSH-27; recovery after a timeout, PUSH-34; the twin lookup after a 404, PUSH-33), the match must be a module whose =name= equals the heading's title exactly; a failed lookup must count as no match.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-search-by-name (mocked)" › "returns matching module"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-search-by-name (mocked)" › "returns nil on API error"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-push-to-api (mocked)" › "recovers from timeout by searching for created module"
+- Source: [[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-33][PUSH-33]], [[file:push-pipeline.org::#push-34][PUSH-34]]
+
+*** MOD-03 Items go out only with their module
+:PROPERTIES:
+:CUSTOM_ID: mod-03
+:END:
+
+A module's items must be sent only after Canvas has accepted the module's own create or update in the same push, against the id Canvas answered with. A module that is skipped as unchanged (PUSH-15), stopped at a conflict, or skipped as a duplicate must send none of its items. An item's failure must never fail its module.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas-sync-modules integration (mocked)" › "syncs module and its items"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas-sync-modules payload-hash with items (mocked)" › "skips an unchanged module but re-syncs after an item is added"
+- Source: #26, #105
+
+*** MOD-04 An edit to an item makes its module changed
+:PROPERTIES:
+:CUSTOM_ID: mod-04
+:END:
+
+A module's payload hash must change when an item heading under it is added, renamed, relinked, reordered or has a property changed, and when a heading an item links to gains its Canvas id, so the next sync pushes the module and its items. An item heading gaining its own =CANVAS_ID= must not change it.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-items-digest"
+- Source: #26
+
+*** MOD-05 A dry run sends nothing for a module's items
+:PROPERTIES:
+:CUSTOM_ID: mod-05
+:END:
+
+Under a dry run a module push must send no request but GET for its items, move none, delete none, and stamp none (PUSH-10). Today the dry run counts the module as would-sync and never reaches its items, so it also reports no item-level decision (adoption, move, delete, pending link); a would-update line says module items are not compared (OQ-6).
+
+- Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
+- Untested (gap): no test runs =org-canvas-sync-modules= under a dry run over a file with items and checks that no item line is logged.
+- Source: hard rule 1; #34, #636; [[file:push-pipeline.org::#push-10][PUSH-10]]
+
+** Item Types and Links
+
+*** MOD-06 An item's type is read from its heading
+:PROPERTIES:
+:CUSTOM_ID: mod-06
+:END:
+
+A level-2 heading under a module must be typed, in this order: =ITEM_TYPE: SubHeader= is a SubHeader; a heading with =EXTERNAL_URL= is an ExternalUrl; a heading whose =[[file:...]]= link names an Org file takes the type of that file, compared by file name with the course's configured files (assignments: Assignment; quizzes: Quiz; discussions and announcements: Discussion; files: File; any other Org file: Page); a link to a path that is not an Org file is a File once it resolves (MOD-08); a heading with no file link is a SubHeader. An =ITEM_TYPE= other than SubHeader must override the inferred type only when the link resolves (OQ-2).
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-type-from-file"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-parse-entry" › "treats non-link headings as SubHeader"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-parse-entry" › "parses EXTERNAL_URL as ExternalUrl type"
+- Verified: =test/org-canvas-module-items-test.el= › "module item ITEM_TYPE on push parse"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-classify-unlinked-heading" › "determines type from file link filename"
+- Source: #435
+
+*** MOD-07 A link into an Org file names the heading that owns the object
+:PROPERTIES:
+:CUSTOM_ID: mod-07
+:END:
+
+The link's file must be read relative to =modules.org=, falling back to a file of the same name beside =modules.org=. The target must be the first heading whose line begins with the link's heading text (Org's bracket escapes undone), else the first heading carrying an id whose text equals or contains the link's description, else, for a link with no heading part, the file's first level-1 heading (OQ-1). The item's content must be that heading's =CANVAS_ID=, or its =CANVAS_URL= for a page, and the item's title the link's description. A heading found without either id must leave the item unresolved (MOD-10).
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-search-heading-for-id"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-link edge cases"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-link" › "resolves link with CANVAS_URL for pages"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-link" › "returns nil when heading has no CANVAS_ID"
+- Verified: =test/org-canvas-module-items-test.el= › "cross-file module link resolution" › "resolves correct heading when target file has multiple headings"
+
+*** MOD-08 A link to a file on disk resolves through files.org
+:PROPERTIES:
+:CUSTOM_ID: mod-08
+:END:
+
+A link to a path that is not an Org file must resolve to the =CANVAS_ID= of the =files.org= heading, at any depth, whose own link points at the same path, and the item must be a File. The older form that links a =files.org= heading which is itself a link must resolve to the same item. With no =files.org= beside =modules.org=, or no heading for the path, the item must be unresolved.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-link for direct file links"
+- Source: [[file:../manual.org::*File Item Links][manual, "File Item Links"]]
+
+** Item Payload and Order
+
+*** MOD-09 An item's payload says what the heading says
+:PROPERTIES:
+:CUSTOM_ID: mod-09
+:END:
+
+Each item push must send =type=, =title= and =position=; =content_id= when the link resolved to one; =page_url= for a Page; =indent= from =INDENT= (0 when absent); =external_url= and, only when =NEW_TAB= is =true=, =new_tab= for an ExternalUrl; and, when =COMPLETION_REQUIREMENT= is set on an item that is not a SubHeader, a nested =completion_requirement= object of the type and, when =MIN_SCORE= is positive, =min_score=. A SubHeader must never send a requirement. =published= follows MOD-15.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-build-payload"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-parse-entry" › "defaults indent to 0"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-parse-entry" › "parses completion_requirement for SubHeader"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-parse-entry min-score" › "does not include min-score when zero"
+- Source: #198
+
+*** MOD-10 Items are sent in file order, each with its place among those sent
+:PROPERTIES:
+:CUSTOM_ID: mod-10
+:END:
+
+When a module is pushed, its item headings must be sent in file order, every one that resolves, each as a PUT to its =CANVAS_ID= or, without one, a POST to the module, with =position= counting from 1 over the items this push sends; an item skipped for its link takes no position. Items are not skipped by payload hash and are not checked for conflicts one by one. Each reply's id must be stamped as the item's =CANVAS_ID=. An item whose push fails must count as =:fail= under "Module Items", with one error line, and the module's next item must still go out.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items integration" › "syncs child items of a module"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-finalize (uses module-finalize)" › "saves CANVAS_ID for module item"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items edge cases (mocked)" › "increments fail count on item parse error"
+- Untested (gap): no test pushes a module whose first item is pending and checks the positions sent for the rest.
+- Source: #105, #352
+
+*** MOD-11 An item that Canvas lost or that timed out is looked for in its module
+:PROPERTIES:
+:CUSTOM_ID: mod-11
+:END:
+
+An item PUT that returns 404, and an item push that times out, must follow PUSH-33 and PUSH-34, looking for an item with the heading's title among the module's items (every page of them).
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-push-to-api (mocked)" › "retries as POST when PUT returns 404"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-push-to-api timeout recovery" › "recovers from timeout when item is found on Canvas"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-find-item-by-title pagination" › "finds an item that lives on page 2 of the module items list"
+- Source: [[file:push-pipeline.org::#push-33][PUSH-33]], [[file:push-pipeline.org::#push-34][PUSH-34]]
+
+** Items Whose Link Does Not Resolve
+
+*** MOD-12 An unresolved link is a skip, never a create without content
+:PROPERTIES:
+:CUSTOM_ID: mod-12
+:END:
+
+An item heading that links a file but cannot be resolved to a Canvas id (the file missing, the heading missing, or the heading not yet on Canvas) must not be sent, must log a warning naming it, and must count as =:skip= under "Module Items" with its title marked "no linked content synced". It must never be sent as a SubHeader.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items with items (mocked)" › "skips items without content-id or page-url"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items with items (mocked)" › "records skipped item titles in the global sync stats"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-classify-unlinked-heading" › "classifies heading with file link as unresolved link"
+- Source: #435
+
+*** MOD-13 A course sync retries the skipped items once, at its end
+:PROPERTIES:
+:CUSTOM_ID: mod-13
+:END:
+
+After every tier of =org-canvas-sync=, each item skipped under MOD-12 must be parsed again; one that now resolves must be pushed at its position among its sibling headings, after the twin lookup of MOD-26, stamped, its module's =PAYLOAD_HASH= refreshed and the file saved, and moved in the summary from =:skip= to =:success= (=:dry-run= in a dry run). Those still unresolved must be named in one closing warning that says to sync their targets and re-run =org-canvas-sync-modules=. A one-type =org-canvas-sync-modules= must not retry.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-single-pending" › "syncs the item when its target now has a CANVAS_ID"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-single-pending" › "refreshes the module PAYLOAD_HASH after healing an item"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-single-pending" › "returns nil when the target still has no CANVAS_ID"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-pending-items" › "reclassifies healed items and hints about the rest"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "writes nothing during a dry run and counts the item as would-sync"
+- Source: #308; [[file:../architecture/decisions/push-and-publish.org::*The Module Item Retry Pass Adopts a Twin Too (issue #308)][push decisions, "The Module Item Retry Pass Adopts a Twin Too"]]
+
+** Publish State
+
+*** MOD-14 A module's publish state is its own
+:PROPERTIES:
+:CUSTOM_ID: mod-14
+:END:
+
+A module heading's =PUBLISHED= must decide only the module's own state on Canvas (MOD-01), and a module push must never change =PUBLISHED= in any other file.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload" › "sends skip_content_tags so the publish state stops at the module"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload" › "sends skip_content_tags when unpublishing too"
+- Source: hard rule 17; #47; [[file:push-pipeline.org::#push-43][PUSH-43]]
+
+*** MOD-15 An item sends a publish state only where it owns one or declares one
+:PROPERTIES:
+:CUSTOM_ID: mod-15
+:END:
+
+A SubHeader or ExternalUrl item must always send =published=: true unless its heading says =PUBLISHED: false=. An item pointing at an object (Assignment, Quiz, Page, Discussion, File) must send =published= only when its own heading carries =PUBLISHED=, and must never take it from the object's heading; absent, Canvas keeps the object's own state (OQ-3).
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-build-payload (published)"
+- Verified: =test/org-canvas-module-items-test.el= › "module item publish state vs. the file that owns it (issue #47)" › "does not send published for a file item that files.org unpublishes"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-transform-props (published-specified)"
+- Source: hard rule 17; #47; [[file:push-pipeline.org::#push-43][PUSH-43]]; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** MOD-16 A new header lands with the state it asked for
+:PROPERTIES:
+:CUSTOM_ID: mod-16
+:END:
+
+When Canvas answers the create of a SubHeader or ExternalUrl (by POST, by the re-POST after a 404, or found after a timeout) with a =published= other than the one sent, the push must PUT that flag alone to the new item and stamp from the PUT's reply. A failed PUT must be one warning, and the created item's id must still be stamped. An item of any other type, or a reply that agrees, must cause no further request; a dry run sends none.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-push-to-api publish flag after POST (issue #279)"
+- Source: #279; [[file:../architecture/decisions/push-and-publish.org::*A New Module Header Is Published by a Second Request (issue #279)][push decisions, "A New Module Header Is Published by a Second Request"]]
+
+*** MOD-17 Publishing a module edits the file that owns each object
+:PROPERTIES:
+:CUSTOM_ID: mod-17
+:END:
+
+=org-canvas-publish-module= and =org-canvas-unpublish-module= must set =PUBLISHED= on the chosen module and, for each of its items, on the heading that owns the linked object, in whichever file that is; a SubHeader or ExternalUrl is set on its own heading. They must leave other modules' objects alone, name every item whose link resolves to no heading instead of failing, report how many headings changed, save every file they touched, and send nothing themselves. Interactively they must then offer to run =org-canvas-sync=; in batch they must not ask. An unknown module name must be a =user-error=.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-publish-apply"
+- Verified: =test/org-canvas-test.el= › "org-canvas-publish-module"
+- Verified: =test/org-canvas-test.el= › "org-canvas-unpublish-module" › "is the reverse"
+- Verified: =test/org-canvas-test.el= › "org-canvas--publish-offer-sync" › "never prompts in batch"
+- Source: #47, #52; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** MOD-18 An item's own release date outranks its module's
+:PROPERTIES:
+:CUSTOM_ID: mod-18
+:END:
+
+An item heading whose =PUBLISH_AT= is still ahead must be left alone, and named as held, when its module is published by hand or by its release date; unpublishing the module must take it down with the rest. An unreadable =PUBLISH_AT= must neither hold nor release anything. =PUBLISH_AT= on an item, like a module's, must never be sent to Canvas.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-item-held-p"
+- Verified: =test/org-canvas-modules-test.el= › "publishing a module around a scheduled item"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-due-for-release-p" › "is false for a release date that cannot be parsed"
+- Verified: =test/org-canvas-test.el= › "org-canvas--publish-report" › "names the items held back for their own release date"
+- Source: [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+*** MOD-19 Items whose date has passed are released, and a hidden release is named
+:PROPERTIES:
+:CUSTOM_ID: mod-19
+:END:
+
+=org-canvas-apply-scheduled-releases= (run first by =org-canvas-sync=, PUSH-44) must also publish, as MOD-17 does, every item whose own =PUBLISH_AT= has passed, and applying it again must change nothing. An item released inside a module whose =PUBLISHED= is =false= must be named in a warning saying students cannot see it, and the module must be left unpublished. An item whose link resolves to no heading must be named, not failed.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-release-items"
+- Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases with per-item dates"
+- Verified: =test/org-canvas-test.el= › "org-canvas--release-report-items" › "names the scheduled items it could not resolve"
+- Source: hard rule 17; #47; [[file:push-pipeline.org::#push-44][PUSH-44]]; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+
+** Reconciling a Module's Items
+
+*** MOD-20 A module's item list that cannot be read reconciles nothing
+:PROPERTIES:
+:CUSTOM_ID: mod-20
+:END:
+
+Each module push must read the module's items on Canvas once. When that read fails, or answers anything other than a list of objects that each carry an id, the push must warn that moved items will not be reconciled, and then must move nothing, delete nothing and adopt nothing; a stamped item must be PUT by its id. An unstamped item is created (OQ-4).
+
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "reconciles nothing when the item list cannot be fetched"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts nothing when the item list could not be fetched"
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "reads nothing when the module's list could not be read"
+- Source: hard rule 16; #105; [[file:push-pipeline.org::#push-31][PUSH-31]]
+
+*** MOD-21 An item no heading lists is left in place and named
+:PROPERTIES:
+:CUSTOM_ID: mod-21
+:END:
+
+An item Canvas holds in a module that no item heading in =modules.org= claims, and that was not recreated elsewhere in this run, must never be deleted or moved by a sync; the push must log one warning naming it, its id and its module. An item one of the module's own headings claims must be kept, whatever other headings claim it too.
+
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "leaves an unlisted remote item in place and names it"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "keeps a remote item this module's own heading claims, even if a copy claims it too"
+- Source: hard rule 16; #105; [[file:../architecture/decisions/push-and-publish.org::*Module Items Reconcile Cross-Module Moves (issue #105)][push decisions, "Module Items Reconcile Cross-Module Moves"]]
+
+*** MOD-22 An item heading that moved here moves its item here, keeping its id
+:PROPERTIES:
+:CUSTOM_ID: mod-22
+:END:
+
+When an item heading carries a =CANVAS_ID= the module's list lacks, the push must ask Canvas which module holds the item, confirm with a REST read that the item is live in that module of this course, move it into this module with the GraphQL =reorderModuleItems= mutation at the position this push is about to send it at (MOD-10), and then update it there by its id. A move this run already made must not be read or sent again.
+
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "moves the item in from the module Canvas holds it in, and updates it there"
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "takes a move this run already made as done, without reading again"
+- Source: #352; [[file:../architecture/decisions/push-and-publish.org::*A Module Item Moved Between Modules Keeps Its Id (issue #352)][push decisions, "A Module Item Moved Between Modules Keeps Its Id"]]
+
+*** MOD-23 A move that cannot be made falls back to create-here, delete-there
+:PROPERTIES:
+:CUSTOM_ID: mod-23
+:END:
+
+When the move of MOD-22 cannot be made (Canvas names no other module, the read finds the item gone, Canvas refuses the mutation, or the request fails), the push must log a warning naming the reason, create the item in this module, stamp the heading with the new id, and remember the old id for the rest of the run only, so the module that still holds the old copy deletes it when it syncs (MOD-24). Before falling back after a failed mutation it must read the item's module again, and an item Canvas did move must count as moved and not be created.
+
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "falls back to creating it here when Canvas refuses the move"
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "keeps the id when a move that failed in transit landed after all"
+- Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "sends no move when it cannot say where the item is, or finds it gone"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "creates an item here when the module does not hold its id, and remembers the old id"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "keeps the moved list in the run context, so it dies with the run (issue #141)"
+- Source: #105, #141, #352; [[file:../architecture/decisions/push-and-publish.org::*Module Items Reconcile Cross-Module Moves (issue #105)][push decisions, "Module Items Reconcile Cross-Module Moves"]]
+
+*** MOD-24 An item whose heading moved away follows it
+:PROPERTIES:
+:CUSTOM_ID: mod-24
+:END:
+
+An item Canvas holds in this module that none of this module's headings claim, but a heading under another module does, must be moved to that module at that heading's position, keeping its id. When that module has no =CANVAS_ID= yet, the item must stay where it is, with a line saying that module's sync will move it. When the move fails, the item must be deleted from this module. An item whose old id was remembered under MOD-23 must be deleted from this module. A failed delete must be a warning, not a failure; a move already made this run must not be repeated.
+
+- Verified: =test/org-canvas-module-items-test.el= › "a module item that moved away keeps its id (issue #352)"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "removes an unclaimed remote item another module's heading claims, when it cannot be moved there"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "removes an unclaimed remote item that was recreated elsewhere this run"
+- Verified: =test/org-canvas-module-items-test.el= › "module item cross-module move (issue #105)" › "survives a failed delete and says so"
+- Source: #105, #352; [[file:../architecture/decisions/push-and-publish.org::*A Module Item Moved Between Modules Keeps Its Id (issue #352)][push decisions, "A Module Item Moved Between Modules Keeps Its Id"]]
+
+*** MOD-25 A moved item gets its completion requirement back at once
+:PROPERTIES:
+:CUSTOM_ID: mod-25
+:END:
+
+Right after a move goes out, in either direction, the push must PUT the completion requirement the claiming heading declares (=COMPLETION_REQUIREMENT=, and =MIN_SCORE= when positive) to the item in its new module, even when that module's own push skips the item or the heading is still pending its link. A heading that declares none must cause no further request; a failed PUT must be a warning and the move must stand; a dry run must send none.
+
+- Verified: =test/org-canvas-module-items-test.el= › "a moved item gets its completion requirement back (issue #352)"
+- Source: #352; [[file:../architecture/decisions/push-and-publish.org::*A Module Item Moved Between Modules Keeps Its Id (issue #352)][push decisions, "A Module Item Moved Between Modules Keeps Its Id"]]
+
+** Adopting a Twin
+
+*** MOD-26 An unstamped item adopts the item its module already holds
+:PROPERTIES:
+:CUSTOM_ID: mod-26
+:END:
+
+Before an item heading without =CANVAS_ID= is created, the module's list (MOD-20) must be searched for an item of the same type and the same content (the same content id; for a page with no content id, the same page url; for a SubHeader, an ExternalUrl or any item without either, the same title) that none of the module's item headings claims. When one or more match, the first by position, then by id, must be adopted: the push must be a PUT to it, and its id stamped on the heading. The other matches must be named in one warning and never deleted. An item of another type, or an id a sibling heading already carries, must never be adopted. The retry pass of MOD-13 must make the same search, reading each module's list once, and two pending headings must not take one item between them. =org-canvas-duplicate-title-strategy= must not switch this search off, even when it is =create=: item adoption matches by content, not by title, so a match is the same item (decided 2026-12-02).
+
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts the item the module already holds for the same content: PUT, not POST"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "does not adopt an item of another type, even with the same content id"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts a SubHeader and an external URL by title"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "adopts the first twin by position and id, names the rest, and deletes nothing"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "leaves alone the twin a sibling heading claims, and adopts the other"
+- Verified: =test/org-canvas-module-items-test.el= › "module item adoption (issue #179)" › "matches a page by its url when the link carries no content id"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "PUTs the item the module already holds when the target gains its id this run"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "reads each module's item list once across the pass"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "adopts one twin for one heading only, within a dry run too"
+- Source: hard rule 20; #177, #179, #308; [[file:push-pipeline.org::#push-28][PUSH-28]], [[file:push-pipeline.org::#push-30][PUSH-30]]; [[file:../architecture/decisions/push-and-publish.org::*Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them (issues #177, #179)][push decisions, "Module Items Adopt a Twin Before Creating"]]
+
+*** MOD-27 The retry pass never creates blind
+:PROPERTIES:
+:CUSTOM_ID: mod-27
+:END:
+
+When the retry pass of MOD-13 cannot read the module's list for an unstamped item, it must send nothing for that item, leave it pending with a warning naming the module, and keep it among the items still pending. A stamped item must be PUT without reading the list.
+
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "leaves an unstamped item pending, and POSTs nothing, when the list cannot be read"
+- Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "PUTs a stamped item without reading the list"
+- Source: hard rule 16; #308; [[file:push-pipeline.org::#push-31][PUSH-31]]
+
+** Pruning
+
+*** MOD-28 Unclaimed items are deleted only when asked, after one confirmation
+:PROPERTIES:
+:CUSTOM_ID: mod-28
+:END:
+
+=org-canvas-prune-module-items= must read the items of every module heading that carries a =CANVAS_ID=, call unclaimed each item whose id no level-2 heading anywhere in =modules.org= carries, name them, and ask once, listing their titles, before deleting them. It must delete nothing when the answer is no, ask nothing when every item is claimed, skip a module whose list cannot be read, delete nothing under a dry run, go on past a failed delete, and return the number deleted. Without =modules.org= it must be a =user-error=.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas-prune-module-items (issues #177, #179)"
+- Source: hard rule 16; #177, #179; [[file:../architecture/decisions/push-and-publish.org::*Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them (issues #177, #179)][push decisions, "Module Items Adopt a Twin Before Creating"]]
+
+** Pull
+
+*** MOD-29 A modules pull writes each module's name and stamp, and marks the deleted
+:PROPERTIES:
+:CUSTOM_ID: mod-29
+:END:
+
+=org-canvas-pull-modules= must read every module with its items, find or create the level-1 heading carrying each module's id, set its title to Canvas's name and stamp its =CANVAS_ID=, creating =modules.org= when it is missing. It must leave the rest of an existing module's drawer as it was and write no module attribute property on a module heading (OQ-5). A module heading whose id Canvas no longer lists must be marked as deleted with its item headings kept; an item heading must never be marked.
+
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas-pull-modules"
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)" › "marks a module, never a module item"
+- Untested (gap): no test checks that a pull leaves a module's =PUBLISHED=, =UNLOCK_AT= or =PUBLISH_AT= as they were.
+- Source: #399; [[file:../architecture/pull-system.org::*Custom Pull: Modules][pull-system.org, "Custom Pull: Modules"]]
+
+*** MOD-30 A pulled module's items are rewritten from Canvas's list
+:PROPERTIES:
+:CUSTOM_ID: mod-30
+:END:
+
+Under each module Canvas lists, the pull must replace everything below the module's drawer with one level-2 heading per Canvas item, in Canvas's position order, directly under the drawer, each with its own drawer, leaving the next module untouched. Item headings that were there before, stamped or not, and their properties, are not kept (OQ-8). A second and third pull of an unchanged course must write the same text as the first.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-item" › "replaces child items with the included remote list"
+- Verified: =test/org-canvas-module-items-test.el= › "module pull keeps the following modules intact (issue #133)" › "gives every inserted item its own drawer and leaves the next module's alone"
+- Verified: =test/org-canvas-modules-test.el= › "A modules re-pull leaves the file as it was (issue #403)"
+- Source: #133, #403
+
+*** MOD-31 A pulled item is written in the shape its push reads
+:PROPERTIES:
+:CUSTOM_ID: mod-31
+:END:
+
+Every pulled item heading must carry =CANVAS_ID= and =ITEM_TYPE=, and =INDENT= only when Canvas's indent is above 0. A SubHeader's heading must be its title (=Section= when Canvas gives none). An ExternalUrl's heading must be its title (=External Link= when none), with =EXTERNAL_URL= and, only when Canvas says so, =NEW_TAB: true=. Any other item's heading must be a link: for a File, a direct link to the path the matching =files.org= heading links, by =CANVAS_ID= at any depth; for a Page, Assignment, Quiz or Discussion, a link from =modules.org='s directory to the level-1 heading of that type's configured file whose =CANVAS_URL= (for a Page, matched against =page_url=) or =CANVAS_ID= (otherwise, matched against =content_id=) matches; with the description Canvas's title. When no such heading is found, the heading must be the plain title (=Untitled= when Canvas gives none). A content item must also carry =COMPLETION_REQUIREMENT=, and =MIN_SCORE= when Canvas gives a number.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-insert-items"
+- Verified: =test/org-canvas-module-items-test.el= › "module :INDENT: suppression"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-item-link"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-resolve-item-link for File items"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-insert-content-item (issue #199)"
+- Source: #199, #435; [[file:../manual.org::*File Item Links][manual, "File Item Links"]]
+
+*** MOD-32 A pulled item's publish state is written whenever Canvas states it
+:PROPERTIES:
+:CUSTOM_ID: mod-32
+:END:
+
+A pulled item must carry =PUBLISHED: true= or =PUBLISHED: false= as Canvas reports it, whether or not defaults are written, and must carry no =PUBLISHED= when Canvas's reply leaves the field out (OQ-3).
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-insert-items (published)"
+- Source: #323, #487
+
+*** MOD-33 Pulling one module writes its attributes as well as its items
+:PROPERTIES:
+:CUSTOM_ID: mod-33
+:END:
+
+When one module is pulled (the pull answer at a conflict, PUSH-25, or a pull of the heading at point or by name), the pull must write the module's registered properties from Canvas's copy, except =PUBLISH_AT=, which is never overwritten, and must replace its items as in MOD-30, reading the module's items from Canvas when the reply does not carry them.
+
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-item" › "sets module properties from the response"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-pull-item" › "fetches items from the endpoint when the response lacks them"
+- Verified: =test/org-canvas-module-items-test.el= › "module pull reads the registry (issue #135)"
+- Source: #135; [[file:push-pipeline.org::#push-25][PUSH-25]]
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording of log lines and messages, except where a statement says what a message must name.
+- How the module's item list is read and paged, and whether the retry pass caches it, as long as each module's list is read once per module push and once per retry pass (MOD-20, MOD-26).
+- Whether a move in the order of MOD-22 sends the completion requirement twice (once after the move, once with the item's own PUT); today it does.
+- How Canvas is asked which module holds an item, as long as a live REST read of the item confirms it before a move (MOD-22).
+- The order of headings within =modules.org= that a pull appends for modules Canvas has and the file does not.
+- How an item's payload is folded into its module's payload hash, as long as MOD-04 holds.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A link can resolve to the wrong heading* (MOD-07). The heading part of a link matches the first heading at any level whose line /begins/ with that text, so =[[file:assignments.org::*R1][R1]]= resolves to =R10= when =R10= comes first, and a question heading in =quizzes.org= can match; the description fallback accepts any heading /containing/ the description. One reading: keep it, since Org's own link search is also fuzzy and the fallback rescues links Org versions spell differently. The other: match the heading text exactly at level 1 (as PUSH-05 does for a push by name), and treat a miss as unresolved (MOD-12) so validation names it. /Decided 2026-12-02, to be built in #688:/ A link's heading part must match a level-1 heading's text exactly, as a push by name does; a miss is unresolved (MOD-12), the item is skipped, and validation names it.
+- *OQ-2. =ITEM_TYPE= on a heading with no resolvable link* (MOD-06). A heading with =ITEM_TYPE: Assignment= (or Quiz, Page, Discussion, File, ExternalTool) and no file link is parsed as a SubHeader, and with a =CANVAS_ID= it is PUT as =type: SubHeader= with =published= always sent. A pull writes exactly such headings when the target is not in its type's file, notably a New Quiz item (an Assignment whose heading lives in =new-quizzes.org=) and any ExternalTool item, which the manual lists as a supported =ITEM_TYPE=. One reading: a typed heading without a link keeps its type, is never sent as a SubHeader, and is skipped as unresolved (MOD-12) or updated by id with its declared type. The other: keep today's behavior and drop ExternalTool from the manual. /Decided 2026-12-02, to be built in #688:/ A heading with a declared =ITEM_TYPE= must never be sent as a SubHeader: with a =CANVAS_ID= it is updated by id under its declared type, without one it is skipped as unresolved (MOD-12). ExternalTool stays a supported type.
+- *OQ-3. A pulled =PUBLISHED= on a content item overrides the object's own* (MOD-15, MOD-32; hard rule 17, PUSH-43). The pull writes =PUBLISHED= on every content item as Canvas reports it, and the push sends a declared item =PUBLISHED=, which Canvas applies to the object behind the item. So after a pull, setting =PUBLISHED: false= on an assignment in =assignments.org= is undone by the modules tier of the same sync, which sends the item's stale =true= (#47 by another road). PUSH-43 says a module item must never send the published state of its object, which the code does when the item heading declares one. One reading: a pull writes =PUBLISHED= only on SubHeader and ExternalUrl items, and a content item's =PUBLISHED= is not sent (or is refused by validation). The other: keep the item's =PUBLISHED= as a deliberate override, and reword PUSH-43 and hard rule 17 to say so. /Decided 2026-12-02, to be built in #688:/ A pull must write =PUBLISHED= only on SubHeader and external-URL items; a content item must never send =published=, and validation must flag a content item heading that declares it. The object's own heading owns its state (hard rule 17, PUSH-43).
+- *OQ-4. An unreadable list still lets the main pass create* (MOD-20, MOD-27; hard rule 16, PUSH-31). The module pass POSTs an unstamped item when its module's list cannot be read, while the retry pass refuses to; PUSH-31 says nothing may be created on that account. One reading: the module pass leaves the unstamped item pending as the retry pass does. The other: the module pass is right (an unreadable list is rare and the heading is new more often than lost), and PUSH-31 should say the refusal applies to the retry pass only. /Decided 2026-12-02, to be built in #688:/ Neither pass creates on an unreadable list: the first module pass leaves an unstamped item pending with a warning, as the retry pass does (PUSH-31, hard rule 16).
+- *OQ-5. A module attribute cannot be cleared from Org, and the full pull does not write it* (MOD-01, MOD-29). =REQUIRE_SEQUENTIAL_PROGRESSION: false=, =PUBLISH_FINAL_GRADE: false=, a removed =UNLOCK_AT= and a removed =PREREQUISITE_MODULE_IDS= send nothing, so Canvas keeps the old value. =org-canvas-pull-modules= writes no module attribute at all, while the single-module pull (MOD-33) writes them all, so a mirror built by the full pull has no =PUBLISHED: false= on a module Canvas holds unpublished, and the next push publishes it. One reading: the push sends false and null for a property the heading sets false or no longer sets (for =unlock_at=, a null), and the full pull writes the registry properties as the single-module pull does. The other: both are intended (absent means leave alone), and the full pull is documented as structure-only. /Decided 2026-12-02, to be built in #688:/ A module property the heading sets false, or no longer sets, must be sent as false or null so Canvas clears it; =org-canvas-pull-modules= must write the module properties as the one-module pull does.
+- *OQ-6. A dry run says nothing about items* (MOD-05). The item layer has dry-run behavior of its own (it logs the adoption it would make, the move, the delete and the requirement), and the decisions and manual describe it ("A dry run names each move and sends nothing"), but a dry run of =org-canvas-sync= or =org-canvas-sync-modules= stops at the module, so none of it is ever shown. One reading: a dry run of a changed module reads its item list and previews the item pass, still writing nothing. The other: keep the module-only dry run and correct the decisions and the manual. /Decided 2026-12-02, to be built in #688:/ A dry run of a changed module must read its item list (reads only) and report the item moves, adoptions, deletions and requirements the push would make, as the decisions and the manual already describe.
+- *OQ-8. A pull drops local item headings and their local properties* (MOD-30). A module pull deletes every heading under the module: an unpushed item heading, an item's =PUBLISH_AT= (a module's survives, MOD-33), and any other property the pull does not write. One reading: keep it (the pull mirrors Canvas, and a re-pull must be byte-stable). The other: keep an item's =PUBLISH_AT= and unstamped item headings, as the module's =PUBLISH_AT= is kept. /Decided 2026-12-02, to be built in #688:/ A module pull must keep an item heading's =PUBLISH_AT= and any unstamped item heading, as it keeps a module's =PUBLISH_AT=; everything Canvas owns is still rewritten.
+- *OQ-9. =org-canvas-sync-module-at-point= on an item heading.* The at-point command takes the heading at point without climbing to its module, so on a level-2 item heading it parses that heading as a module and pushes it to the modules endpoint (a PUT to the item's id as a module id, then the 404 recovery). Read from the code; no test reaches it. One reading: climb to the level-1 module and push it with its items. The other: refuse with a =user-error= naming the module to push. /Decided 2026-12-02, to be built in #688:/ =org-canvas-sync-module-at-point= on an item heading must push the level-1 module that holds it, items included.
+
+OQ-7 (module item adoption ignores =org-canvas-duplicate-title-strategy=) was settled as intended on 2026-12-02; MOD-26 now says so.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- MOD-05: no test runs a modules dry run over a file with items and checks what it reports.
+- MOD-10: no test checks the positions sent when an item before them is pending; the "no per-item conflict check" part is not tested either.
+- MOD-13: no test runs =org-canvas-sync= end to end and checks that =org-canvas-sync-modules= alone does not retry.
+- MOD-29: no test checks that the full pull leaves a module's drawer properties as they were.
+- MOD-30: the full pull's replacement of local item headings is tested through the single-module pull and the re-pull tests, not directly.
+- OQ-9 has no test at all.
