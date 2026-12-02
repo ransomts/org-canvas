@@ -520,6 +520,15 @@ local in each of them (issue #695)."
   (or (plist-get (org-canvas--registry-entry feature) :query)
       "LEVEL=1"))
 
+(defun org-canvas--feature-container-heading-p (feature)
+  "Return FEATURE's predicate for a container heading, or nil.
+FEATURE is a registry entry or any spelling of a name.  A property
+registration declares `:container-heading-p', a function of no
+arguments called with point on a heading its query selects, when that
+query also selects headings that are not items: the folder headings of
+files.org.  The status overview leaves those out (issue #695)."
+  (plist-get (org-canvas--registry-entry feature) :container-heading-p))
+
 (defun org-canvas--registry-merge (entry plist)
   "Set ENTRY's keys from PLIST, in order, and return ENTRY.
 ENTRY may be nil, in which case the plist is the entry."

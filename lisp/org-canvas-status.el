@@ -70,11 +70,15 @@ autoloaded-with-core-only case."
 
 ;;;; Status Overview
 
-(defun org-canvas--status-count-entries (file id-prop query)
+(defun org-canvas--status-count-entries (file id-prop query
+                                              &optional container-p)
   "Count synced and pending entries in FILE using ID-PROP.
 QUERY selects the entries: the type's own heading query
 \(`org-canvas--feature-heading-query'), so assignment groups under
-their container are counted (issue #695).  Returns a plist
+their container are counted (issue #695).  CONTAINER-P, when non-nil,
+is called with point on each selected heading and leaves out those it
+answers non-nil for (`org-canvas--feature-container-heading-p'): the
+folder headings of files.org.  Returns a plist
 \(:synced N :pending N :legacy N :deleted N
 :last-synced TS-OR-NIL).
 LAST-SYNCED reads the file-level #+LAST_SYNCED header.  LEGACY counts
@@ -89,14 +93,15 @@ Canvas (issue #392)."
         (goto-char (point-min))
         (org-map-entries
          (lambda ()
-           (let ((id (org-entry-get (point) id-prop)))
-             (when (org-entry-get (point) org-canvas--prop-canvas-deleted)
-               (setq deleted (1+ deleted)))
-             (if id
-                 (progn
-                   (setq synced (1+ synced))
-                   (unless last-synced (setq legacy (1+ legacy))))
-               (setq pending (1+ pending)))))
+           (unless (and container-p (funcall container-p))
+             (let ((id (org-entry-get (point) id-prop)))
+               (when (org-entry-get (point) org-canvas--prop-canvas-deleted)
+                 (setq deleted (1+ deleted)))
+               (if id
+                   (progn
+                     (setq synced (1+ synced))
+                     (unless last-synced (setq legacy (1+ legacy))))
+                 (setq pending (1+ pending))))))
          query 'file)))
     (list :synced synced :pending pending :legacy legacy :deleted deleted
           :last-synced last-synced)))
@@ -113,7 +118,8 @@ ID-PROP is the property used to identify synced items."
           (insert " — file not found, skipped\n")
         (let* ((counts (org-canvas--status-count-entries
                         file id-prop
-                        (org-canvas--feature-heading-query label)))
+                        (org-canvas--feature-heading-query label)
+                        (org-canvas--feature-container-heading-p label)))
                (synced (plist-get counts :synced))
                (pending (plist-get counts :pending))
                (legacy (plist-get counts :legacy))
