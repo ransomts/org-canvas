@@ -97,7 +97,7 @@ Before implementing from a spec, or when asked to review one:
 2. Run the reader test as two people: write down, for each ambiguous statement, two implementations that both satisfy the text but behave differently. Each pair is a finding.
 3. List the behaviors the spec leaves open. Ask the user whether each is meant to be open, rather than choosing quietly.
 4. Check each statement against the hard rules and the relevant =decisions.org= heading. A spec that contradicts one is wrong until the user says otherwise.
-5. Check that every statement has a verification route, and that each route exists or is part of the work.
+5. Check that every statement has a verification route, and that each route exists or is part of the work. =python3 scripts/specs-check.py= confirms the cited tests exist; whether they test what the statement says is the reviewer's to read.
 
 When implementing, if the code needs a behavior the spec does not decide, stop and ask the user, or record the choice under "Left open" in the spec, in the same pull request. A choice made only in code is a spec gap that the next agent cannot see.
 
