@@ -10,7 +10,7 @@ file, not to the index.
 
 * A Classic Quiz Pulls Whole, Into One Heading (issue #295)
 
-Spec: [[file:../../specs/pull.org::#pull-35][PULL-35]]
+Spec: [[file:../../specs/pull.org::#pull-35][PULL-35]], [[file:../../specs/quizzes.org::#quiz-11][QUIZ-11]], [[file:../../specs/quizzes.org::#quiz-26][QUIZ-26]], [[file:../../specs/quizzes.org::#quiz-28][QUIZ-28]], [[file:../../specs/course-lifecycle.org::#life-16][LIFE-16]]
 
 A survey built in the Canvas web UI showed up in the drift report as a Quizzes EXTRA. The recovery the report points at — write a stub with its =CANVAS_ID=, pull it — refused: quizzes had no single-item pull, and =org-canvas-pull-quizzes= rewrites every quiz in the file, which is not what you run over a file carrying hand comments and other quizzes with edits not yet pushed. What was left was writing the heading and every question drawer by hand from two GETs.
 
@@ -26,6 +26,8 @@ A survey built in the Canvas web UI showed up in the drift report as a Quizzes E
 
 * A Question Pulls in the Format Its Push Reads (issue #407)
 
+Spec: [[file:../../specs/quizzes.org::#quiz-03][QUIZ-03]], [[file:../../specs/quizzes.org::#quiz-27][QUIZ-27]]
+
 The pull wrote every question type as the checklist the push reads for a multiple-choice question. For a matching question Canvas returns each pair on the answer (=left=, =right=, =match_id=) and the distractors as the extra entries of the question's =matches= array; the pull kept only =text=, the left side, so a pulled matching question was three =- [ ]= lines with no right sides and no distractors, and the push's matching parser skips checkbox lines, so a re-push created the question with no answers at all. All 21 matching questions of a pulled course had that shape, and =org-canvas-validate= had nothing to say. The same generic checklist stood for a numerical answer (whose =text= is empty, so the line was =- [X]=) and for a blanks or dropdowns question (its blank ids dropped, so the nested parser found nothing).
 
 *=org-canvas--quiz-insert-answers= dispatches on the question type and writes what the parser of that type reads.* A matching question's pairs as =- left = right=, then the distractors bare: the =matches= entries no answer's =match_id= names. A numerical answer as =- [X] 42= or =- [X] [1, 10]=; an exact answer with a margin becomes the range it accepts, which grades the same, and a precision answer its approximate value with a warning in the log, since the push has no spelling for either. Canvas can hold several accepted numerical answers, the pull keeps them all and the push reads the first, as before. A blanks or dropdowns question is grouped under its blank ids in the order Canvas first names them. Every other type stays a checklist, checked where the weight is positive. The question alist is now passed in for its type and its =matches=; a call without it writes the checklist, so nothing else changed. The round-trip specs pull a question through =org-canvas--quiz-pull-insert-question= and parse the heading back through =org-canvas--question-parse-entry=, which is the check the issue asked for.
@@ -33,6 +35,8 @@ The pull wrote every question type as the checklist the push reads for a multipl
 *A distractor is a field on the question, not an answer.* The push sent a =- text= line as an answer with =answer_match_left= alone, which Canvas takes as a pair whose right side is empty. Canvas's API carries distractors as =matching_answer_incorrect_matches=, one string, newline-delimited, seeded into every dropdown beside the right sides (the =Answer= schema of =canvas-openapi3.yaml=). =org-canvas--question-build-matching-answers= now returns the pairs alone, =org-canvas--question-matching-distractors= the bare lines, and the payload builder joins them onto the question when there are any. Without this the pull fix would have turned dropped distractors into empty pairs.
 
 * The Accommodations Table Sits Below a Quiz's Own Text (issue #298)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-02][QUIZ-02]], [[file:../../specs/quizzes.org::#quiz-24][QUIZ-24]]
 
 Since #295 a classic quiz whose description is written directly under its heading keeps it there on a pull. But the accommodations writer (#230) still put its =#+NAME: accommodations= table straight after the property drawer, so a pull that found extensions left the table /above/ the rewritten description: =org-canvas--quiz-pull-replace-inline-description= wrote text then table, and =org-canvas--accommodation-write-table= deleted the table and wrote it back at =org-end-of-meta-data=. The single-item pull made that reachable one quiz at a time.
 
@@ -44,6 +48,8 @@ Since #295 a classic quiz whose description is written directly under its headin
 
 * A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)
 
+Spec: [[file:../../specs/quizzes.org::#quiz-19][QUIZ-19]]
+
 Assignment overrides (sections.el) and quiz accommodations (quiz-accommodations.el) are the same shape end to end -- find the named table under the heading, parse its rows, fetch what Canvas holds, match rows to remote entries, skip what already matches, send the rest, clear or delete what no row claims, and count -- down to the parallel function names: =--override-find-table= beside =--accommodation-find-table=, =--parse-table=, =--fetch=, =--build-row=, =--emit-table=, =--payload=, =--dates-match-p= beside =--same-p=, =--label=, =--push-one=, =--sync-for-assignment= beside =--sync-for-quiz=, =--sync-entry=. The obvious extraction is a =define-table-reconcile= macro, and it was declined.
 
 *The differences are semantic, not incidental.* Overrides match by section, group or an exact set of students, write POST, PUT and DELETE -- the delete after asking (#411) -- and keep the parent assignment's baseline themselves (#348); accommodations match by user-id against the quiz's submissions, write POST only, clear with zeros and never touch the parent's baseline. A macro covering both needs a knob for each difference -- match key, verb set, confirm-before-delete, baseline keeper, counts shape, fetch source, table placement -- and at seven knobs the abstraction is wider than either instance: the same arithmetic that kept the payload formats unconverged (#142).
@@ -51,6 +57,8 @@ Assignment overrides (sections.el) and quiz accommodations (quiz-accommodations.
 *The third table is the trigger.* Two instances triangulate nothing a careful reading of the two does not already say; a third -- per-student extra attempts on assignments, say, if Canvas ever separates them from overrides -- fixes the knobs from three shapes instead of two. Until then each module stays readable on its own terms, and the shared skeleton stays visible in the parallel names rather than hidden behind keyword arguments.
 
 * A New Quiz Pulls Whole Through a Pull-Only Entry (issue #297)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-38][QUIZ-38]], [[file:../../specs/course-lifecycle.org::#life-16][LIFE-16]]
 
 #295 gave classic quizzes a single-item pull; New Quizzes had none, so a New Quiz built in the web UI could be taken in only by =org-canvas-pull-new-quizzes= over the whole file, or by hand. The same shape now serves them: =org-canvas--new-quiz-pull-item= writes the properties (=org-canvas--new-quiz-pull-set-properties=) and the items (=org-canvas--new-quiz-pull-items=, which fetches them) -- the whole-file pull's own writers, so the two cannot write a quiz differently -- through =org-canvas--conflict-pull-local=, and declares =:pull-whole-entry=. Pull-at-point climbs from an item to its quiz, and adopt-at-point fills a stub it adopts, exactly as for a classic quiz. The quiz's instructions were not written at first, because the whole-file pull did not write them either; #309 added them to both paths (below).
 
@@ -62,6 +70,8 @@ Assignment overrides (sections.el) and quiz accommodations (quiz-accommodations.
 
 * A New Quiz Pull Writes Its Instructions Where the Push Reads Them (issue #309)
 
+Spec: [[file:../../specs/quizzes.org::#quiz-53][QUIZ-53]]
+
 Neither New Quiz pull wrote the quiz's =instructions=, so pull-at-point on a heading with local text left stale instructions in place and the file never showed what Canvas held.
 
 *The quiz's own text is the instructions, and a pull replaces exactly that.* The push reads the text between the heading's drawer and its first item (=org-canvas--new-quiz-parse-body-text=) and sends all of it, HTML-exported, as =instructions=; there is no =** Description= child as for a classic quiz, and nothing else in that text is read by any sync. =org-canvas--new-quiz-pull-instructions= replaces the same region -- bounded by =org-canvas--pull-entry-text-bounds=, moved to core from the classic quiz's inline-description writer (#295), which it served already -- with the reply's HTML through =org-canvas--html-to-org-with-rewrite=, so a heading in the instructions becomes a =#+begin_hN= block (Hard Rule 22) and a Canvas file URL a local link. The items below it are not touched, and a re-pull of the same instructions is a no-op. Replacing rather than inserting beside is what keeps the text from being duplicated or shadowed: two copies would both be pushed. A named block written in that text by hand is instructions like the rest of it -- the push sends it -- so it is replaced by what Canvas holds, not kept beside it. Empty or null instructions empty the text, matching a push, which sends none from an empty heading; a reply without the field leaves the text alone, since a missing key says nothing about Canvas. Both paths now call one writer, =org-canvas--new-quiz-pull-entry= (properties, instructions, items).
@@ -71,6 +81,8 @@ Neither New Quiz pull wrote the quiz's =instructions=, so pull-at-point on a hea
 *Adoption prefers =assignment_id=.* =org-canvas--adopt-stamp= read =id= (or =url= for pages) regardless of feature. The rest of the New Quizzes module reads =assignment_id= first and =id= only as a fallback (=org-canvas--new-quiz-remote-id=), and the stamp is =CANVAS_ASSIGNMENT_ID=, so adoption was the one place trusting that the quiz service's =id= is the assignment id -- believed, not verified on a live course. A feature's =:id-field= may now be a list of fields tried in order (=org-canvas--item-id-value=), which adopt-at-point passes to the stamp and uses for its claimed-id check and its candidate list; the New Quizzes pull entry declares =(assignment_id id)=. Every other feature's =:id-field= already named the field the stamp read, so nothing else changes. Whether the two ids ever differ is still open; if they do, this reads the right one.
 
 * A Survey's Results Are Its Answers, Not a Score (issue #347)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-35][QUIZ-35]]
 
 =org-canvas-pull-quiz-results= kept only published quizzes with an =assignment_id=, and an ungraded survey has none, so a survey's answers -- the reason to run one -- never reached =quiz-results.org=, and the closing line ("1 quizzes, 1 with attempts") gave no sign anything was left out. Canvas serves a survey's statistics like any quiz's.
 
@@ -86,6 +98,8 @@ Neither New Quiz pull wrote the quiz's =instructions=, so pull-at-point on a hea
 
 * A New Quiz Item Is Pushed Only as a Type It Can Build (issues #337, #340)
 
+Spec: [[file:../../specs/quizzes.org::#quiz-49][QUIZ-49]]
+
 An item's =TYPE= used to pass through =org-canvas--validate-property=, which logs a warning and falls back to =choice= for a value outside the valid list. A typo such as =mutliple-choice= therefore pushed a choice item with no answers, validation's error notwithstanding, and =fill-in-the-blank= and =hot-spot= were in the valid list with nothing behind them: fill-in-the-blank had no slug or answer parser at all, and hot-spot pushed its prompt with =scoring_algorithm= "None" and no regions, while the manual's table promised "Coordinate data (advanced)".
 
 *A type the push cannot build fails its item.* =org-canvas--new-quiz-item-check-supported= replaced the fallback: no =TYPE= is still a =choice= item, a type in =org-canvas--new-quiz-unsupported-types= signals =org-canvas-validation-error= with its own reason (=fill-in-the-blank= names =short-answer=, #337; =hot-spot= says to edit the item in Canvas, #340), and any other value outside =org-canvas--valid-new-quiz-types= signals naming the valid ones. The item loop, =org-canvas--sync-new-quiz-items=, already catches an error per item, so the item is counted failed with one logged line and the rest of the quiz's items still sync. Nothing is sent for a refused item; a stamped one keeps what Canvas holds.
@@ -95,6 +109,8 @@ An item's =TYPE= used to pass through =org-canvas--validate-property=, which log
 *Implementing hot-spot needs a live probe.* The regions live in the item's =interaction_data= and =scoring_data=, whose shape for a hot-spot item has not been observed: nothing in the OpenAPI spec or the contract fixtures describes it. Building it means creating a hot-spot item in the web interface, reading it back from =/api/quiz/v1/courses/:id/quizzes/:quiz_id/items=, and deciding an Org form for the image and its regions; until then a guess would push items Canvas either rejects or scores wrongly. The read half of that probe was done on 2026-09-25 and #365 acted on it (below); the image upload is still unprobed, so the push still refuses.
 
 * A Hot-Spot Item's Regions Are Pulled as Canvas-Owned Properties (issue #365)
+
+Spec: [[file:../../specs/validation.org::#val-29][VAL-29]], [[file:../../specs/validation.org::#val-52][VAL-52]], [[file:../../specs/quizzes.org::#quiz-55][QUIZ-55]]
 
 After #340 a pulled hot-spot heading held its prompt and nothing else, so the file was no record of which region scores, and the drift report had only the prompt to compare. The live capture in #340 gave the shape: =interaction_data= holds =image_url= (a quiz-service S3 address under =item_media/=) and =hotspots_count=; =scoring_algorithm= is ="HotSpot"=; =scoring_data.value= is a list of regions, each an =id=, a =type= (=square= observed) and =coordinates=, a list of ={x, y}= fractions of the image.
 
@@ -111,6 +127,8 @@ After #340 a pulled hot-spot heading held its prompt and nothing else, so the fi
 *The scoring algorithm is corrected.* =org-canvas--new-quiz-scoring-algorithms= mapped hot-spot to ="None"=; Canvas says ="HotSpot"=. Nothing sends it while the push refuses the type, but the table now agrees with Canvas for when it does.
 
 * New Quiz Settings Live Under quiz_settings (issue #321)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-39][QUIZ-39]]
 
 The push sent a New Quiz's five settings at the top level of =quiz=, and the pull read them from there. A live probe on 2026-09-25 (course 297530, build 750dc5e, an unpublished probe quiz) settled the shape. A POST of exactly what =org-canvas--new-quiz-build-payload= built -- =time_limit= 17, =shuffle_answers= true, =one_at_a_time= true, =allowed_attempts= 3, =scoring_policy= "keep_highest" -- returned 200 with every setting at its default (=has_time_limit= false, =session_time_limit_in_seconds= 0, =shuffle_answers= false, =one_at_a_time_type= "none", =multiple_attempts= null), and none of the five keys appears at the top level of any reply. A PATCH carrying only =quiz.quiz_settings= came back exactly as sent. So every push of a setting had silently done nothing, and every pull wrote nothing.
 
@@ -134,6 +152,8 @@ The push sent a New Quiz's five settings at the top level of =quiz=, and the pul
 
 * Question Banks Are a Derived, Read-Only File (issue #492)
 
+Spec: [[file:../../specs/quizzes.org::#quiz-34][QUIZ-34]]
+
 A classic quiz group that draws from a bank names no question of the quiz, so after #493 wrote the group heading itself, the questions students are actually drawn from were still visible only in the web UI. Canvas reads banks through =/api/v1/question_banks= (the course in the query; the course-scoped route the 2026-09-11 probe tried is a 404), one bank at =question_banks/:id= and its questions at =question_banks/:id/questions=, all documented by Instructure and none in the vendored spec. There is no write: a bank is created in the web UI or by a QTI import.
 
 - *A file of its own, rewritten whole.* =question-banks.org=, one level-1 heading per bank, as =quiz-results.org= is: pull-only, derived, nothing kept from a hand edit. Banks under their quiz groups in =quizzes.org= were rejected: a bank is shared by groups of several quizzes, so it would be written once per group, and the push would then find level-3 questions under a bank-backed group it must never send.
@@ -145,6 +165,8 @@ A classic quiz group that draws from a bank names no question of the quiz, so af
 - *The parameters are checked as a supplement.* The read-parameter contract (#273) checks reads against the spec, which lacks these three, so the generator carries them in =SUPPLEMENT_READ_OPS=, transcribed from the published documentation, and refuses to run once the spec gains their paths. =include_question_count= is documented there and asked for, since the 2026-10-09 probe's list (sent without it) had no count; =QUESTION_COUNT= falls back to the number of questions read.
 
 * A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed (issue #508)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-48][QUIZ-48]], [[file:../../specs/quizzes.org::#quiz-56][QUIZ-56]]
 
 A New Quiz's item list holds more than questions. Each item's =entry_type= says what its =entry= is: =Item= a question, =Bank= a draw from an item bank, =BankEntry= one item taken from a bank, =Stimulus= a shared passage. The Items API documents the last three as retrievable only, made and updated in the web interface. The pull read every item as a question, so a bank draw came out as a heading with no title or =TYPE=, and a push would have sent =entry_type: Item= over it.
 

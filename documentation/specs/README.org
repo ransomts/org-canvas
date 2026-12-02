@@ -12,8 +12,14 @@ This directory holds the rules org-canvas follows, one numbered statement at a t
 | [[file:pull.org][pull.org]] | Every pull: matching headings, what a pull writes and leaves alone, headings Canvas deleted, skips and refusals, the course pull, one heading, the files pull modes | Draft |
 | [[file:modules.org][modules.org]] | Modules and their items: item types and links, unresolved links, publish state, reconciling items, twins, pruning, the module pull | Draft |
 | [[file:rubrics.org][rubrics.org]] | Rubrics: the Org shape, update in place with ids and associations kept, attaching a rubric, pull, delete, duplicate titles | Draft |
+| [[file:files.org][files.org]] | Files: the files.org shape, folders, the upload, change detection and re-uploads, overwrite in place, visibility and usage rights, deletes, images and file links in bodies, the course card image | Draft |
+| [[file:quizzes.org][quizzes.org]] | Classic quizzes and New Quizzes: shape, publish sequencing, questions and groups, accommodations, regrade, items, what the quiz pulls write | Draft |
+| [[file:validation.org][validation.org]] | Validation and verify: what it reads, severities, read-only courses, accepted findings, property values, titles, links, course state, grading checks, reading a pushed heading back | Draft |
+| [[file:drift-report.org][drift-report.org]] | The drift report: rows and what counts, comparisons, child sections, exclusions, the heading check and show, and the verbs that write | Draft |
+| [[file:grading.org][grading.org]] | The grading file: pull and re-pull, typed values, the grade push, conflicts, posting, sent comments, the Comment Bank, attachments, local commands, reports | Draft |
+| [[file:course-lifecycle.org][course-lifecycle.org]] | Setup and credentials, activation, adoption by title, new semester, publishing one heading, deletes, prune, the orphan scan, status | Draft |
 
-Not yet written, one file each when its turn comes: the drift report, validation, files, quizzes and New Quizzes, the grading file, the course lifecycle (setup, new semester, delete). Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
+Every area org-canvas has today now has a spec. A new area gets its own file, with its own prefix, in the pull request that adds it. Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
 
 * The Shape of a Statement
 

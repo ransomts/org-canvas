@@ -269,7 +269,7 @@ error as real.
 
 ** Read-Only Courses (issue #163)
 
-Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]], [[file:../specs/pull.org::#pull-12][PULL-12]]
+Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]], [[file:../specs/pull.org::#pull-12][PULL-12]], [[file:../specs/course-lifecycle.org::#life-03][LIFE-03]], [[file:../specs/course-lifecycle.org::#life-12][LIFE-12]]
 
 Adopting or inheriting a course points org-canvas at a Canvas course
 someone else may be teaching right now, mid-semester, with students
@@ -300,7 +300,7 @@ assignments, pages, quizzes and modules without complaint.
 
 ** The Write Allowlist (issue #550)
 
-Spec: [[file:../specs/push-pipeline.org::#push-42][PUSH-42]]
+Spec: [[file:../specs/push-pipeline.org::#push-42][PUSH-42]], [[file:../specs/course-lifecycle.org::#life-12][LIFE-12]]
 
 Read-only is the right granularity for an adopted course and the wrong
 one for a collaborator: the multi-instructor workflow divides a course
@@ -752,7 +752,7 @@ one full sync.
 
 * Duplicate-Title Guard (issue #85)
 
-Spec: [[file:../specs/push-pipeline.org::#push-27][PUSH-27]]
+Spec: [[file:../specs/push-pipeline.org::#push-27][PUSH-27]], [[file:../specs/course-lifecycle.org::#life-13][LIFE-13]]
 
 =org-canvas--push-to-api= chooses POST purely on the absence of an id, and every recovery from a partial create (POST succeeded, stamp never written) left the course one sync away from a second copy students could submit to. Before any POST, =org-canvas--push-guard-duplicate= looks the title up and asks adopt/skip/create — =org-canvas--resolve-duplicate= mirrors the conflict machinery: the run context's =:duplicate-apply-all= (capitals, per run), =org-canvas-duplicate-title-strategy= (the caller's seam; =create= also disables the lookup), skip under =noninteractive=. Adopt stamps the id /and/ =CANVAS_UPDATED_AT= from the item before the PUT so the conflict check that follows compares against the item's own clock. The lookup source is the run context's =:remote-titles=: the drift snapshot's title index (built by =org-canvas--sync-fetch-remote-snapshot= from the same one list request) inside a sync, the symbol =none= when a sync had no snapshot (an unregistered feature such as new quizzes, a failed fetch, detection off — check nothing rather than spend a GET per entry), and nil in a context outside a sync, where a single-entry push asks the module's =:find-fn=. The pipeline counts a =duplicate= return as a skip with a named =:skipped-titles= entry; =org-canvas--push-at-point-runtime= reports =conflict=/=pulled=/=duplicate= instead of finalizing a symbol. =org-canvas-diff= reports the same situation as =UNCLAIMED= via =org-canvas--diff-pair-unclaimed=.
 
@@ -806,14 +806,14 @@ The grade push of a grading file (=org-canvas-push-submission-grades=, =S=) is s
 
 * File Upload (3-Step Process)
 
+Spec: [[file:../specs/files.org::#file-01][FILE-01]], [[file:../specs/files.org::#file-09][FILE-09]], [[file:../specs/files.org::#file-10][FILE-10]], [[file:../specs/files.org::#file-11][FILE-11]], [[file:../specs/files.org::#file-12][FILE-12]], [[file:../specs/files.org::#file-13][FILE-13]]
+
 Canvas requires a 3-step file upload, handled by functions in
 =lisp/org-canvas-core-api.el=.
 
 ** Step 1: Notify
 
-POST to =/api/v1/courses/:id/files= with filename, size, and
-content_type. Canvas returns an =upload_url= and =upload_params= (form
-fields to include in the multipart upload).
+POST with filename, size, and content_type to the folder the file goes in, =/api/v1/folders/:id/files=, for a =files.org= upload (=org-canvas-files-upload.el=) and for an inline image (=org-canvas-core-html.el=); only the course image, uploaded from settings, notifies =/api/v1/courses/:id/files=, the default of =org-canvas--upload-file=. Canvas returns an =upload_url= and =upload_params= (form fields to include in the multipart upload).
 
 ** Step 2: Upload
 
@@ -888,6 +888,8 @@ throughout:
 
 ** When a File Is Re-uploaded: Three Tiers (issues #49, #70, #71, #77)
 
+Spec: [[file:../specs/files.org::#file-14][FILE-14]], [[file:../specs/files.org::#file-16][FILE-16]], [[file:../specs/files.org::#file-19][FILE-19]], [[file:../specs/files.org::#file-20][FILE-20]], [[file:../specs/files.org::#file-21][FILE-21]], [[file:../specs/files.org::#file-22][FILE-22]], [[file:../specs/files.org::#file-23][FILE-23]], [[file:../specs/files.org::#file-24][FILE-24]], [[file:../specs/files.org::#file-25][FILE-25]], [[file:../specs/files.org::#file-26][FILE-26]], [[file:../specs/files.org::#file-27][FILE-27]], [[file:../specs/files.org::#file-28][FILE-28]]
+
 The decision as a picture (the paragraphs after it are the detail):
 
 #+begin_src mermaid
@@ -952,6 +954,8 @@ The question payload includes =question_name=, =question_text=, =question_type=,
 
 * Credentials
 
+Spec: [[file:../specs/course-lifecycle.org::#life-05][LIFE-05]]
+
 ** Storage
 
 =org-canvas-credentials.el= is a separate, gitignored file:
@@ -965,22 +969,11 @@ The question payload includes =question_name=, =question_text=, =question_type=,
 
 ** Loading
 
-In =org-canvas-core-config.el=:
-
-#+begin_src elisp
-(require 'org-canvas-credentials nil t)
-#+end_src
-
-The =nil t= arguments mean: don't signal error if file is missing. This
-allows the package to load without credentials (functions will error on
-first API call with a helpful message).
+In =org-canvas-core-config.el=, =org-canvas--load-credentials-file= runs when the file loads. It finds =org-canvas-credentials.el= on =load-path= by name (=org-canvas--credentials-source-file=) and loads that =.el= itself, never a =.elc=: a compiled copy beside it is named and ignored, since it is a second copy of the token and can be older than the source (#631). A missing file is passed over silently, so the package loads without credentials and the first API call errors with a helpful message; a file that signals while loading is reported through =org-canvas--user-message= and the run carries on. A file already provided as the feature =org-canvas-credentials= is not loaded again.
 
 ** Validation
 
-=org-canvas--ensure-credentials= is called at the start of every API
-request. It checks that both =org-canvas-api-token= and
-=org-canvas-course-id= are non-nil and non-empty, signaling an error
-with "Run M-x org-canvas-init" if not.
+=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
 
 ** Preflight Check
 
@@ -1041,6 +1034,8 @@ logs. The result is a single continuous log for the entire sync session.
 
 ** Delete All
 
+Spec: [[file:../specs/course-lifecycle.org::#life-31][LIFE-31]], [[file:../specs/course-lifecycle.org::#life-32][LIFE-32]], [[file:../specs/course-lifecycle.org::#life-33][LIFE-33]], [[file:../specs/course-lifecycle.org::#life-34][LIFE-34]], [[file:../specs/course-lifecycle.org::#life-35][LIFE-35]]
+
 =org-canvas--delete-all-items= orchestrates bulk deletion:
 
 1. Fetch all items from Canvas via =org-canvas-api-request-all-pages=
@@ -1073,19 +1068,20 @@ the others. Progress messages show =[N/M]= counts.
 
 ** Delete at Point
 
+Spec: [[file:../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../specs/course-lifecycle.org::#life-27][LIFE-27]], [[file:../specs/course-lifecycle.org::#life-28][LIFE-28]], [[file:../specs/course-lifecycle.org::#life-29][LIFE-29]]
+
 =org-canvas--delete-item-at-point= deletes a single item:
 
-1. Read CANVAS_ID from heading (error if absent)
+1. Read CANVAS_ID from heading (error if absent), and refuse a heading whose file the write allowlist leaves out (#550)
 2. Under =org-canvas--dry-run=, log what would go and return =dry-run=:
    nothing asked, sent or written (Hard Rule 1, #525)
 3. Confirm through =org-canvas--delete-confirm=: yes without asking when
    =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=; a no
    returns =declined=
-4. DELETE from Canvas
-5. Clean local sync properties, the registered id stamps included, on
-   the heading and every heading below it (#331)
-6. Optional =post-delete-fn= callback; return =deleted=, or nil when the
-   DELETE failed
+4. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
+5. DELETE from Canvas
+6. Optional =post-delete-fn= callback
+7. Clean local sync properties, the registered id stamps included, on the heading and every heading below it (#331); return =deleted=, or nil when any step from the read on failed
 
 =org-canvas-define-delete-at-point= also registers the generated command
 in =org-canvas--delete-heading-fns=, which =org-canvas-delete-headings=
@@ -1097,6 +1093,8 @@ unconfirmed =org-canvas-delete-headings= is refused before anything is
 read (#525).
 
 ** Delete Macros
+
+Spec: [[file:../specs/course-lifecycle.org::#life-40][LIFE-40]], [[file:../specs/course-lifecycle.org::#life-41][LIFE-41]]
 
 =org-canvas-define-delete-all= and =org-canvas-define-delete-at-point=
 generate module-specific delete functions declaratively, similar to how

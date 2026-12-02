@@ -22,7 +22,7 @@ Not in scope, each specified elsewhere or left for its own area spec:
 - Pipeline-wide pull behavior (which headings are added, matched, marked deleted, the file header): the pull spec.
 - Rubric assessments: scoring a submission against a rubric, the grading file's =** Rubric= table, its comments and its baselines (=org-canvas-push-submission-grades= and its kin). These read and write the criterion ids this file keeps stable, but how they do it is the grading file's spec. See [[file:../architecture/decisions/grading-and-submissions.org::*Rubric Assessments Come From the Grading File's Table (issue #250)][grading decisions, "Rubric Assessments Come From the Grading File's Table"]].
 - Rubric results (=rubric-results.org=, =org-canvas-pull-rubric-results=): a pull-only report of how many submissions were assessed. It writes nothing a rubric push reads.
-- The drift report's comparison of a rubric heading's fields, beyond the association properties in RUB-25 and the delete guard in RUB-33.
+- The drift report's comparison of a rubric heading's fields, beyond the rubric flags in RUB-25 and the delete guard in RUB-32.
 
 Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
 
@@ -320,12 +320,12 @@ A push of an item whose =RUBRIC_LINK= was removed must send no request that remo
 
 - Untested (gap): no test pushes an assignment whose =RUBRIC_LINK= was removed and checks that no association is deleted.
 
-*** RUB-25 The drift report reads the association where Canvas nests it
+*** RUB-25 The drift report reads the rubric flags where Canvas nests them
 :PROPERTIES:
 :CUSTOM_ID: rub-25
 :END:
 
-The drift report must compare an assignment's =RUBRIC_LINK= with the id in the assignment's =rubric_settings=, =RUBRIC_USE_FOR_GRADING= with its =use_rubric_for_grading=, and =RUBRIC_HIDE_SCORE_TOTAL= with =rubric_settings.hide_score_total=, so an assignment whose association matches its heading reports no drift.
+The drift report must compare an assignment's =RUBRIC_USE_FOR_GRADING= with its =use_rubric_for_grading= and =RUBRIC_HIDE_SCORE_TOTAL= with =rubric_settings.hide_score_total=, so an assignment whose flags match its heading reports no drift. =RUBRIC_LINK= is a link property and is never compared today: an assignment given another rubric on Canvas shows no changed field (open in [[file:drift-report.org::*Open Questions][drift-report.org]], OQ-3). A pull reads the rubric's id from =rubric_settings=.
 
 - Verified: =test/org-canvas-assignments-test.el= › "drift report on the rubric flags" › "compares RUBRIC_USE_FOR_GRADING with the assignment's use_rubric_for_grading"
 - Verified: =test/org-canvas-assignments-test.el= › "assignment pull reads the registry (issues #134, #135)" › "reads the rubric id from rubric_settings"
@@ -407,12 +407,12 @@ Before deleting every rubric, the command must read all of the course's assignme
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-dissociate-all (mocked)"
 - Source: see OQ-3: the id this sends is the rubric's, not the association's.
 
-*** RUB-32 The drift report never deletes a rubric an assignment grades with, unless forced
+*** RUB-32 The drift report's batch delete refuses a rubric an assignment grades with, unless forced
 :PROPERTIES:
 :CUSTOM_ID: rub-32
 :END:
 
-A delete from the drift report must read the rubric with its associations first, and must refuse a rubric with an =Assignment= association, naming the assignment ids as its reason, unless forced. A rubric held only by its course association must be deleted.
+A delete from the drift report must read the rubric with its associations first. The batch delete (=org-canvas-diff-delete-rows=) must refuse a rubric with an =Assignment= association, naming the assignment ids as its reason, unless forced; the row key =k= must name those assignments in its question and delete on a yes. A rubric held only by its course association must be deleted.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses a rubric an assignment grades with, read with its associations"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a rubric only a course association holds"
@@ -466,7 +466,7 @@ Each needs the user's decision. Until then the statement it names says what the 
 - *OQ-1. A pulled bare outcome id is not pushed back* (RUB-04, RUB-28). A pull writes =OUTCOME= as a bare id when =outcomes.org= has no heading for it, and a push sends a =learning_outcome_id= only for a file link, so pushing a rubric pulled that way sends its criteria with no outcome, and Canvas may drop the alignment. One reading: a bare numeric =OUTCOME= is an outcome id and must be sent as =learning_outcome_id=, as the pull meant. The other: a bare id is a marker for the instructor to fix (pull outcomes, then re-pull rubrics), and validation should warn about it, since today it says nothing (RUB-04). /Decided 2026-12-02, to be built in #689:/ A numeric =OUTCOME= must be sent as the criterion's =learning_outcome_id=, so a pulled rubric pushed back keeps its alignment.
 - *OQ-2. =HIDE_SCORE_TOTAL= on a rubric heading* (RUB-05). The manual's rubrics.org property table and the module's commentary list =HIDE_SCORE_TOTAL= as a rubric property; the code never reads it, the registry does not declare it, and a pull never writes it, though Canvas's Rubric object has a =hide_score_total= field. One reading: it is per assignment (=RUBRIC_HIDE_SCORE_TOTAL=, RUB-21) and the manual and commentary should drop the rubric-level property. The other: the rubric-level property should be declared, sent, pulled and compared. /Decided 2026-12-02, partly built; the rest in #689:/ the rubric-level property is dropped: hiding the total is per assignment (=RUBRIC_HIDE_SCORE_TOTAL=), and the manual and the module commentary no longer list it. Still to build: validation must warn when a rubric heading sets =HIDE_SCORE_TOTAL=.
 - *OQ-3. The delete-all dissociation sends the rubric id, not the association id* (RUB-31). It deletes =rubric_associations/ID= with ID from the assignment's =rubric_settings.id=, which the #255/#256 investigation found to be the rubric's id; the update path (RUB-15) uses the association's own id from the rubric's =include[]=associations= read. One reading: the dissociation is wrong and should read each rubric's associations and delete by association id, as the update does. The other: =rubric_settings.id= works on Canvas for this endpoint (the delete-all has run on live courses), and the statement should say so once a live probe confirms it. The decision entry leaves it "for its own issue". To be settled by a live probe on a sandbox course (#689).
-- *OQ-5. Deleting a rubric at point that assignments grade with* (RUB-29, RUB-30, RUB-32). The three delete paths disagree: the drift report refuses such a rubric unless forced, delete-all takes the associations off first, and delete at point sends the DELETE with no check (Canvas has answered such a delete with a 500, the reason delete-all dissociates first). One reading: delete at point should refuse as the drift report does, naming the assignments. The other: the confirmation is enough, and delete at point should dissociate first, as delete-all does. /Decided 2026-12-02, to be built in #689:/ Delete at point must refuse a rubric that assignments grade with, naming them, as the drift report does; a prefix argument forces it.
+- *OQ-5. Deleting a rubric at point that assignments grade with* (RUB-29, RUB-30, RUB-32). The three delete paths disagree: the drift report refuses such a rubric unless forced, delete-all takes the associations off first, and delete at point sends the DELETE with no check (Canvas has answered such a delete with a 500, the reason delete-all dissociates first). One reading: delete at point should refuse as the drift report does, naming the assignments. The other: the confirmation is enough, and delete at point should dissociate first, as delete-all does. /Decided 2026-12-02, to be built in #689:/ Delete at point must refuse a rubric that assignments grade with, naming them, as the drift report's batch delete does; a prefix argument forces it.
 - *OQ-6. A criterion's long description without a ratings table* (RUB-01). The text under a criterion heading is read as its long description only when a ratings table follows it; with no table, the text is ignored and an empty long description is sent, so a hand-written criterion loses its description without a word. A pull always writes a table, so only hand-written rubrics meet this. One reading: the text under a criterion is its long description whether or not a table follows. The other: a criterion must carry a ratings table, and validation must say so when it does not. /Decided 2026-12-02, to be built in #689:/ The text under a criterion heading must be its long description whether or not a ratings table follows.
 
 OQ-4 (an emptied =RUBRIC_LINK= leaves the rubric attached) was settled as intended on 2026-12-02; RUB-24 now says so.

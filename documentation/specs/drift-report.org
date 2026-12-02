@@ -1,0 +1,701 @@
+#+TITLE: Spec: The Drift Report
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules of the drift report and the verbs that act on its rows: the course-wide report (=org-canvas-diff=, =org-canvas-diff-batch=, =scripts/org-canvas diff=), the check of named headings (=org-canvas-diff-at-point=, =org-canvas-diff-headings=), the read of one heading's Canvas version (=org-canvas-show-at-point=, =org-canvas-show-headings=), and the separate commands that write what a row names (acknowledge, adopt a stamp, stamp a move, adopt drift, pull, delete). Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+The drift report answers the one question a push cannot: has Canvas changed since Org last matched it? It grew one issue at a time (#51, #83, #98, #102, #103, #257, #294, #296, #299, #313, #322, #342, #343, #345, #411, #498, #500, #528, #670), each recorded as a decision entry, and its rules were spread over those entries, hard rule 19, the manual and the commentary blocks of seven Lisp files. The commentary had begun to disagree with the code (a MOVED item is now moved keeping its id, #352; an EXTRA override is now kept by a push, #566), and one sibling spec described a comparison the report does not make. This file is the one list of rules for the report and its verbs; the decision log keeps the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-diff.el=, =-diff-fields.el=, =-diff-items.el=, =-diff-report.el=, =-diff-verbs.el=, =-diff-heading.el= or =-drift.el=, adding a property spec whose Canvas spelling differs from the Org one (hard rule 18), adding a content type that should appear in the report, or reviewing such a change. A cron job or CI script author reading what the exit status means is a second reader. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: what the report reads and never writes; how each kind of row is decided and which kinds count as drift; how properties, titles and bodies are compared; the child sections (module items, New Quiz items, assignment overrides); the valves that keep a synced course reading clean (exclusions, acknowledgments, referenced media); the exit status and the JSON object; the check of named headings; and what each verb writes, sends and refuses.
+
+Not in scope, each specified elsewhere or left for its own area spec:
+
+- How a push decides a conflict, the baseline it compares against and the payload-hash skip: [[file:push-pipeline.org][push-pipeline.org]]. The report's "Canvas updated" uses the same baseline ([[file:push-pipeline.org::#push-19][PUSH-19]]) and says nothing about what a push then does.
+- What a pull writes over a heading, including the pull the =p= verb runs: [[file:pull.org][pull.org]].
+- How the module sync adopts a twin, moves an item between modules and prunes: [[file:modules.org][modules.org]]. The report pairs with the sync's own predicate (DIFF-31); it does not restate what the sync then does.
+- The rubric delete guard: [[file:rubrics.org::#rub-32][RUB-32]]. DIFF-52 links to it.
+- The read-back commands =org-canvas-verify-headings= and the announcement verify (=lisp/org-canvas-heading-verify.el=, =-announcements-verify.el=), which judge what a student sees rather than what Org says, and the orphan scan (=org-canvas-cleanup-orphans=, =lisp/org-canvas-orphans.el=), which deletes: the validation-and-verify and course-lifecycle specs.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Report Writes Nothing
+
+*** DIFF-01 The report sends only reads and writes no course file
+:PROPERTIES:
+:CUSTOM_ID: diff-01
+:END:
+
+=org-canvas-diff=, =org-canvas-diff-batch=, =org-canvas-diff-at-point=, =org-canvas-diff-headings= and their JSON forms must send no request other than GET and must leave every course file byte-identical. Pairing a module item heading reads the Org file its link names and nothing more, and the sync stages it borrows must not log as a sync would.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff" › "returns the divergence count and writes nothing"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "resolves offline and writes nothing (Hard Rule 19)"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "keeps the sync's parser from logging during the report"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "gives a drifted heading its CHANGED row and counts it, writing nothing"
+- Source: hard rule 19; #83; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Bodies (issue #83)][drift decisions, "The Drift Report Compares Bodies"]]
+
+*** DIFF-02 A body is exported offline for the comparison
+:PROPERTIES:
+:CUSTOM_ID: diff-02
+:END:
+
+The local side of a body comparison must be exported without resolving links or uploading images, so no comparison can create a folder or upload a file on Canvas.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-local-body-html" › "exports the heading offline, without resolving images"
+- Source: hard rule 19; #83
+
+*** DIFF-03 The course report proves the connection first
+:PROPERTIES:
+:CUSTOM_ID: diff-03
+:END:
+
+=org-canvas-diff= and its JSON form, =org-canvas-diff-headings=, =org-canvas-diff-at-point=, =org-canvas-show-headings= and every batch verb that reads the report (=org-canvas-diff-adopt-stamps=, =org-canvas-diff-stamp-moves=, =org-canvas-diff-adopt-drifts=, =org-canvas-diff-delete-rows=) must run the same connection check as =org-canvas-sync= ([[file:push-pipeline.org::#push-50][PUSH-50]]) before their first read, and stop with its message when it fails.
+
+- Untested (gap): every test of these commands stubs the check out; none asserts that it runs first.
+- Source: [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
+
+*** DIFF-04 One feature that cannot be read stops nothing
+:PROPERTIES:
+:CUSTOM_ID: diff-04
+:END:
+
+The course report must make one list request per content type (and per child section, DIFF-30 to DIFF-35). When a list request fails, that section must read "could not check" with the error, and every other section must still be compared.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature" › "records the error instead of failing the whole report"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-render" › "reports a feature it could not check"
+- Source: #51
+
+** How a Row Is Decided
+
+*** DIFF-05 A stamped heading Canvas holds is CHANGED when a compared field differs or Canvas is newer
+:PROPERTIES:
+:CUSTOM_ID: diff-05
+:END:
+
+A heading whose id Canvas lists must produce a CHANGED row when any compared property, its title (DIFF-26) or its body (DIFF-27) differs from Canvas, or when Canvas's modification time is later than the heading's baseline ([[file:push-pipeline.org::#push-19][PUSH-19]]); otherwise it must produce no row. The modification time is =updated_at=, or the content type's declared field (=modified_at= for files, so a metadata-only touch of a file is not drift). A row whose Canvas time is newer says "Canvas updated" with that time.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-modified-p" › "flags a remote item newer than the recorded baseline"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-modified-p" › "leaves an item Canvas has not touched since the baseline alone"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry" › "reports a field difference"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry" › "says nothing when the entry and Canvas agree"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature for files (issue #94)" › "does not report a file whose bytes are unchanged"
+- Source: #51, #94
+
+*** DIFF-06 A heading without a baseline is never CHANGED by time alone
+:PROPERTIES:
+:CUSTOM_ID: diff-06
+:END:
+
+A heading with neither =CANVAS_UPDATED_AT= nor a file =#+LAST_SYNCED= header must be compared on its fields alone; Canvas's modification time must never make it CHANGED.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-modified-p" › "is inert without a baseline"
+- Source: #48, #104
+
+*** DIFF-07 A heading whose id Canvas no longer lists is MISSING
+:PROPERTIES:
+:CUSTOM_ID: diff-07
+:END:
+
+A heading carrying an id the content type's list does not hold must produce a MISSING row naming the id. When a pull already marked the heading =CANVAS_DELETED=, the row must say so and when.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry" › "reports a heading whose Canvas id no longer exists"
+- Verified: =test/org-canvas-diff-test.el= › "a MISSING row a pull already marked (issue #392)" › "carries the mark from the heading to the row it prints"
+- Source: #51, #392
+
+*** DIFF-08 An item no heading claims is EXTRA, unless the content type never compares it
+:PROPERTIES:
+:CUSTOM_ID: diff-08
+:END:
+
+An item in Canvas's list whose id no heading of the file carries must produce an EXTRA row naming its title and id. An item the content type's =:skip-fn= holds back (the front page, the root outcome group, the stock "Assignments" group, a classic quiz's shadow assignment) must produce no row and must be counted, with its reason, on a "Not checked" footer line, so the report never reads as full coverage; an item a heading claims is compared whatever its =:skip-fn= says.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature" › "finds field drift, missing items and orphans in one pass"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature skip-fn" › "does not report an item the feature declares uninteresting"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature skip-fn" › "does not count a skipped item the Org file already claims"
+- Verified: =test/org-canvas-diff-test.el= › "scaffolding skip-fns (issue #98)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-suppressed-note (issue #81)" › "appears in a clean report so full coverage is not implied"
+- Source: hard rule 12; #81, #98; [[file:../architecture/decisions/drift-report.org::*By-Design Extras (issue #98)][drift decisions, "By-Design Extras"]]
+
+*** DIFF-09 An extra that an unstamped heading names is UNCLAIMED
+:PROPERTIES:
+:CUSTOM_ID: diff-09
+:END:
+
+An EXTRA item whose title equals the title an unstamped heading shows (a link heading by its description, a bare heading link by its target, a bare file link by the file name, statistics cookies dropped) must instead produce an UNCLAIMED row naming the id property to stamp and =org-canvas-adopt-at-point=. That heading must then not also be PENDING.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-pair-unclaimed (issue #85)" › "re-kinds an extra whose title an unstamped heading shares"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-pair-unclaimed on the shown title (issue #294)" › "pairs an extra with an unstamped heading that is a link"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-display-title (issue #294)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-insert-entry notes (issues #83, #85)" › "renders an unclaimed pair with the property to stamp"
+- Source: #85, #294
+
+*** DIFF-10 An unstamped heading the next sync creates is PENDING
+:PROPERTIES:
+:CUSTOM_ID: diff-10
+:END:
+
+Each heading with no id (an empty id property is no id) that no UNCLAIMED or MOVED row names must produce a PENDING row naming the property the sync would stamp. A =files.org= heading that links no file is a folder and must never be PENDING.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature pending creates (issue #294)"
+- Source: #294; [[file:../architecture/decisions/drift-report.org::*The Drift Report Lists Pending Creates and Pairs Moved Items (issue #294)][drift decisions, "The Drift Report Lists Pending Creates and Pairs Moved Items"]]
+
+*** DIFF-11 A processor Canvas holds that no heading declares is a NOTE
+:PROPERTIES:
+:CUSTOM_ID: diff-11
+:END:
+
+When a heading leaves an =:intent-of= property (=WANT_DOCUMENT_PROCESSOR=) unset and Canvas holds the value it observes, the report must show a NOTE row, informational and never drift.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature with a declared document processor" › "counts an unmet declaration as drift and a surplus processor as a note"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-entry-notes"
+- Source: #293; [[file:../architecture/decisions/push-and-publish.org::*A Wanted Document Processor Is Declared, Compared, Never Sent (issue #293)][push decisions, "A Wanted Document Processor Is Declared, Compared, Never Sent"]]
+
+*** DIFF-12 An acknowledgment of an id Canvas no longer holds is STALE-ACK
+:PROPERTIES:
+:CUSTOM_ID: diff-12
+:END:
+
+An entry of =org-canvas-diff-known-extras= whose id the section's list no longer holds must produce a STALE-ACK row telling the user to remove it. An acknowledged id a heading now claims must not be stale.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "flags an acknowledged id Canvas no longer holds, and counts it"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "does not flag an acknowledged id that a heading now claims"
+- Source: #98
+
+** What Counts as Drift
+
+*** DIFF-13 Drift is CHANGED, MISSING, STALE-ACK, EXTRA, UNCLAIMED and MOVED rows, and nothing else
+:PROPERTIES:
+:CUSTOM_ID: diff-13
+:END:
+
+The drift count must be the number of CHANGED, MISSING, STALE-ACK, EXTRA, UNCLAIMED and MOVED rows across every section, override rows of each state included. PENDING, NOTE and RELOCATE rows and the WEIGHTS line must be shown, counted apart in the section header and footer, and never added to the drift count; a report holding only those must say "No drift".
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff and pending creates (issue #294)" › "leaves pending creates out of the count the batch exit reads"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-render pending creates (issue #294)" › "lists pending rows under their feature, counted apart, and says no drift"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature with a declared document processor" › "renders a feature holding only notes and still reports no drift"
+- Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "renders the row, the section count and a footer, and still says no drift"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-render extra details and weight totals (issue #296)" › "prints the weight totals under the groups, without counting them as drift"
+- Source: #294, #296, #343
+
+*** DIFF-14 A section that could not be checked adds nothing to the course report's count
+:PROPERTIES:
+:CUSTOM_ID: diff-14
+:END:
+
+In the course report, a section that reads "could not check" (DIFF-04) must add nothing to the drift count, so a report whose only problem is an unreadable section returns 0. The check of named headings counts differently (DIFF-38); OQ-1 asks which is intended.
+
+- Untested (gap): no test runs =org-canvas-diff= over a failed section and asserts the count it returns.
+- Source: #51, #670
+
+*** DIFF-15 The report returns its count, and the batch form exits on it
+:PROPERTIES:
+:CUSTOM_ID: diff-15
+:END:
+
+=org-canvas-diff= must return the drift count (DIFF-13). =org-canvas-diff-batch= and =scripts/org-canvas diff= must print the report to standard output and exit 1 when the count is above zero, 0 otherwise. Interactively the report must open in a buffer in =org-canvas-diff-mode= with a line naming its keys.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-batch" › "exits non-zero when there is drift"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-batch" › "exits zero when Canvas matches"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff interactive output" › "renders into a buffer when not running in batch"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-mode (issue #103)" › "puts the report in its own mode with the verbs bound and a legend"
+- Source: #51, #416
+
+*** DIFF-16 The JSON object carries every row and the same count
+:PROPERTIES:
+:CUSTOM_ID: diff-16
+:END:
+
+=scripts/org-canvas --json diff= must print one JSON object holding every row the report would print, each with its status and whether it counts as drift, the count per status, and a =drift= total equal to what =org-canvas-diff= returns; it must exit as DIFF-15 says, pending creates aside.
+
+- Verified: =test/org-canvas-batch-test.el= › "diff --json (issue #531)" › "prints one object of the documented schema and exits 1 on drift"
+- Verified: =test/org-canvas-batch-test.el= › "diff --json (issue #531)" › "exits 0 when nothing drifted, pending creates aside"
+- Source: #531
+
+** Keeping a Synced Course Clean
+
+*** DIFF-17 An excluded section is named, never compared, and still feeds the media scan
+:PROPERTIES:
+:CUSTOM_ID: diff-17
+:END:
+
+A section named in =org-canvas-diff-excluded-features= (in any spelling the registry accepts; child sections by their names, "module-items", "new-quiz-items", "assignment-overrides") must produce no rows and no count, and must print one "not checked" line. A content type with a body must still have its list read for the media its bodies embed (DIFF-19), and its line must say so; one with no body must cost no request.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-excluded-features (issue #98)"
+- Verified: =test/org-canvas-diff-fields-test.el= › "an excluded feature still feeds the reference scan (issue #111)"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "skips the pass when module-items is excluded, visibly"
+- Source: #98, #111
+
+*** DIFF-18 An acknowledged extra is counted in the footer, not as a row
+:PROPERTIES:
+:CUSTOM_ID: diff-18
+:END:
+
+An EXTRA, UNCLAIMED or MOVED item whose id =org-canvas-diff-known-extras= acknowledges under its section's name (in any spelling; a module item under "module-items", a New Quiz item under "new-quiz-items") must produce no row and no drift, and the footer must count the acknowledged items. Acknowledgment must never affect orphan cleanup or prune.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "keeps an acknowledged extra out of the report and counts it"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "matches feature names however they are spelled"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "silences an acknowledged item and counts it, filed under module-items"
+- Source: #98, #177
+
+*** DIFF-19 A file course content embeds is referenced media, not EXTRA
+:PROPERTIES:
+:CUSTOM_ID: diff-19
+:END:
+
+With =org-canvas-diff-scan-references= non-nil, an unclaimed file whose id a =/files/<id>= reference in any body the report read, or in the syllabus, names must produce no EXTRA row and must be counted on a "Referenced media" footer line. A syllabus that cannot be read must count as no references, with a warning, and the report must still come out. With the option nil, or with Files excluded or unread, no file may be moved out of EXTRA.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff applies the reference scan (issue #102)" › "excludes referenced files from the divergence count"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-apply-references (issue #102)"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-syllabus-references (issue #102)" › "reads a failure as no references, and says so"
+- Source: #102; [[file:../architecture/decisions/drift-report.org::*By-Design Extras (issue #98)][drift decisions, "By-Design Extras"]]
+
+*** DIFF-20 A New Quiz is reported once
+:PROPERTIES:
+:CUSTOM_ID: diff-20
+:END:
+
+When both the Assignments and the New Quizzes lists were read, an assignment the New Quizzes list holds must not be an Assignments EXTRA, and must be counted on the "Not checked" line. When New Quizzes were excluded or unread, it must stay an Assignments EXTRA.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-apply-new-quiz-assignments (issue #313)"
+- Source: #313; [[file:../architecture/decisions/drift-report.org::*New Quizzes Join the Drift Report Through Their Pull-Only Entry (issue #313)][drift decisions, "New Quizzes Join the Drift Report Through Their Pull-Only Entry"]]
+
+*** DIFF-21 An EXTRA assignment or group says what it is, at no extra request
+:PROPERTIES:
+:CUSTOM_ID: diff-21
+:END:
+
+An EXTRA assignment row must carry a line naming its group, points, due date, publish state and ungraded count, and an EXTRA group row its weight and assignment count, all taken from the list replies already read; when the other list was not read, the group must be named by id and the count left out. When Org's group weights and Canvas's sum differently, a WEIGHTS line must say so under Assignment Groups (not drift, DIFF-13).
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-apply-extra-details (issue #296)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-render extra details and weight totals (issue #296)" › "prints an EXTRA row's details on the line under it, inside the row"
+- Source: #296; [[file:../architecture/decisions/drift-report.org::*Extra Assignments and Groups Say What They Are (issue #296)][drift decisions, "Extra Assignments and Groups Say What They Are"]]
+
+** Comparing Properties, Titles and Bodies
+
+*** DIFF-22 Only what the heading writes is compared, and links never
+:PROPERTIES:
+:CUSTOM_ID: diff-22
+:END:
+
+A registered property must be compared only when the heading writes a non-empty value, except as DIFF-23 says. A property of type =link= (=GROUP=, =RUBRIC_LINK=, =OUTCOME=), one declared =:local-only=, and one whose =:compare-p= rules it out for that heading (=ALL_DAY= on a calendar event spanning days) must never be compared.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields" › "ignores properties the Org file does not declare"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields" › "skips link properties, whose two sides are not comparable"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields :compare-p (issue #93)" › "skips a property whose predicate says there is no opinion to compare"
+- Source: #93; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+
+*** DIFF-23 Silence is compared only where the push acts on it
+:PROPERTIES:
+:CUSTOM_ID: diff-23
+:END:
+
+A =:canvas-owned= property must be compared whether or not the heading writes it, its silence reading "(unset)". A boolean that declares an explicit =:default= (and is not =:absent-inherits=) must, on a silent heading, have that default compared against Canvas when Canvas sent the field, the row reading =(unset: true)= or =(unset: false)=.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields with a :canvas-owned spec"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--diff-compare-default (issue #498)"
+- Source: #184, #498; hard rule 5
+
+*** DIFF-24 A property is read where Canvas holds it
+:PROPERTIES:
+:CUSTOM_ID: diff-24
+:END:
+
+A property whose Canvas field is nested or renamed must be read through its spec's =:remote-fn=, the same reader a pull uses, so an untouched course reports no drift for it. A property whose field comes from a second request that did not answer must not be compared.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-remote-field" › "asks the spec's remote-fn when the value is not under a flat key"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields against real registry specs" › "does not call a published file unpublished (issue #61)"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields against real registry specs" › "reads drop rules out of the nested rules object (issue #62)"
+- Verified: =test/org-canvas-assignments-test.el= › "drift report on the rubric flags" › "compares RUBRIC_USE_FOR_GRADING with the assignment's use_rubric_for_grading"
+- Source: hard rule 18; #61, #62, #135, #216; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+
+*** DIFF-25 Values agree as the file can say them
+:PROPERTIES:
+:CUSTOM_ID: diff-25
+:END:
+
+Booleans must compare =true= against Canvas's true and anything else against false or null; numbers by value whatever their spelling; timestamps by whole minute (=xx:59:59= on Canvas agrees with =xx:59= in Org, =xx+1:00= does not); comma-separated enumerations as sets, whether Canvas sent an array or a string; anything else as strings.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-values-equal-p"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-values-equal-p string-shaped numbers" › "compares a Canvas number returned as a string"
+- Source: #63, #176; [[file:../architecture/decisions/drift-report.org::*Timestamps Compare at Minute Precision (issue #176)][drift decisions, "Timestamps Compare at Minute Precision"]]
+
+*** DIFF-26 A rename is a TITLE field
+:PROPERTIES:
+:CUSTOM_ID: diff-26
+:END:
+
+For a content type whose push sends the heading as the item's title (assignments, pages, quizzes, discussions, announcements), a CHANGED row must list a TITLE field first when Canvas's title differs from the heading's shown title, whitespace squeezed on both sides. A heading that is a link must never be compared by title.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--diff-compare-title (issue #498)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--diff-entry (issues #498, #500)" › "keeps the Canvas item on a CHANGED row and puts a rename first"
+- Source: #498; [[file:../architecture/decisions/drift-report.org::*A CHANGED Row Adopts What It Names, and Nothing Else (issue #498)][drift decisions, "A CHANGED Row Adopts What It Names, and Nothing Else"]]
+
+*** DIFF-27 Bodies are compared as the text a reader sees
+:PROPERTIES:
+:CUSTOM_ID: diff-27
+:END:
+
+For a content type that declares a body, the heading's body as a push would send it and Canvas's must be compared after dropping tags (and script and style bodies), decoding entities and collapsing whitespace; a difference in markup alone must never be drift. A differing body must be a field named after the Canvas key (=DESCRIPTION=, =BODY=, =MESSAGE=, =INSTRUCTIONS=) with an excerpt of each side around the first difference.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-body (issue #83)" › "agrees across markup Canvas rewrote"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-body (issue #83)" › "reports a rewritten body with excerpts"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-html-to-text (issue #510)" › "compares an exported ellipsis against Canvas's character"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry with a body (issue #83)" › "says nothing when only markup differs"
+- Source: #83, #510; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Bodies (issue #83)][drift decisions, "The Drift Report Compares Bodies"]]
+
+*** DIFF-28 A body that cannot be compared is never drift
+:PROPERTIES:
+:CUSTOM_ID: diff-28
+:END:
+
+When Canvas's item lacks the body field, or the local export fails (with a warning), the body must not be compared and must not make the row CHANGED. A CHANGED row whose only cause is Canvas's newer time must carry a line saying the change is in a field the report does not compare, naming the description when it was not compared.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-body (issue #83)" › "is nil when the item does not carry the field"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-body (issue #83)" › "is nil, not drift, when the local export fails"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-insert-entry notes (issues #83, #85)" › "explains a change no compared field shows, naming the description when it was not compared"
+- Source: #83
+
+*** DIFF-29 A declared intent Canvas does not satisfy is drift
+:PROPERTIES:
+:CUSTOM_ID: diff-29
+:END:
+
+A heading that writes an =:intent-of= property must have it compared against the property it observes: a CHANGED field when Canvas holds no matching value, reading "(none; ...)" when Canvas said none and "(not reported by Canvas)" when it said nothing.
+
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields with an :intent-of spec"
+- Source: #293
+
+** Child Sections
+
+*** DIFF-30 Module items are a section of their own
+:PROPERTIES:
+:CUSTOM_ID: diff-30
+:END:
+
+For each module heading whose id Canvas lists, the report must read that module's items, one request per module, and report in a "Module Items" section right after Modules: an item no level-2 heading of =modules.org= claims by =CANVAS_ID= is EXTRA, naming its module. A module item list that cannot be read must make the section "could not check", never an empty module.
+
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "reports the twin no heading claims as an EXTRA of Module Items, and counts it"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "looks only into modules the file claims, and records a failed item list"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "reports the child right after its feature, in the count org-canvas-diff returns"
+- Source: hard rule 16; #177; [[file:../architecture/decisions/push-and-publish.org::*Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them (issues #177, #179)][push decisions, "Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them"]]
+
+*** DIFF-31 An extra module item pairs with a heading as the sync would adopt it
+:PROPERTIES:
+:CUSTOM_ID: diff-31
+:END:
+
+An EXTRA module item must be paired with at most one unstamped item heading, each heading at most once, by the sync's own reading of the heading and its own content predicate: the same type and content id or page url, or, for a SubHeader or external URL, the same title. A heading whose link target has no Canvas id yet (or that cannot be read) may pair by title only, and its row must say "paired by title only". A partner in the item's own module makes the row UNCLAIMED, preferred over one in another module, which makes it MOVED; a SubHeader must never pair across modules. A same-titled item linking other content must stay EXTRA and its heading PENDING.
+
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs moves and lists pending items (issue #294)" › "reports an item carried to another module as MOVED, not as a deletion"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs moves and lists pending items (issue #294)" › "pairs a heading in the item's own module as UNCLAIMED"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs moves and lists pending items (issue #294)" › "never pairs a SubHeader across modules"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "leaves a same-titled item that links other content an EXTRA, and the heading pending"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "falls back to the title when the linked target has no Canvas id yet, and says so"
+- Source: #294, #299; [[file:../architecture/decisions/drift-report.org::*The Drift Report Pairs Module Items by Content, as the Sync Adopts (issue #299)][drift decisions, "The Drift Report Pairs Module Items by Content, as the Sync Adopts"]]
+
+*** DIFF-32 A MOVED row names the heading it paired
+:PROPERTIES:
+:CUSTOM_ID: diff-32
+:END:
+
+A MOVED row must name the item's current module, the module of its partner heading, and the partner's shown title and line, and must say what the next sync does without a stamp (creates the item there and leaves this copy) and with one (moves it, keeping its id).
+
+- Verified: =test/org-canvas-diff-items-test.el= › "a MOVED row names the heading it paired (issue #342)"
+- Source: #342, #352; [[file:../architecture/decisions/drift-report.org::*A MOVED Row Stamps Its Paired Heading, and a Stamped Move Is a RELOCATE Row (issues #342, #343)][drift decisions, "A MOVED Row Stamps Its Paired Heading, and a Stamped Move Is a RELOCATE Row"]]
+
+*** DIFF-33 A stamped item heading under another module is RELOCATE
+:PROPERTIES:
+:CUSTOM_ID: diff-33
+:END:
+
+A stamped item heading whose id Canvas holds in a module other than the heading's own (including a module not yet on Canvas) must produce a RELOCATE row naming both modules, counted apart from drift (DIFF-13).
+
+- Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "reports a stamped heading whose item sits in another module, counted apart"
+- Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "reports an item whose heading sits under a module not yet on Canvas"
+- Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "follows a stamped MOVED row: the next report names it RELOCATE, not MOVED"
+- Source: #343
+
+*** DIFF-34 New Quiz items are compared within their quiz
+:PROPERTIES:
+:CUSTOM_ID: diff-34
+:END:
+
+For each quiz heading whose id the quiz service lists, the report must read the quiz's items and report in a "New Quiz Items" section: a heading whose =CANVAS_ITEM_ID= its own quiz lacks is MISSING; one whose registered properties or body differ is CHANGED; an item no heading of its quiz claims is EXTRA, or UNCLAIMED when an unstamped heading of the same quiz is its twin by the sync's predicate; the unstamped headings left are PENDING. An item row must never be "Canvas updated". A reply that is not a list of items must make the section "could not check".
+
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-new-quiz-items (issue #322)" › "reports CHANGED, MISSING, EXTRA, UNCLAIMED and PENDING items per quiz"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-new-quiz-items (issue #322)" › "reads a failed item list as unchecked, never as an empty quiz"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-new-quiz-items (issue #322)" › "refuses a reply that is not a list of items"
+- Source: hard rule 16; #322; [[file:../architecture/decisions/drift-report.org::*New Quiz Items in the Drift Report, Paired as the Sync Adopts Them (issue #322)][drift decisions, "New Quiz Items in the Drift Report, Paired as the Sync Adopts Them"]]
+
+*** DIFF-35 Each assignment's overrides table is compared with Canvas's overrides
+:PROPERTIES:
+:CUSTOM_ID: diff-35
+:END:
+
+The Assignments list must be read with its overrides, and each stamped assignment heading's =#+NAME: overrides= table compared in an "Assignment Overrides" section, a row claiming an override as the push claims it: an override no row claims is EXTRA (saying a push keeps it and =--prune-overrides= drops it), a row Canvas lacks is MISSING, and a claimed override whose dates differ as the push compares them is CHANGED with those dates. A list reply without the overrides key must make the section "could not check", never "no overrides".
+
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-assignment-overrides (issue #411)" › "asks the list for overrides and compares each heading's table with them"
+- Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-assignment-overrides (issue #411)" › "reads a list without overrides as unchecked, never as none"
+- Verified: =test/org-canvas-diff-report-test.el= › "Assignment Overrides rows (issue #411)" › "renders each row naming who, the assignment and the next push's effect"
+- Source: hard rule 16; #411, #566; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Overrides Tables (issue #411)][drift decisions, "The Drift Report Compares Overrides Tables"]]
+
+** One Heading at a Time
+
+*** DIFF-36 A heading checked alone gets the row the full report gives it
+:PROPERTIES:
+:CUSTOM_ID: diff-36
+:END:
+
+=org-canvas-diff-at-point= and =org-canvas-diff-headings= must read each heading's item on its own, by the id its drawer carries now, and give it the row the course report would: CHANGED, MISSING (a 404 or a deleted state), NOTE, or PENDING for a heading with no id, which must be read nothing for. A heading of a content type that pushes whole entries (a quiz) must be checked at its level-1 heading. EXTRA, UNCLAIMED, MOVED and the child sections must never appear in this check.
+
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "gives the row the full report gives the same heading"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "names a heading Canvas no longer holds MISSING"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "lists an unstamped heading PENDING without reading or counting it"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "checks a quiz question's quiz, which pushes whole"
+- Source: #670; [[file:../architecture/decisions/drift-report.org::*A Heading Is Checked for Drift on Its Own, With the Full Report's Row (issue #670)][drift decisions, "A Heading Is Checked for Drift on Its Own, With the Full Report's Row"]]
+
+*** DIFF-37 The heading check names its headings like a push by name
+:PROPERTIES:
+:CUSTOM_ID: diff-37
+:END:
+
+=org-canvas-diff-headings= must find each heading by exact title or by id as a push by name does ([[file:push-pipeline.org::#push-05][PUSH-05]]), and must resolve every content type before reading anything, stopping with the list of types when one is misspelt. =org-canvas-diff-at-point= outside a course file must signal a =user-error=.
+
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-headings (issue #670)" › "names the features when one is misspelt, before reading anything"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "refuses a buffer that is not a course file"
+- Source: #670
+
+*** DIFF-38 A heading that could not be checked counts against a push
+:PROPERTIES:
+:CUSTOM_ID: diff-38
+:END:
+
+The count =org-canvas-diff-at-point= and =org-canvas-diff-headings= return, and the =drift= of their JSON object, must be the drift rows (DIFF-13) plus one for each heading not found, found twice or whose read failed, its error shown redacted; the next heading must still be checked. =scripts/org-canvas diff FEATURE:TITLE...= must exit 1 when that count is above zero.
+
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "counts a heading whose read failed, the error redacted"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-headings (issue #670)" › "checks each named heading by title or id, one not found counted"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-headings (issue #670)" › "returns the documented JSON object, writing nothing"
+- Verified: =test/org-canvas-diff-heading-test.el= › "scripts/org-canvas diff FEATURE:TITLE (issue #670)" › "checks the named headings and exits with their verdict"
+- Source: #670
+
+*** DIFF-39 A heading's Canvas version is shown, never written
+:PROPERTIES:
+:CUSTOM_ID: diff-39
+:END:
+
+=org-canvas-show-at-point=, =org-canvas-show-headings= (=scripts/org-canvas show=) and === on a CHANGED row must write nothing locally and send nothing but reads. They must show the heading's baseline and Canvas's time, the title, every compared property beside Canvas's value with a star where they differ, an assignment's rubric beside Canvas's when either side has one, and, for a content type with a body, Canvas's HTML, the Org a pull would convert it to, and a unified diff of the heading's body against that Org. For an assignment, the overrides Canvas holds must be listed. A heading Canvas no longer holds must be said so, not marked; a misspelt type must stop =org-canvas-show-headings= before any heading is read, and one heading's failure must be its own line. === must use the item the report already read, and refuse a row with none.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-show-text (issue #500)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-show-rubric (issue #567)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-show-row (issue #500)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-show-at-point and org-canvas-show-headings (issue #500)"
+- Source: hard rule 19; #500, #528, #567; [[file:../architecture/decisions/drift-report.org::*A Heading's Canvas Version Is Shown Without Writing (issue #500)][drift decisions, "A Heading's Canvas Version Is Shown Without Writing"]]
+
+** The Verbs
+
+*** DIFF-40 Every write is a verb the user names, never a side effect of the report
+:PROPERTIES:
+:CUSTOM_ID: diff-40
+:END:
+
+Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), browsing (=b=, =B=) and re-running (=g=, which re-runs the course report or the same headings) must write nothing. Each write must belong to one separate command, each bound in =org-canvas-diff-mode=: =a= (acknowledge, or adopt a stamp), =s= and =S= (stamp moves), =A= (adopt drift), =p= (pull), =k= (delete).
+
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-mode (issue #103)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-visit (issue #103)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-browse (issue #292)"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-headings (issue #670)" › "shows the rows in the report mode, and g checks the same headings again"
+- Source: hard rule 19; #103; [[file:../architecture/decisions/drift-report.org::*The Drift Report Has Verbs (issue #103)][drift decisions, "The Drift Report Has Verbs"]]
+
+*** DIFF-41 Acknowledging edits the known-extras list and nothing else
+:PROPERTIES:
+:CUSTOM_ID: diff-41
+:END:
+
+=a= on an EXTRA, UNCLAIMED or MOVED row must add =(SECTION ID NOTE)= to =org-canvas-diff-known-extras=, the note optional, and pass the whole new list to =org-canvas-diff-acknowledge-function= (by default saved through Customize); on a STALE-ACK row it must remove the entry the same way. It must send nothing and write no course file. =a= on a PENDING, RELOCATE or override row must refuse.
+
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-acknowledge (issue #103)"
+- Verified: =test/org-canvas-diff-report-test.el= › "report verbs on the new rows (issue #294)" › "acknowledges a MOVED row, and refuses to acknowledge or delete a PENDING one"
+- Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "visits the stamped heading, opens the Canvas item, and refuses to acknowledge, delete or stamp it"
+- Source: #98, #103
+
+*** DIFF-42 Adopting a stamp writes CANVAS_UPDATED_AT, and only on a row with nothing compared differing
+:PROPERTIES:
+:CUSTOM_ID: diff-42
+:END:
+
+=a= on a CHANGED row (=org-canvas-diff-adopt-stamp=) must accept only a row Canvas holds newer with no field listed; it must set the heading's =CANVAS_UPDATED_AT= to Canvas's time, keep =PAYLOAD_HASH=, save the file and send nothing. A row where a field differs, a row Canvas is not newer on, a New Quiz item row and any other kind must be refused with the file untouched; a heading no longer found must be named.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas--diff-adoptable-p (issue #257)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-adopt-stamp (issue #257)"
+- Source: hard rule 19; #257; [[file:../architecture/decisions/drift-report.org::*A CHANGED Row With Nothing to Compare Adopts the Stamp (issue #257)][drift decisions, "A CHANGED Row With Nothing to Compare Adopts the Stamp"]]
+
+*** DIFF-43 The batch stamp adoption asks once, interactively only
+:PROPERTIES:
+:CUSTOM_ID: diff-43
+:END:
+
+=org-canvas-diff-adopt-stamps= must run the report's comparison, ask once before writing when interactive (never in batch), adopt every qualifying row as DIFF-42 does, and report the adopted, the headings not found and the count of CHANGED rows held back because a field differs. Declining must write nothing. It must return the count adopted.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-adopt-stamps (issue #257)"
+- Source: #257
+
+*** DIFF-44 Stamping a move writes CANVAS_ID on the paired heading, and never guesses
+:PROPERTIES:
+:CUSTOM_ID: diff-44
+:END:
+
+=s= on a MOVED row must write the item's id as =CANVAS_ID= on the partner heading, found at the recorded line when the heading there has the same text and no id, else as an unstamped level-2 heading of that text under the module the row names; never by the item's title. It must write nothing else, save, and send nothing. It must refuse when a heading in the file already carries the id or the partner cannot be found, ask first on a row paired by title only, and refuse any row that is not MOVED.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-stamp-move (issue #342)"
+- Source: hard rule 19; #342; [[file:../architecture/decisions/drift-report.org::*A MOVED Row Stamps Its Paired Heading, and a Stamped Move Is a RELOCATE Row (issues #342, #343)][drift decisions, "A MOVED Row Stamps Its Paired Heading, and a Stamped Move Is a RELOCATE Row"]]
+
+*** DIFF-45 Stamping every move holds back the rows paired by title
+:PROPERTIES:
+:CUSTOM_ID: diff-45
+:END:
+
+=S= and =org-canvas-diff-stamp-moves= must stamp every MOVED row paired by content as DIFF-44 does, list each row paired by title only as HELD without stamping it, ask once when interactive (never in batch), write nothing when declined, and report each row STAMPED, CLAIMED or NOT FOUND.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-stamp-moves (issue #342)"
+- Source: #342
+
+*** DIFF-46 Adopting drift writes exactly the fields the row names
+:PROPERTIES:
+:CUSTOM_ID: diff-46
+:END:
+
+=A= on a CHANGED row (=org-canvas-diff-adopt-drift=) must write, for each field the row lists, Canvas's value and nothing else: a registered property in the spelling a pull writes, even when it is the default, deleted when Canvas holds nothing; =TITLE= as the heading's text, keyword, priority and tags kept. A declared intent and a field no spec registers must never be written. The body must be written only when the user says yes (=--body= in batch), only the heading's own text replaced with its overrides and accommodations tables kept verbatim; a body read through a module's own extractor, or one whose heading has sub-headings, must be held with the reason. =CANVAS_UPDATED_AT= must take Canvas's time only when every field was written. A heading that matched its last push must be hashed again; one with local edits must keep its =PAYLOAD_HASH=. A row with no field listed must adopt its stamp as DIFF-42 does. Nothing may be sent.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before replacing a body, interactively"
+- Source: hard rule 19; #466, #498; [[file:../architecture/decisions/drift-report.org::*A CHANGED Row Adopts What It Names, and Nothing Else (issue #498)][drift decisions, "A CHANGED Row Adopts What It Names, and Nothing Else"]]
+
+*** DIFF-47 Adopting an override row touches only that row of the table
+:PROPERTIES:
+:CUSTOM_ID: diff-47
+:END:
+
+=A= on an EXTRA override row must append one row after the table's last, cells placed by the header's column titles and the other rows left as they are; a heading with no table must get one under its drawer. =A= on a CHANGED override row must rewrite only the dates the row names in the table row that claims the override. A MISSING override row must be held, never adopted. A date the table has no column for, an override with no date for a new table, and a CHANGED override no table row claims must be refused with the reason, the file untouched. Nothing may be sent.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-append-override (issue #498)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-rewrite-override (issue #528)"
+- Source: #498, #528
+
+*** DIFF-48 Batch adoption never asks, honours a dry run, and exits on what was left
+:PROPERTIES:
+:CUSTOM_ID: diff-48
+:END:
+
+=org-canvas-diff-adopt-drifts= (=scripts/org-canvas adopt=) must take =all= (every CHANGED row a content type owns, never a module or New Quiz item) or headings named as a push by name names them, and with =--overrides= their override rows too. It must never ask; a heading with no CHANGED row and no override row must be a =not-found= outcome; one row's failure must be an outcome and the next row adopted. Under =--dry-run= it must write nothing and name what it would write. The script must exit 0 when every row was adopted, stamped, appended, rewritten or dry-run, and 1 otherwise. =org-canvas-diff-adopt-all-drifts= must ask once when interactive, bodies held back.
+
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drifts (issue #498)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)" › "writes nothing under a dry run, nor without a heading or a Canvas copy"
+- Verified: =test/org-canvas-drift-test.el= › "scripts/org-canvas adopt and show (issues #498, #500)" › "exits 0 when every row was adopted and 1 when one was left"
+- Source: #498, #528
+
+*** DIFF-49 The pull verb pulls only what it can write whole
+:PROPERTIES:
+:CUSTOM_ID: diff-49
+:END:
+
+=p= on a CHANGED row must run =org-canvas-pull-at-point= on the row's heading, which asks first ([[file:pull.org::#pull-36][PULL-36]]). On an EXTRA row it must write a new heading only for a content type that pulls whole entries (classic quizzes, New Quizzes) and refuse others naming their pull command. On a New Quiz item row it must pull the item's quiz; on an override row, the assignment heading whose table it is. Any other row must be refused.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-pull (issue #103)"
+- Verified: =test/org-canvas-diff-items-test.el= › "New Quiz item rows (issue #322)" › "pulls the quiz an item row sits in, on CHANGED and EXTRA rows alike"
+- Verified: =test/org-canvas-diff-report-test.el= › "Assignment Overrides rows (issue #411)" › "visits the assignment heading, browses its page, pulls it, and refuses the rest"
+- Source: #103, #295, #322, #411
+
+*** DIFF-50 The delete key reads first and asks with what it found
+:PROPERTIES:
+:CUSTOM_ID: diff-50
+:END:
+
+=k= must refuse any row but EXTRA, UNCLAIMED or MOVED. It must read the object first, run the same checks as DIFF-52, and ask once, its question naming what a check found; on no it must send nothing and write no snapshot; on yes it must snapshot and delete as DIFF-53 says. A module item must be deleted from its module (for a MOVED row, the copy in the old module) and a New Quiz item from its quiz at the quiz service.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete (issue #103)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete's safety check (issue #345)" › "names an assignment's submissions in its question"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "k on an owned assignment (issue #366)"
+- Verified: =test/org-canvas-diff-report-test.el= › "report verbs on the new rows (issue #294)" › "deletes the copy a MOVED row leaves in the old module"
+- Verified: =test/org-canvas-diff-items-test.el= › "New Quiz item rows (issue #322)" › "reads, snapshots and deletes an EXTRA item at the quiz service, under its quiz"
+- Source: #103, #177, #322, #345
+
+*** DIFF-51 Deleting in batch deletes only EXTRA rows, once each, and never asks
+:PROPERTIES:
+:CUSTOM_ID: diff-51
+:END:
+
+=org-canvas-diff-delete-rows= must take selectors naming a section and an id, or a section and =:all=, resolve them against the report's own comparison, and never ask. Only an EXTRA row may be deleted: a selector naming any other row must be =not-extra=, one naming nothing =not-found=, and neither may send a request. A row two selectors name must be deleted once. It must return one outcome per row or unmatched selector.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes every EXTRA row of a feature under :all, and nothing UNCLAIMED or MOVED"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a row two selectors name only once"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "names a selector that matches no EXTRA row, and sends nothing for it"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "calls a RELOCATE row not EXTRA, and :all leaves it alone (issue #343)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "runs the report's own comparison when no results are given"
+- Source: #345; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
+
+*** DIFF-52 An object that takes work with it is refused unless forced
+:PROPERTIES:
+:CUSTOM_ID: diff-52
+:END:
+
+Before any delete the object must be read at the URL the delete goes to. An assignment another object owns (a graded discussion, a classic quiz, a New Quiz) must be refused naming its owner; an assignment, or a New Quiz, with a submission turned in or a score, or that Canvas flags as submitted to, must be refused naming the counts; a rubric must be checked as [[file:rubrics.org::#rub-32][RUB-32]] says; an empty reply must be refused, since there is nothing to snapshot. =org-canvas-diff-delete-rows= with =:force= must delete a refused object, keeping the reason in its outcome.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment with a submission or a score, naming why"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment Canvas flags as submitted to even when the list shows none"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "checks a New Quiz's submissions as its assignment's, deleting at the quiz service (#313)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an object Canvas returned nothing for, with nothing to snapshot"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a refused object under :force, keeping the reason"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows on an owned assignment (issue #366)"
+- Source: hard rule 7; #345, #366; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
+
+*** DIFF-53 A delete writes a snapshot first, and a guarded course writes none
+:PROPERTIES:
+:CUSTOM_ID: diff-53
+:END:
+
+A delete must write the object's JSON to =<time>-<feature>-<id>.json= under =org-canvas-diff-delete-snapshot-directory= (by default =canvas-snapshots/= under the course directory) and send the DELETE only after that write succeeded. A course marked =org-canvas-read-only=, or a file the write allowlist does not name, must be refused before the snapshot is written. Under a dry run =org-canvas-diff-delete-rows= must read and check but write no snapshot and send no DELETE, its outcome =dry-run=. A failed row must be recorded as =failed= and the next row tried.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes module items and a clean assignment, snapshotting each first"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "reads and checks under a dry run, but writes no snapshot and sends no DELETE"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "fails every row on a read-only course, before a snapshot or a DELETE"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "records a failed read and goes on to the next row"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas--diff-snapshot-dir (issue #345)" › "defaults to canvas-snapshots/ under the course directory, resolved when used"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--diff-delete-execute write scope" › "refuses a drift-report delete of an unnamed feature's file"
+- Source: hard rule 1; #163, #345, #550
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording and column layout of rows, section headers and footer lines, except where a statement quotes a label (CHANGED, MISSING, EXTRA, UNCLAIMED, MOVED, RELOCATE, PENDING, NOTE, STALE-ACK, WEIGHTS, "could not check", "Not checked", "No drift") or says what a line must name.
+- The order of sections, beyond each child section following its parent's, and the order of rows within a section.
+- The width of a body excerpt and where it starts.
+- The names of the report buffers and the key legend's text.
+- How text is normalized for the body comparison, as long as markup-only differences agree and a change of visible text does not.
+- The snapshot file's timestamp format and the characters replaced in its name.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
+
+- *OQ-1. A section the course report could not read* (DIFF-04, DIFF-14, DIFF-38). In the course report, a section that reads "could not check" adds nothing to the count, so =scripts/org-canvas diff= from cron exits 0 when, say, the Assignments list times out and every other section is clean: the output says "could not check (timed out)" above "No drift: Canvas matches the Org files.". The check of named headings counts a heading it could not read as one, so the same timeout there exits 1. One reading: keep the course report as it is, since a cron job that pages on every transient Canvas outage gets switched off, and the line is printed. The other: count each unreadable section once, as the heading check does, and say so in the closing line ("1 section could not be checked"), since a check that did not run must not read as clean. /Decided 2026-12-02, to be built in #694:/ A section the course report could not read must count once, and the closing line must say how many sections could not be checked.
+- *OQ-2. Writing verbs and the dry run* (DIFF-42 to DIFF-45, DIFF-50). =org-canvas-diff-adopt-drifts= and =org-canvas-diff-delete-rows= honour =org-canvas--dry-run= (write nothing, name what they would write), but =org-canvas-diff-adopt-stamps=, =org-canvas-diff-stamp-moves= and the row keys =a=, =s=, =S= and =k= do not look at it: called with the dry run bound, =org-canvas-diff-adopt-stamps= writes =CANVAS_UPDATED_AT= on every qualifying heading and =k= on a yes deletes. One reading: these are interactive verbs behind a confirmation, and the dry run is a batch flag that none of them is reached through (no =scripts/org-canvas= command runs them), so nothing is needed. The other: every command that writes honours the dry run (hard rule 1 read broadly), so a future batch entry point cannot write under =--dry-run=. /Decided 2026-12-02, to be built in #694:/ (default, as course-lifecycle.org OQ-4) Every writing verb must honor the dry run.
+- *OQ-3. Link properties are never compared* (DIFF-22). =GROUP=, =RUBRIC_LINK= and =OUTCOME= are of type =link= and the report skips them, so an assignment moved to another group, or given another rubric, in the web UI reads as CHANGED with "no compared property differs" (when its time moved) and =a= adopts its stamp; the next push sends the Org group or rubric back. Only === shows the rubric side by side. [[file:rubrics.org::#rub-25][RUB-25]] says the report compares =RUBRIC_LINK= with =rubric_settings=; it does not. One reading: keep links out, since comparing needs the target file's id lookup a sync does, and the row's "no compared property differs" line is honest. The other: resolve a link to its target's id offline (the target heading's id property, as the module item pairing already does) and compare that with the spec's =:remote-fn= value, so a regrouped or re-rubricked assignment is a CHANGED field that =A= cannot adopt (it would have to write a link) but a person sees. /Decided 2026-12-02, to be built in #694:/ Link properties must be compared by resolving the link to its target heading's id offline; =A= never adopts them.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- DIFF-03: no test asserts that the connection check runs before the first read of any report command; all stub it.
+- DIFF-14: no test runs =org-canvas-diff= over a section that failed and asserts the returned count.
+- DIFF-01: the course report's "writes nothing" test checks requests only; no test checks that the course files are byte-identical after a full =org-canvas-diff=.
+- DIFF-21: no test asserts that the details pass adds no request.

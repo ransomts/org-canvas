@@ -146,7 +146,7 @@ uses (issue #50)."
     (:org-prop "USE_JUSTIFICATION" :data-key :use_justification :type enum
      :values ,org-canvas--valid-use-justifications
      :remote-fn org-canvas--file-remote-use-justification
-     :doc "How to resolve a name collision on upload (rename vs overwrite)")
+     :doc "Usage-rights justification: why the file may be used")
     (:org-prop "USAGE_LICENSE" :data-key :usage-license :type string
      :remote-fn org-canvas--file-remote-usage-license
      :doc "Usage-rights license code (for example cc_by, public_domain)")

@@ -10,6 +10,8 @@ file, not to the index.
 
 * External-Tool (LTI) Assignments — and No Turnitin
 
+Spec: [[file:../../specs/validation.org::#val-29][VAL-29]], [[file:../../specs/validation.org::#val-53][VAL-53]]
+
 An assignment whose submissions an LTI tool takes (Gradescope is the case this was built for) carries =EXTERNAL_TOOL_URL= and/or =EXTERNAL_TOOL_ID= beside =SUBMISSION: external_tool=. =org-canvas--assignment-add-external-tool= nests them into =external_tool_tag_attributes= — a URL, or =content_id= plus the =content_type= Canvas requires — and always sends =new_tab=, since an explicit false is meaningful. Because the field is nested, all three properties declare a =:remote-fn= (=org-canvas--assignment-remote-tool-*=); read flat, =alist-get= returns nil and /every/ external-tool assignment reports drift forever. =org-canvas--validate-external-tool= warns both ways: =external_tool= naming no tool (Canvas creates an assignment that launches nothing and fails only when a student opens it) and a tool named without =external_tool= (silently ignored). Launch URLs are not guessable, so =org-canvas-list-external-tools= lists them — it passes ~include_parents=true~, without which Canvas returns only course-installed tools and institutional courses come back empty.
 
 The boundary: org-canvas owns the Canvas side only. Gradescope has no supported public API, so the tool-side assignment and its grade push stay in Gradescope's hands; grades arrive in Canvas over LTI and the submissions module reads them from there.
@@ -21,6 +23,8 @@ The boundary: org-canvas owns the Canvas side only. Gradescope has no supported 
 *The processors come from GraphQL, REST is the fallback (issue #350).* The REST key never arrived: on course 297530 (2026-09-25) =GET assignments/:id?include[]=asset_processors= carried no processor key on any assignment, while one GraphQL request over the course listed five columns with Turnitin attached — so =DOCUMENT_PROCESSOR= had been nil on every heading and neither this guard nor #293's could fire. =Assignment.ltiAssetProcessorsConnection= is the source now. =org-canvas--assignment-processors-query= reads =course.assignmentsConnection= a page of 100 at a time, each node's =_id= and its processors' =_id=, =title= and =externalTool { _id name }=, and =org-canvas--assignment-processors-map= keeps the result as a hash by assignment id — an empty list for a column GraphQL answered with none. It is read once per command and forgotten on =org-canvas--operation-start-hook=, the checkpoint map's pattern (#216): a pull, a drift report, a pull-at-point each make one request whatever the number of assignments, and nothing read in one command reaches the next (#72, #141). The remote-fn prefers the GraphQL answer; an assignment it did not answer for (created after the read) falls back to the REST =asset_processors= key, and a refused read (one warning, then =refused= for the rest of the command, the #171 rule) falls back for all of them. =org-canvas--assignment-describe-processor= names a GraphQL node by its title and the tool it launches, =Turnitin (tool 41668)= — the tool id recurs across columns, where the processor's own id does not — and keeps =Turnitin (asset processor 12345)= for a REST entry. The spec also declares =:remote-known-p= and =:compare-p= (=org-canvas--assignment-document-processor-known-p=): when neither source answered for an item, a pull leaves the property as it is and the drift report does not compare it, rather than reading silence as "no processor". The query is a read, so it runs under =org-canvas-read-only=, and nothing about the push changes: no payload carries =asset_processors= (Hard Rule 5).
 
 * A Wanted Document Processor Is Declared, Compared, Never Sent (issue #293)
+
+Spec: [[file:../../specs/drift-report.org::#diff-11][DIFF-11]], [[file:../../specs/drift-report.org::#diff-29][DIFF-29]], [[file:../../specs/validation.org::#val-30][VAL-30]]
 
 *The gap #184 left.* =DOCUMENT_PROCESSOR= records what Canvas holds, so a column where the browser step was never taken looked exactly like one where Turnitin was never wanted: nothing in Org could say the syllabus promised it, and neither validate nor the drift report had anything to compare. On course 297530 (2026-09-18) the Global Challenge Essay was the one essay the syllabus sent through Turnitin, and it had no processor. A course copy, a re-created column or a tool reinstall drops one just as silently.
 
@@ -36,6 +40,8 @@ The boundary: org-canvas owns the Canvas side only. Gradescope has no supported 
 
 * Canvas-Owned Submission Types (issue #167)
 
+Spec: [[file:../../specs/validation.org::#val-24][VAL-24]]
+
 A freshly pulled, unmodified =assignments.org= failed =org-canvas-validate= once per classic quiz — 20 errors on Clemson CPSC 3720 F26, all =SUBMISSION: invalid value(s) 'online_quiz'=. Nobody typed it: every classic quiz and every graded discussion owns a shadow assignment, Canvas reports its =submission_types= as =online_quiz= or =discussion_topic=, and =org-canvas-pull-assignments= wrote that down faithfully into a file its own validator then rejected. Twenty false errors buried the four real ones (#164's superseded twins) in the same report, in exactly the situation — adopting an inherited course — where validate has the most to say.
 
 The values are legitimate /input/, so they are declared as input: =org-canvas--canvas-owned-submission-types= is a =:read-only-values= list on the SUBMISSION property registration, a registry key =org-canvas--property-to-validate-prop= threads into the validate spec, where =org-canvas--validate-entry-properties= appends it to =:values= before the enum checks run. =org-canvas--assignment-parse-submission-types= stopped warning about them for the same reason — it fired on every parse of every quiz-backed heading. The generated Property Reference marks them "(set by Canvas: ...)" rather than listing them as things to type.
@@ -46,11 +52,13 @@ Do not "fix" this by adding the two values to =org-canvas--valid-submission-type
 
 * Quiz Publish Sequencing
 
+Spec: [[file:../../specs/quizzes.org::#quiz-06][QUIZ-06]], [[file:../../specs/quizzes.org::#quiz-07][QUIZ-07]], [[file:../../specs/quizzes.org::#quiz-08][QUIZ-08]]
+
 Classic quizzes keep =published= *out* of the quiz payload entirely; =org-canvas--quiz-settle-publish-state= applies it in finalize /after/ =org-canvas--quiz-sync-children= writes the questions. Canvas computes =points_possible=/=question_count= (and the backing assignment's points) on a publish transition, not on question insert, so publishing on the create POST froze an empty quiz's totals at zero (issue #59). Omitting the key also leaves an existing quiz's state untouched on a PUT. For a quiz that was /already/ published, =org-canvas--quiz-refresh-totals= GETs it and republishes only when =org-canvas--quiz-totals-stale-p= sees the remote count /behind/ what was written — a higher remote count means orphan questions, not staleness — and only when =unpublishable= is t; with submissions it warns instead.
 
 * A Push Compares What Canvas Stored With What It Sent (issue #349)
 
-Spec: [[file:../../specs/push-pipeline.org::#push-46][PUSH-46]]
+Spec: [[file:../../specs/push-pipeline.org::#push-46][PUSH-46]], [[file:../../specs/quizzes.org::#quiz-05][QUIZ-05]], [[file:../../specs/quizzes.org::#quiz-09][QUIZ-09]]
 
 A copied anonymous survey pushed as a named one, and the same push sent =SCORING_POLICY: keep_latest=, which Canvas answered with =keep_highest=; both reports said "synced", and only the next =org-canvas-diff= showed the scoring policy. A survey's anonymity is a promise to its respondents, and a response submitted named cannot be made anonymous afterwards, so this is the one quiz setting a silent miss must never cover.
 
@@ -87,7 +95,7 @@ Spec: [[file:../../specs/push-pipeline.org::#push-43][PUSH-43]], [[file:../../sp
 
 * One Heading Publishes Alone (issue #466)
 
-Spec: [[file:../../specs/push-pipeline.org::#push-45][PUSH-45]]
+Spec: [[file:../../specs/push-pipeline.org::#push-45][PUSH-45]], [[file:../../specs/course-lifecycle.org::#life-21][LIFE-21]], [[file:../../specs/course-lifecycle.org::#life-22][LIFE-22]], [[file:../../specs/course-lifecycle.org::#life-23][LIFE-23]], [[file:../../specs/course-lifecycle.org::#life-24][LIFE-24]], [[file:../../specs/course-lifecycle.org::#life-25][LIFE-25]]
 
 =PUBLISHED: false= and a push was the only way to take one column down, and a push sends the whole payload: on a live course, a description being rewritten for next week would have gone to students with the unpublish. =org-canvas-set-published-at-point= (=org-canvas-publish-at-point=, =-unpublish-at-point=; =org-canvas-set-published= by title or id; =scripts/org-canvas publish= / =unpublish=) PUTs =published= alone, in the feature's wrapper (=assignment=, =quiz=, =wiki_page=, flat for a discussion), to the registry's item URL, so pages go by =CANVAS_URL=. It is a command file's job (publish.el), not a fifth option on the push: the push's pipeline has no way to send part of a payload, and should not grow one.
 
@@ -98,6 +106,8 @@ Spec: [[file:../../specs/push-pipeline.org::#push-45][PUSH-45]]
 *Changed on Canvas since the last sync.* The same comparison as the push's conflict check (modified field, baseline, the scheduled-bump allowance of #453, =org-canvas-detect-conflicts=) runs on the item read. The flag is still sent, since it overwrites nothing anyone else wrote, but =CANVAS_UPDATED_AT= keeps its old value and the hash is dropped, so the next push of the heading meets the conflict prompt it would have met anyway, rather than the unpublish silently adopting someone's web edit as the baseline. Refusing would have made the command useless exactly when a column must come down quickly.
 
 * A Page's PUBLISH_AT Is Canvas's, and Owns the Published State (issue #379)
+
+Spec: [[file:../../specs/validation.org::#val-44][VAL-44]]
 
 Canvas publishes a page by itself at =wiki_page[publish_at]=, the one content type it schedules this way; a module's =PUBLISH_AT= is org-canvas's own, applied by a sync after the date (Bulk Publish, above), because Canvas has no such field for modules. A page heading's =PUBLISH_AT= is therefore a registry property with =:api-key "publish_at"=, pushed in the =wiki_page= wrapper and pulled back. Same name, different mechanism: the name says what the instructor wants, and each file's manual section says who acts on it.
 
@@ -125,7 +135,7 @@ Canvas has no cross-module move (the module id is in the item URL), so a block m
 
 * Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them (issues #177, #179)
 
-Spec: [[file:../../specs/modules.org::#mod-26][MOD-26]], [[file:../../specs/modules.org::#mod-28][MOD-28]]
+Spec: [[file:../../specs/modules.org::#mod-26][MOD-26]], [[file:../../specs/modules.org::#mod-28][MOD-28]], [[file:../../specs/drift-report.org::#diff-30][DIFF-30]]
 
 The assignment level has asked, before any POST, whether Canvas already holds an item of that title since issue #85; the item level did not. =org-canvas--module-item-push-to-api= chose POST whenever the heading carried no =CANVAS_ID=, and an unstamped item heading is the likelier case — a git checkout that reverts a stamped modules.org (the #133 recovery), or a batch run that dies between the POST and the stamp. Clemson module 781703 ended up with two Assignment items for content 2563803, positions equal; students saw the assignment twice, and every later sync logged the #105 reconcile's "left in place" warning about a stray the sync itself had made. The fix fits inside the per-module reconcile, which already has the module's item list: after =org-canvas--module-item-disown-foreign-id=, =org-canvas--module-item-adopt-twin= looks in that list for an item of the heading's type and content — content id, or page url, or for a SubHeader, an ExternalUrl and anything else without content, the title (=org-canvas--module-item-same-content-p=) — that none of this module's headings claim, and puts its id on the heading, so the ordinary push is a PUT and the ordinary finalize writes the stamp. Nothing is fetched twice. The adopted id goes into the run context's =:module-items-adopted= (a key of =org-canvas--sync-ctx-keys=, so =plist-put= mutates in place), and the reconcile counts it as claimed: a dry run decides on the adoption and logs it, =org-canvas--module-item-push-to-api= answers with the dry-run sentinel, =org-canvas--module-item-finalize= stamps nothing, and the unstamped-but-adopted item is still not called unlisted. Two candidates — the already-duplicated case — adopt the first by position, then id (=org-canvas--module-item-twins=), and one warning names the rest; nothing is deleted (children are never pruned unasked). An id a sibling heading already carries is never adopted, so two headings with the same content take the two twins rather than fighting over one. The retry pass had no item list and did not adopt; it does now (#308, below).
 
@@ -145,11 +155,11 @@ The end-of-run retry pass (=org-canvas--module-retry-pending-items=) was the one
 
 * Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)
 
-Spec: [[file:../../specs/push-pipeline.org::#push-30][PUSH-30]], [[file:../../specs/modules.org::#mod-26][MOD-26]]
+Spec: [[file:../../specs/push-pipeline.org::#push-30][PUSH-30]], [[file:../../specs/modules.org::#mod-26][MOD-26]], [[file:../../specs/quizzes.org::#quiz-15][QUIZ-15]], [[file:../../specs/quizzes.org::#quiz-40][QUIZ-40]], [[file:../../specs/quizzes.org::#quiz-50][QUIZ-50]]
 
 Module items were the first child level to adopt, not the only one that needed to.  Reading every create path on ef31226 found the same gap wherever a push does not go through =org-canvas--push-to-api=: classic quiz questions and question groups, New Quizzes and their items, outcomes and outcome groups; the generic 404-on-PUT recovery, which re-POSTed without looking; and four generic-path features (classic quizzes, discussions, announcements, assignment groups) that declared no =:find-fn=, so a push at point — outside a sync's snapshot — was never guarded.
 
-The child levels share two helpers in core-push: =org-canvas--child-twins= filters a parent's remote list (a list, a vector, or =unknown= when it could not be read) down to the items a predicate accepts and no sibling heading claims, ordered by position then id, and =org-canvas--adopt-child-twin= gives an unstamped entry the first one's id, names the rest, and deletes nothing.  Module items keep their own spelling in module-items.el because theirs also feeds the run context.  The parent's list is fetched once per sync of that parent and only when a child lacks a stamp (=org-canvas--quiz-remote-questions=, =org-canvas--new-quiz-remote-items=); a list that cannot be read adopts nothing and says so.  A quiz question matches on =question_name=; a New Quiz item on the first paragraph of its body with tags stripped, which is what the push sends the heading as (=org-canvas--new-quiz-item-remote-title=).  Question groups are not adopted: Canvas has no endpoint that lists a quiz's groups.
+The child levels share two helpers in core-push: =org-canvas--child-twins= filters a parent's remote list (a list, a vector, or =unknown= when it could not be read) down to the items a predicate accepts and no sibling heading claims, ordered by position then id, and =org-canvas--adopt-child-twin= gives an unstamped entry the first one's id, names the rest, and deletes nothing.  Module items keep their own spelling in module-items.el because theirs also feeds the run context.  The parent's list is fetched once per sync of that parent and only when a child lacks a stamp (=org-canvas--quiz-remote-questions=, =org-canvas--new-quiz-remote-items=); a list that cannot be read adopts nothing and says so.  A quiz question matches on =question_name=; a New Quiz item on the first paragraph of its body with tags stripped, which is what the push sends the heading as (=org-canvas--new-quiz-item-remote-title=).  Question groups are not adopted (open: specs/quizzes.org, OQ-5).
 
 New Quizzes are top-level, so they get the generic guard's semantics rather than a silent adoption: =org-canvas--new-quiz-guard-duplicate= lists the course's New Quizzes (one request, only for an unstamped quiz, never during a dry run) and hands the answer to =org-canvas--resolve-duplicate=, so the strategy, the batch fallback and a capital answer in the run context all apply; =skip= comes back as the symbol =duplicate=, which the pipeline counts as it does for any other feature and =org-canvas-sync-new-quiz-at-point= reports as a =user-error=.  Outcomes and outcome groups already had search-by-title functions, called only after a failed POST; =org-canvas--outcome-update-or-create= calls them before the POST, and on a 404 looks once more before creating.
 
@@ -187,6 +197,8 @@ The moves made this run go into the run context's =:module-items-relocated= as =
 *Still not verified live* (coverage.org, "Watch on First Live Use"): the sync's own run of a move, that the restoring PUT brings the requirement back in the browser, and that a student's progress on the item survives the move.
 
 * A Heading Marked CONFLICT Is Not Pushed Until It Is Resolved (issue #440)
+
+Spec: [[file:../../specs/grading.org::#grade-35][GRADE-35]], [[file:../../specs/grading.org::#grade-36][GRADE-36]]
 
 #281 made a refresh carry a typed =SCORE= over and mark the heading =CONFLICT= when Canvas's grade had moved under it, and said the way out was the push's: pull again, or set =CANVAS_SCORE= to Canvas's value. Nothing read the mark. The refresh had already re-baselined =CANVAS_SCORE= to Canvas's grade, so the push's own check (live Canvas against =CANVAS_SCORE=) agreed and the stale typed score went up over the newer one. On 2026-10-01 that would have replaced an instructor's SpeedGrader zero on an authorship question with a grader's 10; on a manual-post column nobody would have seen it until posting. "Pull again" was the override, and a refresh is also the routine way to pick up late uploads, so every conflicted row in a file was overridden by the next routine refresh and push.
 
@@ -250,6 +262,8 @@ An assignment pushed at 13:04:21Z with =unlock_at= 14:10:00Z had its =updated_at
 
 * An Inline Image Is an =<img>= by Its Preview URL (issue #497)
 
+Spec: [[file:../../specs/files.org::#file-34][FILE-34]], [[file:../../specs/files.org::#file-35][FILE-35]]
+
 The image pass (=org-canvas--resolve-image-links=) uploaded each =[[file:IMAGE]]= and put =[[URL][FILE-NAME]]= in its place, a described link, which ox-html exports as an =<a>=: students saw the file name, and =#+ATTR_HTML: :alt= landed on the =<a>= and its =<p>=. Dropping the description alone does not help, since ox-html inlines a link as an image only when its path matches =org-html-inline-image-rules=, which look for an image extension, and a Canvas URL ends in =/preview=.
 
 - *A bare link stays bare, and its URL becomes an image rule.* =org-canvas--image-replace-link= writes =[[URL]]=, and the body export binds =org-html-inline-image-rules= to =org-canvas--image-inline-rules=: ox-html's own rules plus one exact match on each URL in =org-canvas--image-cache=. ox-html then does the rest as for a local image: the =<img>=, the paragraph's =#+ATTR_HTML= on it, the figure wrapper and caption. An export snippet (=@@html:<img ...>@@=) was the other way the issue offered; it would have had to parse the attributes itself and strip the =#+ATTR_HTML= line, or they land on the =<p>=. The rules are exact, not a pattern for every =/files/ID/preview=, so a hand-written bare link to a PDF's preview stays a link.
@@ -260,6 +274,8 @@ The image pass (=org-canvas--resolve-image-links=) uploaded each =[[file:IMAGE]]
 - *The pull keeps an image bare.* pandoc writes an =<img>= as a bare link, which =org-canvas--rewrite-canvas-file-urls= used to label with the file name, so a pulled image would have pushed back as a link. =org-canvas--rewrite-file-link= keeps a bare link to an image bare. pandoc drops the alt text, so a pull does not restore =#+ATTR_HTML=; a later push sends the file name in its place. The drift report is unaffected either way: it compares bodies as text (#83), and an =<img>= has none.
 
 * An Unconfirmed Push Is Not a Conflict (issue #496)
+
+Spec: [[file:../../specs/grading.org::#grade-34][GRADE-34]]
 
 A bulk grade push waits for Canvas's job and records the score and rubric baselines only when it completes (#382). A job still running when the wait ran out is =unconfirmed=: Canvas usually did store the grades, and the file still holds the old =CANVAS_SCORE= and =CANVAS_RUBRIC=. The next refresh then marked every pushed student =CONFLICT=, "rubric: assessed on Canvas since these rows were typed", because the fresh assessment was not the baseline the rows were typed against, though it was exactly the rows.
 

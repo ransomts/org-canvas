@@ -2364,21 +2364,13 @@ Supported link formats:
 
 *** What a Change Costs
 
-Canvas has no endpoint that replaces a file's bytes in place, so a content
-change means deleting the Canvas file and uploading a new one -- which mints a
-new file id.  Anything that referenced the old id breaks: a link typed into a
-Page or Announcement body, a syllabus link, a student's bookmark.  Module items
-are repaired within the same run; nothing outside the managed Org files is.
+Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted and the run names the files whose module items that cost.
 
 Everything else is one =PUT= and keeps the id.  Renaming a heading, moving a
 file to a different folder, flipping =PUBLISHED= or =HIDDEN=, changing the
 dates or the usage rights -- none of those re-upload anything.
 
-org-canvas tracks the two halves separately in =PAYLOAD_HASH=, which is stored
-as =BYTES:METADATA=.  An entry whose whole hash matches is skipped; one whose
-bytes match is updated in place; only a genuine content change re-uploads.
-Entries synced before this split carry a single hash and re-upload once more,
-after which they too carry both halves.
+org-canvas tracks the two halves separately in =PAYLOAD_HASH=, which is stored as =BYTES:METADATA=. An entry whose whole hash matches is skipped; one whose bytes match is updated in place; only a genuine content change re-uploads. An entry synced before this split carries a single hash, so its bytes are compared with the copy Canvas serves: when they agree, the split hash is written and the entry keeps its id without an upload; only when they differ is it uploaded again.
 
 Before either kind of write, a file that already exists on Canvas is checked
 for remote modification, and a file changed in the Canvas web UI opens the same
@@ -4631,10 +4623,9 @@ sequenceDiagram
     participant S as push (S)
     participant A as Canvas
     participant J as Progress job
-    F->>S: the headings where SCORE, Rubric rows, LATE_STATUS<br/>or a draft differs from its baseline
+    F->>S: the headings where SCORE, Rubric rows, LATE_STATUS,<br/>a sent comment or a draft differs from its baseline,<br/>and the Comment Bank's new and edited items
     Note over S: a CONFLICT heading sends nothing until<br/>t or k resolves it (#440)
     S->>S: the checks: an unreadable SCORE, a SCORE against the<br/>rubric total, a hand-emptied table or a bad LATE_STATUS<br/>stops everything, naming it
-    S->>A: read the Comment Bank: an item the library already<br/>holds is labelled, not saved twice
     S->>A: each changed LATE_STATUS, one GraphQL<br/>request per student, before the grades (#665)
     alt one change
         S->>A: a single PUT
@@ -4646,7 +4637,9 @@ sequenceDiagram
         end
     end
     Note over S,J: only a completed job counts as pushed: a failure or a<br/>timeout records no baselines and offers no posting,<br/>so the next S sends them again
+    S->>A: each edited or deleted sent comment,<br/>only the grader's own (#419)
     S->>A: each drafted comment, one request each<br/>(a posted one moves under Comments)
+    S->>A: read the Comment Bank, then send its pending items:<br/>one the library already holds is labelled, not saved twice
     S->>F: record CANVAS_SCORE, CANVAS_RUBRIC, CANVAS_LATE_STATUS,<br/>empty the cells, save the file
     opt a manual post policy
         S->>A: post the column, offered once the job completed
@@ -5520,13 +5513,7 @@ to protect a *push* — and a course marked read-only will never make one:
 (setq org-canvas-read-only t)
 #+end_src
 
-With that set, validation reports only what describes the course — title
-collisions and superseded twins, broken cross-file links, malformed
-properties, structural problems — and holds back the advice that only
-matters before a write: links whose target has no =CANVAS_ID= yet, and a
-past date on a heading that has none (see [[*Dates Already Past][Dates
-Already Past]]; a pulled mirror has few of either).  What was held back is
-named in a line of its own rather than dropped silently:
+With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is reported as pending first sync, like one whose target is merely unsynced, so a read-only course holds it back too (open: specs/validation.org, OQ-1). What was held back is named in a line of its own rather than dropped silently:
 
 #+begin_example
 32 push-only finding(s) suppressed (org-canvas-read-only is set); M-x org-canvas-validate-all shows them
@@ -6831,7 +6818,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =HIDDEN= | boolean | true, false |  | Published but unlisted: reachable only by direct link |
 | =UNLOCK_AT= | timestamp |  |  | Date to make file available |
 | =LOCK_AT= | timestamp |  |  | Date to hide file |
-| =USE_JUSTIFICATION= | enum | own_copyright, used_by_permission, fair_use, public_domain, creative_commons |  | How to resolve a name collision on upload (rename vs overwrite) |
+| =USE_JUSTIFICATION= | enum | own_copyright, used_by_permission, fair_use, public_domain, creative_commons |  | Usage-rights justification: why the file may be used |
 | =USAGE_LICENSE= | string |  |  | Usage-rights license code (for example cc_by, public_domain) |
 | =COPYRIGHT= | string |  |  | Copyright holder recorded with the usage rights |
 

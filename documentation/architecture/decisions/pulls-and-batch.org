@@ -43,6 +43,8 @@ The same design, with the choices the medium forces:
 
 * Post Policies Are GraphQL (issue #202)
 
+Spec: [[file:../../specs/grading.org::#grade-01][GRADE-01]], [[file:../../specs/grading.org::#grade-37][GRADE-37]], [[file:../../specs/grading.org::#grade-38][GRADE-38]]
+
 Canvas keeps the grade post policies and the act of posting grades out of its REST API: REST reports =post_manually= on a course (with =include[]=post_manually=) and on an assignment, and can write neither; setting a policy is the =setCoursePostPolicy= and =setAssignmentPostPolicy= mutations, posting is =postAssignmentGrades=. The GraphQL endpoint takes the same bearer token, so =org-canvas--graphql-send= goes through =org-canvas-api-request= and inherits redaction, rate limiting and the read-only guard. Two rules follow. A query is a read and lifts the read-only guard for its one request (=org-canvas--graphql-query=), and refuses a document that is a mutation; a mutation goes through =org-canvas--graphql-mutate=, which keeps the guard and honours the dry run with the sentinel (Hard Rule 1). GraphQL answers 200 with an =errors= array when a field fails, so the sender turns errors into =org-canvas-api-error= naming them rather than returning a partial =data=.
 
 An assignment's =POST_POLICY= is written by pull only when it differs from the course's (=org-canvas--assignment-remote-post-policy=, with the course policy read once and cached): Canvas reports every assignment's /effective/ policy, and stamping that on every heading would make the next push pin each assignment to an explicit policy the course setting no longer reaches. A silent heading inherits, and the drift report compares the property only where it is declared (=:compare-p=). An unrecognised value falls back to nothing, not to the first allowed value as other enums do, because a typo must not flip a gradebook's posting. The grading file records the assignment's effective policy at pull time so the push can offer to post without another request.
@@ -63,7 +65,7 @@ An assignment's =POST_POLICY= is written by pull only when it differs from the c
 
 * A Report Command Describes Itself in Batch (issues #155, #169)
 
-Spec: [[file:../../specs/pull.org::#pull-30][PULL-30]]
+Spec: [[file:../../specs/pull.org::#pull-30][PULL-30]], [[file:../../specs/validation.org::#val-09][VAL-09]], [[file:../../specs/validation.org::#val-10][VAL-10]], [[file:../../specs/validation.org::#val-11][VAL-11]]
 
 =org-canvas-validate= in =--batch= printed =Validation: 24 error(s), 78 warning(s)= and threw the report away: the detail went into =*canvas-validate*=, and a batch Emacs has no way to show a buffer. The workaround was to know the buffer name and =princ= it yourself, which is fine once you know it and undiscoverable before. Validate is the command with the best claim to running non-interactively — it makes no API calls, so it needs no token and is the natural CI or pre-commit check over a course directory, and the natural first thing to run against a freshly pulled course. Both are batch contexts.
 
@@ -86,6 +88,8 @@ Pulled from Clemson CPSC 3720 F26: Canvas had 26 quizzes, =quizzes.org= had 27 l
 *The guard.* A pull stamps its id property on every entry it touches, so an id-less level-1 entry that was not there before it began is one it did not mean to write. =org-canvas--pull-check-entry-count= counts them before and after (=org-canvas--pull-idless-entry-count=, one pass over the level-1 headings), logs a =[Pull]= warning naming the file, the count and the items written, and records it in the pull summary as a non-fatal error; it never prompts, so a batch pull runs on. It sits in =org-canvas-define-pull= and in the two custom loops whose bodies carry headings, quizzes and new quizzes. Comparing entries to remote items outright was rejected: local drafts, orphans of items deleted on Canvas and a skipped front page all make those differ on a healthy file. A container heading the pull writes itself (=* Assignment Groups=, #671) is id-less by design, so the count leaves out the containers written into the buffer (=org-canvas--pull-containers-written=, buffer-local); a heading that splits an entry in the same pull still counts (#673).
 
 * A Stranded Body Fragment Is Flagged and Never Created Unasked (issue #391)
+
+Spec: [[file:../../specs/validation.org::#val-02][VAL-02]], [[file:../../specs/validation.org::#val-15][VAL-15]]
 
 #175 stopped new fragments; it could not reach the old ones. A re-pull rewrites each item's own subtree by =CANVAS_ID= and leaves the id-less sibling a pre-#175 pull stranded where it was, so on course 295790 =assignments.org= read the item, its fresh body with the heading as a =#+begin_h1= block, and then the same text again as a level-1 heading with =:CLASS: article-title= and the rest of the old body under it. An id-less heading is how a user writes a new item, so every push would have created an assignment titled =*Read the following article: *=, and nothing warned.
 

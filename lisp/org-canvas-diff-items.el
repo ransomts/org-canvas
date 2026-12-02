@@ -95,12 +95,13 @@
 ;; The unstamped headings left over are PENDING creates.
 ;;
 ;; A MOVED row names the heading it paired with, and `s' stamps the
-;; item's id there (issue #342).  The sync cannot move an item: once
-;; stamped, the heading's id is not in its module, so the next sync
-;; creates the item there with a new id and deletes the old copy (issue
-;; #105).  That stamped heading is a RELOCATE row, counted apart like a
-;; PENDING one, since the report is the only warning that the id
-;; changes (issue #343).
+;; item's id there (issue #342).  Once stamped, the heading's id is not
+;; in its module, so the next sync moves the item there and keeps its id
+;; (`org-canvas--module-item-settle-foreign-id', issue #352), or, when
+;; Canvas refuses the move, creates it there with a new id and deletes
+;; the old copy (issue #105).  That stamped heading is a RELOCATE row,
+;; counted apart like a PENDING one, since the report is the only
+;; warning that the item leaves its old module (issue #343).
 
 (defconst org-canvas--diff-children-fns
   '(("modules" . org-canvas--diff-module-items)
@@ -624,9 +625,10 @@ a list that cannot be read makes it an :error, never an empty quiz."
 ;; row by its section, a group row by its group, a student row by the
 ;; same set of students), in a section of its own, "Assignment
 ;; Overrides".  A Canvas override no row claims is EXTRA, and the row
-;; says the next push of that heading deletes it; a row Canvas lacks is
-;; MISSING, which the next push creates; a claimed override whose dates
-;; differ is CHANGED, with the dates.  A row that resolves to nobody is
+;; says a push keeps it, `push --prune-overrides' drops it and `p' pulls
+;; the table (issue #566); a row Canvas lacks is MISSING, which the next
+;; push creates; a claimed override whose dates differ is CHANGED,
+;; with the dates.  A row that resolves to nobody is
 ;; not a row, as the push reads it.  Every entry is of kind `override'
 ;; and names its assignment (:where, :assignment-id) and heading (:file,
 ;; :line), so RET visits the heading, `b' opens the assignment's page,

@@ -1,0 +1,678 @@
+#+TITLE: Spec: The Course Lifecycle
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for the commands that start, carry over, look at and tear down a course rather than push or pull its content: setting a course up (=org-canvas-init=, the credentials file, =org-canvas-activate-course=, read-only and scoped courses as configuration), claiming an item by title (=org-canvas-adopt-at-point=), rolling a copy into a new semester (=org-canvas-new-semester=), publishing one heading, deleting (at point, by name, every item of a type, the whole course), pruning, the orphan scan (=org-canvas-cleanup-orphans=) and the local status overview (=org-canvas-status=). Each statement is numbered, says what must or must never be observable, and names the test that holds it. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+These commands were added one at a time, each after a course needed it: the wizard and its read-only question (#163), the credentials file's mode and loading (#631), the course registry and activation (#136, #138, #499), the allowlist (#550), adoption by title (#101, #295, #297), the semester rollover that replaced a hand-run =sed= (#547), the one-flag publish (#466), the delete layer's stamp clearing (#324, #331), its snapshots (#555, #669) and its confirmations (#525, #554). Their rules were written where each issue was analysed: the lifecycle decisions, =api-interaction.org='s "Credentials" and "Delete Operations", =design.org='s "Credential Management", and the manual. Those disagree with the code in places (see the report of this spec's pull request), and two commands that do the same job, pruning one type and the orphan scan, follow different rules. This file is the one list of what the code does today, with the disagreements that need a decision under [[*Open Questions][Open Questions]].
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-setup.el=, =-core-config.el= (the credentials loader and the options it defines), =-adopt.el=, =-new-semester.el=, =-publish.el=, =-core-delete.el=, =-orphans.el=, =-status.el=, the delete-all of a content type, or =org-canvas-delete-all= in =org-canvas.el=; or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope, as seen at the boundary: the files the wizard and the rollover write (the credentials file, =.gitignore=, skeleton Org files, stripped Org files), the session variables they leave set, the properties adoption, publishing and deleting write or remove, the requests they send, the snapshot files a delete writes, the questions they ask and when they ask none, and the report buffers =org-canvas-status= and the orphan scan show.
+
+Not in scope, each specified elsewhere:
+
+- The write guards themselves: the transport refusal on a read-only course is [[file:push-pipeline.org::#push-41][PUSH-41]] and the allowlist's refusal of a push is [[file:push-pipeline.org::#push-42][PUSH-42]]. This file says how the two are configured and where else they are checked (a delete, a prune, a publish, the orphan delete).
+- The duplicate-title guard that adopts a twin while a push creates: [[file:push-pipeline.org::#push-27][PUSH-27]] to [[file:push-pipeline.org::#push-30][PUSH-30]]. [[file:push-pipeline.org::#push-32][PUSH-32]] names =org-canvas-adopt-at-point= as the recovery from a lost stamp; LIFE-13 to LIFE-16 say what it does.
+- Scheduled releases (=PUBLISH_AT= on a module or an item, =org-canvas-apply-scheduled-releases=) and the bulk publish of a module: [[file:push-pipeline.org::#push-44][PUSH-44]], [[file:modules.org::#mod-17][MOD-17]], [[file:modules.org::#mod-18][MOD-18]] and [[file:modules.org::#mod-19][MOD-19]]. A page's own =PUBLISH_AT= is Canvas's and belongs to the pages area. What a publish of one heading sends is [[file:push-pipeline.org::#push-45][PUSH-45]]; LIFE-21 to LIFE-25 say what it refuses and writes.
+- Deleting rubrics: [[file:rubrics.org::#rub-29][RUB-29]] to [[file:rubrics.org::#rub-32][RUB-32]]. Pruning module items: [[file:modules.org::#mod-28][MOD-28]].
+- The drift report's verbs, its delete and its adoption of stamps and drift: [[file:drift-report.org][drift-report.org]]. LIFE-28 uses the same snapshot file the report's delete writes.
+- What a pull writes, including the people, groups and gradebook pulls that add their files to =.gitignore= (#549): [[file:pull.org][pull.org]]. LIFE-06 covers only the wizard's offer.
+- The shell wrapper's argument parsing and exit codes, beyond the delete and orphan commands named here.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** Setting Up a Course
+
+*** LIFE-01 The wizard refuses bad input before it writes anything
+:PROPERTIES:
+:CUSTOM_ID: life-01
+:END:
+
+=org-canvas-init= must refuse an empty API token or an empty course id with a =user-error=, ask before going on with a base URL that does not start with =https://=, and ask before overwriting an existing =org-canvas-credentials.el=. A no to either question must stop with a =user-error= and write nothing.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "errors on empty token"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "rejects empty course-id"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init URL validation" › "prompts when URL does not start with https://"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init overwrite warning" › "prompts when credentials file already exists"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init overwrite warning" › "does not prompt when credentials file is absent"
+
+*** LIFE-02 The wizard reads the course before it saves
+:PROPERTIES:
+:CUSTOM_ID: life-02
+:END:
+
+Before it writes the credentials file, =org-canvas-init= must read the course with the URL, token and course id entered. When the read fails, it must say why and ask whether to save anyway; a no must stop with a =user-error= and write nothing.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "handles connection failure with user prompt"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "aborts when connection fails and user declines"
+
+*** LIFE-03 The wizard asks whether the course is one to write
+:PROPERTIES:
+:CUSTOM_ID: life-03
+:END:
+
+=org-canvas-init= must ask whether the course is one the user owns and will push to. A no must write =(setq org-canvas-read-only t)= into the credentials file and leave the session read-only; a yes must write no such line and leave the session writable.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "records a read-only course in the credentials file (issue #163)"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "leaves a course you own writable (issue #163)"
+- Source: #163; [[file:../architecture/api-interaction.org::*Read-Only Courses (issue #163)][api-interaction.org, "Read-Only Courses"]]
+
+*** LIFE-04 The credentials file is private to its owner
+:PROPERTIES:
+:CUSTOM_ID: life-04
+:END:
+
+The credentials file =org-canvas-init= writes must have mode =0600= and must declare in its first line that it is never to be byte-compiled. When the file it replaces is readable by group or others, the wizard must say so, naming the old mode.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "writes the credentials file mode 0600 (issue #631)"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "warns when an existing credentials file is group-readable (issue #631)"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "asks the compiler not to produce a credentials .elc (issue #631)"
+- Source: #631
+
+*** LIFE-05 The credentials file is loaded as source, never as a compiled copy
+:PROPERTIES:
+:CUSTOM_ID: life-05
+:END:
+
+When org-canvas loads, it must load the =org-canvas-credentials.el= it finds on the load path by its =.el= name; a =.elc= beside it must be named in a message and never loaded. A credentials file that signals while loading must be reported, without the token, and org-canvas must finish loading; a missing one must be silent. A credentials feature already provided must not be loaded again.
+
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas--load-credentials-file"
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas--credentials-source-file" › "asks load-path for the .el itself, not a compiled suffix"
+- Source: #631; [[file:../architecture/design.org::*Credential Management][design.org, "Credential Management"]]
+
+*** LIFE-06 The wizard offers to keep credentials and student data out of Git
+:PROPERTIES:
+:CUSTOM_ID: life-06
+:END:
+
+When the course directory has no =.gitignore=, =org-canvas-init= must offer to create one naming the credentials file and every student-data file a pull writes. When it has one, the wizard must offer only the lines it lacks, the credentials line first, and add nothing the user declined. It must ask nothing when the =.gitignore= already names them all.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init .gitignore"
+- Source: #549; [[file:../architecture/decisions/course-lifecycle.org::*Student Data Is Kept Out of Git by the Pull That Writes It (issue #549)][lifecycle decisions, "Student Data Is Kept Out of Git by the Pull That Writes It"]]
+
+*** LIFE-07 Skeleton files never overwrite a file
+:PROPERTIES:
+:CUSTOM_ID: life-07
+:END:
+
+When the user asks for them, =org-canvas-init= must create a skeleton Org file, holding a title line and a comment and nothing else, for each content-type file that does not exist, and must leave every existing file byte-identical.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "creates skeleton files"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "does not overwrite existing files"
+
+*** LIFE-08 The wizard leaves the session on the course it wrote
+:PROPERTIES:
+:CUSTOM_ID: life-08
+:END:
+
+After writing the credentials file, =org-canvas-init= must set the session's course directory, base URL, token, course id and =org-canvas-read-only= to what it wrote, and clear =org-canvas-write-allowlist=. When the user gives a name, it must save the course in =org-canvas-courses= under that name, replacing an entry of the same name, and make it the active course; an empty name must register nothing.
+
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "creates credentials file and sets variables"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-init course registration" › "registers course when user provides a name"
+- Untested (gap): no test checks that the wizard clears an allowlist left by an earlier course.
+- Source: #550
+
+** Activating a Course
+
+*** LIFE-09 Activating a course refuses what it cannot load
+:PROPERTIES:
+:CUSTOM_ID: life-09
+:END:
+
+=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called interactively without a name, it must offer the registered names to choose from.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors on unknown course name"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when directory does not exist"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when credentials file is missing"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "offers completing-read from org-canvas-courses"
+
+*** LIFE-10 Activation starts from that course's credentials alone
+:PROPERTIES:
+:CUSTOM_ID: life-10
+:END:
+
+Activating a course must clear =org-canvas-write-allowlist= before the course's credentials file is loaded (as source, LIFE-05), so a file that sets no allowlist scopes nothing; then load the course's =org-canvas-config.el= when there is one, after the credentials; forget the cached token and the resolved course time zone; clear the log; and name the course as active. Every course file path must then point into the new directory.
+
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-activate-course write allowlist"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "loads credentials and recomputes paths on success"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-token" › "is forgotten when a course is activated"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course forgets the course zone (issue #136)" › "resets the resolved zone when a course is activated"
+- Untested (gap): no test activates a course whose directory holds =org-canvas-config.el= and checks it is loaded after the credentials.
+- Source: #136, #138, #499, #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
+
+*** LIFE-11 Activation never clears the read-only mark
+:PROPERTIES:
+:CUSTOM_ID: life-11
+:END:
+
+Activating a course must leave =org-canvas-read-only= as it was unless the loaded credentials file sets it: after a read-only course, activating one whose credentials file does not mention the flag must leave the session read-only. This fails closed and is deliberate.
+
+- Untested (gap): no test activates a writable course after a read-only one.
+- Source: #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
+
+** Read-Only and Scoped Courses
+
+*** LIFE-12 What the allowlist names, and what read-only overrides
+:PROPERTIES:
+:CUSTOM_ID: life-12
+:END:
+
+An entry of =org-canvas-write-allowlist= must name an Org file by its basename, or a feature by its word (="submissions"= for grading); a symbol entry must read as its name; an empty or absent list must scope nothing. With =org-canvas-read-only= set, every write must be refused whatever the allowlist names: the two never combine into an exception. Neither option may ever refuse a read. The refusals themselves are PUSH-41 and PUSH-42; the delete, prune, publish and orphan-delete refusals are LIFE-21, LIFE-26, LIFE-31, LIFE-40 and LIFE-44.
+
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "scopes nothing when the allowlist is empty"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "reads a symbol entry as its name"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "refuses a file the allowlist does not name"
+- Untested (gap): no test sets =org-canvas-read-only= beside a non-empty allowlist naming the file being written.
+- Source: #163, #550; [[file:../architecture/api-interaction.org::*The Write Allowlist (issue #550)][api-interaction.org, "The Write Allowlist"]]
+
+** Adopting an Item by Title
+
+*** LIFE-13 Adopting stamps the one item that carries the heading's title
+:PROPERTIES:
+:CUSTOM_ID: life-13
+:END:
+
+On a heading with no id in a course file, =org-canvas-adopt-at-point= must list the feature's items and, when exactly one adoptable item carries the heading's title (for a =files.org= heading, its link's description), write that item's id to the heading's id property (=CANVAS_URL= for a page), set =CANVAS_UPDATED_AT= from the item's modified field (=modified_at= for a file, =updated_at= otherwise), remove =PAYLOAD_HASH=, and save the file. It must send no write to Canvas. This is the recovery [[file:push-pipeline.org::#push-32][PUSH-32]] names.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps the id and CANVAS_UPDATED_AT of the one item sharing the title, and drops the hash"
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps CANVAS_URL for pages and reads modified_at for files"
+- Source: hard rule 20; #101; [[file:../architecture/api-interaction.org::*Duplicate-Title Guard (issue #85)][api-interaction.org, "Duplicate-Title Guard"]]
+
+*** LIFE-14 Adopting refuses when there is not exactly one item
+:PROPERTIES:
+:CUSTOM_ID: life-14
+:END:
+
+=org-canvas-adopt-at-point= must signal a =user-error= and write nothing when the heading already carries its id property, when the buffer is not one of the course's files, when no adoptable item carries the title, or when several do; the last refusal must name their ids and ask the user to stamp the one meant by hand.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "refuses a heading that already claims an id"
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "refuses a buffer that is not one of the course files"
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "refuses when nothing on Canvas has the title"
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "refuses when several items share the title, naming them"
+- Source: #101
+
+*** LIFE-15 Adopting never takes an item held back or already claimed
+:PROPERTIES:
+:CUSTOM_ID: life-15
+:END:
+
+An item the feature's skip rule holds back (the front page, a quiz's assignment) and an item whose id another heading in the file already claims must never be adopted; each must be named, with its reason, in the message of the refusal or the adoption.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "holds back a match the feature's skip-fn disowns, and says why"
+- Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "holds back an id another heading in the file already claims"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "does not adopt an id another heading already claims"
+- Source: #101, #297
+
+*** LIFE-16 Adopting into an empty quiz heading fills it from Canvas
+:PROPERTIES:
+:CUSTOM_ID: life-16
+:END:
+
+For a classic quiz or a New Quiz, a heading with nothing below its drawer (no text, no child heading) must, once adopted, be filled from the adopted item as a pull of that one heading fills it, questions or items included. A heading with text or children of its own must keep them, and nothing may be pulled over it.
+
+- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "fills a stub it adopts from Canvas"
+- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "stamps a heading with content of its own and pulls nothing over it"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "fills a stub it adopts from the quiz service"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "stamps a heading with content of its own and pulls nothing over it"
+- Source: #295, #297; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+
+** Starting a New Semester
+
+*** LIFE-17 The rollover shows what it would do and writes nothing until confirmed
+:PROPERTIES:
+:CUSTOM_ID: life-17
+:END:
+
+=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id with a =user-error=. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip. Nothing must be written until the user confirms; a no must leave every file in the directory byte-identical. The confirmation is taken as yes, without asking, under =noninteractive= or with =org-canvas-assume-yes= set (OQ-6).
+
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "refuses an empty course id"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "dry run names every heading and the new course ID, writing nothing"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "sections a stamped heading in a file with no #+LAST_SYNCED header"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "reports nothing to strip in a course with no sync state anywhere"
+- Source: #547; [[file:../architecture/decisions/course-lifecycle.org::*A Semester Rollover Strips What the Registries Name (issue #547)][lifecycle decisions, "A Semester Rollover Strips What the Registries Name"]]
+
+*** LIFE-18 The rollover strips every sync stamp and nothing else
+:PROPERTIES:
+:CUSTOM_ID: life-18
+:END:
+
+On confirmation, from every heading of every =.org= file directly in the directory (never a dotfile, never a file in a subdirectory), the rollover must remove =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, each content type's id property, every companion id stamp a module registers (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=, and any registered later) and =CANVAS_DELETED=, and must drop the file's =#+LAST_SYNCED= header. Every other property, every body, and the ids of pull-only records (=CANVAS_ENTRY_ID= on a discussion reply) must be left as written; a drawer the strip empties disappears. The stamps of =sections.org= go too (OQ-7).
+
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-strip-property-names"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-org-files" › "takes the .org files of the directory, no dotfiles, no recursion"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
+- Source: #392, #547; [[file:../architecture/decisions/course-lifecycle.org::*A Semester Rollover Strips What the Registries Name (issue #547)][lifecycle decisions, "A Semester Rollover Strips What the Registries Name"]]
+
+*** LIFE-19 The rollover retargets the credentials file line by line
+:PROPERTIES:
+:CUSTOM_ID: life-19
+:END:
+
+The rollover must change only the course id and the course directory in the directory's =org-canvas-credentials.el=, editing the =setq= line of each in place and keeping the token, the base URL, the read-only flag, comments on those lines and every other hand edit; a line the file lacks must be appended. When the directory has no credentials file, none must be created.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets the credentials file, keeping token and hand edits"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "appends the setq lines a hand-minimized credentials file lacks"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "keeps a comment beside the setq line it rewrites"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
+- Source: #547
+
+*** LIFE-20 The rollover ends on the new course and sends nothing
+:PROPERTIES:
+:CUSTOM_ID: life-20
+:END:
+
+After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The rollover must never send a request to Canvas, and must leave dates and section names as they are. It does not clear =org-canvas-write-allowlist= before loading the file, as activation does (OQ-9).
+
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
+- Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
+- Source: #547. That nothing is sent is held only by the test network guard (hard rule 2), which fails any test that makes an unmocked request.
+
+** Publishing One Heading
+
+*** LIFE-21 Publishing one heading refuses what it cannot change
+:PROPERTIES:
+:CUSTOM_ID: life-21
+:END:
+
+=org-canvas-publish-at-point= and =org-canvas-unpublish-at-point= must work in =assignments.org=, =quizzes.org= (from a question they act on its quiz), =discussions.org= and =pages.org=. Before any request they must refuse with a =user-error= a heading in any other file, one marked =CANVAS_DELETED=, a page whose =PUBLISH_AT= is not blank, and a heading with no id; a file outside =org-canvas-write-allowlist= and a read-only course must also be refused before the item is read. An item Canvas no longer has must be refused after the read, saying to pull it. A refused unpublish is [[file:push-pipeline.org::#push-45][PUSH-45]].
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a file whose headings do not publish one at a time"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a page scheduled by PUBLISH_AT, whose schedule the change would cancel"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "publishes a page whose PUBLISH_AT is blank, which schedules nothing (issue #634)"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a heading never pushed"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses on a read-only course before any request"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a heading Canvas no longer has"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "climbs from a quiz question to its quiz"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-set-published-at-point write scope" › "refuses publishing a heading whose file is not in the allowlist"
+- Untested (gap): no test publishes a heading marked =CANVAS_DELETED=.
+- Source: #379, #466, #550; [[file:../architecture/decisions/push-and-publish.org::*One Heading Publishes Alone (issue #466)][push decisions, "One Heading Publishes Alone"]]
+
+*** LIFE-22 The drawer adopts the new state
+:PROPERTIES:
+:CUSTOM_ID: life-22
+:END:
+
+After Canvas accepts the flag, the heading must hold =PUBLISHED= with the new state and =CANVAS_UPDATED_AT= with the time Canvas's reply gives, and the file must be saved. =PAYLOAD_HASH= must be restamped for the new state when the rest of the heading is what its last push sent, and removed otherwise, so the next push neither skips a real edit nor resends an unchanged heading.
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "sends only the flag, and restamps the hash of a heading still as pushed"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "drops the hash of a heading edited since its last push"
+- Source: #466
+
+*** LIFE-23 A publish over a change made on Canvas leaves the conflict for the next push
+:PROPERTIES:
+:CUSTOM_ID: life-23
+:END:
+
+When Canvas changed the item after the heading's baseline, judged as a push judges it ([[file:push-pipeline.org::#push-20][PUSH-20]], with the scheduled-date allowance of [[file:push-pipeline.org::#push-22][PUSH-22]]), the flag must still be sent, but =CANVAS_UPDATED_AT= must keep its old value and =PAYLOAD_HASH= must be removed, so the next push of the heading meets the conflict. With =org-canvas-detect-conflicts= nil, the reply's time must be taken as for any other publish.
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "keeps the baseline when Canvas changed the item since it, so the next push asks"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "takes a newer remote stamp for the change with conflict detection off"
+- Source: #453, #466
+
+*** LIFE-24 A state Canvas already holds is recorded, not sent; a dry run writes nothing
+:PROPERTIES:
+:CUSTOM_ID: life-24
+:END:
+
+When Canvas already holds the state asked for, nothing must be sent, =PUBLISHED= must still be written, and the outcome must be =unchanged=. Under a dry run the item must be read and checked, nothing sent and nothing written, and the outcome must be =dry-run=; otherwise it is =sent=.
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "sends nothing when Canvas already holds the state, and records it"
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "sends and writes nothing in a dry run"
+- Source: #466
+
+*** LIFE-25 Publishing by name finds one heading, and the shell tries every heading
+:PROPERTIES:
+:CUSTOM_ID: life-25
+:END:
+
+=org-canvas-set-published= must find its heading by exact title, or by Canvas id when asked, as a push by name does ([[file:push-pipeline.org::#push-05][PUSH-05]]), and must refuse a feature other than assignment, quiz, discussion or page with a =user-error= naming those. From the shell, =publish= and =unpublish= must try every heading named and exit 1 when one was refused.
+
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published (issue #466)"
+- Verified: =test/org-canvas-publish-test.el= › "batch publish and unpublish (issue #466)" › "exits 1 when a heading is refused, after trying the rest"
+- Source: #466
+
+** Deleting One Heading
+
+*** LIFE-26 A delete at point needs the heading's id and its file's permission
+:PROPERTIES:
+:CUSTOM_ID: life-26
+:END:
+
+=org-canvas-delete-{feature}-at-point= must signal a =user-error= naming the id property when the heading has none, and must refuse a heading whose file =org-canvas-write-allowlist= does not name, in both cases before asking or sending anything.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point (mocked)" › "errors when no CANVAS_ID present"
+- Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "refuses a delete at point in an unnamed file"
+- Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "deletes at point when the allowlist names the file"
+- Source: #550; [[file:../architecture/api-interaction.org::*Delete at Point][api-interaction.org, "Delete at Point"]]
+
+*** LIFE-27 A delete at point asks, or is told, and a dry run sends nothing
+:PROPERTIES:
+:CUSTOM_ID: life-27
+:END:
+
+Unless =org-canvas-delete-confirmed= is non-nil, a delete at point must ask before anything is read; a no must send nothing and return =declined=. =org-canvas-delete-confirmed= must answer that question and no other. Under a dry run it must ask nothing, send nothing, write nothing and return =dry-run=.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point edge cases (mocked)" › "returns declined when user cancels"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-confirmed"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "sends and writes nothing in a dry run, and asks nothing"
+- Source: #525
+
+*** LIFE-28 A delete at point snapshots the item before the DELETE
+:PROPERTIES:
+:CUSTOM_ID: life-28
+:END:
+
+Before its DELETE, a delete at point must read the item and write the object as Canvas returned it to =<time>-<feature>-<id>.json= under =org-canvas-diff-delete-snapshot-directory= (by default =canvas-snapshots/= in the course directory), naming the feature as the drift report names its own snapshots. A failed read, an empty reply or a failed write must stop the delete and leave the heading as it was. A read-only course must be refused before the read, writing no snapshot. The completion message must name the snapshot's path.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "snapshots the object as Canvas holds it before its DELETE (#669)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "names the registry's feature for a delete's snapshot, else the singular"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "keeps the item when its snapshot cannot be written (#669)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "keeps the item when Canvas returns nothing to snapshot (#669)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "writes no snapshot on a read-only course (#669)"
+- Source: #669; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
+
+*** LIFE-29 A deleted item's heading and everything under it lose their stamps
+:PROPERTIES:
+:CUSTOM_ID: life-29
+:END:
+
+After Canvas accepts the DELETE, the heading and every heading below it must lose =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, the content type's id property and every registered companion id stamp, and must keep their titles, other properties and text, so the next sync creates the item again. A DELETE that fails must leave every property in place. The command at point leaves the change unsaved in the buffer; =org-canvas-delete-headings= saves (LIFE-30; OQ-10).
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point (mocked)" › "deletes item and clears properties"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point (mocked)" › "clears the id stamps of every heading below the deleted one (#331)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point additional tests" › "preserves properties on API error"
+- Source: #331; [[file:../architecture/api-interaction.org::*Delete at Point][api-interaction.org, "Delete at Point"]]
+
+*** LIFE-30 Deleting headings by name runs each one and stops for none
+:PROPERTIES:
+:CUSTOM_ID: life-30
+:END:
+
+=org-canvas-delete-headings= must resolve every entry's feature before the first delete, refusing the whole list when one has no delete. Under =noninteractive=, without =org-canvas-delete-confirmed= and outside a dry run, it must refuse before anything is read. Otherwise it must run each heading's delete at point, found by exact title or Canvas id, save each heading's file, go on past a heading that is missing or fails, and return one result per entry: =deleted=, =dry-run=, =declined=, or =failed= with its error.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "stops on a feature with no delete before anything runs"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "refuses an unconfirmed run in batch before anything is read"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "deletes each named heading, by title or Canvas id, and saves the file"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "asks for each heading outside batch, a no leaving it alone"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-headings" › "reports a missing heading or a refused delete, and runs the next"
+- Source: #525
+
+** Deleting Every Item of a Type
+
+*** LIFE-31 A delete-all asks first, unless the course-wide delete asked
+:PROPERTIES:
+:CUSTOM_ID: life-31
+:END:
+
+=org-canvas-delete-all-{feature}= must ask once and stop with a =user-error= on a no, before any request. Run by =org-canvas-delete-all=, which has asked already, it must not ask. A file =org-canvas-write-allowlist= does not name must be refused before the listing is read.
+
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files (mocked)" › "aborts when user declines confirmation"
+- Verified: =test/org-canvas-modules-test.el= › "org-canvas-delete-all-modules (mocked)" › "aborts when user cancels"
+- Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "refuses a delete-all for a file outside the allowlist"
+- Untested (gap): no test runs a delete-all inside =org-canvas-delete-all= and checks it asks nothing.
+- Source: #550; [[file:../architecture/api-interaction.org::*Delete All][api-interaction.org, "Delete All"]]
+
+*** LIFE-32 A delete-all never deletes what a skip rule protects, and says why
+:PROPERTIES:
+:CUSTOM_ID: life-32
+:END:
+
+A delete-all must never delete the course's front page, or an assignment a New Quiz, a classic quiz or a graded discussion owns (each is deleted through its own file). Each item held back must be logged by title with its reason, and its heading must keep its stamps.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-delete-all-pages (mocked)" › "skips front page during deletion"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-delete-all-assignments (issue #319)" › "leaves a quiz's and a discussion's assignment to their own delete"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-all-items clears only what it deleted (#324)" › "keeps the front page's CANVAS_URL"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-log-skipped (issue #319)" › "names the reason beside each skipped title"
+- Source: hard rule 12; #81, #82, #319; [[file:../architecture/pull-system.org::*A :skip-fn Must Say So (issues #81, #82)][pull-system.org, "A :skip-fn Must Say So"]]
+
+*** LIFE-33 A delete-all snapshots what it is about to delete
+:PROPERTIES:
+:CUSTOM_ID: life-33
+:END:
+
+Before its first DELETE, a delete-all must write one file, =<time>-<feature>-all.json= under =org-canvas-diff-delete-snapshot-directory=, holding as one JSON array the items about to go, as Canvas's listing returned them: Canvas-only items included, items a skip rule protects left out. It must write none when the listing is empty or the course is read-only. The files delete-all records the files and not the folders. The completion message must name the snapshot's path, and say nothing of one when none was written.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-all-items writes a snapshot (issue #555)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-all-runtime names the snapshot (issue #555)"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files (mocked)" › "snapshots the files it is about to delete (issue #555)"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes (mocked)" › "snapshots the groups it is about to delete (issue #555)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-delete-all-new-quizzes" › "snapshots the quizzes it is about to delete (issue #555)"
+- Source: #555; [[file:../architecture/decisions/course-lifecycle.org::*A Delete-All Snapshots What It Is About to Delete (issue #555)][lifecycle decisions, "A Delete-All Snapshots What It Is About to Delete"]]
+
+*** LIFE-34 Each item is deleted on its own, and only successes are counted
+:PROPERTIES:
+:CUSTOM_ID: life-34
+:END:
+
+A delete-all must send one DELETE per item. A failed DELETE must be logged as an error naming the item, the remaining items must still be deleted, and a warning must say how many failed. The count the completion message gives must be the number Canvas accepted.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-items-queued" › "continues on error and only counts successes"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files reported count" › "counts only the deletions that succeeded"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes (mocked)" › "continues after delete error"
+- Source: [[file:../architecture/api-interaction.org::*Delete All][api-interaction.org, "Delete All"]]
+
+*** LIFE-35 A delete-all clears the stamps of what it deleted, and only that
+:PROPERTIES:
+:CUSTOM_ID: life-35
+:END:
+
+After a delete-all, every heading of the file whose item Canvas deleted, and every heading below it, must lose the stamps LIFE-29 lists; a heading whose item a skip rule protected or whose DELETE failed must keep its stamps, and so must every heading below it. The file must be saved.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-all-items clears only what it deleted (#324)" › "keeps the stamps of a skipped and a failed item, clears the deleted one"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--clean-local-sync-properties keeps what Canvas still has (#324)" › "keeps a kept heading's children and clears a deleted heading's"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-delete-all-new-quizzes" › "clears a deleted quiz's CANVAS_ASSIGNMENT_ID and its items' CANVAS_ITEM_ID (#331)"
+- Source: #324, #331; [[file:../architecture/api-interaction.org::*Delete All][api-interaction.org, "Delete All"]]
+
+*** LIFE-36 Three delete-alls have a shape of their own
+:PROPERTIES:
+:CUSTOM_ID: life-36
+:END:
+
+=org-canvas-delete-all-files= must delete every file the course lists and then its folders. =org-canvas-delete-all-outcomes= must delete the outcome groups below the course's root group, and never the root group. =org-canvas-delete-all-new-quizzes= must delete each quiz at the quiz service by its assignment id, falling back to its id. The rubric delete-all is [[file:rubrics.org::#rub-30][RUB-30]] and [[file:rubrics.org::#rub-31][RUB-31]].
+
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files (mocked)" › "deletes all files and folders when confirmed"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes (mocked)" › "deletes all outcome groups"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-delete-all-new-quizzes" › "uses id fallback when assignment_id absent in delete-all"
+- Source: #98, #555
+
+** The Course-Wide Delete
+
+*** LIFE-37 The course-wide delete asks twice
+:PROPERTIES:
+:CUSTOM_ID: life-37
+:END:
+
+=org-canvas-delete-all= must ask two yes-or-no questions, the first naming the course id and roughly how many headings in the course files carry an id, and must stop with a =user-error=, having read nothing from Canvas and sent nothing, on a no to either.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "aborts on first confirmation refusal"
+- Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "aborts on second confirmation refusal"
+- Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "counts synced items in existing manifest files before confirming"
+
+*** LIFE-38 The course-wide delete runs the types in reverse order, and no others
+:PROPERTIES:
+:CUSTOM_ID: life-38
+:END:
+
+=org-canvas-delete-all= must run the delete-alls in this order: modules; then assignments, classic quizzes and New Quizzes; then files, announcements, discussions, pages, assignment groups, group categories, rubrics, outcomes and calendar events. It must never delete anything else: course settings, grading schemes, sections, grading periods, overrides and quiz accommodations stay on Canvas.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "calls all delete functions in reverse dependency order"
+- Untested (gap): the test checks only the first and last type, not the order between them.
+- Source: [[file:../architecture/design.org::*Tier-Based Ordering][design.org, "Tier-Based Ordering"]]
+
+*** LIFE-39 A refused type is skipped; any other failure stops the run
+:PROPERTIES:
+:CUSTOM_ID: life-39
+:END:
+
+A type whose file =org-canvas-write-allowlist= does not name must be logged as a skip naming the refusal, with no snapshot, and the run must go on. Any other error in a type must stop the run there, leaving the later types on Canvas (OQ-5). A run that finishes must name the snapshot directory in its closing message.
+
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-sync write scope" › "deletes nothing but completes when every file is refused"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-sync write scope" › "writes no snapshot when every file is refused (issue #555)"
+- Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "names the snapshot directory in the completion message (issue #555)"
+- Untested (gap): no test makes one type fail with an error other than a refusal.
+- Source: #550, #555
+
+** Pruning One Type
+
+*** LIFE-40 A prune calls an orphan only what the file does not claim
+:PROPERTIES:
+:CUSTOM_ID: life-40
+:END:
+
+=org-canvas-prune-{feature}= must refuse a file outside =org-canvas-write-allowlist=, and signal a =user-error= when the feature's file does not exist, before any request. Otherwise it must read the id property of every heading of the file, at every level, list the feature's items, and call an orphan each item whose id no heading carries and that no skip rule protects. The protected items must be counted in its log line and named with their reason.
+
+- Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "refuses a prune for a file outside the allowlist"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-collect-local-ids" › "signals user-error when the file is missing"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-collect-local-ids" › "collects ids from headings at all levels"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "deletes only remote items absent from the org file"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "respects skip-fn (protected items are not orphans)"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "counts protected items in the prune tally (issue #81)"
+- Source: #81; [[file:../architecture/api-interaction.org::*Delete Macros][api-interaction.org, "Delete Macros"]]
+
+*** LIFE-41 A prune asks once, naming each orphan, and never edits the file
+:PROPERTIES:
+:CUSTOM_ID: life-41
+:END:
+
+A prune must log each orphan by title and id and ask once, listing their titles, before deleting. A no must delete nothing; no orphans must mean no question. It must go on past a failed DELETE, return the number deleted, leave the Org file untouched, and write no snapshot (OQ-3). Every content type with a delete-all generated from the shared definition must have its prune.
+
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "deletes nothing when the user declines"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "does not prompt when there are no orphans"
+- Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "generates prune commands for every delete-all feature"
+- Source: #81; hard rule 16
+
+** The Orphan Scan
+
+*** LIFE-42 The orphan scan reports before it deletes
+:PROPERTIES:
+:CUSTOM_ID: life-42
+:END:
+
+=org-canvas-cleanup-orphans= must list the items of every registered content type and compare their ids with the id property of the top-level headings of its file (OQ-1); the items no such heading carries, and no skip rule protects, are orphans. It must show them in =*canvas-orphans*= grouped by type with id and title, and when there are none, say so and ask nothing. A type whose list cannot be read must be warned about and contribute no orphans; a type whose file variable is unset must contribute none; a type whose file does not exist contributes every item it lists (OQ-2). The count of protected items must be logged with the reason.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--collect-local-ids" › "collects CANVAS_ID values from level-1 headings"
+- Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "finds items on Canvas but not in local file"
+- Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "respects skip-fn to exclude items"
+- Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "handles API errors gracefully"
+- Verified: =test/org-canvas-test.el= › "org-canvas--find-orphans-for-feature" › "returns nil when file-var is unbound"
+- Verified: =test/org-canvas-test.el= › "org-canvas--orphan-format-buffer" › "formats orphan report with counts"
+- Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "reports no orphans when all match"
+- Source: #81, #319, #554; [[file:../architecture/decisions/course-lifecycle.org::*The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)][lifecycle decisions, "The Shell Reaches the Live Search, and the Orphan Scan Reports First"]]
+
+*** LIFE-43 The orphan delete asks, and batch needs its own confirmation
+:PROPERTIES:
+:CUSTOM_ID: life-43
+:END:
+
+Before deleting, the scan must ask one yes-or-no question naming the total. With =org-canvas-orphans-confirmed= non-nil it must take yes without asking, and that variable must answer no other question. Under =noninteractive= without it, the scan must delete nothing and say how to confirm. From the shell, =cleanup-orphans= must print the report and delete nothing without =--yes=, and a =--dry-run= must delete nothing whatever =--yes= says.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas--orphan-confirm (issue #554)"
+- Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "deletes orphans when user confirms"
+- Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "deletes orphans without asking when the confirmation is bound (#554)"
+- Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "deletes nothing in batch without the confirmation, saying how to (#554)"
+- Verified: =test/org-canvas-batch-test.el= › "the cleanup-orphans command (issue #554)" › "prints the orphan report and deletes nothing without --yes"
+- Verified: =test/org-canvas-batch-test.el= › "the cleanup-orphans command (issue #554)" › "sends nothing under a dry run, whatever --yes says"
+- Source: #554; [[file:../architecture/decisions/course-lifecycle.org::*The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)][lifecycle decisions, "The Shell Reaches the Live Search, and the Orphan Scan Reports First"]]
+
+*** LIFE-44 Each orphan is deleted on its own, and a refused type keeps its orphans
+:PROPERTIES:
+:CUSTOM_ID: life-44
+:END:
+
+The orphan delete must send one DELETE per orphan, log a failure as a warning and go on, and return how many failed (0 when none was tried); from the shell a failure must exit 1. A type whose file =org-canvas-write-allowlist= does not name must keep its orphans, with a warning naming how many were left. It writes no snapshot (OQ-3), and its closing message counts the orphans of a refused type as deleted (OQ-8).
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "returns how many deletes failed, none tried counting zero (#554)"
+- Verified: =test/org-canvas-test.el= › "org-canvas--orphan-delete-all" › "logs error when delete fails"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--orphan-delete-all write scope" › "leaves a refused feature's orphans alone, with a warning"
+- Verified: =test/org-canvas-batch-test.el= › "the cleanup-orphans command (issue #554)" › "exits 1 when a --yes delete failed (#554)"
+- Source: #550, #554
+
+** The Status Overview
+
+*** LIFE-45 Status reads the Org files and nothing else
+:PROPERTIES:
+:CUSTOM_ID: life-45
+:END:
+
+=org-canvas-status= must send no request and write no course file. Its =*canvas-status*= buffer must name the course id, the base URL and, when one is active, the registered course's name, and must say that it is a local view and which command compares against Canvas.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "creates a *canvas-status* buffer"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-status active course name" › "shows active course name in status buffer"
+- Untested (gap): that no request is sent is held only by the test network guard (hard rule 2).
+
+*** LIFE-46 Status has one row per content-type file
+:PROPERTIES:
+:CUSTOM_ID: life-46
+:END:
+
+The status buffer must hold one row for every content-type file a feature or pull-feature registration names with an id property, plus =sections.org=, each file once, sorted by label. A file that does not exist must show "file not found, skipped".
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "derives its content-type table from the registries, sorted by label"
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "counts each file once, whichever registry holds it"
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "skips a registry entry that names no id property"
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "shows file not found for missing files"
+
+*** LIFE-47 A status row counts the file's top-level headings
+:PROPERTIES:
+:CUSTOM_ID: life-47
+:END:
+
+For each existing file, the row must count the top-level headings (OQ-1): =Synced= those carrying the id property, =Pending= those without; =Legacy= the synced ones when the file has no =#+LAST_SYNCED= header; =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than Synced and Pending, must not be shown.
+
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "reports synced and pending counts for existing files"
+- Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries"
+- Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries legacy items"
+- Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved"
+- Verified: =test/org-canvas-test.el= › "org-canvas-status and headings deleted on Canvas (issue #392)" › "counts and reports them"
+- Source: #392
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording of prompts, log lines and messages, except where a statement says what one must name.
+- Which skeleton files the wizard writes, as long as it never overwrites one (LIFE-07).
+- The order in which the rollover strips headings and files, and the layout of its report beyond what LIFE-17 requires.
+- The layout of the status and orphan buffers beyond LIFE-42 and LIFE-45 to LIFE-47.
+- The timestamp format in a snapshot's file name, as long as two runs never share a name in practice and the name carries the feature.
+- The order of items within one delete-all, and of types within one tier of the course-wide delete.
+- How a prune or the orphan scan reads a type's list (paging, parameters), as long as every item Canvas holds is seen.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
+
+- *OQ-1. The orphan scan and the status overview read only top-level headings* (LIFE-42, LIFE-47). Both take ids from level-1 headings, while the assignment groups file keeps its groups as level-2 headings under a container (PULL-02, and the demo course). So =org-canvas-cleanup-orphans= reports every assignment group the course has as an orphan and, on yes, deletes them all, groups the file manages included; status shows Assignment Groups as "Synced: 0 Pending: 1" for a fully synced file, and the course-wide delete's count leaves them out. A prune reads every level and an adoption reads the feature's registered heading query, so neither has this fault. One reading: the scan and status read each type's own heading query, as adoption does. The other: keep level 1 and exclude types whose headings sit deeper from the scan. Read from the code (=lisp/org-canvas-orphans.el=, =org-canvas--collect-local-ids=; =lisp/org-canvas-status.el=, =org-canvas--status-count-entries=); no test reaches it. /Decided 2026-12-02, to be built in #695:/ The orphan scan and the status overview must read each type's own heading query, as adoption and prune do.
+- *OQ-2. A missing file makes every item an orphan in the scan, but stops a prune* (LIFE-40, LIFE-42). =org-canvas-prune-pages= without =pages.org= refuses ("every remote item would count as orphaned"); =org-canvas-cleanup-orphans= in the same course lists every page as an orphan and offers to delete them. One reading: the scan skips a type whose file does not exist, naming it in the report. The other: keep it, since the report shows the list before anything is deleted. /Decided 2026-12-02, to be built in #695:/ (default) The orphan scan must skip a type whose file does not exist, naming it.
+- *OQ-3. Two of the four bulk deletes write no snapshot* (LIFE-41, LIFE-44). A delete-all (#555), a delete at point (#669) and the drift report's delete (#345) each write the JSON of what goes before the DELETE; a prune and the orphan delete write none, though both delete exactly the Canvas-only material #555 calls unrecoverable. One reading: both snapshot their orphans before the first DELETE, as a delete-all does. The other: keep it, since each lists what it will delete and asks first. /Decided 2026-12-02, to be built in #695:/ (default) A prune and the orphan delete must snapshot what they delete before the first DELETE (#555).
+- *OQ-4. Which deletes honour a dry run* (LIFE-27, LIFE-31, LIFE-37, LIFE-41, LIFE-43). A delete at point, =org-canvas-delete-headings=, =org-canvas-prune-module-items= (MOD-28) and the shell's =cleanup-orphans --dry-run= send nothing under a dry run; every delete-all never checks the dry run, neither the generated ones nor the custom ones (=org-canvas-delete-all-files= in =lisp/org-canvas-files.el=, outcomes, rubrics, New Quizzes), so with the dry run bound a delete-all, =org-canvas-delete-all=, a prune and =org-canvas-cleanup-orphans= called from Lisp list, snapshot, DELETE and clear stamps exactly as a real run does. No command offers a dry run of those today, so the gap is reached only from Lisp. One reading: every command that writes to Canvas, deletes included, must send nothing and write nothing under a dry run, as [[file:push-pipeline.org::#push-10][PUSH-10]] says of every sync entry point, and the dry-run test's list gains them (hard rule 1). The other: keep it, since hard rule 1 and PUSH-10 name sync commands and each of these asks first. /Decided 2026-12-02, to be built in #695:/ Every command that writes to Canvas, deletes included, must send nothing and write nothing under a dry run, and the dry-run test's list gains them (hard rule 1).
+- *OQ-5. One failed type stops the course-wide delete* (LIFE-39). =org-canvas-delete-all= catches only an allowlist refusal; any other error in a type (a failed listing, a 500) ends the run there, so a failure listing modules leaves every later type on Canvas, while =org-canvas-sync= goes on past a failed type (PUSH-38). One reading: log the type as failed and go on, naming it in the closing message. The other: stopping is the safe answer for a destructive run, and the closing message should say where it stopped. /Decided 2026-12-02, to be built in #695:/ (default) One failed type still stops the course-wide delete, but the closing message must say which type it stopped at and which were not reached.
+- *OQ-6. The rollover's confirmation is assumed in batch* (LIFE-17). =org-canvas-new-semester= confirms through the general question, which answers yes under =noninteractive= or =org-canvas-assume-yes=, so a batch run strips every stamp in the directory without a preview being read. =org-canvas-assume-yes='s own documentation says prompts guarding mass deletion still ask, and the delete commands and the orphan scan each refuse in batch without their own confirmation variable (#525, #554). One reading: the rollover gets its own confirmation variable and refuses in batch without it. The other: keep it, since the rollover sends nothing to Canvas and the copy's original survives. /Decided 2026-12-02, to be built in #695:/ (default) The rollover must have its own confirmation variable and refuse in batch without it.
+- *OQ-7. The rollover strips =sections.org=, and the next sync duplicates the sections* (LIFE-18). Sections are matched by =CANVAS_ID= only (PULL-03 keeps a section's local name). After the rollover strips them, the first =org-canvas-sync= pulls the new course's sections at tier 0 and appends a heading for each beside the old id-less ones, and an overrides table's =[[file:sections.org::*Section A]]= still finds the old heading, which has no id. One reading: the rollover leaves =sections.org= to be pulled fresh (empties it, or tells the user to delete it). The other: the sections pull adopts an id-less heading of the same name. The manual's step "Edit sections.org with the new semester's section names" assumes neither. /Decided 2026-12-02, to be built in #695:/ The sections pull must adopt an id-less heading with the same name.
+- *OQ-8. The orphan scan's closing message counts refused orphans as deleted* (LIFE-44). It says "N deleted" with N the total less the failures, so the orphans of a type the allowlist left alone are counted as deleted. One reading: count only what Canvas accepted, and name what was left. The other: none; this reads as a bug, recorded here because no statement may assume the fix. /Decided 2026-12-02, to be built in #695:/ (default) The closing message must count only what Canvas accepted and name what was left.
+- *OQ-9. The rollover does not clear the allowlist before loading the copy's credentials* (LIFE-20). Activation clears =org-canvas-write-allowlist= first so a file that does not mention scoping cannot inherit another course's (#550); the rollover loads the rewritten file without clearing it, so a session scoped for the old course stays scoped for the new one when the copy's file sets nothing. One reading: the rollover clears it as activation does. The other: keep it; the copy's file is normally the same person's and sets the same list. /Decided 2026-12-02, to be built in #695:/ (default) The rollover must clear the write allowlist before loading the copy's credentials, as activation does.
+- *OQ-10. A delete at point leaves its file unsaved* (LIFE-29). The command at point clears the stamps in the buffer and does not save; =org-canvas-delete-headings= saves, and the other at-point writers (a push, adoption, a publish) save. Until saved, the file on disk still carries the id of an item Canvas no longer holds. One reading: the command saves, as the others do. The other: keep it, leaving the save to the user who ran it interactively. /Decided 2026-12-02, to be built in #695:/ (default) A delete at point must save its file.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- LIFE-08: the wizard's clearing of an earlier course's allowlist is not tested.
+- LIFE-10: no test checks that activation loads =org-canvas-config.el= after the credentials.
+- LIFE-11: no test activates a writable course after a read-only one.
+- LIFE-12: no test sets read-only beside a non-empty allowlist.
+- LIFE-20 and LIFE-45: that the rollover and status send nothing is held only by the test network guard.
+- LIFE-21: no test publishes a heading marked =CANVAS_DELETED=.
+- LIFE-31: no test checks that a delete-all run by the course-wide delete asks nothing.
+- LIFE-38: the order test checks only the first and last type.
+- LIFE-39: no test makes a type fail with an error other than a refusal.
+- LIFE-42 and LIFE-47: no test has a content type whose headings sit below the top level (OQ-1), and none runs the scan with a missing file (OQ-2).

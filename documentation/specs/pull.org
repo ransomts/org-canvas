@@ -66,7 +66,7 @@ A pull must set a matched heading's title to the item's title on Canvas. Section
 :CUSTOM_ID: pull-04
 :END:
 
-A pull must never delete a heading, or the text in it, for being absent from what Canvas listed: a heading with no id, and a stamped heading Canvas did not list, must stay where they are with their text. The only whole-file replacements are the empty-file note (PULL-14) and the derived report files named under Non-Goals. Pruning is =org-canvas-cleanup-orphans=, a separate command.
+A pull must never delete a heading, or the text in it, for being absent from what Canvas listed: a heading with no id, and a stamped heading Canvas did not list, must stay where they are with their text. The only whole-file replacements are the empty-file note (PULL-14) and the derived report files named under Non-Goals. Pruning is =org-canvas-cleanup-orphans=, a separate command. The classic quiz pull is the exception: it rewrites a question group's subtree whole, which removes the level-3 question headings Canvas no longer holds in the group, and drops a level-2 question that has joined a group ([[file:quizzes.org::#quiz-29][QUIZ-29]]; the manual documents it as intended, #243).
 
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas-pull-files" › "leaves hand-written content and files Canvas no longer lists alone (issue #158)"
 - Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "marks a heading whose own read is a 404, keeps its text and names it"

@@ -577,7 +577,7 @@ Only some full pulls ask before writing into a file that exists and is not empty
 
 * A :skip-fn Must Say So (issues #81, #82)
 
-Spec: [[file:../specs/pull.org::#pull-20][PULL-20]], [[file:../specs/pull.org::#pull-21][PULL-21]]
+Spec: [[file:../specs/pull.org::#pull-20][PULL-20]], [[file:../specs/pull.org::#pull-21][PULL-21]], [[file:../specs/course-lifecycle.org::#life-32][LIFE-32]]
 
 A skipped item used to leave no trace: no log line, no counter, nothing in the
 =.org= file. The number a pull prints is the number /written/, which reads as the

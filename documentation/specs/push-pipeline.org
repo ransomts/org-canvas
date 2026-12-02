@@ -66,7 +66,7 @@ A push run that stamps at least one heading must write the file's =#+LAST_SYNCED
 :CUSTOM_ID: push-04
 :END:
 
-A push of one heading (at point or by name) must return one outcome of =synced=, =unchanged=, =conflict=, =pulled=, =duplicate=, =fragment= or =dry-run=. Only =synced= stamps the heading. =conflict=, =pulled=, =duplicate= and =fragment= must each say in the echo area why the heading was not pushed.
+A push of one heading (at point or by name) must return one outcome of =synced=, =unchanged=, =conflict=, =pulled=, =duplicate=, =fragment= or =dry-run=. Only =synced= stamps the heading. =conflict=, =pulled=, =duplicate= and =fragment= must each say in the echo area why the heading was not pushed. Files are an exception today: a heading whose stored hash is only migrated to the current form reports =unchanged= although its =PAYLOAD_HASH= is written, and a pull or skip at a conflict reports =unchanged= (open in [[file:files.org::*Open Questions][files.org]], OQ-4). =org-canvas-sync-new-quiz= is an exception today: it reports =synced= even under a dry run, and a duplicate is a =user-error= rather than an outcome ([[file:quizzes.org::*Open Questions][quizzes.org]], QUIZ-45).
 
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime outcomes" › "records a dry run and stamps nothing, instead of writing CANVAS_ID dry-run"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--push-at-point-runtime stopped push (issues #85, #86)" › "reports a duplicate instead of finalizing a symbol"
@@ -136,7 +136,7 @@ A feature's per-heading follow-up (an assignment's overrides table is the one to
 :CUSTOM_ID: push-10
 :END:
 
-With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read).
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). A New Quiz pushed at point, by name or through =org-canvas-sync-headings= is an exception today: its dry run writes =CANVAS_ASSIGNMENT_ID: dry-run= over the real id and sends its items' requests (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-12). Deletes are outside this statement today (open in [[file:course-lifecycle.org::*Open Questions][course-lifecycle.org]], OQ-4).
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
@@ -158,7 +158,7 @@ An entry a dry run would push must be counted as =:dry-run=, never =:success=, a
 :CUSTOM_ID: push-12
 :END:
 
-When the run's snapshot shows that a real push would meet a conflict (Canvas newer than the baseline) or a duplicate title, a dry run must count that entry as =:dry-run-conflict=, not as a would-sync, and its line must name the reason and what a real run would do (the standing strategy, "skip" under batch, or "ask").
+When the run's snapshot shows that a real push would meet a conflict (Canvas newer than the baseline) or a duplicate title, a dry run must count that entry as =:dry-run-conflict=, not as a would-sync, and its line must name the reason and what a real run would do (the standing strategy, "skip" under batch, or "ask"). Files are an exception today: their dry run checks no conflict (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a remotely newer entry as a conflict, not a push"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a create whose title Canvas already holds as a conflict (issue #85)"
@@ -203,7 +203,7 @@ In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH
 :CUSTOM_ID: push-16
 :END:
 
-When the hash matches but the snapshot shows Canvas changed the item after the baseline, the heading must leave the skip path and go through conflict detection (PUSH-20), so a change made in Canvas is never silently kept or silently lost. With conflict detection off, the hash alone decides.
+When the hash matches but the snapshot shows Canvas changed the item after the baseline, the heading must leave the skip path and go through conflict detection (PUSH-20), so a change made in Canvas is never silently kept or silently lost. With conflict detection off, the hash alone decides. Files are an exception today: a file whose hash matches is skipped without reading Canvas (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "pushes an unchanged entry that Canvas has since modified"
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "still skips when detection is off"
@@ -307,7 +307,7 @@ When =org-canvas-conflict-strategy= is set, its answer must be taken without ask
 :CUSTOM_ID: push-25
 :END:
 
-Pull must be offered only for a feature that can pull one item. Choosing it must rewrite the heading's title, properties and body from Canvas's copy, set =CANVAS_UPDATED_AT= from it, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED=, save the file, count the heading as =:pulled=, and send no write for it. Without a pull for the feature, the choice must fall back to a conflict.
+Pull must be offered only for a feature that can pull one item. Choosing it must rewrite the heading's title, properties and body from Canvas's copy, set =CANVAS_UPDATED_AT= from it, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED=, save the file, count the heading as =:pulled=, and send no write for it. Without a pull for the feature, the choice must fall back to a conflict. Files are an exception today: a pull or a skip at a file conflict counts as a skip (open in [[file:files.org::*Open Questions][files.org]], OQ-4).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "returns pulled when user chooses pull"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "falls back to conflict when pull chosen but no pull-fn"
@@ -332,7 +332,7 @@ When a push writes to Canvas again after the heading's own request (a rubric ass
 :CUSTOM_ID: push-27
 :END:
 
-Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST.
+Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. Files are an exception today: a new file heading runs no title lookup, and its upload overwrites a same-named file already in the folder (open in [[file:files.org::*Open Questions][files.org]], OQ-1).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
@@ -345,7 +345,7 @@ Before any POST, the title must be looked up on Canvas, unless =org-canvas-dupli
 :CUSTOM_ID: push-28
 :END:
 
-For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02).
+For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02). New Quizzes are an exception today: the guard looks only at the first New Quiz with the title and offers to adopt it (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-9).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "skips an ambiguous title even under adopt, and says why"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
@@ -366,7 +366,7 @@ A heading skipped as a duplicate must be counted as a skip and named among the s
 :CUSTOM_ID: push-30
 :END:
 
-Every path that creates an item (child items such as module items and quiz questions, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted.
+Every path that creates an item (child items such as module items and quiz questions, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted. Files are an exception today, as under PUSH-27 (open in [[file:files.org::*Open Questions][files.org]], OQ-1). Classic question groups are also an exception today: an unstamped group is always created (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-5).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "leaves alone a twin a sibling claims"

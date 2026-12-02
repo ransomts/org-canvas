@@ -82,6 +82,8 @@ An instructor filling an office form or a registrar request needed a student's u
 
 * Write Access Is Scoped by the Credentials File, Not the Course (issue #550)
 
+Spec: [[file:../../specs/files.org::#file-39][FILE-39]], [[file:../../specs/course-lifecycle.org::#life-10][LIFE-10]], [[file:../../specs/course-lifecycle.org::#life-11][LIFE-11]], [[file:../../specs/course-lifecycle.org::#life-12][LIFE-12]], [[file:../../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../../specs/course-lifecycle.org::#life-31][LIFE-31]], [[file:../../specs/course-lifecycle.org::#life-39][LIFE-39]], [[file:../../specs/course-lifecycle.org::#life-40][LIFE-40]], [[file:../../specs/course-lifecycle.org::#life-44][LIFE-44]]
+
 `org-canvas-read-only` refused every write for a whole course and was the only granularity offered, while the multi-instructor workflow recommends dividing a course by Org file and nothing enforced it: any credentials file that could write at all could write everything. `org-canvas-write-allowlist` — set in `org-canvas-credentials.el`, which is already one file per person — names the files (by basename) and features (the word "submissions") that identity may write. An empty or absent list scopes nothing: `org-canvas-read-only` stays the zero-entry case, and setting it beside a non-empty list refuses everything regardless, since the two do not combine into an exception.
 
 - *The check sits at the command and sync layer, the one exception to #163's transport placement.* The reason is in the routes: scoping by Org file does not map onto them, because a grading push writes through `assignments/:id/submissions/:user_id` and a module item's PUT targets its module — only the command about to push knows which file the write belongs to. `org-canvas--check-write-scope` and `--check-write-feature` (core-api, beside `org-canvas--check-writable` but never called from it) are invoked where that is known: the sync pipeline and the push-at-point runtime every macro-generated command funnels through, the custom-loop commands (settings, overrides, quiz accommodations), the delete runtimes, orphan cleanup, the publish commands, the drift report's `k`, and the grading push paths. The whole-course transport guard is unchanged and still catches anything a future ungated command sends on a read-only course.
@@ -90,6 +92,8 @@ An instructor filling an office form or a registrar request needed a student's u
 - *The command-layer choice fails open at the transport, and the corners are closed by hand.* A future write command that forgets the check would write on a writable course, the cost of the route-mapping argument; the reads-only corners that can be closed are. A buffer visiting no file can be named by no entry and is refused while a list is set. Conversations are deliberately out of scope — they are mail, not course content. And `org-canvas-activate-course` clears the allowlist before loading the next course's credentials, so a file that does not mention scoping cannot inherit another course's; `org-canvas-read-only` has the same leak and is left as it is, since it fails closed and is the owner's call to change.
 
 * A Semester Rollover Strips What the Registries Name (issue #547)
+
+Spec: [[file:../../specs/course-lifecycle.org::#life-17][LIFE-17]], [[file:../../specs/course-lifecycle.org::#life-18][LIFE-18]], [[file:../../specs/course-lifecycle.org::#life-19][LIFE-19]], [[file:../../specs/course-lifecycle.org::#life-20][LIFE-20]]
 
 Carrying a course into its next semester was a shell pipeline in the workflows guide: copy the directory, hand-edit the credentials file, then a `sed` over every file deleting the stamps the sed's author thought of.  A stamp invented after that list was written survived it — `CANVAS_DELETED` (#392) did exactly that, and a heading still marked deleted is skipped by the next push, so a course copied with one never re-creates that heading.  `org-canvas-new-semester` is the rollover as a command, and its stamp list is not written down anywhere: it is the same registry union a delete clears (`org-canvas--delete-cleared-property-names`, #331) plus the deleted mark, so a stamp registered by a later module joins the strip the moment its module loads.
 
@@ -100,6 +104,8 @@ Carrying a course into its next semester was a shell pipeline in the workflows g
 
 * Student Data Is Kept Out of Git by the Pull That Writes It (issue #549)
 
+Spec: [[file:../../specs/course-lifecycle.org::#life-06][LIFE-06]]
+
 People.org, groups.org and gradebook.org hold student names or scores, and until #549 their only protection was a comment in each module and a sentence in the manual: "keep it out of a course repository." A shared course repository was one forgotten `git add .` from a FERPA problem, and the tool knew better — coverage.org's table says which pulls write student data. Now one list, `org-canvas--student-data-files` in core-config beside the registries, names the files, and every pull that writes one runs `org-canvas--student-data-ignore` on it: outside a git work tree (or without git) nothing happens and nothing errors, an already-ignored file is left alone, an already-tracked one gets a warning naming `git rm --cached` (a .gitignore does not untrack), and everything else gets the file's name added to the .gitignore beside it. The wizard offers the same lines beside the credentials file.
 
 - *A defconst of names, not a `:student-data` flag on the features.* The issue offered both shapes. The flag loses: the writers of these files are pull-only readers outside the feature registry — the roster, the groups, the gradebook, the discussion replies have no feature entry, by design, since the drift report and the orphan scan have nothing to say about them — and the files under the submissions directory (quiz attempts, peer reviews, grading files) have no one name at all, one file per assignment. A list of names is what every consumer shares: the wizard writes the lines, the guard takes a file, and a pull that joins the covered table with student data joins the list.
@@ -109,7 +115,7 @@ People.org, groups.org and gradebook.org hold student names or scores, and until
 
 * A Delete-All Snapshots What It Is About to Delete (issue #555)
 
-Spec: [[file:../../specs/rubrics.org::#rub-30][RUB-30]]
+Spec: [[file:../../specs/rubrics.org::#rub-30][RUB-30]], [[file:../../specs/course-lifecycle.org::#life-33][LIFE-33]]
 
 `org-canvas-delete-all` counted the synced items, asked twice, and deleted every content type in reverse-tier order — and wrote nothing down. The Org files recover the synced half (a re-push recreates it); what nothing recovers is Canvas-only material, an item a web-UI collaborator made that no heading claims. The drift report's batch delete (#345) already had the answer — write the JSON before the DELETE — and the nuke command was the one place the pattern was needed most and absent.
 
@@ -118,6 +124,8 @@ Spec: [[file:../../specs/rubrics.org::#rub-30][RUB-30]]
 - *The completions name it.* Each feature's own message says where its JSON is ("3 removed; its JSON is in …", the path travelling from `org-canvas--delete-all-items` to `org-canvas--delete-all-runtime` through a binding that starts nil every run, never a lingering global), and the global command names the snapshot directory its features wrote under. The double confirmation is unchanged: the snapshot follows both answers rather than replacing one.
 
 * The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)
+
+Spec: [[file:../../specs/course-lifecycle.org::#life-42][LIFE-42]], [[file:../../specs/course-lifecycle.org::#life-43][LIFE-43]], [[file:../../specs/course-lifecycle.org::#life-44][LIFE-44]]
 
 `diff` let a CI job exit non-zero on drift but nothing let it grep the course for the stale value behind it: `org-canvas-search-live` and `-dates` (#406) were Emacs-only, printing under `--batch` but reachable only through a hand-written `--eval`. `scripts/org-canvas search REGEXP` and `search-dates` wrap them, the report on standard output exactly as the commands print it under `--batch` — no new read, no new parameter, the same walk. `cleanup-orphans` joins them behind the same dispatch.
 

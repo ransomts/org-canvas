@@ -1,0 +1,849 @@
+#+TITLE: Spec: Validation
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for the offline validator: =org-canvas-validate=, =org-canvas-validate-all=, =org-canvas-validate-batch= and the =validate --json= form of =scripts/org-canvas=. What they read, what they never touch, how a finding's severity is chosen, which findings a read-only course holds back, how a course accepts a finding with a reason, and every check the validator runs; and the read-back commands that compare a pushed heading with what Canvas holds, =org-canvas-verify-announcements= and =org-canvas-verify-headings= (=scripts/org-canvas verify= with an =announcements:=, =assignments:=, =modules:=, =files:= or =rubrics:= argument). Each statement is numbered, says what must or must never be observable, and names the test that holds it. Where a check guards a push or a pull rule that another spec states, the statement links there rather than restating it. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+Validation grew one live course at a time. An inherited course buried four real errors under twenty false ones (#167); half of what validate said about a read-only mirror protected a push that would never happen (#168); a batch run printed a tally naming no file (#169); links into the shell a course was copied from passed in silence (#172); a column no module held and a column its module kept locked until the day it was due were both invisible (#413, #675); and a course rule was usable only once a finding could be kept with a reason (#538). On the other side of a push, =org-canvas-sync-headings= reports =synced= for what Canvas answered, not what it now holds, so confirming that an announcement posted now with comments off, or that a module's items landed in order, took raw GETs read by eye (#502, #524). Each fix was recorded where it was made: the validation decisions, =design.org=, =conventions.md=, the manual's adoption chapter and the code's commentary. They disagree in places (see the report under Open Questions). This file is the one list of what validation does; the others keep the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-validate.el=, =-validate-issue.el=, =-validate-content.el= or =-validate-grading.el=, adding a check or a =:structural-fn=, =:file-fn= or =:duplicate-titles= to a registration, changing =lisp/org-canvas-announcements-verify.el= or =-heading-verify.el=, or reviewing such a change; and the test writer filling the Gaps below. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope, as seen at the boundary: the findings validation reports (file, line, heading, property, severity, message), the report buffer and what reaches standard output, the closing line and the echo-area summary, the return value of =org-canvas-validate=, the exit status of =org-canvas-validate-batch=, the JSON object =validate --json= prints, and what validation leaves untouched on Canvas and on disk; for the verify commands, the requests they send, the rows they compare, the report and the value they return, and the exit status of =scripts/org-canvas verify=.
+
+Not in scope, each left for its own spec: what a push does with a value validation would have flagged ([[file:push-pipeline.org][push-pipeline.org]]; a rubric with no criterion, [[file:rubrics.org::#rub-02][RUB-02]]; an unresolved module item, [[file:modules.org::#mod-12][MOD-12]]); the duplicate-title guard a create runs against Canvas ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-28][PUSH-28]]); the course pull's warning that titles collapse ([[file:pull.org::#pull-31][PULL-31]]); the drift report; the column verify (=org-canvas-submissions-verify=, a grading file against its column); a rubric's read-back rows, which are [[file:rubrics.org::#rub-34][RUB-34]]'s; the orphan scan; the grading file and its comment checks; the argument parsing of =scripts/org-canvas= beyond what =validate --json= prints; the generated Property Reference.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagreed, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** What Validation Reads and Writes
+
+*** VAL-01 Validation never sends a request
+:PROPERTIES:
+:CUSTOM_ID: val-01
+:END:
+
+=org-canvas-validate=, =org-canvas-validate-all=, =org-canvas-validate-batch= and =validate --json= must never send a request to Canvas, and must run with no API token set. Every link a check resolves must be resolved by reading the course's Org files and the files on disk, never by asking Canvas.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate-batch (issue #169)" › "counts only errors, never the warnings the report also holds"
+- Untested (gap): no test asserts that a validation run sends nothing; the full-run specs hold it only through the test network guard (hard rule 2), which refuses an unmocked request.
+- Source: [[file:../architecture/design.org::*Validation Engine][design.org, "Validation Engine"]]
+
+*** VAL-02 Validation never changes a course file
+:PROPERTIES:
+:CUSTOM_ID: val-02
+:END:
+
+A validation run must leave every course file byte-identical: it must write no property, no header and no heading, and must save nothing.
+
+- Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--validate-body-fragments" › "warns on each fragment, at its line, and changes nothing"
+- Untested (gap): only the body-fragment check is tested for leaving its file unchanged; no test runs a whole validation and compares every file.
+- Source: #391
+
+*** VAL-03 A course file that does not exist is skipped and counted
+:PROPERTIES:
+:CUSTOM_ID: val-03
+:END:
+
+A content type whose file does not exist must be passed over without an error, and the closing line must say how many were skipped (=(N file(s) not found, skipped)=); the count of files checked must count only those that exist. Both counts are taken per registered content type, not per distinct file (OQ-5).
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "skips missing files without error"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-spec" › "returns empty list when file does not exist"
+
+** Severities and the Report
+
+*** VAL-04 Every finding has one of three severities, chosen by what it is about
+:PROPERTIES:
+:CUSTOM_ID: val-04
+:END:
+
+A finding must be an =error=, a =warning= or a =note=. An error must mean that the push would fail or send something wrong, or that the course as it stands misleads students (decided 2026-12-02); a warning, that the file or the course is out of step in a way that breaks something (a past date, a stale id, a link that 404s for students); a note, that nothing breaks and no value is wrong but the course may not be laid out as a student needs. Each statement below names the severity of its findings; a new check must choose by the same rule.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "reports notes last, counts them apart, and fails no batch run"
+- Source: #413; [[file:../architecture/decisions/validation-and-verify.org::*A Published Heading No Module Holds Is a Validate Note (issue #413)][validation decisions, "A Published Heading No Module Holds Is a Validate Note"]]
+
+*** VAL-05 Each finding is one line that compilation mode visits
+:PROPERTIES:
+:CUSTOM_ID: val-05
+:END:
+
+Each listed finding must be printed as =FILE:LINE: SEVERITY: MESSAGE=, at the line of the heading, table row or text it is about. The report buffer must let =next-error= visit every listed finding: an error at error level, a warning at warning level, a note at info level.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "reports errors in compilation-compatible format"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "compilation next-error navigation works"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "lets next-error visit a note at info level"
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-format-issue"
+
+*** VAL-06 Notes come last and are counted apart
+:PROPERTIES:
+:CUSTOM_ID: val-06
+:END:
+
+The report must list errors and warnings first, in the order found, and then the notes, in the order found. Its closing line must read =Validation complete: E error(s), W warning(s)=, followed by =, N note(s)= only when there are notes, and =across F file(s)=; the echo-area summary must name notes the same way, only when there are some.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "reports notes last, counts them apart, and fails no batch run"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "moves notes after errors and warnings, keeping each group's order"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "names notes in the echo-area summary only when there are some"
+- Source: #413
+
+*** VAL-07 A clean course is said to be clean
+:PROPERTIES:
+:CUSTOM_ID: val-07
+:END:
+
+When no finding is listed and no pending link is folded, the report must say =No issues found.= and the echo area =Validation passed: no issues found=. Lines about suppressed or accepted findings must still be printed when there are some (VAL-13, VAL-20).
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "shows clean report when no issues"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-format-summary" › "returns passed message when no issues"
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "says so even when nothing else is left to report"
+
+*** VAL-08 Links waiting for a first sync are folded into one line
+:PROPERTIES:
+:CUSTOM_ID: val-08
+:END:
+
+A warning whose only fault is that a link's target has no Canvas id yet (pending first sync) must not be listed by default: the report must name how many there are in one line pointing at =C-u M-x org-canvas-validate=, and the closing line must add =(N pending first sync)=. With a prefix argument each must be listed like any other finding. Folded or listed, each must count as a warning in the totals.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "collapses pending-sync warnings into a single summary line"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "lists pending warnings individually with a verbose argument"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "still counts pending warnings in the totals"
+- Source: [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+
+*** VAL-09 The report reaches its reader, interactively or in batch
+:PROPERTIES:
+:CUSTOM_ID: val-09
+:END:
+
+=org-canvas-validate= must render the whole report into the =*canvas-validate*= buffer, emptied first. Interactively it must display that buffer; under =noninteractive= it must print the whole report to standard output, every finding included, not only the tally.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate in batch (issue #169)" › "prints the whole report, not only the tally"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--report-display (issue #169)"
+- Source: #155, #169; [[file:../architecture/decisions/pulls-and-batch.org::*A Report Command Describes Itself in Batch (issues #155, #169)][pulls and batch decisions, "A Report Command Describes Itself in Batch"]]
+
+*** VAL-10 The command returns the number of errors it reported
+:PROPERTIES:
+:CUSTOM_ID: val-10
+:END:
+
+=org-canvas-validate= must return the number of errors in its report: after a read-only course's push-only findings are held back (VAL-13) and accepted findings are taken out (VAL-20), and never counting warnings or notes.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate in batch (issue #169)" › "returns the error count so a caller can act on it"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate in batch (issue #169)" › "returns zero when the course is clean"
+- Source: #169
+
+*** VAL-11 A batch validation fails on errors only
+:PROPERTIES:
+:CUSTOM_ID: val-11
+:END:
+
+=org-canvas-validate-batch= must exit with status 1 when the report holds at least one error and 0 otherwise. Warnings and notes must never make it fail.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate-batch (issue #169)"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "reports notes last, counts them apart, and fails no batch run"
+- Source: #169, #413; [[file:../architecture/decisions/pulls-and-batch.org::*A Report Command Describes Itself in Batch (issues #155, #169)][pulls and batch decisions, "A Report Command Describes Itself in Batch"]]
+
+*** VAL-12 The JSON form holds what the text report holds
+:PROPERTIES:
+:CUSTOM_ID: val-12
+:END:
+
+=validate --json= must print one JSON object holding the same findings as the text report under the same options (=--all= as =org-canvas-validate-all=), errors and warnings first and notes last, every pending-first-sync link listed and marked =pending_sync= rather than folded, each finding's =push_only= flag and =check= id, and the counts, =files_checked=, =files_skipped=, =suppressed= and =accepted=. Every key must be present on every object; =accepted_findings= must list the accepted findings with their reasons under =--all= and be empty otherwise. Messages must be redacted. The exit status must be 1 when a finding is an error, else 0.
+
+- Verified: =test/org-canvas-batch-test.el= › "validate --json (issue #531)"
+- Verified: =test/org-canvas-batch-test.el= › "validate --json accepted findings (issue #538)"
+- Source: #531, #538; [[file:../manual.org::*Machine-Readable Output][manual, "Machine-Readable Output"]]
+
+** Read-Only Courses
+
+*** VAL-13 A read-only course hears only what describes the course
+:PROPERTIES:
+:CUSTOM_ID: val-13
+:END:
+
+When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every push-only finding (VAL-15), count none of them in the totals or the return value, and print one line =N push-only finding(s) suppressed (org-canvas-read-only is set); M-x org-canvas-validate-all shows them=, even when nothing else is left to report. Every finding that is not push-only must be reported as on a writable course.
+
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "holds push-only findings back on a read-only course"
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "keeps findings that describe the course, read-only or not"
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "says so even when nothing else is left to report"
+- Source: #168; [[file:../architecture/decisions/validation-and-verify.org::*Validation Is Read-Only Aware (issue #168)][validation decisions, "Validation Is Read-Only Aware"]]
+
+*** VAL-14 org-canvas-validate-all holds nothing back
+:PROPERTIES:
+:CUSTOM_ID: val-14
+:END:
+
+=org-canvas-validate-all= must report the push-only findings on a read-only course as =org-canvas-validate= reports them on a writable one, and print no suppressed line. On a writable course the two commands must report the same findings; =org-canvas-validate-all= additionally lists the accepted findings (VAL-20).
+
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "shows the push-only findings a read-only course suppresses"
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "reports them as usual on a course you can write to"
+- Source: #168
+
+*** VAL-15 What is push-only, and what never is
+:PROPERTIES:
+:CUSTOM_ID: val-15
+:END:
+
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); a link property, or a rubric criterion's =OUTCOME= link, whose target does not resolve (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]]); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values), must never be marked push-only. A module item or an override section link whose target has no id yet is pending first sync but not push-only (OQ-4).
+
+- Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "survives a read-only course, being course state and not push advice"
+- Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--validate-body-fragments" › "warns on each fragment, at its line, and changes nothing"
+- Verified: =test/org-canvas-validate-test.el= › "a column a module holds locked (issue #675)" › "can be accepted with a reason, and a read-only course still hears it"
+- Source: #168; [[file:../architecture/decisions/validation-and-verify.org::*Validation Is Read-Only Aware (issue #168)][validation decisions, "Validation Is Read-Only Aware"]]
+
+** Accepting a Finding With a Reason
+
+*** VAL-16 Only a finding that names its check can be accepted
+:PROPERTIES:
+:CUSTOM_ID: val-16
+:END:
+
+A finding may be accepted only when it carries a check id. The ids are =date-order= (VAL-28, VAL-57), =lock-window= and =require-unlock= (VAL-56) and =module-reach= (VAL-43); every other finding carries none and must never be taken out of the report by an accept.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "check ids on findings (issue #538)"
+- Source: #538, #675; [[file:../architecture/decisions/validation-and-verify.org::*Validate Accepts One Check With a Reason (issue #538)][validation decisions, "Validate Accepts One Check With a Reason"]]
+
+*** VAL-17 VALIDATE_ACCEPT takes one check's findings on its own heading
+:PROPERTIES:
+:CUSTOM_ID: val-17
+:END:
+
+Each =VALIDATE_ACCEPT= or =VALIDATE_ACCEPT+= line in a heading's drawer must be read whole, its first word the check id and the rest the reason. It must take the findings of that check reported at that heading's own line, and must never take a finding of another check, nor any finding on the heading's override rows.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "takes the finding of the check it names, with the reason"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "reads each VALIDATE_ACCEPT+ line whole, though Org would split them"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "takes one check of several, leaving the others' findings"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "leaves the heading's override rows alone"
+- Source: #538
+
+*** VAL-18 An override row accepts in its Accept cell
+:PROPERTIES:
+:CUSTOM_ID: val-18
+:END:
+
+An overrides table's =Accept= column must hold accepts in the same form, several separated by =;=, and each must take only that row's findings of the check it names, never the heading's. The override push must never read the column.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "an Accept cell on an override row (issue #538)"
+- Source: #538
+
+*** VAL-19 An accept that takes nothing is itself a finding
+:PROPERTIES:
+:CUSTOM_ID: val-19
+:END:
+
+An accept must take nothing and add a finding of its own, at its line, when: it names an id that is no check (a warning listing the ids); it gives no reason (a warning); a finding it matched is an error (a warning saying the error has to be fixed); or it matched no finding (a note beginning =Stale accept=). These findings carry no check id. An accept on a heading of any content type validation checks is read, so one on a type that reports no check id is a stale-accept note.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "warns of an unknown check id, and of an accept with no reason"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "calls an accept that matched nothing stale, a note"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "accepts no error, and says so"
+- Source: #538
+
+*** VAL-20 An accepted finding is counted, and listed with --all
+:PROPERTIES:
+:CUSTOM_ID: val-20
+:END:
+
+An accepted finding must leave the listed findings and the severity totals. =org-canvas-validate= must name their number in one line (=N finding(s) accepted with a reason (VALIDATE_ACCEPT, Accept cells); M-x org-canvas-validate-all lists them=); =org-canvas-validate-all= must instead list each under =Accepted (N), each with the reason it is kept:=, as =FILE:LINE: accepted SEVERITY: MESSAGE= and its reason, in a form compilation mode does not read as a finding. On a read-only course a push-only finding is suppressed before any accept, and counts as suppressed, not accepted.
+
+- Verified: =test/org-canvas-validate-test.el= › "accepted findings in the report (issue #538)"
+- Source: #538
+
+*** VAL-21 VALIDATE_ACCEPT is the file's own
+:PROPERTIES:
+:CUSTOM_ID: val-21
+:END:
+
+=VALIDATE_ACCEPT= must never be sent to Canvas, written by a pull, compared by the drift report or folded into =PAYLOAD_HASH=.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT in the property registry (issue #538)"
+- Source: #538
+
+** Property Values
+
+*** VAL-22 A boolean property is true or false
+:PROPERTIES:
+:CUSTOM_ID: val-22
+:END:
+
+A property registered as a boolean must be =true= or =false=, in any letter case, or absent; any other value must be an error naming the property and the value (OQ-2).
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-boolean"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "reports errors in compilation-compatible format"
+
+*** VAL-23 A number property is a number
+:PROPERTIES:
+:CUSTOM_ID: val-23
+:END:
+
+A property registered as a number must be an optionally negative integer or decimal, or empty, or absent; any other value must be an error naming the property and the value.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-number"
+- Verified: =test/org-canvas-validate-issue-test.el= › "assignment new number properties"
+
+*** VAL-24 An enum property takes one of its values, Canvas's own included
+:PROPERTIES:
+:CUSTOM_ID: val-24
+:END:
+
+A property registered as an enum must be exactly one of its declared values, letter case included, or absent; any other value must be an error listing the values allowed. A value only Canvas sets, which a pull writes (=SUBMISSION: online_quiz= on a quiz-backed assignment), must be accepted here; refusing it is the push's business.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-enum"
+- Verified: =test/org-canvas-validate-issue-test.el= › "Canvas-owned enum values (issue #167)"
+- Source: #167; [[file:../architecture/decisions/push-and-publish.org::*Canvas-Owned Submission Types (issue #167)][push decisions, "Canvas-Owned Submission Types"]]
+
+*** VAL-25 A comma-separated property is checked part by part
+:PROPERTIES:
+:CUSTOM_ID: val-25
+:END:
+
+A property registered as a comma-separated list with declared values (=EDITING_ROLES=, =SUBMISSION=) must have each part, whitespace around the commas ignored, checked against those values and the values only Canvas sets; one error must name every part that fails. A list with no declared values (file extensions, Canvas ids) must not be checked.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-csv-enum"
+- Verified: =test/org-canvas-validate-issue-test.el= › "page validation" › "detects invalid EDITING_ROLES"
+- Verified: =test/org-canvas-validate-issue-test.el= › "page validation" › "accepts valid EDITING_ROLES"
+- Source: #167
+
+*** VAL-26 A timestamp property parses
+:PROPERTIES:
+:CUSTOM_ID: val-26
+:END:
+
+A property registered as a timestamp must parse as an Org timestamp; one that does not must be an error naming the property and the value. This holds for properties a pull writes too.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-timestamp" › "returns error for malformed timestamp"
+- Verified: =test/org-canvas-validate-issue-test.el= › "pull-only properties and the past-timestamp warning" › "still reports a pull-only timestamp it cannot parse"
+
+*** VAL-27 A past date warns only where it is about to be sent
+:PROPERTIES:
+:CUSTOM_ID: val-27
+:END:
+
+A timestamp property earlier than now must be a push-only warning according to =org-canvas-validate-past-timestamps=: under =unsynced-only= (the default) only on a heading with neither =CANVAS_ID= nor =CANVAS_URL=; under =always= on every heading; under =never= on none. It must never warn on a property only a pull writes, nor on the course's own dates in =settings.org=.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "past timestamps on headings already on Canvas (issue #208)"
+- Verified: =test/org-canvas-validate-issue-test.el= › "pull-only properties and the past-timestamp warning" › "says nothing about a pull-only timestamp in the past"
+- Source: #168, #208; [[file:../manual.org::*Dates Already Past][manual, "Dates Already Past"]]
+
+*** VAL-28 Dates on a heading run in order
+:PROPERTIES:
+:CUSTOM_ID: val-28
+:END:
+
+On an assignment or a classic quiz, =UNLOCK_AT=, =DUE_AT= and =LOCK_AT=, and on a discussion =AVAILABLE_FROM=, =DUE_AT= and =LOCK_AT= and its checkpoint due dates, must run in that order. Each date present and parseable must be compared with the next one present, so an unlock after a lock warns when there is no due date between them; an absent or unparseable date must be passed over, and equal dates are in order. Each pair out of order must be one warning, check =date-order=, reported once even when two sequences share it.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-date-order"
+- Verified: =test/org-canvas-validate-issue-test.el= › "heading date order compares the dates that are there (issue #534)"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: validation (issue #216)" › "warns when the reply checkpoint is due before the topic one"
+- Source: #534, #538
+
+*** VAL-29 A property only Canvas sets is not typed before the sync
+:PROPERTIES:
+:CUSTOM_ID: val-29
+:END:
+
+A property registered as Canvas-owned (=DOCUMENT_PROCESSOR=, a hot-spot item's regions), set to a non-empty value on a heading carrying none of its feature's id properties, must be a push-only warning saying to sync, attach it in the web UI, then pull. On a stamped heading it must say nothing.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-canvas-owned"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "validation of a hot-spot item's regions (issue #365)"
+- Source: #184, #365; [[file:../architecture/decisions/push-and-publish.org::*External-Tool (LTI) Assignments — and No Turnitin][push decisions, "External-Tool (LTI) Assignments — and No Turnitin"]]
+
+*** VAL-30 A declared intent the last pull did not see is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-30
+:END:
+
+A property declaring the intent of a Canvas-owned one (=WANT_DOCUMENT_PROCESSOR= of =DOCUMENT_PROCESSOR=) must, on a heading with a =CANVAS_ID= or =CANVAS_URL=, be a warning, never push-only, when the observed property does not contain the wanted name, letter case ignored; the message must name what the last pull recorded, or that it recorded nothing. On an unstamped heading, or with nothing declared, it must say nothing.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-intent"
+- Source: #293; [[file:../architecture/decisions/push-and-publish.org::*A Wanted Document Processor Is Declared, Compared, Never Sent (issue #293)][push decisions, "A Wanted Document Processor Is Declared, Compared, Never Sent"]]
+
+*** VAL-31 A link property is a file link whose target is on Canvas
+:PROPERTIES:
+:CUSTOM_ID: val-31
+:END:
+
+A property registered as a link (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) that is not an Org file link must be an error. A file link whose target does not yield the id property the link needs must be a push-only warning pending first sync, whether the target heading lacks the id or the target file or heading does not exist (OQ-1). A rubric criterion's =OUTCOME= follows [[file:rubrics.org::#rub-04][RUB-04]] instead.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-link"
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-resolve-file-link pending-sync tagging"
+- Verified: =test/org-canvas-validate-issue-test.el= › "new quiz item OUTCOME validation"
+
+** Duplicate and Superseded Titles
+
+*** VAL-32 Top-level headings that share a title once copy debris is stripped are named together
+:PROPERTIES:
+:CUSTOM_ID: val-32
+:END:
+
+For pages, assignments, classic quizzes, New Quizzes, rubrics, discussions, announcements and modules, validation must compare the titles of the headings the type syncs (never a child level such as quiz questions or module items), a heading that is a link by its description, after stripping a parenthetical carrying =OLD=, a leading =OLD DON'T USE= or =DO NOT USE=, a semester stamp (leading =S24 = or parenthesised =(F23)=), Canvas's =(n)= suffixes however they stack, letter case and runs of spaces. Each group of two or more must be one warning, at the first, naming every heading's title and line. A heading Canvas deleted must be left out of the comparison. On a push, a title Canvas already holds is [[file:push-pipeline.org::#push-27][PUSH-27]]'s.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-normalize-title (issue #164)"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "warns about twins that differ only in course-copy debris"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "groups all of a run together, not pairwise"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "compares only the level the feature declares (issue #164)"
+- Verified: =test/org-canvas-validate-test.el= › "duplicate-titles wiring (issue #164)"
+- Verified: =test/org-canvas-validate-test.el= › "headings Canvas deleted leave the cross-heading checks (issue #402)" › "pairs no deleted heading with its live twin, and still warns on it"
+- Source: #164, #402; [[file:../architecture/design.org::*Duplicate and Superseded Titles (issue #164)][design.org, "Duplicate and Superseded Titles"]]; [[file:rubrics.org::#rub-33][RUB-33]]
+
+*** VAL-33 Twins that are both scheduled are an error
+:PROPERTIES:
+:CUSTOM_ID: val-33
+:END:
+
+When two or more headings of such a group carry =DUE_AT=, the group must be one error instead of a warning, naming each heading's due date, since students see both (VAL-04). One scheduled twin leaves it a warning.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "raises a twin still carrying a due date to an error"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-duplicate-titles (issue #164)" › "stays a warning when only one twin is scheduled"
+- Verified: =test/org-canvas-validate-test.el= › "headings Canvas deleted leave the cross-heading checks (issue #402)" › "still raises the error when two live twins remain beside a deleted one"
+- Source: #164
+
+*** VAL-34 One Canvas id on two headings at different levels is an error
+:PROPERTIES:
+:CUSTOM_ID: val-34
+:END:
+
+In any registered file, a heading whose =CANVAS_ID= and title both repeat an earlier heading's at another outline level must be one error, at the later heading, naming both. Two headings at one level, or with different titles, must not be paired by this check.
+
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports a level-1 copy beside its level-2 original"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "says nothing about two headings at one level sharing an id"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "does not pair a module with an unrelated item that shares a number"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports the copy once, at the later heading"
+- Source: #638
+
+*** VAL-35 A module item id claimed twice is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-35
+:END:
+
+When two or more module item headings claim one =CANVAS_ID=, validation must report one warning per id, at the first, naming every line. An item Canvas deleted, or one under a module it deleted, claims nothing.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-ids (issue #105)"
+- Verified: =test/org-canvas-validate-test.el= › "headings Canvas deleted leave the cross-heading checks (issue #402)" › "lets no item under a deleted module claim an id"
+- Source: #105, #402
+
+** Links That Leave the Course
+
+*** VAL-36 A link into another course, or to a user or account, is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-36
+:END:
+
+Every URL on the host of =org-canvas-base-url=, anywhere in a registered file (body text or property drawer), whose path is =/courses/N= with =N= not =org-canvas-course-id=, or is a top-level =/users/N= or =/accounts/N=, must be one warning at its line, naming the URL, never push-only. A course-scoped route of this course (=/courses/ID/users/...=) and a URL on another host must not be reported. With no base URL or no course id configured the check must say nothing. Each file must be scanned once, however many content types register it.
+
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports a link into another course shell"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "says nothing about a link into this course"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "says nothing about a link to another site entirely"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports a top-level users or accounts route"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "leaves a course-scoped users route to the course check"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "finds a link in a property drawer, not only in a body"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "is quiet when no course is configured to compare against"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports each foreign link once, not once per spec sharing the file"
+- Source: #172; [[file:../architecture/decisions/validation-and-verify.org::*Cross-Course Links Are the Validator's Business (issue #172)][validation decisions, "Cross-Course Links Are the Validator's Business"]]
+
+*** VAL-37 Foreign links are grouped by where they point
+:PROPERTIES:
+:CUSTOM_ID: val-37
+:END:
+
+When there are foreign links, the report must add, after the findings, one line =N link(s) into M other course(s) or account route(s): T1, T2=, the targets (course ids, =users=, =accounts=) named once each in sorted order.
+
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "groups the links by the shell they point at"
+- Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "lists each link and then groups them"
+- Source: #172
+
+** Links a Push Cannot Resolve
+
+*** VAL-38 A module item's link must reach its target
+:PROPERTIES:
+:CUSTOM_ID: val-38
+:END:
+
+A module item linking an Org heading must be an error when the linked file does not exist or holds no such heading (Org's bracket escapes undone), and a warning pending first sync, not push-only, when the heading carries neither =CANVAS_ID= nor =CANVAS_URL=. A module item linking a bare path must be an error when the path is neither on disk relative to =modules.org=, nor found by its name there, nor linked by a =files.org= heading. An item with =EXTERNAL_URL=, and a plain-text SubHeader, must not be checked. What the push does with such an item is [[file:modules.org::#mod-12][MOD-12]]'s.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link"
+- Verified: =test/org-canvas-validate-content-test.el= › "module item links to a bare file path (issue #535)"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link with escaped brackets"
+- Source: #535; [[file:modules.org::#mod-07][MOD-07]], [[file:modules.org::#mod-08][MOD-08]]
+
+*** VAL-39 An override row must name a section, a group or students that resolve
+:PROPERTIES:
+:CUSTOM_ID: val-39
+:END:
+
+The first cell of each row of an assignment's =#+NAME: overrides= table must be a section link, =Group: TITLE= or =Students: NAME; NAME=; anything else must be a warning. A section link whose target has no =CANVAS_ID= must be a warning pending first sync, not push-only. A group groups.org does not hold, or a student people.org does not hold, must be a push-only warning unless written as =#id=; when every student resolves, a student people.org marks as having left must be a push-only warning.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-override-section-ids"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-assignment-structure" › "returns warning for override row without file link"
+- Source: #224, #290
+
+*** VAL-40 A body link to a local file the push cannot resolve is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-40
+:END:
+
+In body text (never a heading line or a property line), a link to a local file other than an image or an Org file must be a push-only warning when no =files.org= heading linking the same file carries a =CANVAS_ID=, saying why (no such file, no =files.org= heading, or not uploaded yet). When =files.org= has the file without an id it must also be pending first sync.
+
+- Verified: =test/org-canvas-local-file-links-test.el= › "org-canvas--validate-local-file-links (issue #468)"
+- Source: #468
+
+** The Course's Own State
+
+*** VAL-41 A heading Canvas deleted is a warning and leaves the cross-heading checks
+:PROPERTIES:
+:CUSTOM_ID: val-41
+:END:
+
+A checked heading a pull marked =CANVAS_DELETED= must be a warning, never push-only, saying a push skips it and how to remove or recreate it. Such a heading, and one under it, must be left out of every check that compares headings: titles (VAL-32), module item ids (VAL-35), group weights and drop counts (VAL-59), module coverage and reach (VAL-42, VAL-43). How a push treats it is [[file:push-pipeline.org::#push-07][PUSH-07]]'s.
+
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-canvas-deleted (issue #392)"
+- Verified: =test/org-canvas-validate-test.el= › "headings Canvas deleted leave the cross-heading checks (issue #402)"
+- Source: #392, #402
+
+*** VAL-42 A published heading no module holds is a note
+:PROPERTIES:
+:CUSTOM_ID: val-42
+:END:
+
+When =modules.org= exists and at least one of its item links resolves, each heading of the files =org-canvas-validate-module-coverage= names (assignments, pages, classic quizzes and discussions by default) that no live module item links to must be a note, never push-only, unless it has =PUBLISHED: false=, =FRONT_PAGE: true=, =HIDDEN: true= or =NO_MODULE: true=, or Canvas deleted it. A link whose directory is wrong must be followed to the file of that name beside =modules.org=. With =org-canvas-files-file= in the option, only file headings are checked, and a link to the heading or straight to its file counts. With the option nil, no =modules.org=, or no item linking anything, the check must say nothing.
+
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)"
+- Source: #413; [[file:../architecture/decisions/validation-and-verify.org::*A Published Heading No Module Holds Is a Validate Note (issue #413)][validation decisions, "A Published Heading No Module Holds Is a Validate Note"]]
+
+*** VAL-43 A column its module keeps locked until its due date is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-43
+:END:
+
+For a published assignment whose =DUE_AT= is still ahead and which a live module item links to, the module holding it with the latest parseable =UNLOCK_AT= must be a warning when it unlocks at or after the due date. Otherwise, when =org-canvas-validate-min-reach-days= is set and the assignment is in scope (=org-canvas-validate-reach-groups= nil, or naming its =GROUP=), it must be a warning when the later of its own =UNLOCK_AT= and that module's leaves fewer than that many days, counted by the clock, before the due date; and, in scope, each holding module with =PREREQUISITE_MODULE_IDS= must be a note. All carry check =module-reach= and are never push-only.
+
+- Verified: =test/org-canvas-validate-test.el= › "a column a module holds locked (issue #675)"
+- Source: #675; [[file:../architecture/decisions/validation-and-verify.org::*A Column Its Module Keeps Locked Is a Validate Warning (issue #675)][validation decisions, "A Column Its Module Keeps Locked Is a Validate Warning"]]
+
+*** VAL-44 A page's front-page and schedule state must be one Canvas keeps
+:PROPERTIES:
+:CUSTOM_ID: val-44
+:END:
+
+A page with =FRONT_PAGE: true= and =PUBLISHED: false= must be an error. A page with =PUBLISH_AT= and =PUBLISHED: false= must be a push-only warning that Canvas publishes it anyway; a front page with =PUBLISH_AT= must be a push-only warning. (Letter case is ignored in these values, as in VAL-22.)
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-page-structure"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-page-structure PUBLISH_AT (issue #379)"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate front-page rule integration"
+- Source: #379; [[file:../architecture/decisions/push-and-publish.org::*A Page's PUBLISH_AT Is Canvas's, and Owns the Published State (issue #379)][push decisions, "A Page's PUBLISH_AT Is Canvas's, and Owns the Published State"]]
+
+*** VAL-45 A classic quiz's points, survey and accommodations must hold together
+:PROPERTIES:
+:CUSTOM_ID: val-45
+:END:
+
+A classic quiz whose =POINTS= differs from the sum of its level-2 questions' points (a group counting =PICK_COUNT= times =QUESTION_POINTS=) must be a warning. A survey or graded survey with no =CANVAS_ID= and no =ANONYMOUS_SUBMISSIONS= must be a push-only warning. In its =#+NAME: accommodations= table, a student that is neither a people.org heading nor =#id= must be a push-only warning, a student people.org marks as gone a push-only warning, and an extra-attempts or extra-time cell (found by header, else the second and third columns) that is not a whole number an error.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-quiz-point-total"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-quiz-anonymity (issue #349)"
+- Verified: =test/org-canvas-validate-content-test.el= › "the accommodations table under a quiz (issue #230)"
+- Source: #230, #290, #349
+
+*** VAL-46 A checkpointed discussion must carry both point values and no DUE_AT
+:PROPERTIES:
+:CUSTOM_ID: val-46
+:END:
+
+A discussion carrying any =CHECKPOINT_= property must have both =CHECKPOINT_TOPIC_POINTS= and =CHECKPOINT_REPLY_POINTS=, each missing one an error; a =DUE_AT= beside them must be an error; a =POINTS= that is not their sum must be a warning.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: validation (issue #216)"
+- Source: #216
+
+*** VAL-47 A file heading must link a file that exists and fits
+:PROPERTIES:
+:CUSTOM_ID: val-47
+:END:
+
+A =files.org= heading that is a link to a file that does not exist must be an error; one to a file larger than =org-canvas-max-file-size-mb= must be a warning. A folder heading (no link) must not be checked.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-file-structure"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-file-structure file size warning"
+
+*** VAL-48 A section must be pulled and its MEETS readable
+:PROPERTIES:
+:CUSTOM_ID: val-48
+:END:
+
+A section heading with no =CANVAS_ID= must be a warning to pull sections; a =MEETS= that is not days and a time range must be a warning.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-section-structure"
+- Source: #383
+
+*** VAL-49 ALL_DAY on a multi-day event is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-49
+:END:
+
+A calendar event with =ALL_DAY: true= whose =START_AT= and =END_AT= fall on different written dates must be a warning that Canvas ignores the flag.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-all-day-span (issue #93)"
+- Source: #93
+
+*** VAL-50 What settings.org holds must be what its push sends
+:PROPERTIES:
+:CUSTOM_ID: val-50
+:END:
+
+Each sub-heading of the course heading other than =Navigation= must be a push-only warning that the push leaves it behind. A tag of HTML in the syllabus text, outside an export block or snippet, must be one push-only warning at its first line.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-settings-structure (issue #275)"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-settings-raw-html (issue #459)"
+- Source: #275, #459
+
+*** VAL-51 A message must say whom it is for and what it says
+:PROPERTIES:
+:CUSTOM_ID: val-51
+:END:
+
+A message heading with no =TO=, or a =TO= that is none of =Self=, =Course=, =Section:=, =Group:= or =Students:=, must be an error; a name that resolves to nothing pulled must be a warning naming what to pull; a student people.org marks as gone a warning; an empty body an error; and a sent message (=SENT_AT=) whose text no longer matches its =PAYLOAD_HASH= a warning that the edit will not go out.
+
+- Verified: =test/org-canvas-messages-test.el= › "message validation (issue #232)"
+- Source: #232, #290
+
+*** VAL-52 A New Quiz item the push cannot build is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-52
+:END:
+
+A New Quiz item whose =TYPE= is one a pull writes but a push refuses (hot-spot) must be a push-only warning.
+
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item whose TYPE a push cannot build (issue #340)" › "warns, push-only, that a pulled hot-spot item is not pushed"
+- Source: #340; [[file:../architecture/decisions/quizzes.org::*A Hot-Spot Item's Regions Are Pulled as Canvas-Owned Properties (issue #365)][quiz decisions, "A Hot-Spot Item's Regions Are Pulled as Canvas-Owned Properties"]]
+
+** Grading Checks
+
+*** VAL-53 An external-tool assignment must name its tool, and only it
+:PROPERTIES:
+:CUSTOM_ID: val-53
+:END:
+
+An assignment whose =SUBMISSION= includes =external_tool= with neither =EXTERNAL_TOOL_URL= nor =EXTERNAL_TOOL_ID= must be a warning; one naming a tool without =external_tool= among its submission types must be a warning.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-external-tool"
+- Source: [[file:../architecture/decisions/push-and-publish.org::*External-Tool (LTI) Assignments — and No Turnitin][push decisions, "External-Tool (LTI) Assignments — and No Turnitin"]]
+
+*** VAL-54 A due date outside every grading period is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-54
+:END:
+
+When the grading periods file exists and holds periods whose dates parse, an assignment whose =DUE_AT= falls outside every one, bounds counting as inside, must be a warning naming the file. With no periods pulled, or no =DUE_AT=, it must say nothing.
+
+- Verified: =test/org-canvas-grading-periods-test.el= › "org-canvas--validate-due-in-grading-period"
+
+*** VAL-55 A posting schedule must be one Canvas keeps
+:PROPERTIES:
+:CUSTOM_ID: val-55
+:END:
+
+An assignment with only one of =POST_GRADES_AT= and =POST_COMMENTS_AT=, with grades posted before comments, or with a schedule beside =POST_POLICY: automatic=, must be an error. A time that does not parse is VAL-26's.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-post-schedule (issue #352)"
+- Source: #352
+
+*** VAL-56 The course's late window is checked when the course sets one
+:PROPERTIES:
+:CUSTOM_ID: val-56
+:END:
+
+When =org-canvas-validate-lock-after-due-hours= is set, an assignment whose =SUBMISSION= names an online type and whose =DUE_AT= parses must lock at one of the allowed offsets after its due date, to the minute and counted by the clock; a missing or other lock must be a warning, check =lock-window=. When =org-canvas-validate-require-unlock= is set, such an assignment not yet due with no =UNLOCK_AT= must be a warning, check =require-unlock=. Each override row setting a due or lock date of its own must be checked the same way, the dates it leaves empty taken from the assignment. Once the column is past due its lock-window findings must be push-only. Both options are off by default and then nothing is reported.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "a course's late window (issue #536)"
+- Source: #536, #538; [[file:../manual.org::*A Course's Late Window][manual, "A Course's Late Window"]]
+
+*** VAL-57 An override row's dates run in order, on the dates that apply
+:PROPERTIES:
+:CUSTOM_ID: val-57
+:END:
+
+Each override row's Unlock At, Due At and Lock At, its columns found by header as the push finds them, must run in order, a date the row leaves empty or that does not parse being the assignment's. A pair must be one warning, check =date-order=, naming the row, and only when the row sets at least one of the two dates; the assignment's own order is VAL-28's.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "override row date order (issue #534)"
+- Verified: =test/org-canvas-validate-grading-test.el= › "override row date order on effective dates (issue #538)"
+- Source: #534, #538
+
+*** VAL-58 A grading scheme must give every score a grade
+:PROPERTIES:
+:CUSTOM_ID: val-58
+:END:
+
+A scheme heading with no =#+NAME: scheme= table or no grade rows, a cutoff that is not a number or is above 100, cutoffs that do not strictly descend, or a last cutoff that is not 0, must be an error. When =grading-schemes.org= exists, a =GRADING_STANDARD_ID= in =settings.org= or =assignments.org= other than =0= that matches no live scheme's =CANVAS_ID= must be a warning on the heading that names it.
+
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--validate-grading-scheme-structure"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--validate-grading-standard-ids"
+
+*** VAL-59 Group weights sum to 100 and drop rules leave something to count
+:PROPERTIES:
+:CUSTOM_ID: val-59
+:END:
+
+When at least one assignment group carries =WEIGHT=, weights summing to more than 0.01 away from 100 must be one warning, at the first weighted group, naming the total and whether every grade is inflated or deflated. A weighted group whose =DROP_LOWEST= plus =DROP_HIGHEST= is positive and not less than the number of assignments whose =GROUP= contains the group's title must be a warning (OQ-6). Only level-2 group headings carrying =WEIGHT= are checked.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-weight-sum"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-drop-rules"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate drop-rules integration"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate weight-sum integration"
+- Source: #37, #402
+
+** Reading a Pushed Heading Back
+
+*** VAL-60 Verify reads and never writes
+:PROPERTIES:
+:CUSTOM_ID: val-60
+:END:
+
+=org-canvas-verify-announcements= and =org-canvas-verify-headings= must send only GET requests, must read each named object on its own by the =CANVAS_ID= its heading carries when the command runs, through the feature's registered item URL and parameters, and must leave every course file byte-identical. A body is exported offline, as the drift report exports it: no image is uploaded and no link resolved.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements (issue #502)" › "reads each topic on its own by id, and writes nothing"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings (issue #524)" › "reads each object by id through the registry, and writes nothing"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings and rubrics (issue #567)" › "reads a rubric heading back through the registry, writing nothing"
+- Source: #502, #524; hard rule 13; [[file:../architecture/decisions/validation-and-verify.org::*An Announcement Is Verified Through the Existing =verify= (issue #502)][validation decisions, "An Announcement Is Verified Through the Existing verify"]]
+
+*** VAL-61 Verify names its headings, and refuses what it cannot read before reading anything
+:PROPERTIES:
+:CUSTOM_ID: val-61
+:END:
+
+Each heading must be named by its exact title or by its =CANVAS_ID=. =org-canvas-verify-announcements= must refuse an entry naming another feature, and =org-canvas-verify-headings= one naming a feature other than assignments, modules, files or rubrics, with a =user-error= before any request. Called with nothing named, the announcement verify must ask for a title, and the heading verify for a feature and a title; under =noninteractive= the heading verify must refuse instead of asking.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements (issue #502)" › "names a heading by its Canvas id"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences" › "refuses a heading of another feature before reading anything"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences" › "asks for a title when called interactively"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings (issue #524)" › "names a heading by its Canvas id"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "refuses a heading of another feature before reading anything"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "asks for a feature and a title when called interactively"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "refuses to ask in batch"
+- Source: #502, #524
+
+*** VAL-62 Verify proves the connection first
+:PROPERTIES:
+:CUSTOM_ID: val-62
+:END:
+
+Both verify commands must run the same connection check as =org-canvas-sync= ([[file:push-pipeline.org::#push-50][PUSH-50]]) before their first request, and stop with its message when it fails.
+
+- Untested (gap): every verify spec stubs the connection check; none checks that it runs, or that a failure stops the command.
+
+*** VAL-63 Each heading ends in one result, and one failure stops nothing
+:PROPERTIES:
+:CUSTOM_ID: val-63
+:END:
+
+Each verify command must return one result per named heading, in order, carrying its title, its id, its rows (each with the field, whether it agrees, and the Org and Canvas sides), and its number of differences: the rows that disagree. A heading that cannot be found, has no =CANVAS_ID= ("never pushed") or that Canvas no longer holds ("not on Canvas any more") must be a result carrying that error, redacted, counted as one difference, and the next heading must still be verified. Zero differences must mean the object landed as its heading says.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements (issue #502)" › "finds nothing to report when every heading landed as written"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences" › "reports a heading never pushed, gone, or missing, and goes on"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings (issue #524)" › "finds nothing to report when every heading landed as written"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "reports a heading never pushed, gone, or missing, and goes on"
+- Source: #502, #524
+
+*** VAL-64 The verify report reaches its reader
+:PROPERTIES:
+:CUSTOM_ID: val-64
+:END:
+
+Each verify command must render its report, one section per heading with one line per row marked =ok= or =DIFFERS=, into its own buffer (=*canvas-verify-announcements*=, =*canvas-verify-headings*=), display it interactively and print it under =noninteractive= (VAL-09), and echo one line per heading naming its id and its differences or error.
+
+- Untested (gap): no verify spec reads the report buffer, what is printed in batch, or the echo lines.
+- Source: #169
+
+*** VAL-65 An announcement is compared on five rows
+:PROPERTIES:
+:CUSTOM_ID: val-65
+:END:
+
+An announcement must be compared on: its title, whitespace runs squeezed; =PUBLISHED=, absent meaning true; its posting, where a =DELAYED_POST_AT= still ahead wants Canvas scheduled for the same minute, and none, or one already past, wants nothing scheduled ahead and, unless the heading is unpublished, a posting time; its comments, which must be open exactly when =ALLOW_COMMENTS= is =true= and locked otherwise; and its body, compared as text with Canvas's message. A body that does not export must be a difference shown as unchecked.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences"
+- Source: #502; [[file:../architecture/decisions/validation-and-verify.org::*An Announcement Is Verified Through the Existing =verify= (issue #502)][validation decisions, "An Announcement Is Verified Through the Existing verify"]]
+
+*** VAL-66 An assignment is compared on its base dates and the rubric it links
+:PROPERTIES:
+:CUSTOM_ID: val-66
+:END:
+
+An assignment must be read with =override_assignment_dates=false=, so no override's date stands in for the base one, and compared on its title, =PUBLISHED= (its declared default when absent), =POINTS= only when the heading writes it, and =DUE_AT=, =UNLOCK_AT= and =LOCK_AT=, a date the heading leaves out wanting none on Canvas. The rubric its =RUBRIC_LINK= names is compared as [[file:rubrics.org::#rub-34][RUB-34]] says.
+
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings (issue #524)" › "asks Canvas for an assignment's base dates, not an override's"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "compares an assignment's title, PUBLISHED, POINTS and dates"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "leaves POINTS out when the heading does not write it"
+- Source: #273, #524, #567; [[file:../architecture/decisions/validation-and-verify.org::*Assignments, Modules and Files Are Verified Through the Same =verify= (issue #524)][validation decisions, "Assignments, Modules and Files Are Verified Through the Same verify"]]
+
+*** VAL-67 A file is compared on what students would see
+:PROPERTIES:
+:CUSTOM_ID: val-67
+:END:
+
+A file must be compared on =PUBLISHED= against Canvas's lock (its declared default when absent), =HIDDEN= (false when absent, as the push sends it), and =UNLOCK_AT= and =LOCK_AT=, an absent date wanting none on Canvas. Its title, the heading's link, must not be compared.
+
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "catches a re-upload that dropped a file's unlock date or published it"
+- Source: #524
+
+*** VAL-68 A module is compared item by item, as its push would send them
+:PROPERTIES:
+:CUSTOM_ID: val-68
+:END:
+
+A module must be compared on its title and =PUBLISHED=, then its items: Canvas's item list is read once, every page, and ranked by position; each child heading, parsed as the module push parses it, must agree in its rank among the children the push sends, its title and, when the push sends one, its publish state. A child the push would skip (its content has no =CANVAS_ID=) takes no rank and is a difference; so is a child with no =CANVAS_ID=, one whose id the module does not hold, and each Canvas item no child names.
+
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings (issue #524)" › "calls a child the push never sends a difference"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "calls a moved, renamed or republished item a difference"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "calls an item no child names, or one Canvas lacks, a difference"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings differences" › "calls a child with no CANVAS_ID never pushed"
+- Source: #524; [[file:modules.org::#mod-10][MOD-10]]
+
+*** VAL-69 scripts/org-canvas verify runs every kind it is given, and fails on any difference
+:PROPERTIES:
+:CUSTOM_ID: val-69
+:END:
+
+=scripts/org-canvas verify= must read an argument spelled =announcement(s):TITLE= or =announcement(s)#ID= as an announcement heading, one spelled =assignment(s)=, =module(s)=, =file(s)= or =rubric(s)= followed by =:TITLE= or =#ID= as a heading, and anything else as a column. Every kind named must be verified, whatever another kind found, and the exit status must be 1 when any result has a difference and 0 otherwise.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "scripts/org-canvas verify announcements:TITLE (issue #502)"
+- Verified: =test/org-canvas-heading-verify-test.el= › "scripts/org-canvas verify FEATURE:TITLE (issue #524)"
+- Source: #450, #502, #524
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The wording of a finding's message, except where a statement quotes it or says what it must name.
+- The order in which content types and files are checked, and so the order of findings within a severity group, as long as each group keeps one deterministic order.
+- Whether course files are visited in buffers while they are read, as long as nothing is saved (VAL-02).
+- How often =modules.org= is read in one run.
+- Whether a check's log lines (an unresolved link logged while it is resolved) reach the log.
+- The JSON key order, beyond every key being present.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
+
+- *OQ-1. A link property to a heading that does not exist* (VAL-31). A =GROUP=, =RUBRIC_LINK= or New Quiz =OUTCOME= link whose target file or heading is missing is reported exactly as one whose target is merely unsynced: "link target has no CANVAS_ID (sync target first)", folded into the pending-first-sync line, and held back on a read-only course. So =GROUP: [[file:assignment-groups.org::*Labz][Labs]]= (a typo) never shows by default and never shows at all on an adopted course. One reading: keep it, since the push treats both the same. The other: a missing file or heading is a broken link, true of the course, so it must be listed on its own, never pending and never push-only, as a module item's missing heading already is (an error, VAL-38). =design.org= ("Why Offline Validation?") and the manual's adoption section both describe the second. /Decided 2026-12-02, to be built in #693:/ (default) A link property whose target file or heading is missing must be reported as a broken link on its own, never as pending and never push-only.
+- *OQ-2. Boolean letter case* (VAL-22, VAL-44). Validation accepts =TRUE= and =False=, but the push reads only the exact strings =true= and =false=: =PUBLISHED: FALSE= validates clean and the push publishes the page, since anything but =false= is true for a property that defaults to true. One reading: validation must reject any case but lower case, as an error. The other: the push must read booleans without regard to case, and validation stays as it is. /Decided 2026-12-02, to be built in #693:/ The push must read boolean properties without regard to letter case; validation stays as it is.
+- *OQ-4. Pending links that are not push-only* (VAL-15, VAL-38, VAL-39). A link property's or a body link's pending-first-sync warning is push-only, held back on a read-only course; a module item's or an override section link's is pending but not push-only, so a read-only course still counts it, folded into "N link(s) pending first sync". The decision for #168 says every pending-sync link warning is marked. One reading: mark the two remaining pending warnings push-only, so the rule is "pending is push-only". The other: keep them, since a module item pointing at nothing on Canvas is the course's state. /Decided 2026-12-02, to be built in #693:/ (default) Every pending-first-sync warning must be push-only, the module item and override section ones included.
+- *OQ-5. Files counted per content type* (VAL-03, VAL-06). The closing line's "across F file(s)" and "N file(s) not found, skipped" count each registered content type, and several share a file (modules and module items, quizzes and their questions, New Quizzes and their items, outcomes and outcome groups, messages and replies), while pull-only types whose files a course rarely keeps add to the skipped count. A course holding only =modules.org= reports "across 2 file(s)". One reading: count distinct files. The other: keep counting types and say "content type(s)". /Decided 2026-12-02, to be built in #693:/ (default) The closing line must count distinct files.
+- *OQ-6. A drop rule counts assignments by substring* (VAL-59). The assignments counted for a group are those whose =GROUP= property contains the group's title anywhere, letter case included, so a group =Quiz= also counts the assignments of =Quizzes=, and a drop rule that exceeds =Quiz='s own assignments passes. One reading: match the =GROUP= link's heading (or plain text) exactly, as the push resolves it. The other: keep the substring as deliberately loose. /Decided 2026-12-02, to be built in #693:/ (default) A drop rule must count the assignments whose =GROUP= resolves to that group exactly.
+
+OQ-3 (scheduled twins are an error, even on a read-only course) was settled as intended on 2026-12-02; VAL-04's severity rule now includes it.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- VAL-01: no test asserts that a validation run sends no request; the test network guard holds it implicitly.
+- VAL-02: only the body-fragment check is tested for leaving its file unchanged.
+- VAL-15: no single test checks the push-only mark on every finding the statement lists, nor its absence on every other.
+- VAL-19: no test reads an accept on a type that reports no check id and checks it is a stale-accept note.
+- VAL-62: no test checks that the verify commands run the connection check, or stop when it fails.
+- VAL-64: no test reads a verify report, its batch output or its echo lines.
