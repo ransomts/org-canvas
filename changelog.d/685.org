@@ -1,0 +1,4 @@
+* Added
+- #685 =documentation/specs/= holds the rules org-canvas follows as numbered statements, each naming the test that holds it; =documentation/architecture/writing-specs.org= says what a spec is and how to write or check one. The push pipeline is specified first (=push-pipeline.org=), and the hard rules and the architecture documents link to its statements.
+* Fixed
+- #685 The manual's sync-order table, file-replacement note, conflict-pull list and rate-limit text, and the conventions' lines on preflight and on a 403 during a push, now match what the code does.

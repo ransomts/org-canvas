@@ -33,6 +33,8 @@ Every API call flows through a single entry point:
 
 ** The Token's Path
 
+Spec: [[file:../specs/push-pipeline.org::#push-54][PUSH-54]]
+
 The lifecycle above is one call's story; this is the token's, as a
 data flow — the one flow in the package where the diagram is a
 checklist rather than documentation.  The token lives in exactly two
@@ -232,6 +234,8 @@ seeing the escaping error) and assert the token is not in them.
 
 ** A Role Refusal Is a Skip (issue #155)
 
+Spec: [[file:../specs/push-pipeline.org::#push-40][PUSH-40]]
+
 Pulling a course you were added to as a Designer — adopting or
 inheriting one you do not own yet — 403s on =group_categories= and
 =late_policy= purely because of the enrolment. Reporting that as the
@@ -263,6 +267,8 @@ error as real.
 
 ** Read-Only Courses (issue #163)
 
+Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]]
+
 Adopting or inheriting a course points org-canvas at a Canvas course
 someone else may be teaching right now, mid-semester, with students
 enrolled. Pull, =org-canvas-status= and =org-canvas-diff= are exactly
@@ -291,6 +297,8 @@ erroring when a command is chosen.
 assignments, pages, quizzes and modules without complaint.
 
 ** The Write Allowlist (issue #550)
+
+Spec: [[file:../specs/push-pipeline.org::#push-42][PUSH-42]]
 
 Read-only is the right granularity for an adopted course and the wrong
 one for a collaborator: the multi-instructor workflow divides a course
@@ -352,6 +360,8 @@ allowlist before loading the next credentials file, so a course whose
 file does not mention scoping cannot inherit another's.
 
 ** Error Handling Conventions
+
+Spec: [[file:../specs/push-pipeline.org::#push-37][PUSH-37]], [[file:../specs/push-pipeline.org::#push-38][PUSH-38]]
 
 - Wrap API calls in =condition-case=
 - API-layer signals carry a single concise message: Canvas 4xx JSON bodies are parsed into it via =org-canvas--api-error-message= (e.g. ="The front page cannot be unpublished (HTTP 400)"=); full URL/body detail logs at DEBUG. Each item failure produces exactly one =[ERROR]= line — the =[FAILED]= summary
@@ -463,6 +473,8 @@ Grading File" and "A Module Item Moved Between Modules Keeps Its Id".
 
 * Rate Limiting and Retries
 
+Spec: [[file:../specs/push-pipeline.org::#push-35][PUSH-35]]
+
 Canvas enforces rate limits and responds with either HTTP 429 or
 (non-standardly) HTTP 403 with "rate" in the body.
 
@@ -517,6 +529,8 @@ The generic push function =org-canvas--push-to-api= (in
 
 ** Timeout Recovery
 
+Spec: [[file:../specs/push-pipeline.org::#push-34][PUSH-34]]
+
 When a request times out, the item may have been created on Canvas
 despite the timeout. The recovery pattern:
 
@@ -538,6 +552,8 @@ regex matching "Timeout" or "timed out" in both the error message and
 error-thrown fields (different callers place the indicator differently).
 
 ** 404-on-PUT Recovery (Stale ID)
+
+Spec: [[file:../specs/push-pipeline.org::#push-33][PUSH-33]]
 
 If a PUT returns 404, the CANVAS_ID stored locally may be stale (item
 was deleted on Canvas). Recovery:
@@ -569,6 +585,8 @@ matching item alist or nil. Catches and logs search failures gracefully.
 
 ** Generic Push and Finalize Helpers
 
+Spec: [[file:../specs/push-pipeline.org::#push-02][PUSH-02]]
+
 *Push/Search/Finalize Helpers:*
 #+begin_src elisp
 ;; Generic search - replaces duplicated find-by-title/name functions
@@ -597,6 +615,8 @@ sync.
 
 ** Detection
 
+Spec: [[file:../specs/push-pipeline.org::#push-20][PUSH-20]]
+
 =org-canvas--conflict-check= compares timestamps:
 
 1. Read the baseline (=org-canvas--conflict-baseline=): the entry's
@@ -610,6 +630,8 @@ sync.
    and the push proceeds
 
 ** Resolution
+
+Spec: [[file:../specs/push-pipeline.org::#push-23][PUSH-23]]
 
 =org-canvas--resolve-conflict= shows an interactive diff buffer:
 
@@ -632,9 +654,11 @@ resolved automatically and no later run inherits the answer.
 
 ** Pull During Conflict
 
+Spec: [[file:../specs/push-pipeline.org::#push-25][PUSH-25]]
+
 When the user chooses "pull", =org-canvas--conflict-pull-local= calls
 the module's =pull-item-fn= to overwrite the local heading with remote
-data. It then updates =LAST_SYNCED=, =CANVAS_UPDATED_AT=, and deletes
+data. It then refreshes the file's =#+LAST_SYNCED= header, sets =CANVAS_UPDATED_AT=, and deletes
 =PAYLOAD_HASH= (stale after pulling).
 
 The sync pipeline tracks pulled items separately with a =:pulled=
@@ -654,6 +678,8 @@ The push function checks this return value and either proceeds,
 returns ='pulled=, or returns ='conflict= (for skip).
 
 ** Baseline, Drift-Aware Skip, and Strategy Rules
+
+Spec: [[file:../specs/push-pipeline.org::#push-03][PUSH-03]], [[file:../specs/push-pipeline.org::#push-16][PUSH-16]]
 
 - Baseline is =org-canvas--conflict-baseline=: the entry's own =CANVAS_UPDATED_AT= (the remote =updated_at= finalize recorded on the last push — Canvas's clock, so no skew allowance, and present on push-only courses), falling back to the file-level =#+LAST_SYNCED= header. Pushes now write that header too, stamped from the newest remote =updated_at= of the run and rounded up a minute (issue #48). The write is forward-only (=org-canvas--sync-advance-file-header=) and every single-entry push advances it from the stamp finalize just wrote (=org-canvas--sync-advance-header-from-entry=, issue #104: a file maintained at point read 13 days stale). Since that advance never compared the file's other entries, the verified-skip path backfills =CANVAS_UPDATED_AT= on a legacy entry from the snapshot (=org-canvas--sync-backfill-baseline=) so the header stops being anyone's baseline after one full sync
 - The payload-hash skip is drift-aware: =org-canvas--sync-fetch-remote-snapshot= takes one list snapshot per feature and =org-canvas--sync-remote-drifted-p= pulls any remotely-modified entry off the skip path so it goes through the normal conflict comparison. A matching hash only proves the /local/ file is unchanged — without this, an item edited only in the web UI was skipped forever. When the snapshot is unavailable, =org-canvas--sync-warn-unverified-skips= says how many entries went unchecked
@@ -724,6 +750,8 @@ one full sync.
 
 * Duplicate-Title Guard (issue #85)
 
+Spec: [[file:../specs/push-pipeline.org::#push-27][PUSH-27]]
+
 =org-canvas--push-to-api= chooses POST purely on the absence of an id, and every recovery from a partial create (POST succeeded, stamp never written) left the course one sync away from a second copy students could submit to. Before any POST, =org-canvas--push-guard-duplicate= looks the title up and asks adopt/skip/create — =org-canvas--resolve-duplicate= mirrors the conflict machinery: the run context's =:duplicate-apply-all= (capitals, per run), =org-canvas-duplicate-title-strategy= (the caller's seam; =create= also disables the lookup), skip under =noninteractive=. Adopt stamps the id /and/ =CANVAS_UPDATED_AT= from the item before the PUT so the conflict check that follows compares against the item's own clock. The lookup source is the run context's =:remote-titles=: the drift snapshot's title index (built by =org-canvas--sync-fetch-remote-snapshot= from the same one list request) inside a sync, the symbol =none= when a sync had no snapshot (an unregistered feature such as new quizzes, a failed fetch, detection off — check nothing rather than spend a GET per entry), and nil in a context outside a sync, where a single-entry push asks the module's =:find-fn=. The pipeline counts a =duplicate= return as a skip with a named =:skipped-titles= entry; =org-canvas--push-at-point-runtime= reports =conflict=/=pulled=/=duplicate= instead of finalizing a symbol. =org-canvas-diff= reports the same situation as =UNCLAIMED= via =org-canvas--diff-pair-unclaimed=.
 
 The guard as a picture:
@@ -744,6 +772,8 @@ graph TD
 
 * Dry-Run Mode
 
+Spec: [[file:../specs/push-pipeline.org::#push-10][PUSH-10]]
+
 When =org-canvas--dry-run= is non-nil, =push-to-api= logs the
 operation but makes no API call:
 
@@ -757,6 +787,8 @@ The sync pipeline counts these as =:dry-run= instead of =:success=.
 Invoked via =M-x org-canvas-sync-dry-run=.
 
 ** Dry Run Reports Conflicts (issue #84)
+
+Spec: [[file:../specs/push-pipeline.org::#push-12][PUSH-12]]
 
 The dry-run branch of =org-canvas--sync-execute-pipeline= returns before the push, where the conflict check lives, so it used to count every pending entry as a push. =org-canvas--sync-dry-run-entry= answers from the snapshot in ctx (=:remote-updated= via =org-canvas--sync-remote-newer-at=, =:remote-titles= via =org-canvas--sync-remote-items-titled=) and counts a would-stop entry as =:dry-run-conflict=, which is in =org-canvas--sync-stat-keys= (a key left out is silently dropped — issue #66). Dry-run mode detection is =org-canvas--sync-stats-dry-run-p=, which also consults =org-canvas--dry-run= itself: a run where every pending entry would conflict has a =:dry-run= total of zero.
 
@@ -942,6 +974,8 @@ with "Run M-x org-canvas-init" if not.
 
 ** Preflight Check
 
+Spec: [[file:../specs/push-pipeline.org::#push-50][PUSH-50]]
+
 =org-canvas--preflight-check= (in =lisp/org-canvas-core-org.el=)
 validates connectivity before a sync session:
 
@@ -983,6 +1017,8 @@ library or the API call itself.
 The =org-canvas--build-curl-command= function logs curl commands that can be copy/pasted to terminal for testing. This is invaluable for isolating whether issues are in the Elisp HTTP library or the API call itself.
 
 ** Log Clearing
+
+Spec: [[file:../specs/push-pipeline.org::#push-53][PUSH-53]]
 
 =org-canvas-clear-log= clears the =*canvas-log*= buffer and log file.
 Each individual sync function calls it at the start.

@@ -333,6 +333,15 @@ The topics, one per line:
 - what org-canvas covers, touches one way, or never touches in Canvas
 - the write paths to watch on first live use
 
+**`writing-specs.org`**
+
+- what a spec is, the three tests (oracle, freedom, reader), what is not a spec, how to write and check one
+
+**`../specs/`** (the rule layer, beside `architecture/`)
+
+- `README.org`: the statement format, ids, citations, keeping specs true
+- `push-pipeline.org`: every push: create and update, dry run, skips, conflicts, duplicate titles, retries, write guards, the course sync
+
 **`plans/`, `specs/`**
 
 - Historical planning documents (2026-03/04)

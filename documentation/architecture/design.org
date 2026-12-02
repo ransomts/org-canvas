@@ -435,6 +435,8 @@ for the groups.
 
 * Sync State Properties
 
+Spec: [[file:../specs/push-pipeline.org::#push-01][PUSH-01]], [[file:../specs/push-pipeline.org::#push-21][PUSH-21]]
+
 Every synced heading carries these Org properties:
 
 | Property          | Set by      | Purpose                                 |
@@ -445,6 +447,8 @@ Every synced heading carries these Org properties:
 | =PAYLOAD_HASH=      | Sync runner | Skip optimization (unchanged = skip)    |
 
 ** Why PAYLOAD_HASH?
+
+Spec: [[file:../specs/push-pipeline.org::#push-15][PUSH-15]]
 
 Without payload hashing, every sync would PUT all items, even unchanged
 ones. This wastes API quota and hits rate limits on large courses.
@@ -697,6 +701,8 @@ Every validation target self-registers its property definitions at load time. Th
 
 ** Tier-Based Ordering
 
+Spec: [[file:../specs/push-pipeline.org::#push-47][PUSH-47]]
+
 The master sync (=org-canvas-sync=) runs modules in dependency order:
 
 | Tier | Modules                                                  | Reason                      |
@@ -748,6 +754,8 @@ In =org-canvas--assignment-group-build-payload=, only include rules when updatin
 
 ** Safe Sync Wrapper
 
+Spec: [[file:../specs/push-pipeline.org::#push-49][PUSH-49]]
+
 =org-canvas--safe-sync= wraps each feature's sync call. If the
 feature's Org file doesn't exist, it logs a skip message instead of
 erroring. This means users only need to create Org files for the
@@ -761,6 +769,8 @@ sub-phases preserve each other's logs, producing one continuous log for
 the entire session.
 
 ** Global Sync Summary
+
+Spec: [[file:../specs/push-pipeline.org::#push-52][PUSH-52]]
 
 =org-canvas-sync= ends with a per-type table plus named failed/skipped items, rendered by =org-canvas--sync-log-global-summary=. Feature syncs record stats via =org-canvas--sync-record-feature-stats= — automatic in the macro pipeline (=org-canvas--sync-log-summary=), explicit in the custom syncs (settings, files, overrides). Recording is a no-op outside a global sync (gated on =org-canvas--sync-global-counters=).
 
