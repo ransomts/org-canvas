@@ -404,19 +404,14 @@ An empty FOLDER-PATH means the course root folder."
                    (org-canvas--file-resolve-folder-by-path folder-path))))
 
 (defun org-canvas--file-remote-folder-id (canvas-id)
-  "Return the id of the Canvas folder CANVAS-ID currently lives in, or nil.
-Nil also on a failed lookup, which sends the caller down the older
-delete-and-upload path rather than guessing."
-  (condition-case err
-      (alist-get 'folder_id
-                 (org-canvas-api-request
-                  'GET (format "%s/api/v1/files/%s"
-                               org-canvas-base-url canvas-id)))
-    (error
-     (org-canvas--log-warning org-canvas--logger
-       "[Stage 3: Execute] Could not read the folder of file %s (%s)"
-       canvas-id (error-message-string err))
-     nil)))
+  "Return the id of the Canvas folder CANVAS-ID currently lives in.
+A failed read signals rather than returning nil: a folder that cannot
+be read is unknown, never moved, so the heading fails with the read's
+error and nothing is deleted or uploaded (hard rule 6; #71, #77, #691)."
+  (alist-get 'folder_id
+             (org-canvas-api-request
+              'GET (format "%s/api/v1/files/%s"
+                           org-canvas-base-url canvas-id))))
 
 (defun org-canvas--file-replace-in-place-p (canvas-id folder-id)
   "Return non-nil when an upload can overwrite CANVAS-ID where it stands.
@@ -445,7 +440,9 @@ either way; only the collateral differs.
 
 A file that moved folders still deletes: there is no same-named file at
 the destination for the overwrite to replace, so skipping the delete
-would leave the old object behind with the module items still on it."
+would leave the old object behind with the module items still on it.
+A file whose current folder cannot be read is not taken for moved: the
+read's error propagates before any DELETE or upload (#691)."
   (if (org-canvas--file-replace-in-place-p canvas-id folder-id)
       (org-canvas--log-debug org-canvas--logger
         "[Stage 3: Execute] Overwriting file ID %s in place; Canvas repoints its module items"
