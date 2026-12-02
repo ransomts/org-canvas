@@ -927,7 +927,10 @@ updated, so the recovery cannot make a second copy (issue #179)."
 PAYLOAD is the flat item data from `build-payload'.  It is restructured
 into the nested format required by the New Quizzes Items API:
   {\"item\": {\"entry_type\": ..., \"points_possible\": ...,
-              \"entry\": {\"item_body\": ..., \"interaction_type_slug\": ..., ...}}}"
+              \"entry\": {\"item_body\": ...,
+                          \"interaction_type_slug\": ..., ...}}}
+Under a dry run nothing is sent and the sentinel
+`org-canvas--dry-run-response' comes back (issue #692, hard rule 1)."
   (let* ((quiz-id (plist-get data :quiz-assignment-id))
          (item-id (plist-get data :canvas-id))
          (title (plist-get data :title))
@@ -938,6 +941,12 @@ into the nested format required by the New Quizzes Items API:
                      (org-canvas--new-quiz-api-endpoint
                       "quizzes/%s/items" quiz-id)))
          (wrapped (org-canvas--new-quiz-item-wrap-payload payload)))
+
+    (when org-canvas--dry-run
+      (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s New Quiz item '%s' to %s"
+        method title endpoint)
+      (cl-return-from org-canvas--new-quiz-item-push-to-api
+        org-canvas--dry-run-response))
 
     (org-canvas--log-info org-canvas--logger "[New Quiz Item API] %s '%s'" method title)
 
@@ -959,17 +968,20 @@ into the nested format required by the New Quizzes Items API:
 ;;;; Item Finalize
 
 (defun org-canvas--new-quiz-item-finalize (data response)
-  "Save New Quiz item from DATA with CANVAS_ITEM_ID from RESPONSE."
+  "Save New Quiz item from DATA with CANVAS_ITEM_ID from RESPONSE.
+The dry-run sentinel writes nothing (issue #692)."
   (let* ((id (alist-get 'id response))
          (pom (plist-get data :pom))
          (title (plist-get data :title)))
-    (if id
-        (progn
-          (org-canvas-org-save-sync-state pom id "CANVAS_ITEM_ID")
-          (org-canvas--log-info org-canvas--logger
-            "[Finalize] Saved CANVAS_ITEM_ID=%s for '%s'" id title))
+    (cond
+     ((org-canvas--dry-run-response-p response) nil)
+     (id
+      (org-canvas-org-save-sync-state pom id "CANVAS_ITEM_ID")
+      (org-canvas--log-info org-canvas--logger
+        "[Finalize] Saved CANVAS_ITEM_ID=%s for '%s'" id title))
+     (t
       (org-canvas--log-warning org-canvas--logger
-        "[Finalize] No id in response for item '%s'" title))))
+        "[Finalize] No id in response for item '%s'" title)))))
 
 (defun org-canvas--new-quiz-slug-to-type (slug)
   "Convert an interaction_type_slug SLUG to the Org TYPE value."

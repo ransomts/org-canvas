@@ -549,7 +549,8 @@ holds the title, and a `skip' answer returns the symbol `duplicate'
 the way `org-canvas--push-to-api' does.  CTX is the run context.
 PAYLOAD is the inner quiz data; it is wrapped under a \"quiz\" key
 as required by the New Quizzes API.
-Returns response with assignment_id."
+Returns response with assignment_id, or under a dry run the sentinel
+`org-canvas--dry-run-response', having sent nothing (issue #692)."
   (let* ((title (plist-get data :title))
          (guard (org-canvas--new-quiz-guard-duplicate data title ctx))
          (id (plist-get data :canvas-id))
@@ -568,7 +569,7 @@ Returns response with assignment_id."
       (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s New Quiz '%s' to %s"
         method title endpoint)
       (cl-return-from org-canvas--new-quiz-push-to-api
-        '((assignment_id . "dry-run"))))
+        org-canvas--dry-run-response))
 
     (org-canvas--log-info org-canvas--logger "[New Quiz API] %s '%s'" method title)
 
@@ -786,9 +787,25 @@ whose prompt-only item has a list adds
 
 ;;;; Sync at Point
 
+(defun org-canvas--new-quiz-preview-at-point (data)
+  "Report the dry run of the New Quiz DATA at point; return `dry-run'.
+The quiz's push sent nothing, so its items and rubric are not pushed
+either and nothing is stamped (issue #692, hard rule 1)."
+  (let ((title (plist-get data :title))
+        (items (org-canvas--collect-subtree-markers
+                (point-marker) #'org-canvas--new-quiz-item-heading-p)))
+    (org-canvas--log-info org-canvas--logger
+      "[DRY-RUN] Would push New Quiz '%s' with its %d item(s) (quiz items not compared)"
+      title (length items))
+    (dolist (m items) (set-marker m nil))
+    (message "New Quiz '%s' dry run: nothing sent." title)
+    'dry-run))
+
 ;;;###autoload
 (defun org-canvas-sync-new-quiz-at-point ()
-  "Sync the New Quiz at point (level-1 heading only)."
+  "Sync the New Quiz at point (level-1 heading only).
+Return `synced', or under a dry run `dry-run', having sent no write
+and changed nothing in the file (issue #692)."
   (interactive)
   (org-back-to-heading t)
   (unless (= (org-outline-level) 1)
@@ -800,20 +817,28 @@ whose prompt-only item has a list adds
     (when (eq response 'duplicate)
       (user-error "New Quiz '%s' is already on Canvas; stamp CANVAS_ASSIGNMENT_ID or rename the heading"
                   (plist-get data :title)))
-    (org-canvas--new-quiz-finalize data response)
-    (org-canvas--sync-advance-header-from-entry)
-    (let ((quiz-id (or (alist-get 'assignment_id response)
-                       (alist-get 'id response)
-                       (plist-get data :canvas-id))))
-      (when quiz-id
-        (org-canvas--sync-new-quiz-items (point-marker) quiz-id)))
-    ;; Associate rubric if RUBRIC_LINK is set
-    (let ((rubric-id (plist-get data :rubric-id))
-          (assignment-id (alist-get 'assignment_id response)))
-      (when rubric-id
-        (org-canvas--associate-rubric assignment-id rubric-id "Assignment")))
-    (org-canvas--save-buffer)
-    (message "New Quiz '%s' synced." (plist-get data :title))))
+    (if (org-canvas--dry-run-response-p response)
+        (org-canvas--new-quiz-preview-at-point data)
+      (org-canvas--new-quiz-sync-at-point-response data response))))
+
+(defun org-canvas--new-quiz-sync-at-point-response (data response)
+  "Finalize the New Quiz DATA at point with RESPONSE; return `synced'.
+Stamps the quiz, pushes its items and associates its rubric."
+  (org-canvas--new-quiz-finalize data response)
+  (org-canvas--sync-advance-header-from-entry)
+  (let ((quiz-id (or (alist-get 'assignment_id response)
+                     (alist-get 'id response)
+                     (plist-get data :canvas-id))))
+    (when quiz-id
+      (org-canvas--sync-new-quiz-items (point-marker) quiz-id)))
+  ;; Associate rubric if RUBRIC_LINK is set
+  (let ((rubric-id (plist-get data :rubric-id))
+        (assignment-id (alist-get 'assignment_id response)))
+    (when rubric-id
+      (org-canvas--associate-rubric assignment-id rubric-id "Assignment")))
+  (org-canvas--save-buffer)
+  (message "New Quiz '%s' synced." (plist-get data :title))
+  'synced)
 
 ;;;###autoload
 (defun org-canvas-sync-new-quiz (&optional target by)
@@ -823,8 +848,8 @@ TARGET is the heading's exact title in the file
 CANVAS_ASSIGNMENT_ID; an error names a target that matches no heading
 or more than one.  Nil asks for a title (never under `noninteractive').
 The at-point command does the work, so the value is not a run context
-but a plist whose :outcome is `synced' — the command signals for
-anything else."
+but a plist whose :outcome is `synced', or `dry-run' under a dry run
+\(issue #692) — the command signals for anything else."
   (interactive)
   (let* ((file (expand-file-name org-canvas-new-quizzes-file))
          (target (or target (org-canvas--sync-heading-ask "new-quiz" file "LEVEL=1")))
@@ -832,11 +857,11 @@ anything else."
                   (org-canvas--heading-query
                    :file file :query "LEVEL=1" :target target :by by
                    :id-property "CANVAS_ASSIGNMENT_ID" :feature "new-quiz"))))
-    (with-current-buffer (marker-buffer marker)
-      (save-excursion
-        (goto-char marker)
-        (org-canvas-sync-new-quiz-at-point)))
-    (list :outcome 'synced)))
+    (list :outcome
+          (with-current-buffer (marker-buffer marker)
+            (save-excursion
+              (goto-char marker)
+              (org-canvas-sync-new-quiz-at-point))))))
 
 (org-canvas--sync-register-heading-fn "new-quiz" #'org-canvas-sync-new-quiz)
 ;;;###autoload
