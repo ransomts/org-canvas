@@ -405,24 +405,42 @@ An empty FOLDER-PATH means the course root folder."
 
 (defun org-canvas--file-remote-folder-id (canvas-id)
   "Return the id of the Canvas folder CANVAS-ID currently lives in.
-A failed read signals rather than returning nil: a folder that cannot
-be read is unknown, never moved, so the heading fails with the read's
-error and nothing is deleted or uploaded (hard rule 6; #71, #77, #691)."
-  (alist-get 'folder_id
-             (org-canvas-api-request
-              'GET (format "%s/api/v1/files/%s"
-                           org-canvas-base-url canvas-id))))
+Return the symbol `gone' when the read is a 404: the file was deleted
+on Canvas, so there is nothing to delete or overwrite.  Any other
+failed read (a timeout, a 403) signals: a folder that cannot be read
+is unknown, never moved, so the heading fails with the read's error and
+nothing is deleted or uploaded (hard rule 6; #71, #77, #691)."
+  (condition-case err
+      (alist-get 'folder_id
+                 (org-canvas-api-request
+                  'GET (format "%s/api/v1/files/%s"
+                               org-canvas-base-url canvas-id)))
+    (error
+     (if (org-canvas--404-error-p err)
+         'gone
+       (signal (car err) (cdr err))))))
+
+(defun org-canvas--file-replacement-route (canvas-id folder-id)
+  "Return how a re-upload of CANVAS-ID into FOLDER-ID must go.
+`overwrite' when Canvas already holds the file in FOLDER-ID, since
+`on_duplicate=overwrite' matches on name within a folder; `gone' when
+Canvas no longer has the file, so it is uploaded fresh; `moved'
+otherwise.  A file whose FOLDER-PATH changed has no same-named file at
+its destination, so there is nothing there to overwrite: the old object
+would survive as an orphan and its module items would keep pointing at
+it.  A failed read other than a 404 signals; it never reads as a move."
+  (let ((remote-folder (org-canvas--file-remote-folder-id canvas-id)))
+    (cond
+     ((eq remote-folder 'gone) 'gone)
+     ((and remote-folder folder-id
+           (equal (format "%s" remote-folder) (format "%s" folder-id)))
+      'overwrite)
+     (t 'moved))))
 
 (defun org-canvas--file-replace-in-place-p (canvas-id folder-id)
-  "Return non-nil when an upload can overwrite CANVAS-ID where it stands.
-True when Canvas already holds the file in FOLDER-ID, since
-`on_duplicate=overwrite' matches on name within a folder.  A file whose
-FOLDER-PATH changed has no same-named file at its destination, so there
-is nothing there to overwrite: the old object would survive as an
-orphan and its module items would keep pointing at it."
-  (let ((remote-folder (org-canvas--file-remote-folder-id canvas-id)))
-    (and remote-folder folder-id
-         (equal (format "%s" remote-folder) (format "%s" folder-id)))))
+  "Return non-nil when an upload can overwrite CANVAS-ID in FOLDER-ID.
+See `org-canvas--file-replacement-route'."
+  (eq (org-canvas--file-replacement-route canvas-id folder-id) 'overwrite))
 
 (defun org-canvas--file-clear-way-for-upload (data canvas-id folder-id &optional ctx)
   "Prepare Canvas to receive a replacement upload of DATA.
@@ -441,23 +459,37 @@ either way; only the collateral differs.
 A file that moved folders still deletes: there is no same-named file at
 the destination for the overwrite to replace, so skipping the delete
 would leave the old object behind with the module items still on it.
-A file whose current folder cannot be read is not taken for moved: the
-read's error propagates before any DELETE or upload (#691)."
-  (if (org-canvas--file-replace-in-place-p canvas-id folder-id)
-      (org-canvas--log-debug org-canvas--logger
-        "[Stage 3: Execute] Overwriting file ID %s in place; Canvas repoints its module items"
-        canvas-id)
-    (org-canvas--log-debug org-canvas--logger
-      "[Stage 3: Execute] Replacing existing file ID: %s (moved folders, so the old object is deleted)"
-      canvas-id)
-    (org-canvas--ctx-push ctx :file-recreated-ids (plist-get data :display-name))
-    (condition-case err
-        (org-canvas-api-request
-         'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url canvas-id))
-      (error
-       (org-canvas--log-warning org-canvas--logger
-         "[Stage 3: Execute] Could not delete old file: %s"
-         (error-message-string err))))))
+A file Canvas answers with a 404 is gone, so it is uploaded fresh with
+nothing deleted.  A file whose current folder cannot be read otherwise
+is not taken for moved: the read's error propagates before any DELETE
+or upload (#691)."
+  (pcase (org-canvas--file-replacement-route canvas-id folder-id)
+    ('overwrite
+     (org-canvas--log-debug org-canvas--logger
+       "[Stage 3: Execute] Overwriting file ID %s in place; Canvas repoints its module items"
+       canvas-id))
+    ('gone
+     (org-canvas--log-info org-canvas--logger
+       "[Stage 3: Execute] File ID %s is gone from Canvas; uploading it fresh"
+       canvas-id))
+    (_
+     (org-canvas--file-delete-moved data canvas-id ctx))))
+
+(defun org-canvas--file-delete-moved (data canvas-id ctx)
+  "Delete CANVAS-ID, the old object of DATA's file, before a move.
+CTX is the run context, where the file is noted as recreated.  A failed
+DELETE is a warning, and the upload goes on."
+  (org-canvas--log-debug org-canvas--logger
+    "[Stage 3: Execute] Replacing existing file ID: %s (moved folders, so the old object is deleted)"
+    canvas-id)
+  (org-canvas--ctx-push ctx :file-recreated-ids (plist-get data :display-name))
+  (condition-case err
+      (org-canvas-api-request
+       'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url canvas-id))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Stage 3: Execute] Could not delete old file: %s"
+       (error-message-string err)))))
 
 (cl-defun org-canvas--file-push-to-api (data &optional ctx)
   "Execute the full 3-step upload process for DATA.
