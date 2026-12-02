@@ -1,0 +1,2 @@
+* Fixed
+- #690 Downloading submission attachments (=d=, =D=, a pull with =--download=) sends the Canvas token only to the configured instance. An Attachments line whose link is on another scheme, host or port, or has no host at all, as a hand edit or an import can leave, is no longer fetched with the token appended: the closing message names it, with its student and its link, as not downloaded, and the student's other attachments download as before.

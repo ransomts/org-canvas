@@ -617,7 +617,8 @@ Entries already downloaded are skipped."
         (org-canvas--submissions-no-attachments-error user-name))
       (make-directory dir t)
       (dolist (e entries)
-        (unless (plist-get e :local)
+        (when (and (not (plist-get e :local))
+                   (org-canvas--submissions-token-url-p (plist-get e :url)))
           (message "Downloading %s..." (plist-get e :name))
           (org-canvas--submissions-download-file (plist-get e :url) dir (plist-get e :name))
           (cl-incf fetched)
@@ -629,9 +630,47 @@ Entries already downloaded are skipped."
         (when buffer-file-name
           (save-buffer)))
       (org-canvas--user-message
-       "Downloaded %d file(s) to %s%s" fetched dir
+       "Downloaded %d file(s) to %s%s%s" fetched dir
+       (org-canvas--submissions-describe-off-instance
+        (org-canvas--submissions-off-instance-at-point))
        (org-canvas--submissions-describe-unparsed
         (org-canvas--submissions-unparsed-at-point))))))
+
+(defun org-canvas--submissions-token-url-p (url)
+  "Return non-nil when URL may be fetched with the Canvas token.
+Only a URL on `org-canvas-base-url' qualifies: same scheme, host and
+port.  A relative or schemeless URL does not.  The redirect Canvas
+issues from such a URL is followed by `url-copy-file' itself, so the
+check is needed on the URL the request is built from alone (issue
+#690)."
+  (and (org-canvas--api-url-on-base-host-p url)
+       (string-equal (downcase (or (url-type (url-generic-parse-url url)) ""))
+                     (downcase (url-type (url-generic-parse-url
+                                          org-canvas-base-url))))))
+
+(defun org-canvas--submissions-off-instance-at-point ()
+  "Return the student at point's attachments not on the instance.
+A list of (STUDENT NAME URL), one per entry not yet downloaded whose
+URL `org-canvas--submissions-token-url-p' refuses (issue #690)."
+  (let ((student (org-get-heading t t t t)))
+    (delq nil
+          (mapcar (lambda (e)
+                    (unless (or (plist-get e :local)
+                                (org-canvas--submissions-token-url-p
+                                 (plist-get e :url)))
+                      (list student (plist-get e :name) (plist-get e :url))))
+                  (org-canvas--submissions-attachment-entries)))))
+
+(defun org-canvas--submissions-describe-off-instance (refused)
+  "Return a closing note naming REFUSED attachments, or \"\".
+REFUSED is a list of (STUDENT NAME URL), as
+`org-canvas--submissions-off-instance-at-point' returns it (issue #690)."
+  (if refused
+      (format "; %d Attachments line(s) not on %s were not downloaded: %s"
+              (length refused) org-canvas-base-url
+              (mapconcat (lambda (r) (apply #'format "%s (%s, %s)" r))
+                         refused "; "))
+    ""))
 
 (defun org-canvas--submissions-no-attachments-error (user-name)
   "Signal that USER-NAME, the student at point, has nothing to download.
@@ -731,17 +770,20 @@ not downloaded (issue #676).  Return the closing message."
   (unless (eq org-canvas-submissions--current-view 'detail)
     (user-error "Switch to detail view first (press v)"))
   (let ((students 0)
-        (unparsed nil))
+        (unparsed nil)
+        (refused nil))
     (save-excursion
       (goto-char (point-min))
       (while (re-search-forward "^\\* " nil t)
-        (setq unparsed (append unparsed (org-canvas--submissions-unparsed-at-point)))
+        (setq unparsed (append unparsed (org-canvas--submissions-unparsed-at-point))
+              refused (append refused (org-canvas--submissions-off-instance-at-point)))
         (when (org-canvas--submissions-attachment-entries)
           (org-canvas-submissions-download-attachments)
           (cl-incf students))
         (org-end-of-subtree t)))
     (org-canvas--user-message
-     "Downloaded attachments for %d student(s)%s" students
+     "Downloaded attachments for %d student(s)%s%s" students
+     (org-canvas--submissions-describe-off-instance refused)
      (org-canvas--submissions-describe-unparsed
       unparsed " and were not downloaded"))))
 
@@ -752,7 +794,12 @@ Canvas's download route 302-redirects to a presigned S3 or InstFS URL
 whose own signature lives in the query string, and a request carrying
 both that signature and an Authorization header is rejected (S3 allows
 one auth mechanism only).  The headerless fetch `url-copy-file' makes
-is the one that survives the redirect chain (#435)."
+is the one that survives the redirect chain (#435).  A URL not on
+`org-canvas-base-url' is refused before anything is sent, so the token
+goes only to the instance and the redirect it issues (issue #690)."
+  (unless (org-canvas--submissions-token-url-p url)
+    (user-error "Refusing to send the Canvas token to %s (not on %s)"
+                url org-canvas-base-url))
   (let ((output-path (expand-file-name filename directory)))
     (condition-case err
         (url-copy-file
