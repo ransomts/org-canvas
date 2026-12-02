@@ -1,3 +1,3 @@
 * Fixed
 
-- #691 A file re-upload whose current Canvas folder cannot be read (a timeout, a 403) no longer deletes the old file first and costs its module items: the heading fails with the read's error, nothing is deleted or uploaded, and the next push tries again.
+- #691 A file re-upload whose current Canvas folder cannot be read (a timeout, a 403) no longer deletes the old file first and costs its module items: the heading fails with the read's error, nothing is deleted or uploaded, and the next push tries again. A file deleted on Canvas (a 404) is still uploaded fresh under a new id, with nothing deleted.

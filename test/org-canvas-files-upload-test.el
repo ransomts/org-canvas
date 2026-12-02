@@ -1202,6 +1202,15 @@ push signalled."
               :to-equal '(GET POST UPLOAD))
       (expect (member :error requests) :to-be nil)))
 
+  (it "uploads fresh with no DELETE when the read is a 404"
+    ;; Gone on Canvas (deleted in the web UI): nothing to delete or
+    ;; overwrite, so the file goes up anew and takes a new id.
+    (let ((requests (test-files-upload--replace-requests
+                     (lambda () (error "HTTP 404 Not Found")))))
+      (expect (test-files-upload--methods requests)
+              :to-equal '(GET POST UPLOAD))
+      (expect (member :error requests) :to-be nil)))
+
   (it "deletes first when the read shows another folder"
     (let ((requests (test-files-upload--replace-requests
                      (lambda () '((id . 42) (folder_id . 9))))))
@@ -1211,6 +1220,60 @@ push signalled."
 
 (describe "org-canvas-sync-files with an unreadable file folder"
   (before-each (test-org-canvas-reset-file-caches))
+
+  (it "uploads a file gone from Canvas afresh and stamps the new id"
+    (let ((dir (make-temp-file "org-canvas-691-" t))
+          (requests nil)
+          (recorded nil))
+      (unwind-protect
+          (let ((org-file (expand-file-name "files.org" dir))
+                (pdf (expand-file-name "doc.pdf" dir)))
+            (with-temp-file pdf (insert "new bytes"))
+            (with-temp-file org-file
+              (insert "* [[file:doc.pdf][doc.pdf]]
+:PROPERTIES:
+:CANVAS_ID: 42
+:PAYLOAD_HASH: old:old
+:END:
+"))
+            (let ((org-canvas-files-file org-file))
+              (with-org-canvas-test-config
+                (with-sync-test-env
+                  (cl-letf (((symbol-function 'org-canvas-api-request)
+                             (lambda (method url &rest _)
+                               (push (list method url) requests)
+                               (cond
+                                ((string-match-p "/files/42\\'" url)
+                                 (error "HTTP 404 Not Found"))
+                                ((string-match-p "folders/root" url)
+                                 '((id . 7) (name . "course files")))
+                                ((eq method 'POST)
+                                 '((upload_url . "https://up.example.com")
+                                   (upload_params . nil)))
+                                (t nil))))
+                            ((symbol-function 'org-canvas--file-check-conflict)
+                             (lambda (&rest _) 'push))
+                            ((symbol-function 'org-canvas--file-upload-step2-send)
+                             (lambda (&rest _)
+                               (push (list 'UPLOAD "s3") requests)
+                               '((id . 999) (display_name . "doc.pdf"))))
+                            ((symbol-function 'org-canvas--file-upload-step3-confirm)
+                             (lambda (resp) resp))
+                            ((symbol-function 'org-canvas--sync-record-feature-stats)
+                             (lambda (_label counters) (setq recorded counters))))
+                    (org-canvas-sync-files))))
+              (let ((methods (mapcar #'car requests)))
+                (expect (memq 'DELETE methods) :to-be nil)
+                (expect (memq 'POST methods) :to-be-truthy)
+                (expect (memq 'UPLOAD methods) :to-be-truthy))
+              (expect (plist-get recorded :success) :to-equal 1)
+              (expect (plist-get recorded :fail) :to-equal 0)
+              (with-current-buffer (org-canvas--find-file-noselect org-file)
+                (revert-buffer t t)
+                (goto-char (point-min))
+                (expect (org-entry-get (point) "CANVAS_ID") :to-equal "999")
+                (kill-buffer))))
+        (delete-directory dir t))))
 
   (it "fails the heading, sends no DELETE or upload, and keeps its stamps"
     (let ((dir (make-temp-file "org-canvas-691-" t))
@@ -1269,6 +1332,17 @@ push signalled."
                 (kill-buffer))))
         (delete-directory dir t)))))
 
+(describe "org-canvas--file-replacement-route"
+  (it "is gone when the read of the file is a 404"
+    (cl-letf (((symbol-function 'org-canvas-api-request)
+               (lambda (&rest _) (error "HTTP 404 Not Found"))))
+      (expect (org-canvas--file-replacement-route "42" 7) :to-be 'gone)))
+
+  (it "signals on any other failed read"
+    (cl-letf (((symbol-function 'org-canvas-api-request)
+               (lambda (&rest _) (error "HTTP 403 Forbidden"))))
+      (expect (org-canvas--file-replacement-route "42" 7) :to-throw 'error))))
+
 (describe "org-canvas--file-clear-way-for-upload"
   (before-each (test-org-canvas-reset-file-caches))
 
@@ -1277,8 +1351,8 @@ push signalled."
     ;; 5832544 down with it.
     (let ((deleted nil)
           (ctx (org-canvas--sync-make-ctx)))
-      (cl-letf (((symbol-function 'org-canvas--file-replace-in-place-p)
-                 (lambda (&rest _) t))
+      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
+                 (lambda (&rest _) 'overwrite))
                 ((symbol-function 'org-canvas-api-request)
                  (lambda (method _url &rest _)
                    (when (eq method 'DELETE) (setq deleted t)))))
@@ -1290,8 +1364,8 @@ push signalled."
   (it "still deletes a file that moved folders"
     (let ((deleted nil)
           (ctx (org-canvas--sync-make-ctx)))
-      (cl-letf (((symbol-function 'org-canvas--file-replace-in-place-p)
-                 (lambda (&rest _) nil))
+      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
+                 (lambda (&rest _) 'moved))
                 ((symbol-function 'org-canvas-api-request)
                  (lambda (method _url &rest _)
                    (when (eq method 'DELETE) (setq deleted t)))))
@@ -1302,8 +1376,8 @@ push signalled."
 
   (it "carries on when the delete fails"
     (let ((warnings nil))
-      (cl-letf (((symbol-function 'org-canvas--file-replace-in-place-p)
-                 (lambda (&rest _) nil))
+      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
+                 (lambda (&rest _) 'moved))
                 ((symbol-function 'org-canvas-api-request)
                  (lambda (&rest _) (error "Delete failed")))
                 ((symbol-function 'org-canvas--log-warning)
