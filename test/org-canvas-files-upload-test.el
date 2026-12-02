@@ -1134,11 +1134,140 @@
                (lambda (&rest _) '((id . 42) (folder_id . 7)))))
       (expect (org-canvas--file-replace-in-place-p "42" 9) :to-be nil)))
 
-  (it "is false when the folder cannot be read, keeping the old behaviour"
+  (it "signals when the folder cannot be read, never reading it as a move"
+    ;; An unread folder is unknown (#691): taking it for a move would
+    ;; delete first, the act #71 and #77 removed.
     (cl-letf (((symbol-function 'org-canvas-api-request)
-               (lambda (&rest _) (error "404 Not Found")))
-              ((symbol-function 'org-canvas--log-warning) #'ignore))
-      (expect (org-canvas--file-replace-in-place-p "42" 7) :to-be nil))))
+               (lambda (&rest _) (error "Operation timed out"))))
+      (expect (org-canvas--file-replace-in-place-p "42" 7) :to-throw 'error))))
+
+;;;; An unread folder is unknown, never moved (#691)
+
+(defun test-files-upload--replace-requests (folder-reply)
+  "Push a replacement of file 42 into folder 7 and return the requests.
+FOLDER-REPLY is what the read of file 42 answers: a function of no
+arguments, called in place of the GET.  Returns a list of
+\(METHOD URL) in the order sent, plus :error and the message when the
+push signalled."
+  (let ((requests nil)
+        (failure nil)
+        (pdf (make-temp-file "org-canvas-691-" nil ".pdf")))
+    (unwind-protect
+        (with-org-canvas-test-config
+          (with-temp-file pdf (insert "content"))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _)
+                       (push (list method url) requests)
+                       (cond
+                        ((and (eq method 'GET) (string-match-p "/files/42\\'" url))
+                         (funcall folder-reply))
+                        ((eq method 'POST)
+                         '((upload_url . "https://up.example.com")
+                           (upload_params . nil)))
+                        (t nil))))
+                    ((symbol-function 'org-canvas--file-resolve-folder-by-path)
+                     (lambda (_path) '((id . 7))))
+                    ((symbol-function 'org-canvas--file-upload-step2-send)
+                     (lambda (&rest _)
+                       (push (list 'UPLOAD "s3") requests)
+                       '((id . 999))))
+                    ((symbol-function 'org-canvas--file-upload-step3-confirm)
+                     (lambda (resp) resp)))
+            (condition-case err
+                (org-canvas--file-push-to-api
+                 (list :canvas-id "42" :display-name "doc.pdf"
+                       :local-path pdf :folder-path "Week 1")
+                 (org-canvas--sync-make-ctx))
+              (error (setq failure (error-message-string err))))))
+      (delete-file pdf))
+    (append (nreverse requests) (when failure (list :error failure)))))
+
+(defun test-files-upload--methods (requests)
+  "Return the request methods in REQUESTS, dropping any :error tail."
+  (mapcar #'car (seq-take-while #'consp requests)))
+
+(describe "org-canvas--file-push-to-api replacement requests"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "sends no DELETE and no upload when the file's folder cannot be read"
+    (let ((requests (test-files-upload--replace-requests
+                     (lambda () (error "Operation timed out")))))
+      (expect (test-files-upload--methods requests) :to-equal '(GET))
+      (expect (cadr (member :error requests)) :to-match "timed out")))
+
+  (it "overwrites in place when the read shows the same folder"
+    (let ((requests (test-files-upload--replace-requests
+                     (lambda () '((id . 42) (folder_id . 7))))))
+      (expect (test-files-upload--methods requests)
+              :to-equal '(GET POST UPLOAD))
+      (expect (member :error requests) :to-be nil)))
+
+  (it "deletes first when the read shows another folder"
+    (let ((requests (test-files-upload--replace-requests
+                     (lambda () '((id . 42) (folder_id . 9))))))
+      (expect (test-files-upload--methods requests)
+              :to-equal '(GET DELETE POST UPLOAD))
+      (expect (member :error requests) :to-be nil))))
+
+(describe "org-canvas-sync-files with an unreadable file folder"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "fails the heading, sends no DELETE or upload, and keeps its stamps"
+    (let ((dir (make-temp-file "org-canvas-691-" t))
+          (requests nil)
+          (recorded nil)
+          (errors nil))
+      (unwind-protect
+          (let ((org-file (expand-file-name "files.org" dir))
+                (pdf (expand-file-name "doc.pdf" dir)))
+            (with-temp-file pdf (insert "new bytes"))
+            (with-temp-file org-file
+              (insert "* [[file:doc.pdf][doc.pdf]]
+:PROPERTIES:
+:CANVAS_ID: 42
+:PAYLOAD_HASH: old:old
+:END:
+"))
+            (let ((org-canvas-files-file org-file))
+              (with-org-canvas-test-config
+                (with-sync-test-env
+                  (cl-letf (((symbol-function 'org-canvas-api-request)
+                             (lambda (method url &rest _)
+                               (push (list method url) requests)
+                               (cond
+                                ((string-match-p "/files/42\\'" url)
+                                 (error "Operation timed out"))
+                                ((string-match-p "folders/root" url)
+                                 '((id . 7) (name . "course files")))
+                                (t nil))))
+                            ((symbol-function 'org-canvas--file-check-conflict)
+                             (lambda (&rest _) 'push))
+                            ((symbol-function 'org-canvas--file-upload-step2-send)
+                             (lambda (&rest _)
+                               (push (list 'UPLOAD "s3") requests)
+                               '((id . 999))))
+                            ((symbol-function 'org-canvas--sync-record-feature-stats)
+                             (lambda (_label counters) (setq recorded counters)))
+                            ((symbol-function 'org-canvas--log-error)
+                             (lambda (_l fmt &rest args)
+                               (push (apply #'format fmt args) errors))))
+                    (org-canvas-sync-files))))
+              (let ((methods (mapcar #'car requests)))
+                (expect (memq 'DELETE methods) :to-be nil)
+                (expect (memq 'POST methods) :to-be nil)
+                (expect (memq 'UPLOAD methods) :to-be nil))
+              (expect (plist-get recorded :fail) :to-equal 1)
+              (expect (plist-get recorded :success) :to-equal 0)
+              (expect (length errors) :to-equal 1)
+              (expect (car errors) :to-match "timed out")
+              (with-current-buffer (org-canvas--find-file-noselect org-file)
+                (revert-buffer t t)
+                (goto-char (point-min))
+                (expect (org-entry-get (point) "CANVAS_ID") :to-equal "42")
+                (expect (org-entry-get (point) "PAYLOAD_HASH")
+                        :to-equal "old:old")
+                (kill-buffer))))
+        (delete-directory dir t)))))
 
 (describe "org-canvas--file-clear-way-for-upload"
   (before-each (test-org-canvas-reset-file-caches))
