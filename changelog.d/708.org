@@ -1,0 +1,2 @@
+* Added
+- #708 =documentation/specs/pages.org=, the rule layer for wiki pages: identity by slug, what a push sends, the front page, scheduled publication, what a pull writes, the modules fallback when the pages list is refused, and delete at point. Hard rule 12 and the documents that repeated it now say that delete-all and adoption by title hold the front page back, not a push of its own heading.
