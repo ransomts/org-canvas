@@ -1,0 +1,549 @@
+#+TITLE: Spec: Assignments
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =assignments.org= and the assignments it holds: the Org shape of an assignment, what a push sends (=org-canvas-sync-assignments=, =org-canvas-sync-assignment-at-point=), what it does after the PUT (group check, grade post policy, posting schedule), what =org-canvas-pull-assignments= writes, the =#+NAME: overrides= table under a heading and how =org-canvas-sync-overrides= and a push of one heading reconcile it, which assignments a delete leaves alone, and =org-canvas-list-external-tools=. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+Assignments are the content type every course has and every grade hangs off, and the one whose rules are spread widest: the registry entry and its comments, the overrides code in the sections module, the rubric spec, the drift-report and validation specs, and a dozen decision entries. Several of those rules were learned on a live course: reads that let an override's date pose as the assignment's own (#273), a document processor a push would have stripped (#184), an override write that made the next push report a conflict (#348, #410), a push of one heading that deleted a student's extension nobody had seen (#411). Until now no one document said what an assignment push sends and what it leaves alone. This file is that list; the others keep the stories.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-assignments.el=, the overrides code in =lisp/org-canvas-sections.el=, or any property the assignments registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of an assignment heading; the payload a push sends and what it leaves out; the checks that stop a push before anything is sent; the grade post policy and posting schedule, written by GraphQL after the PUT; what a pull reads and writes, including the overrides table; the overrides table's push, by the whole-file sync and by a push of one heading; which assignments the delete commands leave alone; listing the course's LTI tools.
+
+Not in scope, each specified elsewhere:
+
+- Everything every push does whatever it sends (create versus update, duplicate-title guard, conflicts and the scheduled-date bump, retries, dry run, summary counts, the course sync's order): [[file:push-pipeline.org][push-pipeline.org]]. Where an assignment behavior is a case of one of its statements, the statement here links to it rather than restating it.
+- Pipeline-wide pull behavior (matching headings, marking deletions, the file header, skip reporting): [[file:pull.org][pull.org]].
+- The rubric an assignment links (=RUBRIC_LINK=, =RUBRIC_USE_FOR_GRADING=, =RUBRIC_HIDE_SCORE_TOTAL=): [[file:rubrics.org][rubrics.org]], RUB-20 to RUB-25.
+- What the drift report compares, including the overrides table (DIFF-35) and the document-processor rows (DIFF-11, DIFF-29): [[file:drift-report.org][drift-report.org]].
+- What validation reports about an assignment (dates, external tools, override rows, posting schedules, Accept cells): [[file:validation.org][validation.org]].
+- Delete-all, prune and the orphan scan in general: [[file:course-lifecycle.org][course-lifecycle.org]]; ASGN-38 here says only which assignments they leave.
+- Classic quizzes, New Quizzes and graded discussions, which own an assignment of their own: [[file:quizzes.org][quizzes.org]] and the discussions module.
+- Grading a column (=org-canvas-pull-submissions= and its kin), and posting grades: [[file:grading.org][grading.org]].
+- Group categories (=GROUP_CATEGORY_ID= is sent as written here; the group-categories module has no spec yet).
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape of an Assignment
+
+*** ASGN-01 An assignment is a level-1 heading whose body is its description
+:PROPERTIES:
+:CUSTOM_ID: asgn-01
+:END:
+
+An assignment must be read from a level-1 heading in =assignments.org=. Its title is the heading text with any statistics cookie (=[1/3]=, =[50%]=) removed; its description is the heading's body exported to HTML, with links to other course files resolved to their Canvas URLs. Its properties are read from the heading's drawer under the names the registry declares (the manual's Property Reference lists them).
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry" › "extracts assignment title from heading"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry" › "exports description to HTML"
+
+** What a Push Sends
+
+*** ASGN-02 Every push sends the name, description, publish state, submission types and grading type
+:PROPERTIES:
+:CUSTOM_ID: asgn-02
+:END:
+
+The body of an assignment's create or update must be one JSON object under the key =assignment=, and must always carry =name=, =description=, =published=, =submission_types= and =grading_type=. =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included. =grading_type= must be =points= when =GRADING_TYPE= is absent.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "wraps in assignment key"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes name in payload"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes submission_types"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "sets published to :json-false when false"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-transform-props" › "defaults published to true"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-transform-props" › "defaults grading_type to points"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment push-to-api (mocked)" › "sends a payload whose body reflects the org input"
+- Source: hard rule 17
+
+*** ASGN-03 An unknown GRADING_TYPE warns and is sent as points
+:PROPERTIES:
+:CUSTOM_ID: asgn-03
+:END:
+
+A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning naming the value, and the push must send =points= in its place. The push must go on.
+
+- Verified: =test/org-canvas-assignments-test.el= › "GRADING_TYPE validation" › "accepts valid grading types"
+- Verified: =test/org-canvas-assignments-test.el= › "GRADING_TYPE validation" › "falls back to default for invalid grading type"
+
+*** ASGN-04 SUBMISSION is a list, absent means none, and an unknown value warns
+:PROPERTIES:
+:CUSTOM_ID: asgn-04
+:END:
+
+=SUBMISSION= must be read as a list of submission types separated by commas or white space, and sent as =submission_types= in that order. A heading without it must send =["none"]=. A value that is neither a submission type Canvas accepts nor one of the Canvas-owned types a pull writes (=online_quiz=, =discussion_topic=, ASGN-12) must log a warning and show one in the echo area naming it; the push goes on and sends the list as written.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-submission-types"
+- Verified: =test/org-canvas-assignments-test.el= › "SUBMISSION validation" › "warns for invalid submission type"
+- Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "still warns about a value Canvas has never heard of"
+- Source: #167
+
+*** ASGN-05 An optional value is sent only when the heading writes it
+:PROPERTIES:
+:CUSTOM_ID: asgn-05
+:END:
+
+=POINTS=, =DUE_AT=, =UNLOCK_AT=, =LOCK_AT=, =ALLOWED_EXTENSIONS=, =MAX_ATTEMPTS=, =GROUP=, =GROUP_CATEGORY_ID=, =GRADING_STANDARD_ID= and =POSITION= must each be sent (as =points_possible=, =due_at=, =unlock_at=, =lock_at=, =allowed_extensions=, =allowed_attempts=, =assignment_group_id=, =group_category_id=, =grading_standard_id=, =position=) only when the heading writes a value for it, and left out of the body otherwise. A property removed from the drawer therefore leaves Canvas's value as it was: removing =DUE_AT= does not clear the due date. This is intended (decided 2026-12-14): absence is no opinion, as for every other content type, and a date is cleared in the web UI. Dates are sent as ISO 8601 times; =ALLOWED_EXTENSIONS= is split on commas and white space.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes points_possible"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes due_at when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes unlock_at and lock_at when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes allowed_extensions"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes allowed_attempts when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes assignment_group_id when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes group_category_id when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes position when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (muted + grading_standard_id)" › "includes grading_standard_id when present"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (muted + grading_standard_id)" › "excludes grading_standard_id when nil"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-extensions"
+
+*** ASGN-06 An optional flag is sent only when it is true
+:PROPERTIES:
+:CUSTOM_ID: asgn-06
+:END:
+
+=OMIT_FROM_GRADES=, =ANONYMOUS_GRADING=, =NOTIFY_OF_UPDATE=, =GRADE_INDIVIDUALLY=, =ONLY_VISIBLE_TO_OVERRIDES=, =MODERATED_GRADING= and =MUTED= must each be sent as =true= (as =omit_from_final_grade=, =anonymous_grading=, =notify_of_update=, =grade_group_students_individually=, =only_visible_to_overrides=, =moderated_grading=, =muted=) when the heading writes =true=, and must be left out of the body when it writes =false= or nothing. A push therefore never turns one of these off on Canvas (see [[*Open Questions][OQ-1]]).
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes omit_from_final_grade when true"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "excludes omit_from_final_grade when nil"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes anonymous_grading when true"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes only_visible_to_overrides when true"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (muted + grading_standard_id)" › "excludes muted when nil"
+
+*** ASGN-07 Peer reviews are sent only when PEER_REVIEWS is true, and then always automatic
+:PROPERTIES:
+:CUSTOM_ID: asgn-07
+:END:
+
+When =PEER_REVIEWS= is =true=, the push must send =peer_reviews= =true=, =automatic_peer_reviews= =true=, and =peer_review_count= and =peer_reviews_due_at= when the heading writes =PEER_REVIEW_COUNT= and =PEER_REVIEW_DUE_AT=. =AUTOMATIC_PEER_REVIEWS: false= is read as unset and still sends =true= (see [[*Open Questions][OQ-3]]). When =PEER_REVIEWS= is =false= or absent, none of the four keys may be sent.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes peer review settings"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes peer_reviews_due_at when peer reviews enabled"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "defaults automatic_peer_reviews to t when peer_reviews enabled but automatic not set"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "defaults automatic_peer_reviews to t when AUTOMATIC_PEER_REVIEWS is explicitly false"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "converts explicit automatic_peer_reviews true to json boolean"
+
+*** ASGN-08 GRADER_COUNT travels only with moderated grading
+:PROPERTIES:
+:CUSTOM_ID: asgn-08
+:END:
+
+=grader_count= must be sent only when =MODERATED_GRADING= is =true= and =GRADER_COUNT= is written; otherwise it must be left out.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes grader_count when moderated_grading is true"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "excludes grader_count when moderated_grading is nil"
+
+*** ASGN-09 An external tool is sent nested, by launch URL or installed tool id
+:PROPERTIES:
+:CUSTOM_ID: asgn-09
+:END:
+
+When the heading writes =EXTERNAL_TOOL_URL= or =EXTERNAL_TOOL_ID=, the push must send an =external_tool_tag_attributes= object carrying =url= for the first; =content_id= with =content_type= =context_external_tool= for the second; both when both are written; and =new_tab=, =true= when =EXTERNAL_TOOL_NEW_TAB= is =true= and =false= otherwise. When the heading writes neither, the object must not be sent.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (external tool)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry (external tool)"
+
+*** ASGN-10 GROUP is an Org link resolved to the group's id
+:PROPERTIES:
+:CUSTOM_ID: asgn-10
+:END:
+
+=GROUP= must be an Org link to a heading in =assignment-groups.org=, and the push must send that heading's =CANVAS_ID= as =assignment_group_id=. A link that does not resolve to a heading with a =CANVAS_ID= must send no =assignment_group_id=, so Canvas keeps the assignment where it is. =GROUP_CATEGORY_ID= may be a link to =group-categories.org= or a bare id.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "resolves GROUP link to assignment_group_id"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "returns number for assignment_group_id"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-resolve-link-id"
+
+*** ASGN-11 Dates out of order or in the past warn and never stop the push
+:PROPERTIES:
+:CUSTOM_ID: asgn-11
+:END:
+
+A push of a heading whose =UNLOCK_AT= is after its =DUE_AT=, or whose =DUE_AT= is after its =LOCK_AT=, must log a warning naming the heading and both dates; one whose =DUE_AT=, =UNLOCK_AT= or =LOCK_AT= is in the past must log a warning naming it. Neither may stop the push.
+
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--validate-date-ordering" › "warns when unlock_at is after due_at"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--validate-date-ordering" › "warns when due_at is after lock_at"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas--validate-date-ordering with past dates"
+
+*** ASGN-12 A heading Canvas-owned by a quiz or discussion is updated, never created
+:PROPERTIES:
+:CUSTOM_ID: asgn-12
+:END:
+
+A heading with no =CANVAS_ID= whose =SUBMISSION= names =online_quiz= or =discussion_topic= must never be sent: its push must fail before any request with an error naming the value and the file that owns such an assignment (=quizzes.org= or =discussions.org=), and count as a failure of the heading. The same heading with a =CANVAS_ID= must be pushed as an ordinary update.
+
+- Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "refuses to create one, naming the file that owns it"
+- Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "names discussions.org for a discussion-backed create"
+- Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "builds an update of a quiz-backed assignment unchanged"
+- Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "leaves an ordinary create alone"
+- Source: #167
+
+*** ASGN-13 A document processor is never sent
+:PROPERTIES:
+:CUSTOM_ID: asgn-13
+:END:
+
+No assignment push may send =asset_processors=, in any form, whatever =DOCUMENT_PROCESSOR= or =WANT_DOCUMENT_PROCESSOR= say; neither property may change the heading's payload hash. A processor attached in the web UI therefore survives every push.
+
+- Verified: =test/org-canvas-assignments-test.el= › "DOCUMENT_PROCESSOR on push (issue #184)" › "never reaches the payload, so a silent heading cannot strip one"
+- Verified: =test/org-canvas-assignments-test.el= › "WANT_DOCUMENT_PROCESSOR on push (issue #293)" › "reaches neither the payload nor the payload hash"
+- Source: hard rule 5; #184, #293
+
+** After the PUT
+
+*** ASGN-14 A group Canvas did not keep is warned about
+:PROPERTIES:
+:CUSTOM_ID: asgn-14
+:END:
+
+When the push sent an =assignment_group_id= and Canvas's reply carries a different one, the push must log a warning naming the assignment, the id sent and the id Canvas holds. The heading still counts as synced.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "warns when assignment_group_id mismatches"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "does not warn when assignment_group_id matches"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "does not warn when no expected group"
+
+*** ASGN-15 POST_POLICY is set by GraphQL after the PUT, and only when written
+:PROPERTIES:
+:CUSTOM_ID: asgn-15
+:END:
+
+The grade post policy must never be sent in the assignment's REST body. When the heading writes =POST_POLICY=, the push must, after the assignment's own write, send one =setAssignmentPostPolicy= mutation for it with =postManually= =true= for =manual= and =false= (never null) for =automatic=, and must re-read the heading's baseline afterwards ([[file:push-pipeline.org::#push-26][PUSH-26]]). A heading without =POST_POLICY= or a posting schedule must send no mutation, so it inherits the course's policy. Under a dry run no mutation is sent.
+
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "never carries the policy in the REST payload"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "sets the policy through the mutation from finalize and notes the remote write"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "sends automatic as a JSON false, never as null"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "sends nothing and notes nothing without a declared policy"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "sends nothing under a dry run"
+- Source: #202
+
+*** ASGN-16 A posting schedule Canvas cannot keep stops the push before anything is sent
+:PROPERTIES:
+:CUSTOM_ID: asgn-16
+:END:
+
+A heading that writes only one of =POST_GRADES_AT= and =POST_COMMENTS_AT=, whose =POST_GRADES_AT= is before its =POST_COMMENTS_AT=, or that writes either beside =POST_POLICY: automatic=, must fail before any request with an error saying which rule it broke, and count as a failure of the heading. Both times at the same moment under manual posting must be accepted.
+
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "refuses one time without the other before anything is sent"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "refuses grades posted before comments"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "refuses a schedule beside an automatic POST_POLICY"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "accepts both times at the same moment under manual posting"
+- Source: #352
+
+*** ASGN-17 A schedule is sent with manual posting, and one Canvas did not keep is warned about
+:PROPERTIES:
+:CUSTOM_ID: asgn-17
+:END:
+
+A heading that writes both posting times must send the post-policy mutation with manual posting and both times, whatever =POST_POLICY= says. A heading with =POST_POLICY: manual= and no times must send the schedule Canvas already holds for the assignment, so a schedule set in the web UI survives, and no times when Canvas holds none or it was not read. When Canvas's reply carries a schedule other than the one sent (the same instants spelled differently count as the same), the push must log a warning naming both; the heading still counts as synced.
+
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "sends manual posting with both times, POST_POLICY or not, and notes the write"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "keeps the schedule Canvas holds when a manual POST_POLICY names none"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "sends no times for manual posting when Canvas holds no schedule or was not read"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "warns when Canvas did not keep the schedule it was sent"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "names the times Canvas stored when they differ from those sent"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "is quiet when Canvas stored the same moments in another spelling, and under a dry run"
+- Source: #352
+
+*** ASGN-18 What travels outside the body still makes the heading changed
+:PROPERTIES:
+:CUSTOM_ID: asgn-18
+:END:
+
+Adding or changing =POST_POLICY=, =POST_GRADES_AT= or =POST_COMMENTS_AT= must change the heading's payload hash, as the rubric link and flags do ([[file:rubrics.org::#rub-23][RUB-23]]), so the skip in [[file:push-pipeline.org::#push-15][PUSH-15]] does not hide the edit. A heading carrying none of them must hash as it would without this rule.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-rubric-hash-extra" › "dirties the payload hash when only the post policy changes (issue #242)"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "dirties the payload hash on a schedule-only edit and leaves others alone"
+- Source: #242, #352
+
+** Reading an Assignment
+
+*** ASGN-19 Every read asks for the assignment's own dates
+:PROPERTIES:
+:CUSTOM_ID: asgn-19
+:END:
+
+Every read of an assignment or of the assignments list, for a pull, a pull at point, the conflict check or the drift report, must carry =override_assignment_dates=false=, so the dates read are the assignment's own and never the most lenient override's. Overrides must be read from the overrides endpoint or the list's =include[]=overrides=, never inferred from those dates.
+
+- Verified: =test/org-canvas-assignments-test.el= › "assignment reads ask for the assignment's own dates (issue #273)"
+- Source: #273
+
+*** ASGN-20 A classic quiz's shadow assignment is never pulled into assignments.org
+:PROPERTIES:
+:CUSTOM_ID: asgn-20
+:END:
+
+An assignment whose =quiz_id= is set must not be written by the assignments pull; it is counted and named as a skip with the reason that it is managed through =quizzes.org= ([[file:pull.org::#pull-20][PULL-20]]), and the drift report never lists it as EXTRA.
+
+- Verified: =test/org-canvas-diff-test.el= › "scaffolding skip-fns (issue #98)" › "suppresses a classic quiz's shadow assignment"
+- Verified: =test/org-canvas-diff-test.el= › "scaffolding skip-fns (issue #98)" › "names a reason for each"
+- Source: #98, hard rule 12
+
+*** ASGN-21 A pull writes the properties a push reads, under their Org names
+:PROPERTIES:
+:CUSTOM_ID: asgn-21
+:END:
+
+A pull must write each registered property from the field Canvas sent for it, under the Org name the push reads (=PUBLISHED=, =SUBMISSION=, =GROUP= as a link into =assignment-groups.org=, the external-tool properties from the nested tool object), and must never write a Canvas field name into the drawer. The linked rubric's id is read from =rubric_settings=. A pull writes the description as the heading's body.
+
+- Verified: =test/org-canvas-assignments-test.el= › "assignment pull reads the registry (issues #134, #135)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-item" › "sets PEER_REVIEWS and GROUP properties"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-external-tool"
+- Source: #134, #135; [[file:pull.org::#pull-07][PULL-07]]
+
+*** ASGN-22 A pull writes POST_POLICY only where it differs from the course's
+:PROPERTIES:
+:CUSTOM_ID: asgn-22
+:END:
+
+A pull must write =POST_POLICY= only when the assignment's policy differs from the course's, so a heading that inherits the course policy stays silent and a push does not pin it. The drift report compares =POST_POLICY= only on a heading that writes it.
+
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "reports the assignment's policy only when it differs from the course's"
+- Verified: =test/org-canvas-assignments-test.el= › "assignment post policy (issue #202)" › "is comparable for the drift report only when the heading declares it"
+- Source: #202
+
+*** ASGN-23 The posting schedule and document processors are read by one GraphQL query per command
+:PROPERTIES:
+:CUSTOM_ID: asgn-23
+:END:
+
+The posting schedule and the document processors must each be read once per command for the whole course, by GraphQL, following every page, and never once per assignment. When a read is refused, the command must log one warning and go on: the processors fall back to the REST =asset_processors= key, and an assignment neither source answers for is unknown, never "none".
+
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the course-wide read (issue #352)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-processors-fetch (issue #350)"
+- Verified: =test/org-canvas-assignments-test.el= › "DOCUMENT_PROCESSOR read from GraphQL (issue #350)"
+- Source: #350, #352; hard rule 16
+
+*** ASGN-24 A pull writes what Canvas holds and leaves alone what it could not read
+:PROPERTIES:
+:CUSTOM_ID: asgn-24
+:END:
+
+A pull must write =POST_GRADES_AT=, =POST_COMMENTS_AT= and =DOCUMENT_PROCESSOR= from what Canvas holds, and remove them when Canvas holds none. When the read for an assignment is unknown (ASGN-23), the pull must leave the properties as typed. =WANT_DOCUMENT_PROCESSOR= is never written by a pull, whatever Canvas holds.
+
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: pull and drift report (issue #352)" › "writes the schedule Canvas holds"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: pull and drift report (issue #352)" › "drops a schedule Canvas no longer holds"
+- Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: pull and drift report (issue #352)" › "leaves the schedule as typed when the read was refused"
+- Verified: =test/org-canvas-assignments-test.el= › "DOCUMENT_PROCESSOR pulled from GraphQL (issue #350)"
+- Verified: =test/org-canvas-assignments-test.el= › "DOCUMENT_PROCESSOR on pull (issue #184)"
+- Verified: =test/org-canvas-assignments-test.el= › "WANT_DOCUMENT_PROCESSOR on pull (issue #293)"
+- Source: #184, #293, #350, #352
+
+*** ASGN-25 A full pull orders assignments by group, then by place or due date
+:PROPERTIES:
+:CUSTOM_ID: asgn-25
+:END:
+
+A full pull must take assignments grouped by =assignment_group_id=, and within a group by Canvas's position, or, when =org-canvas-assignment-sort= is =due-at=, by due date first with assignments that have none after those that do; then by position, name and id. Items equal on every key keep Canvas's order.
+
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "groups by secondary key first, then sorts by position within group"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "uses tertiary key (string) between secondary and position"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "items missing tertiary key sort after those with one"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "tertiary tier still respects secondary grouping"
+
+** The Overrides Table
+
+*** ASGN-26 A pull writes Canvas's overrides as one table, rows that only repeat the assignment left out
+:PROPERTIES:
+:CUSTOM_ID: asgn-26
+:END:
+
+A pull must write the overrides Canvas holds for an assignment as one =#+NAME: overrides= table after the heading's drawer, replacing any table the heading held, with no table when Canvas holds none. A row whose every date matches the assignment's own must be left out, and so must a date column empty in every row written; no table is written when every row is left out. An Accept cell the old table held must be written back on the row of the override it was for, keeping that row even when it only repeats the assignment, and one whose override Canvas no longer holds must be logged.
+
+- Verified: =test/org-canvas-assignments-test.el= › "assignment override pull"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--override-emit-table"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-after replaces the table (issue #411)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-after keeps Accept cells (issue #538)"
+- Source: #411, #538
+
+*** ASGN-27 An override read that fails on a pull is recorded and writes no table
+:PROPERTIES:
+:CUSTOM_ID: asgn-27
+:END:
+
+When the pull cannot read an assignment's overrides, it must record the failure in the pull summary, whatever the error class, and write no table for that assignment; the assignment itself is still written.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--override-fetch" › "records the failure to the pull summary and returns nil"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--override-fetch" › "catches credentials errors too, not just API errors"
+
+*** ASGN-28 A row names a section, a group or a set of students
+:PROPERTIES:
+:CUSTOM_ID: asgn-28
+:END:
+
+An override row's first cell must name who it is for: an Org link to a heading in =sections.org= (its =CANVAS_ID=), =Group: TITLE= for a heading in =groups.org=, or =Students: NAME; NAME= for headings in =people.org= (their =USER_ID=), where =#ID= stands for a title. The date columns must be found by their header titles (Due At, Unlock At, Lock At), falling back to position when the header names none. A pull writes these forms back, so a pulled table pushes back to the same overrides.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-target (issue #224)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-table by header (issue #224)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-target-cell (issue #224)" › "round-trips a pulled table with every kind back into the same overrides"
+- Source: #224
+
+*** ASGN-29 A row that resolves to nothing is skipped with a warning
+:PROPERTIES:
+:CUSTOM_ID: asgn-29
+:END:
+
+A row whose first cell does not resolve must log one warning naming what did not resolve and send nothing for that row; the other rows go on.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-target (issue #224)" › "answers nil with one warning naming what did not resolve"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-table" › "skips rows with unresolvable section links"
+
+*** ASGN-30 A row claims the Canvas override of the same kind and target
+:PROPERTIES:
+:CUSTOM_ID: asgn-30
+:END:
+
+A section row must claim the Canvas override with the same =course_section_id=, a group row the one with the same =group_id=, and a student row the one with exactly the same set of =student_ids=. A claimed override is updated with PUT; a row that claims none is created with POST. A student row whose set changed claims nothing, so a new override is created and the old one is unclaimed (ASGN-32).
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-find-existing (issue #224)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment by kind (issue #224)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment" › "creates new overrides"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment" › "updates existing overrides"
+- Source: #224
+
+*** ASGN-31 An override that already carries the row's dates is not sent
+:PROPERTIES:
+:CUSTOM_ID: asgn-31
+:END:
+
+A claimed override must not be sent when all three of its dates agree with the row's: two times agree when they name the same instant however the zone is spelled, two blanks agree, and a blank never agrees with a date, since a PUT that omits a date clears it on Canvas. A row's PUT or POST must send only the dates the row fills.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-same-time-p (issue #380)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-dates-match-p (issue #380)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment skips unchanged (issue #380)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-build-payload" › "omits optional dates when nil"
+- Source: #380
+
+*** ASGN-32 An override the table lacks is deleted by the whole-file sync, and by a push of one heading only with consent
+:PROPERTIES:
+:CUSTOM_ID: asgn-32
+:END:
+
+An override Canvas holds that no row claims must be deleted by =org-canvas-sync-overrides= (and the course sync's overrides step) without asking: the whole-file sync is the deliberate reconcile. A push of one heading must instead ask before deleting, naming who loses what, whatever =org-canvas-assume-yes= says; must keep them on no, in a batch Emacs and under a dry run, logging why and counting them as kept; and must delete without asking only under =push --prune-overrides=. A heading without a table or without a =CANVAS_ID= reconciles nothing and deletes nothing.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-delete-removed asks before deleting (issue #411)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment" › "deletes removed overrides"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without override tables"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without CANVAS_ID"
+- Source: #411, #566; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Overrides Tables (issue #411)][drift-report decisions, "The Drift Report Compares Overrides Tables"]]; [[file:push-pipeline.org::#push-14][PUSH-14]]
+
+*** ASGN-33 A push of one heading reconciles its table after the assignment
+:PROPERTIES:
+:CUSTOM_ID: asgn-33
+:END:
+
+A push of one assignment heading, at point or by title, must reconcile that heading's overrides table after the assignment's own push went through ([[file:push-pipeline.org::#push-09][PUSH-09]]), and report the counts created, updated, deleted and, when any, kept. A reconcile that fails must be reported as failed, naming the error, while the assignment still counts as synced.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-sync-assignment reconciles the heading's overrides (issue #380)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-overrides-note (issue #411)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-entry (issue #380)"
+- Source: #380, #411
+
+*** ASGN-34 Override writes move the heading's baseline only when nothing else drifted
+:PROPERTIES:
+:CUSTOM_ID: asgn-34
+:END:
+
+After a reconcile that wrote anything, the heading's =CANVAS_UPDATED_AT= must be restamped from a fresh read when the heading agreed with Canvas before the first write, a newer stamp that a passed unlock or lock date explains included ([[file:push-pipeline.org::#push-22][PUSH-22]]). A heading that had drifted must keep its stamp, unless a push of that heading finds its own fields agreeing with Canvas, in which case the drift was the overrides and the stamp moves. =PAYLOAD_HASH= is never changed by a restamp. A reconcile that wrote nothing, a dry run, and a heading with no stamp of its own read and restamp nothing.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides restamps the assignment (issue #348)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides allows a scheduled bump (issue #478)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-heading on a drifted heading (issue #410)"
+- Verified: =test/org-canvas-assignments-test.el= › "an override-only push restamps a drifted heading (issue #410)"
+- Source: #348, #410, #478; [[file:push-pipeline.org::#push-26][PUSH-26]]
+
+*** ASGN-35 An override read that fails on a push is treated as empty
+:PROPERTIES:
+:CUSTOM_ID: asgn-35
+:END:
+
+When a push cannot read the overrides Canvas holds for an assignment, it must log a warning naming the assignment, and then treat Canvas as holding none: every row is created, and nothing is deleted (see [[*Open Questions][OQ-4]]).
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment error handling" › "warns (treats remote as empty) when the override fetch fails"
+
+*** ASGN-36 The whole-file sync reads the course's overrides once
+:PROPERTIES:
+:CUSTOM_ID: asgn-36
+:END:
+
+=org-canvas-sync-overrides= must read every assignment's overrides in one list request, on the first table it reaches and not at all when the file has none, and must make no per-assignment overrides read; when that one read fails it must warn and fall back to reading each assignment's overrides. A push of one heading reads that assignment's overrides alone.
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides reads the course once (issue #635)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-fetch-course-cache (issue #635)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-fetch-existing course-wide cache (issue #635)"
+- Source: #635
+
+*** ASGN-37 The whole-file sync counts what it wrote, and a dry run as a dry run
+:PROPERTIES:
+:CUSTOM_ID: asgn-37
+:END:
+
+=org-canvas-sync-overrides= must report the number of assignments that carried a table and the overrides created, updated and deleted, counting a create or delete whose request failed nowhere, and must record the total in the run summary under Overrides as =:success=, or as =:dry-run= under a dry run, which sends no write ([[file:push-pipeline.org::#push-11][PUSH-11]]).
+
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides reported totals" › "counts each assignment that carried an overrides table"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment reported counts"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment dry run"
+- Source: hard rule 15
+
+** Deletes
+
+*** ASGN-38 Deleting an assignment owned by a quiz or discussion is left to its owner
+:PROPERTIES:
+:CUSTOM_ID: asgn-38
+:END:
+
+=org-canvas-delete-all-assignments=, =org-canvas-prune-assignments= and the orphan scan must never delete the assignment behind a classic quiz, a New Quiz (known by Canvas's flag or by a quiz-lti launch URL) or a graded discussion, and must say why, naming the file that deletes it ([[file:course-lifecycle.org::#life-32][LIFE-32]]).
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-owner (issue #319)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-prune-assignments (issue #319)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-delete-all-assignments (issue #319)"
+- Verified: =test/org-canvas-assignments-test.el= › "the orphan scan over assignments (issue #319)"
+- Source: #319
+
+** External Tools
+
+*** ASGN-39 Listing the course's tools includes the account's, and writes nothing
+:PROPERTIES:
+:CUSTOM_ID: asgn-39
+:END:
+
+=org-canvas-list-external-tools= must read the course's LTI tools with =include_parents=true=, so tools installed on the account are listed, and must show one line per tool with its name and launch URL or domain, saying so when there are none. It must send no write.
+
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-list-external-tools"
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The order of the requests after the PUT (rubric association and post-policy mutation), as long as both follow the assignment's own write.
+- How the course-wide GraphQL reads are cached within a command, as long as each is made at most once per command (ASGN-23).
+- The wording of log lines, warnings and the closing message, beyond what a statement says they must name.
+- Where in the heading's body the description goes relative to the overrides table on a pull, as long as there is one table and the description survives a round trip.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A flag written =false= is never sent* (ASGN-06). =OMIT_FROM_GRADES: false=, =ONLY_VISIBLE_TO_OVERRIDES: false=, =MUTED: false= and the others are left out of the body, so an assignment turned on in the web UI (or by an earlier push) cannot be turned off from Org; and since the drift report compares any value the heading writes, the row stays drifted after every push. =ONLY_VISIBLE_TO_OVERRIDES= is the sharpest case: an assignment stays hidden from every student without an override. One reading: a written =false= must be sent as =false=, and only an absent property left out, as =PUBLISHED= already works. The other: these flags are opt-in, and validation should say so when a heading writes =false=. /Decided 2026-12-14, to be built in #704:/ a flag the heading writes as =false= must be sent as =false=; only an absent property is left out.
+- *OQ-3. =AUTOMATIC_PEER_REVIEWS: false= sends =true=* (ASGN-07). The code's comment says the property is an explicit override of the default, but =false= is read as unset, and a test asserts the current behavior. One reading: =false= must send =automatic_peer_reviews= =false=, as the comment intends. The other: the property is redundant and should be dropped from the registry. /Decided 2026-12-14, to be built in #704:/ =AUTOMATIC_PEER_REVIEWS: false= must send =automatic_peer_reviews= =false=; the test that asserts =true= changes with it.
+- *OQ-4. A failed override read on a push is treated as empty* (ASGN-35). Every row is then POSTed. What Canvas does with a second override for a section, group or set of students that already has one has not been probed: it may refuse each row, or hold two. Hard rule 16 says a misread remote list is =unknown=, never empty; this path deletes nothing, so it does not break the letter of the rule, but it acts on silence. One reading: a failed read must stop that heading's reconcile with an error, counted as a failed reconcile (ASGN-33). The other: a live probe shows Canvas refuses the duplicates, and the warning is enough. /Decided 2026-12-14, to be built in #704:/ a failed read must stop that heading's reconcile with an error naming the assignment, reported as a failed reconcile (ASGN-33) and counted nowhere else; the assignment itself still counts as synced, and the whole-file sync goes on to the next heading.
+
+OQ-2 (removing a date or value from the drawer never clears it on Canvas) was settled as intended on 2026-12-14; ASGN-05 now says so.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- ASGN-04: no test checks that an unknown submission type is still sent as written, only that it warns.
+- ASGN-06: only =omit_from_final_grade= and =muted= are tested as left out when not true; no test pushes a heading that writes =false=.
+- ASGN-10: no test pushes a heading whose =GROUP= link does not resolve and checks that no =assignment_group_id= is sent.
+- ASGN-12: no test runs the refusal through a sync and checks that it counts as a failure of the heading.
+- ASGN-16: likewise, the refusals are tested on the payload builder, not through a sync's summary.
+- ASGN-25: the sort is tested on the shared sorter; no test checks that the assignments pull passes =assignment_group_id= and, under =due-at=, =due_at=.
+- ASGN-35: the warning is tested; no test checks what the push then sends.
