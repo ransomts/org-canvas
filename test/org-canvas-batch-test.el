@@ -691,7 +691,7 @@
 
   (it "pushes a grading file's named rows, printing what a dry run would send (#441)"
     (let ((calls nil) (out nil) (status nil)
-          (result (list :state 'dry-run :conflicts 0 :refused 0 :failed 0
+          (result (list :state 'dry-run :conflicts 0 :refused 0 :failed 0 :rows-refused 0
                         :would-send '((:user-id 5001 :line "Adams, Alice: {\"posted_grade\":\"95\"}")))))
       (cl-letf (((symbol-function 'org-canvas-batch-setup) #'ignore)
                 ((symbol-function 'org-canvas-push-submission-grades)
@@ -708,8 +708,9 @@
         (expect (test-batch--run '("-n" "push-grades" "HW")) :to-equal 0)
         (expect calls :to-equal '(("HW" nil nil t)))
         (dolist (left '((:unchanged (5003)) (:missing (9)) (:conflicts 1) (:errored 1)
-                        (:state failed)))
-          (setq result (append left (list :state 'completed :conflicts 0 :refused 0 :failed 0)))
+                        (:rows-refused 1) (:state failed)))
+          (setq result (append left (list :state 'completed :conflicts 0 :refused 0 :failed 0
+                                          :rows-refused 0)))
           (expect (test-batch--run '("push-grades" "HW" "--only" "5003")) :to-equal 1)))))
 
   (it "refuses a malformed push-grades line"

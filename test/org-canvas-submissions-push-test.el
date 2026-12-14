@@ -11,6 +11,13 @@
 (require 'test-helper)
 (require 'org-canvas-submissions-push)
 
+(defun test-submissions-refusals ()
+  "Return why each row of the grading buffer is refused, in order.
+The collector refuses a row it cannot send on its own, and reads the
+rest (issue #706)."
+  (delq nil (mapcar (lambda (c) (plist-get c :refused))
+                    (org-canvas--submissions-collect-grade-changes))))
+
 (describe "org-canvas--submissions-parse-score"
   (it "parses integer string"
     (expect (org-canvas--submissions-parse-score "92") :to-equal "92"))
@@ -170,7 +177,28 @@
       (setq-local org-canvas-submissions--data
                   (list (test-org-canvas-make-submission)))
       (let ((changes (org-canvas--submissions-collect-summary-changes)))
-        (expect (plist-get (car changes) :user-id) :to-equal 5001)))))
+        (expect (plist-get (car changes) :user-id) :to-equal 5001))))
+
+  (it "refuses a cell that is no score for its row alone (issue #706)"
+    (with-temp-buffer
+      (org-mode)
+      (insert "| Student | Status | Submitted At | Score |\n")
+      (insert "|---------+--------+--------------+-------|\n")
+      (insert "| Adams, Alice | submitted | <2026-02-15> | 9O |\n")
+      (org-table-align)
+      (setq-local org-canvas-submissions--current-view 'summary)
+      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
+      (setq-local org-canvas-submissions--data
+                  (list (test-org-canvas-make-submission)))
+      (let* ((warnings nil)
+             (changes (cl-letf (((symbol-function 'org-canvas--log-warning)
+                                 (lambda (_logger fmt &rest args)
+                                   (push (apply #'format fmt args) warnings))))
+                        (org-canvas--submissions-collect-summary-changes))))
+        (expect (length changes) :to-equal 1)
+        (expect (plist-get (car changes) :user-id) :to-equal 5001)
+        (expect (plist-get (car changes) :refused) :to-match "\\`Adams, Alice: SCORE")
+        (expect (length warnings) :to-equal 1)))))
 
 ;;;; Push Functions
 
@@ -329,7 +357,7 @@
     (with-grading-file (concat test-grading-file-header
                                (test-clear--entry "Adams, Alice" 5001 ":SCORE: 9O\n:CANVAS_SCORE: 92\n"))
       (org-canvas--submissions-ensure-context)
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error)))
+      (expect (car (test-submissions-refusals)) :to-match "\\`Adams, Alice: SCORE \"9O\"")))
 
   (it "sends a clear through update_grades beside a score, and names it"
     (let ((asked nil))
@@ -429,7 +457,8 @@
                               (test-rubric-entry "Adams, Alice" 5001 ":SCORE: none\n:CANVAS_SCORE: 3\n"
                                                  '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 nil nil)
                                                    ("_7106" "Style" 1 nil nil))))
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error)))
+      (expect (test-submissions-refusals)
+              :to-equal '("Adams, Alice: SCORE clears the grade but the Rubric rows changed; undo one of them"))))
 
   (it "clears the grade alone when the Rubric rows did not change"
     (with-rubric-file (concat test-rubric-file-header
@@ -602,7 +631,8 @@
         (expect (plist-get change :score-derived) :to-be nil))
       (org-canvas--submissions-goto-user 5001)
       (org-entry-put (point) "SCORE" "4")
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error)))
+      (expect (test-submissions-refusals)
+              :to-equal '("Adams, Alice: SCORE 4 disagrees with the rubric total 5; give the reason in SCORE_REASON, or clear one of them"))))
   (it "leaves the score alone when the rubric is not used for grading"
     (with-rubric-file (concat test-grading-file-header
                                "#+PROPERTY: CANVAS_RUBRIC_USE_FOR_GRADING false\n\n"
@@ -617,16 +647,16 @@
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001 ""
                                                   '(("_7104" nil 2 "two" nil))))
-      (expect (org-canvas--submissions-collect-grade-changes)
-              :to-throw 'user-error '("Rubric score \"two\" for Adams, Alice (_7104) is not a number")))
+      (expect (test-submissions-refusals)
+              :to-equal '("Rubric score \"two\" for Adams, Alice (_7104) is not a number")))
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001 ""
                                                   '(("_7104" "Thesis" 2 3 nil))))
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error))
+      (expect (length (test-submissions-refusals)) :to-equal 1))
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001 ""
                                                   '(("_7104" "Thesis" 2 "EX" nil))))
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error)))
+      (expect (length (test-submissions-refusals)) :to-equal 1)))
   (it "does not count rubric edits, or the score they derive, as edits a re-pull loses"
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 3\n:CANVAS_SCORE: 3\n"
@@ -639,8 +669,8 @@
                                (test-rubric-entry "Adams, Alice" 5001
                                                   ":SCORE: 2\n:CANVAS_SCORE: 2\n:CANVAS_RUBRIC: abcdef012345\n"
                                                   test-rubric-blank-rows))
-      (expect (org-canvas--submissions-collect-grade-changes)
-              :to-throw 'user-error
+      (expect (test-submissions-refusals)
+              :to-equal
               '("Adams, Alice: the Rubric rows are empty but Canvas holds an assessment; write none in their Score cells to clear it"))))
   (it "sees no change in an empty table where Canvas holds no assessment"
     (with-rubric-file (concat test-rubric-file-header
@@ -812,7 +842,7 @@ REPLIES is the mock API's response alist."
                 :to-equal ""))
       (org-canvas--submissions-goto-user 5001)
       (org-canvas--submissions-rubric-set-row "_7104" "1" nil)
-      (expect (org-canvas--submissions-collect-grade-changes) :to-throw 'user-error)))
+      (expect (length (test-submissions-refusals)) :to-equal 1)))
 
   (it "clears the rows, then sends the ruled score, and records both"
     (with-test-api
@@ -1107,7 +1137,8 @@ read-back finds the score the file records (`test-late--read-back')."
   (it "sends nothing for a value Canvas does not take"
     (with-test-api
       (with-grading-file (test-late--heading ":LATE_STATUS: tardy\n")
-        (expect (test-late--push (test-late--stored "late")) :to-throw 'user-error)
+        (test-late--push (test-late--stored "late"))
+        (expect (car test-late--warnings) :to-match "\\`\\[Grades\\] Not sent: .*LATE_STATUS tardy")
         (expect test-late--mutations :to-be nil)
         (expect (test-org-canvas-api-call-count) :to-equal 0))))
   (it "skips and marks a row whose status Canvas changed since the pull"
@@ -1864,3 +1895,120 @@ Progress by default).  No prompt may be asked.  Return a plist:
 
 (provide 'org-canvas-submissions-push-test)
 ;;; org-canvas-submissions-push-test.el ends here
+
+(describe "a SCORE the rubric total does not set (issue #706)"
+  (it "keeps a SCORE its SCORE_REASON explains, and sends it after the rows"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001
+                                                 ":SCORE: 4\n:CANVAS_SCORE: 0\n:SCORE_REASON: re-do capped at 80%\n"
+                                                 '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil))))
+      (let ((change (car (org-canvas--submissions-collect-grade-changes))))
+        (expect (plist-get change :refused) :to-be nil)
+        (expect (plist-get change :new-score) :to-equal "4")
+        (expect (plist-get change :score-derived) :to-be nil)
+        (expect (plist-get change :score-reason) :to-equal "re-do capped at 80%")
+        (expect (plist-get change :grade-after) :to-be t)
+        (expect (assq 'posted_grade (org-canvas--submissions-grade-fields change)) :to-be nil)
+        (expect (assq 'rubric_assessment (org-canvas--submissions-grade-fields change))
+                :to-be-truthy)
+        (expect (org-canvas--submissions-trailing-grade-fields change)
+                :to-equal '((posted_grade . "4")))
+        (expect (org-canvas--submissions-describe-changes (list change))
+                :to-match "Adams, Alice: 0 → 4 (re-do capped at 80%)")
+        (expect (org-canvas--submissions-would-send-line "Adams, Alice" change nil)
+                :to-match "reason \"re-do capped at 80%\""))))
+
+  (it "keeps the score when only the rows change, instead of setting their total"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001
+                                                 ":SCORE: 4\n:CANVAS_SCORE: 4\n:SCORE_REASON: -1 agreed deduction\n"
+                                                 '(("_7104" "Thesis" 2 2 "Clear.") ("_7105" "Evidence" 3 3 nil))))
+      (let ((change (car (org-canvas--submissions-collect-grade-changes))))
+        (expect (plist-get change :new-score) :to-equal "4")
+        (expect (plist-get change :score-derived) :to-be nil)
+        (expect (org-canvas--submissions-trailing-grade-fields change)
+                :to-equal '((posted_grade . "4"))))))
+
+  (it "still refuses a clear beside rows that carry points, and a blank reason"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001
+                                                 ":SCORE: none\n:CANVAS_SCORE: 3\n:SCORE_REASON: capped\n"
+                                                 '(("_7104" "Thesis" 2 2 nil)))
+                              (test-rubric-entry "Beta, Bob" 5002
+                                                 ":SCORE: 4\n:CANVAS_SCORE: 0\n:SCORE_REASON:  \n"
+                                                 '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil))))
+      (expect (test-submissions-refusals)
+              :to-equal '("Adams, Alice: SCORE clears the grade but the Rubric rows changed; undo one of them"
+                          "Beta, Bob: SCORE 4 disagrees with the rubric total 5; give the reason in SCORE_REASON, or clear one of them"))))
+
+  (it "lets a ruling and an import keep a SCORE beside a SCORE_REASON"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001 ":SCORE_REASON: capped\n"
+                                                 '(("_7104" "Thesis" 2 2 nil))))
+      (org-canvas--submissions-goto-user 5001)
+      (expect (org-canvas--submissions-ruling-disagrees "1" '(("_7104" "2"))) :to-be nil)
+      (org-entry-delete (point) "SCORE_REASON")
+      (expect (org-canvas--submissions-ruling-disagrees "1" '(("_7104" "2")))
+              :to-match "disagrees with the rubric total 2"))))
+
+(describe "a refused row holds back only itself (issue #706)"
+  (it "collects the other rows beside a refused one"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 4\n:CANVAS_SCORE: 0\n"
+                                                 '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil)))
+                              "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 6\n:CANVAS_SCORE: 2\n:END:\n")
+      (pcase-let ((`(,sendable . ,refused)
+                   (org-canvas--submissions-split-refused
+                    (org-canvas--submissions-collect-grade-changes))))
+        (expect (mapcar (lambda (c) (plist-get c :user-id)) sendable) :to-equal '(5002))
+        (expect (mapcar (lambda (c) (plist-get c :user-id)) refused) :to-equal '(5001))
+        (expect (plist-get (car refused) :name) :to-equal "Adams, Alice"))
+      (expect (org-canvas--submissions-pending-count) :to-equal 2)))
+
+  (it "reads past a heading that is no student"
+    (with-grading-file (concat test-grading-file-header
+                               "* Notes\n:PROPERTIES:\n:LATE_STATUS: tardy\n:END:\n")
+      (org-canvas--submissions-ensure-context)
+      (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)))
+
+  (it "pushes the rest of the column and names the refused row"
+    (with-test-api
+      (with-rubric-file (concat test-rubric-file-header
+                                (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 4\n:CANVAS_SCORE: 0\n"
+                                                   '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil)))
+                                "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 6\n:CANVAS_SCORE: 2\n:END:\n")
+        (let* ((messages nil) (warnings nil) (prompt nil)
+               (org-canvas-submissions-check-conflicts nil)
+               (result
+                (cl-letf (((symbol-function 'org-canvas--user-message)
+                           (lambda (fmt &rest args) (push (apply #'format fmt args) messages)))
+                          ((symbol-function 'message)
+                           (lambda (fmt &rest args) (push (apply #'format fmt args) messages)))
+                          ((symbol-function 'org-canvas--log-warning)
+                           (lambda (_logger fmt &rest args)
+                             (push (apply #'format fmt args) warnings)))
+                          ((symbol-function 'org-canvas--confirm)
+                           (lambda (question) (setq prompt question) t)))
+                  (org-canvas--submissions-push-current t))))
+          (expect prompt :to-match ", skipping 1 refused row(s)")
+          (expect (seq-find (lambda (m) (string-prefix-p "Grade changes:" m)) messages)
+                  :to-match "Not sent:\n  Adams, Alice: SCORE 4 disagrees")
+          (expect (car messages) :to-match "; 1 row(s) not sent: Adams, Alice: SCORE 4 disagrees")
+          (expect warnings :to-equal
+                  '("[Grades] Not sent: Adams, Alice: SCORE 4 disagrees with the rubric total 5; give the reason in SCORE_REASON, or clear one of them"))
+          (expect (plist-get result :rows-refused) :to-equal 1)
+          (expect (car (plist-get result :rows-refused-why)) :to-match "\\`Adams, Alice: ")
+          (expect (test-org-canvas-api-call-count) :to-be-greater-than 0)))))
+
+  (it "says so when the only row with a change is refused"
+    (with-rubric-file (concat test-rubric-file-header
+                              (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 4\n:CANVAS_SCORE: 0\n"
+                                                 '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil))))
+      (let* ((messages nil)
+             (result (cl-letf (((symbol-function 'message)
+                                (lambda (fmt &rest args) (push (apply #'format fmt args) messages)))
+                               ((symbol-function 'org-canvas--log-warning) #'ignore))
+                       (org-canvas--submissions-push-current nil))))
+        (expect (car messages) :to-match "\\`Nothing to push; 1 row(s) not sent: Adams, Alice")
+        (expect (plist-get result :rows-refused) :to-equal 1)
+        (expect (plist-get result :pushed) :to-equal 0)))))
