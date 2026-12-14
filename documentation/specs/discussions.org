@@ -1,0 +1,307 @@
+#+TITLE: Spec: Discussions and Announcements
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =discussions.org= and =announcements.org=, the two files Canvas's =discussion_topics= API serves: the Org shape of each, how the two are kept apart, what a push sends (=org-canvas-sync-discussions=, =org-canvas-sync-announcements= and their at-point twins), graded and checkpointed discussions, what announcements do with comments and posting times, what each pull writes, deletes, and =org-canvas-verify-announcements=. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+A discussion and an announcement are the same Canvas object, a discussion topic, told apart by one flag; each file must take only its own, or a pull writes announcements into =discussions.org= and a delete-all takes both. A graded discussion carries an assignment inside the topic payload, with its dates there rather than on the topic; a checkpointed one (#216) is set by GraphQL after the REST write. Announcements close replies by sending a lock date in the past, which once moved on every sync and re-sent every announcement (#629). An announcement is the one push students see the moment it lands, so it has its own read-back (#502). Those rules were in two modules' commentary, the registry entries and several decision entries; this file is the one list.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-discussions.el=, =lisp/org-canvas-announcements.el= or =lisp/org-canvas-announcements-verify.el=, or a property either registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of a discussion and an announcement heading; how each file takes only its own topics; the payload each push sends and what it leaves out; graded and checkpointed discussions; announcement comments and posting times; section-specific topics; what each pull writes; delete-all and delete at point; reading a pushed announcement back.
+
+Not in scope, each specified elsewhere:
+
+- Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, retries, dry run, summary counts, the course sync's order): [[file:push-pipeline.org][push-pipeline.org]]. Where a behavior here is a case of one of its statements, the statement links to it rather than restating it.
+- Pipeline-wide pull behavior (matching headings, marking deletions, the file header, skip reporting): [[file:pull.org][pull.org]].
+- The rubric a discussion links (=RUBRIC_LINK=): [[file:rubrics.org][rubrics.org]], RUB-20 and RUB-22.
+- What validation reports about a discussion's checkpoints and dates: [[file:validation.org][validation.org]].
+- What the drift report compares, beyond the checkpoint rows in DISC-13: [[file:drift-report.org][drift-report.org]].
+- The assignment behind a graded discussion, which the assignments delete commands leave alone: the assignments spec (=assignments.org=, #703).
+- =discussion-replies.org=, the pull-only archive of what students wrote under the topics, which never writes to Canvas and reads nothing these files push.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** Two Files, One API
+
+*** DISC-01 A topic is a level-1 heading whose body is its message
+:PROPERTIES:
+:CUSTOM_ID: disc-01
+:END:
+
+A discussion must be read from a level-1 heading in =discussions.org=, and an announcement from one in =announcements.org=. Its title is the heading text with any statistics cookie removed; its message is the heading's body exported to HTML, with links to other course files resolved to their Canvas URLs. A topic is matched to Canvas by =CANVAS_ID=: a heading with one is updated with PUT, one without is created with POST.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry" › "extracts discussion title from heading"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-parse-entry" › "extracts announcement title from heading"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion push-to-api (mocked)"
+- Verified: =test/org-canvas-announcements-test.el= › "announcement push-to-api (mocked)"
+
+*** DISC-02 Each file takes only its own topics
+:PROPERTIES:
+:CUSTOM_ID: disc-02
+:END:
+
+An announcement push must send =is_announcement= =true=; a discussion push never sends it. The discussions pull must skip every topic Canvas flags as an announcement, counting and naming it as a skip ([[file:pull.org::#pull-20][PULL-20]]), and must not mark a heading deleted for it. The announcements pull, delete-all and the duplicate-title search must read the list with =only_announcements=true=. =org-canvas-delete-all-discussions= must never delete an announcement.
+
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sets is_announcement to t"
+- Verified: =test/org-canvas-test.el= › "pull skip reporting (issue #81)" › "counts and names items a module's skip-fn holds back"
+- Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "does not count an item a skip rule held back as unlisted"
+- Source: #81, #392; hard rule 12
+
+** What a Discussion Push Sends
+
+*** DISC-03 Every discussion push sends the title, message, publish state, type and post-first rule
+:PROPERTIES:
+:CUSTOM_ID: disc-03
+:END:
+
+A discussion's create or update must always carry =title=, =message=, =published=, =discussion_type= and =require_initial_post=. =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise. =require_initial_post= must be =true= only when =POST_FIRST= is =true=, and =false= otherwise. =discussion_type= must be =side_comment= when =DISCUSSION_TYPE= is absent; a value that is neither =side_comment= nor =threaded= must log a warning and send =side_comment=.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes title in payload"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes message in payload"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes discussion_type"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes require_initial_post"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-transform-props" › "defaults discussion_type to side_comment"
+- Verified: =test/org-canvas-discussions-test.el= › "DISCUSSION_TYPE validation" › "falls back to default for invalid discussion type"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion push-to-api (mocked)" › "sends a payload whose body reflects the org input"
+- Source: hard rule 17
+
+*** DISC-04 A discussion's optional flags and values are sent only when written, and flags only as true
+:PROPERTIES:
+:CUSTOM_ID: disc-04
+:END:
+
+=PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= must each be sent as =true= (as =pinned=, =allow_rating=, =only_graders_can_rate=, =sort_by_rating=) when the heading writes =true=, and left out when it writes =false= or nothing (see [[*Open Questions][OQ-1]]). =AVAILABLE_FROM= must be sent as =delayed_post_at= and =GROUP_CATEGORY= (a link to =group-categories.org= or a bare id) as =group_category_id=, each only when written. A property removed from the drawer leaves Canvas's value as it was.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes pinned when true"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "does not include pinned when nil"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes allow_rating when true"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "does not include allow_rating when nil"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes only_graders_can_rate when true"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes sort_by_rating when true"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes delayed_post_at at top level"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes group_category_id when present"
+
+*** DISC-05 A discussion with points is graded, its dates and group inside the assignment
+:PROPERTIES:
+:CUSTOM_ID: disc-05
+:END:
+
+A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-08), must send an =assignment= object inside the topic carrying =points_possible=, =grading_type= (=GRADING_TYPE=, or =points= when absent), and, when written, =due_at= from =DUE_AT=, =lock_at= from =LOCK_AT=, =unlock_at= from =AVAILABLE_FROM= and =assignment_group_id= from the =GROUP= link. A graded discussion must not send =lock_at= on the topic itself. A discussion without points or checkpoints is ungraded: it sends no =assignment=, its =LOCK_AT= goes on the topic as =lock_at=, and its =DUE_AT=, =GRADING_TYPE= and =GROUP= are not sent at all. A graded push also warns about dates out of order, as an assignment push does.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes assignment for graded discussions"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "puts dates in assignment sub-object for graded discussions"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes assignment_group_id for graded discussions"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes lock_at for non-graded discussions"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry GROUP link" › "resolves GROUP link to assignment_group_id"
+
+*** DISC-06 SPECIFIC_SECTIONS names sections that are sent by id
+:PROPERTIES:
+:CUSTOM_ID: disc-06
+:END:
+
+On a discussion or an announcement, =SPECIFIC_SECTIONS= must be read as comma-separated section names, each the heading of a section in =sections.org= or a numeric id, and sent as =specific_sections=, the ids joined by commas. A name that does not resolve must be warned about and left out; when none resolves, =specific_sections= must not be sent. A pull never writes =SPECIFIC_SECTIONS=.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "resolves section names to IDs"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "passes through numeric IDs in specific_sections"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload SPECIFIC_SECTIONS"
+
+*** DISC-07 A discussion's rubric is attached after the push
+:PROPERTIES:
+:CUSTOM_ID: disc-07
+:END:
+
+A discussion heading whose =RUBRIC_LINK= resolves must have the rubric associated with the topic after the topic's own write, as [[file:rubrics.org::#rub-20][RUB-20]] says; the association is noted as a remote write so the heading's baseline is re-read ([[file:push-pipeline.org::#push-26][PUSH-26]]).
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-post-finalize"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry RUBRIC_LINK"
+- Source: #118, #124
+
+** Checkpointed Discussions
+
+*** DISC-08 Any CHECKPOINT_ property makes a discussion checkpointed and graded out of the sum
+:PROPERTIES:
+:CUSTOM_ID: disc-08
+:END:
+
+A discussion heading that writes any of =CHECKPOINT_TOPIC_POINTS=, =CHECKPOINT_TOPIC_DUE_AT=, =CHECKPOINT_REPLY_POINTS=, =CHECKPOINT_REPLY_DUE_AT= or =CHECKPOINT_REPLIES_REQUIRED= must be checkpointed, its replies required 1 when unwritten. Without =POINTS=, it must be graded out of the two checkpoints' points added up (DISC-05). The checkpoints must never appear in the REST payload.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: parse and payload (issue #216)"
+- Source: #216
+
+*** DISC-09 Checkpoints are set by GraphQL after the REST write, and a refusal fails the heading
+:PROPERTIES:
+:CUSTOM_ID: disc-09
+:END:
+
+After a checkpointed discussion's REST write, the push must send one =updateDiscussionTopic= mutation setting both checkpoints, =reply_to_topic= and =reply_to_entry=, each with its points (0 when unwritten) and its due date for everyone, the second with its replies required; and must note it as a remote write so the baseline is re-read. When Canvas answers with errors (the checkpoints feature is off for the account, say), the heading's push must fail with Canvas's words, so it is sent again next time. A heading without checkpoints must send no mutation. Under a dry run the mutation is logged and not sent.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: push (issue #216)"
+- Source: #216
+
+*** DISC-10 A checkpoint edit makes the heading changed
+:PROPERTIES:
+:CUSTOM_ID: disc-10
+:END:
+
+Adding or changing any =CHECKPOINT_= property must change the heading's payload hash, so the skip in [[file:push-pipeline.org::#push-15][PUSH-15]] does not hide it; a heading without checkpoints must hash as it would without this rule.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: parse and payload (issue #216)" › "folds the checkpoints into the hash, and only them"
+- Source: #216
+
+*** DISC-11 Checkpoints are read by one GraphQL query per command, and only for graded topics
+:PROPERTIES:
+:CUSTOM_ID: disc-11
+:END:
+
+A pull or the drift report must read every discussion's checkpoints in one course-wide GraphQL query per command, following every page, and must not make it in a command that meets no graded topic; an ungraded topic has no checkpoints, without asking. A checkpoint push must make the next read fresh. When the read is refused, the command must log one warning and go on with the checkpoints unknown, never "none".
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: the course-wide read (issue #216)"
+- Source: #216; hard rule 16
+
+*** DISC-12 A pull writes the checkpoints Canvas holds, and leaves them alone when unread
+:PROPERTIES:
+:CUSTOM_ID: disc-12
+:END:
+
+A pull must write the five =CHECKPOINT_= properties from what Canvas holds, leaving =CHECKPOINT_REPLIES_REQUIRED= out when it is 1, and must remove them from a topic whose checkpoints are gone. When the read was refused, the pull must leave them as typed.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: pull and drift (issue #216)" › "writes the five properties from the map, the default replies required left implicit"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: pull and drift (issue #216)" › "removes the properties of a topic whose checkpoints are gone"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: pull and drift (issue #216)" › "leaves the properties alone when the read was refused"
+- Source: #216
+
+*** DISC-13 The drift report compares a declared checkpoint, and nothing it could not read
+:PROPERTIES:
+:CUSTOM_ID: disc-13
+:END:
+
+The drift report must compare each =CHECKPOINT_= property a heading writes against Canvas's checkpoints, and must compare none when the read was refused.
+
+- Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: pull and drift (issue #216)" › "reports drift on a declared checkpoint property and none on a refused read"
+- Source: #216
+
+** What an Announcement Push Sends
+
+*** DISC-14 Every announcement push sends the title, message, publish state and a flat type
+:PROPERTIES:
+:CUSTOM_ID: disc-14
+:END:
+
+An announcement's create or update must always carry =title=, =message=, =is_announcement= =true=, =discussion_type= =side_comment=, and =published=, =false= only when =PUBLISHED= is =false=. =DELAYED_POST_AT= must be sent as =delayed_post_at= only when written. =POSTED_AT= and =AUTHOR= are written by a pull and never sent.
+
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "includes title in payload"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "includes message in payload"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sets discussion_type to side_comment"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "includes delayed_post_at when specified"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-transform-props" › "defaults published to true when nil"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "sends a payload whose body reflects the org input"
+
+*** DISC-15 Replies are closed unless ALLOW_COMMENTS is true, by a fixed past lock date
+:PROPERTIES:
+:CUSTOM_ID: disc-15
+:END:
+
+An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send =lock_at= =1970-01-01T00:00:00Z=, the same instant on every push, so its payload hash does not change between syncs and an unchanged announcement is skipped on the next one. One whose =ALLOW_COMMENTS= is =true= must send no =lock_at=, which leaves a lock Canvas already holds in place (see [[*Open Questions][OQ-2]]).
+
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "adds a fixed past lock_at when allow_discussion_comments is nil"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "builds the same payload hash on every run (issue #629)"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "does not add lock_at when allow_discussion_comments is t"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "skips an announcement without ALLOW_COMMENTS on the second sync (issue #629)"
+- Source: #629
+
+** What a Pull Writes
+
+*** DISC-16 A discussion pull writes the properties a push reads
+:PROPERTIES:
+:CUSTOM_ID: disc-16
+:END:
+
+A discussion pull must write each registered property from the field Canvas sent for it, under the Org name the push reads: =delayed_post_at= as =AVAILABLE_FROM=, never as =DELAYED_POST_AT=, and the message as the heading's body.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-pull-item"
+- Source: #135; [[file:pull.org::#pull-07][PULL-07]]
+
+*** DISC-17 An announcement pull writes the author, posting times and comment state
+:PROPERTIES:
+:CUSTOM_ID: disc-17
+:END:
+
+An announcement pull must write =AUTHOR= from the poster's display name, =POSTED_AT= when Canvas sent one, =DELAYED_POST_AT= only when Canvas holds a posting time, and =ALLOW_COMMENTS: true= when replies are open, leaving it out when the topic is locked; and the message as the heading's body. A message holding an HTML heading must stay inside the one level-1 entry, and a body that would split an entry must be reported in the log and the pull summary ([[file:pull.org::#pull-09][PULL-09]]).
+
+- Verified: =test/org-canvas-announcements-test.el= › "announcement pull metadata"
+- Verified: =test/org-canvas-announcements-test.el= › "announcement pull reads nested fields through the registry (issue #135)"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-pull-item"
+- Verified: =test/org-canvas-announcements-test.el= › "announcement pull with an HTML heading in the body"
+- Source: #135, #175; hard rule 22
+
+** Deleting Topics
+
+*** DISC-18 Delete at point asks, deletes by id and clears the stamp
+:PROPERTIES:
+:CUSTOM_ID: disc-18
+:END:
+
+=org-canvas-delete-discussion-at-point= and =org-canvas-delete-announcement-at-point= must refuse a heading without =CANVAS_ID=, ask before deleting, and on yes send DELETE to =discussion_topics/ID= and remove the heading's Canvas properties; on no they must send nothing.
+
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas-delete-discussion-at-point"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas-delete-announcement-at-point"
+
+*** DISC-19 Deleting every announcement takes only announcements
+:PROPERTIES:
+:CUSTOM_ID: disc-19
+:END:
+
+=org-canvas-delete-all-announcements= must list topics with =only_announcements=true= and delete each one it lists; it must never reach a discussion.
+
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas-delete-all-announcements (mocked)" › "deletes all announcements"
+
+** Reading an Announcement Back
+
+*** DISC-20 Verify compares five things for each named announcement and writes nothing
+:PROPERTIES:
+:CUSTOM_ID: disc-20
+:END:
+
+=org-canvas-verify-announcements= (=scripts/org-canvas verify announcements:TITLE=) must read each named heading's topic on its own, by =CANVAS_ID=, and compare: the title; =PUBLISHED= (true when absent) with =published=; the posting (a future =DELAYED_POST_AT= wants the topic scheduled for that minute, none or a past one wants it posted, unless unpublished, with no posting time still ahead); =ALLOW_COMMENTS= with =locked=, as DISC-15 sends it; and the exported body with =message= as text. It must write nothing, locally or on Canvas, and export the body without uploading or resolving anything. A heading never pushed, gone from Canvas or missing must be reported and the others still verified; a heading of another file must be refused before anything is read. The script must exit 0 when every named announcement agrees and 1 when one differs.
+
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements (issue #502)"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "scripts/org-canvas verify announcements:TITLE (issue #502)"
+- Source: #502; hard rule 19
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The order of the requests after a discussion's REST write (rubric association and checkpoint mutation), as long as both follow it.
+- How the checkpoint read is cached within a command, as long as it is made at most once per command and afresh after a checkpoint push (DISC-11).
+- Which past instant closes an announcement's replies, as long as it is the same on every push (DISC-15).
+- The wording of log lines, warnings, the verify report and closing messages, beyond what a statement says they must name.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A discussion flag written =false= is never sent* (DISC-04). =PINNED: false=, =ALLOW_RATING: false=, =ONLY_GRADERS_CAN_RATE: false= and =SORT_BY_RATING: false= are left out of the body, so a discussion pinned in the web UI cannot be unpinned from Org, and the drift report keeps the row. This is the assignments question (OQ-1 of the assignments spec, decided 2026-12-14 to send =false=, #704). One reading: the same decision applies, and a written =false= is sent. The other: these are opt-in, and validation says so. /Decided 2026-12-14, to be built in #711:/ as for assignments, a discussion flag the heading writes as =false= must be sent as =false=; only an absent property is left out.
+- *OQ-2. =ALLOW_COMMENTS: true= cannot reopen replies* (DISC-15). An announcement locked by an earlier push, or in the web UI, stays locked after a push with =ALLOW_COMMENTS: true=, since the push sends no =lock_at=; the pull then leaves =ALLOW_COMMENTS= out, and the drift report and verify call the heading different every time. One reading: =ALLOW_COMMENTS: true= must send =lock_at= =null= (or =locked= =false=), so the heading can reopen replies. The other: reopening is done in the web UI, and verify's difference is the prompt to do it. /Decided 2026-12-14, to be built in #711:/ =ALLOW_COMMENTS: true= must reopen replies on a locked announcement; which field Canvas honours for that (=lock_at= null or =locked= false) is to be settled by a live probe on a sandbox course before it is built.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- DISC-02: no test checks that =org-canvas-delete-all-discussions= leaves an announcement, nor that the announcements duplicate-title search carries =only_announcements=.
+- DISC-05: no test pushes an ungraded discussion that writes =DUE_AT= or =GROUP= and checks they are not sent, nor the date-order warning on a graded one.
+- DISC-06: no test checks the warning for a section name that does not resolve, nor that a pull never writes =SPECIFIC_SECTIONS=.
+- DISC-18: no test sends a failed DELETE and checks that the properties stay.
+- DISC-19: the test checks only that the listed announcement is deleted; none checks that the list carries =only_announcements=, or that a discussion is never reached.
