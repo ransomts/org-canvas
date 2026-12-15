@@ -3170,11 +3170,10 @@ change a scheme: delete it on Canvas (=org-canvas-delete-grading-scheme-at-point
 on the heading, or the web UI), remove =CANVAS_ID=, sync again to
 create it afresh, then point =GRADING_STANDARD_ID= in =settings.org= or
 =assignments.org= at the new id.  A scheme that Canvas no longer has
-under its stamped id is created afresh without asking.
+under its stamped id is created afresh without asking. A scheme heading carries no =PAYLOAD_HASH=: every sync compares it with the course's list of schemes, which costs no extra request, so a scheme deleted on Canvas comes back on the next sync. A =PAYLOAD_HASH= an older version wrote on a scheme heading is ignored.
 
 =org-canvas-pull-grading-schemes= writes every scheme available to
-the course, account-level ones included, and rewrites the table
-under each heading.
+the course, account-level ones included, and rewrites only the =#+NAME: scheme= table under each heading: a note or a sub-heading you write beside the table stays. A heading without the table gets one under its drawer.
 
 *** Validation
 

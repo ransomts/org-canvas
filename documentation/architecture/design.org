@@ -250,7 +250,7 @@ implement some stages manually rather than using macro-generated code.
 
 *Modules using shared infrastructure:* announcements, pages, discussions, assignments, assignment-groups, rubrics
 
-*Modules with custom push logic (use =org-canvas-define-sync= but have custom push functions):* group-categories (split POST/PUT URLs), calendar (global endpoint, not course-scoped), grading-schemes (Canvas has no update: a stamped scheme is compared and skipped, never PUT)
+*Modules with custom push logic (use =org-canvas-define-sync= but have custom push functions):* group-categories (split POST/PUT URLs), calendar (global endpoint, not course-scoped), grading-schemes (Canvas has no update: a stamped scheme is compared and skipped, never PUT; it declares =:hash push= and stamps no =PAYLOAD_HASH=, since a grading standard has no =updated_at= that could tell a stored hash the scheme was deleted, so every sync compares it with the run's list, #729)
 
 *Modules with custom sync logic (not macro-based):* overrides (reconcile-based), and the child reconcilers inside quizzes (nested questions), new-quizzes (nested items, =/api/quiz/v1/= API) and modules (parent-child items). Files were the last hand-written top-level loop; they run on the macro since the =:hash= and =:dry-run= options above.  Quiz accommodations are a custom loop too (a table under each classic quiz, reconciled against the quiz's submissions)
 

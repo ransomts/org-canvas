@@ -1,0 +1,3 @@
+* Fixed
+- #729 A grading scheme deleted on Canvas is created again on the next sync. Scheme headings no longer get a =PAYLOAD_HASH=, so every sync compares each heading with the course's list of schemes, at no extra request; a hash an older version wrote on a scheme heading is ignored.
+- #729 =org-canvas-pull-grading-schemes= replaces only the =#+NAME: scheme= table under a scheme heading, so a note or a sub-heading written beside the table survives a pull.
