@@ -2693,6 +2693,8 @@ Group sets for group assignments and group discussions.
 | =AUTO_LEADER=        | enum   | first, random        | How to assign group leaders               |
 | =CREATE_GROUP_COUNT= | number | integer              | Number of groups to create automatically  |
 
+=CREATE_GROUP_COUNT= is sent only when org-canvas creates the category, never on a later update, since Canvas reads it as an order to make that many groups again; to add groups to an existing category, do it in Canvas. A =SELF_SIGNUP= or =AUTO_LEADER= value not in the list sends nothing for that field, with a warning, so Canvas keeps what it has.
+
 *** Example
 
 #+begin_src org
@@ -2730,6 +2732,8 @@ made by Canvas -- from a category's =CREATE_GROUP_COUNT=, by student
 self-signup, or by hand in the web UI -- and membership is decided
 there, so nothing in this file is pushed and nothing local is deleted
 for being absent on Canvas.
+
+A category or group Canvas no longer lists is read on its own; when Canvas says it was deleted, its heading is kept, members and all, and marked =CANVAS_DELETED= with the date of the pull that found it gone, and the closing line and pull summary name it. When Canvas lists no category at all, a =groups.org= that already holds headings is kept and checked the same way; only a file with no heading gets the "Canvas returned 0 items" note. Run alone, =org-canvas-pull-groups= (like =org-canvas-pull-people=) checks the connection first and prints its pull summary at the end.
 
 *** Structure
 

@@ -1,3 +1,10 @@
 * Changed
 
 - #732 A group category's =SELF_SIGNUP= or =AUTO_LEADER= written with a value Canvas does not allow now sends nothing for that field, with a warning, rather than sending =enabled= or =first= in its place: =SELF_SIGNUP: disabled= no longer turns self-signup on.
+- #732 A group category's =CREATE_GROUP_COUNT= is sent only when the category is created, never on an update, so changing another property of the heading no longer asks Canvas to create that many groups again.
+- #732 =org-canvas-pull-groups= keeps a =groups.org= that holds headings when Canvas lists no group category, instead of replacing it with the empty-file note, and marks a category or group =CANVAS_DELETED= when Canvas says it was deleted, keeping its heading and members; the closing line and pull summary name it.
+- #732 =org-canvas-pull-groups= and =org-canvas-pull-people=, run alone, check the connection before their first read and print their own pull summary at the end, as the other pull commands do.
+
+* Fixed
+
+- #732 A group category's update and its deletes no longer send =//api/v1/...= when =org-canvas-base-url= ends in a slash: every category URL comes from the feature registry.

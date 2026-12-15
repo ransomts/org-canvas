@@ -376,3 +376,15 @@ The settings push sends the course PUT, then the late policy, the post policy an
 
 The overwrite question (former OQ-3) was settled as intended the same day: =settings.org= always wins, and the manual says so.
 
+* Group Categories: a Count on Create Only, URLs From the Registry, and groups.org Keeps What Canvas Deleted (issue #732)
+
+Five group-category questions were decided together on 2026-12-15 (specs/group-categories.org, former OQ-1 to OQ-5). OQ-1, the shared enum reader, is "An Enum Value Not Allowed Sends Nothing" above. The rest are these.
+
+*=create_group_count= goes on a create only.* The OpenAPI file documents it on the category PUT as "Create this number of groups", so each update of a heading writing =CREATE_GROUP_COUNT= could add that many groups again whenever anything else changed. =org-canvas--push-options= gained an =update-payload-fn=, applied to every PUT =org-canvas--push-to-api= sends, the update of a twin found by name after a 404 included; group categories pass one that drops the key. The POST a lost id falls back to keeps it, since that is a create. The payload hash is computed from the built payload, before the strip, so adding or changing the count still counts as a local change. Not probed on a live course: that Canvas does create groups again on such an update.
+
+*Every category URL comes from the registry* (hard rule 13). The PUT, the twin update, delete at point and delete-all built =/api/v1/group_categories/ID= by hand from =org-canvas-base-url=, and a base URL ending in a slash sent =//api/v1/...=. All four now go through =org-canvas--group-category-url=, which is =org-canvas--feature-item-url= on the registry entry, whose =:item-url-fn= drops the slash.
+
+*=groups.org= follows PULL-14 and PULL-15.* A course whose categories all read back empty used to have its whole =groups.org= replaced with the empty-file note, while a category or group deleted on Canvas stayed forever with its last members, so an override row's =Group: TITLE= resolved to a dead id. The pull now keeps a file with headings on an empty list, and after its upserts reads each unlisted stamped heading on its own through =org-canvas--pull-mark-unlisted=: a category at =/group_categories/ID=, a group at =/groups/ID=, each named by a pull-only feature plist in =org-canvas-groups.el= (the groups module still does not load the group-categories module). Only a 404 or =workflow_state= =deleted= marks =CANVAS_DELETED=; a 403 or 500 marks nothing. The marked heading keeps its member list. Validation reading the mark on an override's group is left for a follow-up.
+
+*The groups and people pulls are pull commands.* Both now run through =org-canvas--pull-run= with =org-canvas--pull-preflight= first, so run alone each checks the connection before its first read and prints its own pull summary at the end (PULL-29, PULL-46); inside =org-canvas-pull-all= they add to the course pull's summary and check nothing again.
+

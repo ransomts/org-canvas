@@ -285,6 +285,74 @@
           (let ((result (org-canvas--group-category-push-to-api data payload)))
             (expect (alist-get 'id result) :to-equal "dry-run")))))))
 
+;;;; Create-only group count and registry URLs (issue #732)
+
+(defun test-gc-732--push (data payload &optional twin-404)
+  "Push DATA's PAYLOAD; return the (METHOD URL BODY) of each write, in order.
+With TWIN-404 the first PUT answers 404 and the title lookup finds the
+twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
+  (let ((writes nil) (first-put t))
+    (cl-letf (((symbol-function 'org-canvas-api-request)
+               (lambda (method url &rest args)
+                 (unless (eq method 'GET)
+                   (push (list method url (plist-get args :data)) writes))
+                 (if (and twin-404 (eq method 'PUT) first-put)
+                     (progn (setq first-put nil)
+                            (signal 'org-canvas-api-error
+                                    '("API Request Failed (HTTP 404)")))
+                   '((id . 42) (name . "Teams")))))
+              ((symbol-function 'org-canvas--search-item)
+               (lambda (&rest _)
+                 (when (eq twin-404 'twin) '((id . 77) (name . "Teams")))))
+              ((symbol-function 'org-canvas--log-warning) #'ignore))
+      (org-canvas--group-category-push-to-api data payload))
+    (nreverse writes)))
+
+(describe "a group category's create_group_count and URLs (issue #732)"
+  (it "sends create_group_count on the create"
+    (with-org-canvas-test-config
+      (let ((writes (test-gc-732--push
+                     '(:title "Teams" :canvas-id nil)
+                     '((name . "Teams") (create_group_count . 5)))))
+        (expect (car (car writes)) :to-equal 'POST)
+        (expect (alist-get 'create_group_count (nth 2 (car writes))) :to-equal 5))))
+
+  (it "never sends create_group_count on an update"
+    (with-org-canvas-test-config
+      (let* ((payload '((name . "Teams") (create_group_count . 5)))
+             (writes (test-gc-732--push '(:title "Teams" :canvas-id "42") payload)))
+        (expect (car (car writes)) :to-equal 'PUT)
+        (expect (assq 'create_group_count (nth 2 (car writes))) :to-be nil)
+        (expect (alist-get 'name (nth 2 (car writes))) :to-equal "Teams")
+        ;; The payload the pipeline hashed is left as it was
+        (expect (alist-get 'create_group_count payload) :to-equal 5))))
+
+  (it "leaves it off a twin's update, and keeps it on the create a lost id falls back to"
+    (with-org-canvas-test-config
+      (let ((twin (test-gc-732--push '(:title "Teams" :canvas-id "42")
+                                     '((name . "Teams") (create_group_count . 5))
+                                     'twin))
+            (none (test-gc-732--push '(:title "Teams" :canvas-id "42")
+                                     '((name . "Teams") (create_group_count . 5))
+                                     'none)))
+        (expect (mapcar #'car twin) :to-equal '(PUT PUT))
+        (expect (nth 1 (nth 1 twin)) :to-match "group_categories/77")
+        (expect (assq 'create_group_count (nth 2 (nth 1 twin))) :to-be nil)
+        (expect (mapcar #'car none) :to-equal '(PUT POST))
+        (expect (alist-get 'create_group_count (nth 2 (nth 1 none))) :to-equal 5))))
+
+  (it "resolves the PUT and the twin's PUT through the registry, never doubling a slash"
+    (with-org-canvas-test-config
+      (let* ((org-canvas-base-url "https://test.canvas.example.com/")
+             (put (test-gc-732--push '(:title "Teams" :canvas-id "42")
+                                     '((name . "Teams"))))
+             (twin (test-gc-732--push '(:title "Teams" :canvas-id "42")
+                                      '((name . "Teams")) 'twin)))
+        (expect (nth 1 (car put))
+                :to-equal "https://test.canvas.example.com/api/v1/group_categories/42")
+        (expect (nth 1 (nth 1 twin))
+                :to-equal "https://test.canvas.example.com/api/v1/group_categories/77")))))
+
 ;;;; Stage 4: Finalize
 
 (describe "group-category finalize"
@@ -417,7 +485,23 @@
                              nil)))
                   (org-canvas-delete-all-group-categories)
                   (expect (length deleted-urls) :to-equal 1)
-                  (expect (car deleted-urls) :to-match "api/v1/group_categories/42")))))
+                  (expect (car deleted-urls) :to-match "api/v1/group_categories/42")))
+              ;; A base URL ending in a slash: the registry drops it (#732)
+              (let ((org-canvas-base-url "https://test.canvas.example.com/"))
+                (setq deleted-urls nil)
+                (with-sync-test-env
+                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                            ((symbol-function 'org-canvas-api-request-all-pages)
+                             (lambda (_method _url &optional _params)
+                               '(((id . 42) (name . "Groups")))))
+                            ((symbol-function 'org-canvas-api-request)
+                             (lambda (method url &rest _args)
+                               (when (eq method 'DELETE)
+                                 (push url deleted-urls))
+                               nil)))
+                    (org-canvas-delete-all-group-categories)
+                    (expect (car deleted-urls)
+                            :to-equal "https://test.canvas.example.com/api/v1/group_categories/42"))))))
         (delete-directory temp-dir t))))
 
   (it "logs warning when DELETE fails for a group category"
@@ -532,7 +616,8 @@
 "
      (org-back-to-heading)
      (let ((deleted-url nil)
-           (org-canvas-base-url "https://test.canvas.example.com"))
+           ;; A trailing slash the registry drops (issue #732)
+           (org-canvas-base-url "https://test.canvas.example.com/"))
        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                  ((symbol-function 'org-canvas-clear-log) (lambda () nil))
                  ((symbol-function 'display-buffer) (lambda (_) nil))
@@ -543,7 +628,8 @@
                     (when (eq method 'GET) '((id . 42))))))
          (with-delete-snapshot-dir
            (org-canvas-delete-group-category-at-point))
-         (expect deleted-url :to-match "api/v1/group_categories/42")
+         (expect deleted-url
+                 :to-equal "https://test.canvas.example.com/api/v1/group_categories/42")
          (expect (org-entry-get (point) "CANVAS_ID") :to-be nil))))))
 
 ;;;; Push Error Path Tests
