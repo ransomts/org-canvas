@@ -92,6 +92,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/grading-and-submissions.org::*A Dry Run of the Grade Push Changes Nothing (issue #442)][A Dry Run of the Grade Push Changes Nothing (issue #442)]]
 - [[file:decisions/grading-and-submissions.org::*A Bulk Grade Push Waits for Canvas's Job (issue #382)][A Bulk Grade Push Waits for Canvas's Job (issue #382)]]
 - [[file:decisions/grading-and-submissions.org::*A Grade Is Cleared Only by a Typed none (issue #417)][A Grade Is Cleared Only by a Typed none (issue #417)]]
+- [[file:decisions/grading-and-submissions.org::*An Excusal Is Sent as excuse, and Read Back (issue #714)][An Excusal Is Sent as excuse, and Read Back (issue #714)]]
 - [[file:decisions/grading-and-submissions.org::*A Column Is Scored by Section Window (issue #383)][A Column Is Scored by Section Window (issue #383)]]
 - [[file:decisions/grading-and-submissions.org::*A Refresh Says What Changed (issue #282)][A Refresh Says What Changed (issue #282)]]
 - [[file:decisions/grading-and-submissions.org::*Similarity Reports Are Read Per Column From GraphQL, and Counted Per Row (issue #351)][Similarity Reports Are Read Per Column From GraphQL, and Counted Per Row (issue #351)]]

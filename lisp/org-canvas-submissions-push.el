@@ -531,19 +531,36 @@ comment, empty without one (issue #449)."
                                          (and comment `((comments . ,comment)))))))))
                 triples)))
 
+(defun org-canvas--submissions-excusal-change-p (change)
+  "Return non-nil when CHANGE excuses its student or lifts an excusal."
+  (or (equal (plist-get change :new-score) "EX")
+      (equal (plist-get change :old-score) "EX")))
+
+(defun org-canvas--submissions-score-fields (change)
+  "Return the fields that send CHANGE's score.
+EX is `excuse' true and no grade: Canvas reads a `posted_grade' of EX
+through `update_grades' as no grade at all (issue #714).  A score that
+lifts an excusal sends `excuse' false beside its `posted_grade', the
+empty string Canvas reads as no grade when CHANGE clears it (issue
+#417)."
+  (let ((score (plist-get change :new-score)))
+    (if (equal score "EX")
+        '((excuse . t))
+      (append (and (equal (plist-get change :old-score) "EX")
+                   '((excuse . :json-false)))
+              `((posted_grade . ,(if (plist-get change :clear) "" score)))))))
+
 (defun org-canvas--submissions-grade-fields (change)
   "Return the fields CHANGE sends for its student, as one grade_data entry.
-`posted_grade' when the score moves, the empty string Canvas reads as
-no grade when CHANGE clears it (issue #417), `rubric_assessment' when
-the Rubric rows did; the bulk endpoint takes the entry as is and the
-single PUT nests the grade under `submission'.  A CHANGE marked
-:grade-after sends its grade later, in
-`org-canvas--submissions-trailing-grade-fields' (issue #444)."
+The score's fields (`org-canvas--submissions-score-fields') when the
+score moves, `rubric_assessment' when the Rubric rows did; the bulk
+endpoint takes the entry as is and the single PUT nests the score's
+fields under `submission'.  A CHANGE marked :grade-after sends its
+grade later, in `org-canvas--submissions-trailing-grade-fields' (issue
+#444)."
   (append (and (org-canvas--submissions-change-sends-grade-p change)
                (not (plist-get change :grade-after))
-               `((posted_grade . ,(if (plist-get change :clear)
-                                      ""
-                                    (plist-get change :new-score)))))
+               (org-canvas--submissions-score-fields change))
           (and (plist-get change :triples)
                `((rubric_assessment
                   . ,(org-canvas--submissions-rubric-payload (plist-get change :triples)))))))
@@ -553,19 +570,20 @@ single PUT nests the grade under `submission'.  A CHANGE marked
 Only a CHANGE marked :grade-after has one: its score, sent alone once
 the assessment that would have discarded it is stored (issue #444)."
   (and (plist-get change :grade-after)
-       `((posted_grade . ,(plist-get change :new-score)))))
+       (org-canvas--submissions-score-fields change)))
 
 (defun org-canvas--submissions-push-single-grade (assignment-id change &optional fields-fn)
   "Push CHANGE for its student on ASSIGNMENT-ID via PUT.
 FIELDS-FN picks the fields from CHANGE, by default
-`org-canvas--submissions-grade-fields'."
+`org-canvas--submissions-grade-fields'.  Every field but the rubric
+assessment goes under `submission'."
   (let* ((url (org-canvas-api-course-endpoint
                "assignments/%s/submissions/%s" assignment-id (plist-get change :user-id)))
          (fields (funcall (or fields-fn #'org-canvas--submissions-grade-fields) change))
-         (grade (assq 'posted_grade fields))
-         (rubric (assq 'rubric_assessment fields)))
+         (rubric (assq 'rubric_assessment fields))
+         (grade (remq rubric fields)))
     (org-canvas-api-request 'PUT url
-      :data (append (and grade `((submission . (,grade))))
+      :data (append (and grade `((submission . ,grade)))
                     (and rubric (list rubric))))))
 
 (defun org-canvas--submissions-push-bulk-grades (assignment-id diffs &optional fields-fn)

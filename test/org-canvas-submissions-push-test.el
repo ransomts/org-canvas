@@ -484,17 +484,7 @@ rest (issue #706)."
         (org-canvas--submissions-render-detail-entry sub)
         (expect (buffer-string) :to-match ":SCORE: EX\n:CANVAS_SCORE: EX\n")
         (expect (buffer-string) :not :to-match "FINAL_SCORE"))
-      (expect (alist-get 5001 (org-canvas--submissions-snapshot-scores (list sub))) :to-equal "EX")))
-  (it "push EX as the posted grade"
-    (with-test-api
-      (with-grading-file (concat test-grading-file-header
-                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: ex\n:CANVAS_SCORE: 92\n:END:\n")
-        (let ((org-canvas-submissions-check-conflicts nil))
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
-            (org-canvas-submissions-push-grades)))
-        (let ((data (nth 2 (test-org-canvas-last-api-call))))
-          (expect (alist-get 'posted_grade (alist-get 'submission data)) :to-equal "EX"))
-        (expect (buffer-string) :to-match ":CANVAS_SCORE: EX")))))
+      (expect (alist-get 5001 (org-canvas--submissions-snapshot-scores (list sub))) :to-equal "EX"))))
 
 (describe "posting grades (issue #202)"
   (it "records the assignment's effective policy in the file header"
@@ -1277,6 +1267,85 @@ Return the closing message; the warnings land in `test-late--warnings'."
         (expect-api-called 'GET "assignments/1001/submissions/5002")
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "6")))))
+
+(defun test-excuse--heading (name user-id &rest props)
+  "Return the heading of NAME, USER-ID, with PROPS lines in its drawer."
+  (format "* %s\n:PROPERTIES:\n:USER_ID: %s\n%s:END:\n" name user-id (apply #'concat props)))
+
+(defun test-excuse--canvas (excused &optional score)
+  "Return a read-back answer: the submission EXCUSED, or scored SCORE."
+  (lambda (uid)
+    `((user_id . ,uid) (excused . ,(if excused t :json-false))
+      ,@(and score `((entered_score . ,score) (score . ,score))))))
+
+(describe "excusing a student through the push (issue #714)"
+  (it "sends EX as excuse through update_grades, never as a posted grade, and reads it back"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 (test-excuse--heading "Adams, Alice" 5001 ":SCORE: ex\n:CANVAS_SCORE: 92\n")
+                                 (test-excuse--heading "Beta, Bob" 5002 ":SCORE: 85\n:CANVAS_SCORE: 80\n"))
+        (test-readback--push nil (lambda (uid)
+                                   (if (= uid 5001)
+                                       (funcall (test-excuse--canvas t) uid)
+                                     (error "No read-back expected for %s" uid))))
+        (let ((grade-data (alist-get 'grade_data (nth 2 (test-org-canvas-find-api-call
+                                                         'POST "update_grades")))))
+          (expect (alist-get "5001" grade-data nil nil #'equal) :to-equal '((excuse . t)))
+          (expect (alist-get "5002" grade-data nil nil #'equal) :to-equal '((posted_grade . "85"))))
+        (expect-api-called 'GET "assignments/1001/submissions/5001")
+        (expect (test-org-canvas-api-called-p 'GET "submissions/5002") :to-be nil)
+        (expect test-late--warnings :to-be nil)
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "EX")
+        (expect (org-canvas--submissions-collect-grade-changes) :to-be nil))))
+
+  (it "sends EX as submission[excuse] through the single PUT"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 (test-excuse--heading "Adams, Alice" 5001 ":SCORE: EX\n:CANVAS_SCORE: 92\n"))
+        (test-readback--push nil (test-excuse--canvas t))
+        (expect (test-org-canvas-api-call-data 'PUT "assignments/1001/submissions/5001")
+                :to-equal '((submission . ((excuse . t)))))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "EX"))))
+
+  (it "lifts an excusal with excuse false beside the grade or the clear"
+    (expect (org-canvas--submissions-grade-fields '(:old-score "EX" :new-score "90"))
+            :to-equal '((excuse . :json-false) (posted_grade . "90")))
+    (expect (org-canvas--submissions-grade-fields '(:old-score "EX" :new-score nil :clear t))
+            :to-equal '((excuse . :json-false) (posted_grade . "")))
+    (expect (org-canvas--submissions-grade-fields '(:old-score "90" :new-score "85"))
+            :to-equal '((posted_grade . "85")))
+    (expect (org-canvas--submissions-trailing-grade-fields
+             '(:old-score "90" :new-score "EX" :grade-after t))
+            :to-equal '((excuse . t))))
+
+  (it "stamps CANVAS_SCORE from Canvas, so an excusal Canvas refused stays a change"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 (test-excuse--heading "Adams, Alice" 5001 ":SCORE: EX\n:CANVAS_SCORE: 92\n"))
+        (test-readback--push nil (test-excuse--canvas nil))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "CANVAS_SCORE") :to-be nil)
+        (expect (org-entry-get (point) "SCORE") :to-equal "EX")
+        (expect (alist-get 5001 org-canvas-submissions--original-scores) :to-be nil)
+        (expect test-late--warnings
+                :to-equal '("[Submissions] Adams, Alice: Canvas holds score none where the file had EX"))
+        (expect (mapcar (lambda (c) (plist-get c :new-score))
+                        (org-canvas--submissions-collect-grade-changes))
+                :to-equal '("EX")))))
+
+  (it "keeps a clear Canvas refused over an excusal as a change"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 (test-excuse--heading "Adams, Alice" 5001 ":SCORE: none\n:CANVAS_SCORE: EX\n"))
+        (test-readback--push nil (test-excuse--canvas t))
+        (expect (test-org-canvas-api-call-data 'PUT "assignments/1001/submissions/5001")
+                :to-equal '((submission . ((excuse . :json-false) (posted_grade . "")))))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "EX")
+        (expect (org-entry-get (point) "SCORE") :to-equal "none")
+        (expect (length (org-canvas--submissions-collect-grade-changes)) :to-equal 1)))))
 
 (describe "a re-pull keeps a typed late status"
   (it "keeps it against an unmoved baseline, and asks nothing"
