@@ -172,8 +172,9 @@ The plist has the shape `org-canvas--accommodation-parse-table' gives."
 (defun org-canvas--accommodation-fetch (quiz-id)
   "Return the extensions on Canvas for QUIZ-ID, one plist per student.
 Students without an extension are left out.  An API error is recorded
-on the pull summary and answered with nil, so a quiz whose submissions
-cannot be read still pulls."
+on the pull summary and answered with `unknown', never nil: a list
+that could not be read is not an empty one (hard rule 16, issue #692),
+so the quiz still pulls and its table stays."
   (condition-case err
       (delq nil (mapcar #'org-canvas--accommodation-from-submission
                         (org-canvas--accommodation-fetch-submissions quiz-id)))
@@ -183,7 +184,7 @@ cannot be read still pulls."
                  (file-name-nondirectory org-canvas-quizzes-file))
       :item (format "quiz %s accommodations" quiz-id)
       :error (error-message-string err))
-     nil)))
+     'unknown)))
 
 ;;;; Emitting
 
@@ -254,20 +255,27 @@ no row fills is dropped, as the overrides table does."
 QUIZ-ID names the quiz.  The old table goes whether or not a new one
 follows, so a cleared extension disappears on pull.  A new table takes
 the old one's place, or goes below the entry's own text when there was
-none (`org-canvas--accommodation-table-home')."
+none (`org-canvas--accommodation-table-home').  When Canvas's list
+could not be read, the table is left as it is (issue #692)."
   (let ((rows (org-canvas--accommodation-fetch quiz-id)))
-    (save-excursion
-      (org-back-to-heading t)
-      (let ((at (org-canvas--accommodation-delete-table)))
-        (when rows
-          (if at (goto-char at) (org-canvas--accommodation-table-home))
-          (let ((start (point)))
-            (org-canvas--accommodation-emit-table rows)
-            ;; Align the table just written: its header is the line
-            ;; after the #+NAME: line at START.
-            (goto-char start)
-            (forward-line 1)
-            (when (org-at-table-p) (org-table-align))))))))
+    (unless (eq rows 'unknown)
+      (org-canvas--accommodation-replace-table rows))))
+
+(defun org-canvas--accommodation-replace-table (rows)
+  "Replace the accommodations table under the quiz at point with ROWS.
+See `org-canvas--accommodation-write-table'."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((at (org-canvas--accommodation-delete-table)))
+      (when rows
+        (if at (goto-char at) (org-canvas--accommodation-table-home))
+        (let ((start (point)))
+          (org-canvas--accommodation-emit-table rows)
+          ;; Align the table just written: its header is the line
+          ;; after the #+NAME: line at START.
+          (goto-char start)
+          (forward-line 1)
+          (when (org-at-table-p) (org-table-align)))))))
 
 ;;;; Pushing
 
@@ -325,9 +333,11 @@ when the request failed."
 A row whose values differ from Canvas's is sent; a student with an
 extension on Canvas and no row is sent zeros.  Returns a plist of the
 requests sent, or previewed under the dry run, and of those that
-failed: (:set N :cleared N :failed N)."
+failed: (:set N :cleared N :failed N).  When Canvas's extensions
+could not be read, every row is sent and no student is cleared."
   (let* ((endpoint (org-canvas-api-course-endpoint "quizzes/%s/extensions" quiz-id))
-         (existing (org-canvas--accommodation-fetch quiz-id))
+         (existing (let ((read (org-canvas--accommodation-fetch quiz-id)))
+                     (unless (eq read 'unknown) read)))
          (find (lambda (id) (cl-find id existing :key (lambda (e) (plist-get e :user-id))
                                      :test #'equal)))
          (set 0) (cleared 0) (failed 0))

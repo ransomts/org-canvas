@@ -1446,7 +1446,7 @@ first so it carries every extension Canvas holds, and remove a row
 when you mean to remove the accommodation.  The dry run lists what it
 would send.  =org-canvas-pull-quizzes= (or a pull at point on one
 quiz) writes the table from the students who carry an extension and
-removes it when none do.  It replaces an existing table where it
+removes it when none do; when Canvas refuses to list the quiz's submissions, the pull summary says so and the table stays as it is (#692).  It replaces an existing table where it
 stands, and puts a new one below a description written directly under
 the heading, never between the drawer and that text.  The table never
 reaches the quiz description, wherever it sits: above or below inline

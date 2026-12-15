@@ -275,13 +275,14 @@ A quiz's accommodations are the first =#+NAME: accommodations= table anywhere un
 :CUSTOM_ID: quiz-19
 :END:
 
-=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. When the read fails, the quiz must be treated as holding no extension.
+=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. When the read fails, Canvas's extensions are unknown: every row must be sent and no student cleared.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends a row that differs, skips one that matches, and clears a student without a row"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-payload" › "sends the three values as absolutes, the unlock as a JSON boolean"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "walks every quiz heading with a CANVAS_ID and a table"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers nil"
-- Source: #230, #509; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers unknown"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
+- Source: #230, #509, #692; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
 
 *** QUIZ-20 A row whose student cannot be found refuses the whole table
 :PROPERTIES:
@@ -335,12 +336,14 @@ In a course sync the accommodations must be sent in the tier after quizzes ([[fi
 :CUSTOM_ID: quiz-24
 :END:
 
-A pull of a quiz must write an accommodations table with one row per student holding an extension on Canvas, named by their =people.org= heading or =#id= when it has none, and without a column no row fills. A table already under the quiz must be replaced where it stands; a new one must go below the quiz's own text and above its first child, never between the drawer and that text. When no student holds an extension, the table must be removed. When Canvas refuses the read, the refusal must be recorded in the pull summary and the table removed as if no student held one (OQ-14).
+A pull of a quiz must write an accommodations table with one row per student holding an extension on Canvas, named by their =people.org= heading or =#id= when it has none, and without a column no row fills. A table already under the quiz must be replaced where it stands; a new one must go below the quiz's own text and above its first child, never between the drawer and that text. When no student holds an extension, the table must be removed. When Canvas refuses the read, the refusal must be recorded in the pull summary and the table left as it stands: a list that could not be read is unknown, never empty (hard rule 16).
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "emits the students who carry an extension, names through people.org, drops empty columns"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "replaces a stale table, and removes it when nobody has an extension"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the accommodations table beside an inline description (issue #298)"
-- Source: #230, #298; [[file:../architecture/decisions/quizzes.org::*The Accommodations Table Sits Below a Quiz's Own Text (issue #298)][quiz decisions, "The Accommodations Table Sits Below a Quiz's Own Text"]]
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "keeps the table when Canvas refuses the read (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers unknown"
+- Source: #230, #298, #692; [[file:../architecture/decisions/quizzes.org::*The Accommodations Table Sits Below a Quiz's Own Text (issue #298)][quiz decisions, "The Accommodations Table Sits Below a Quiz's Own Text"]]
 
 ** What a Classic Quiz Pull Writes
 
@@ -772,7 +775,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
 OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
 OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
@@ -786,6 +788,7 @@ OQ-9 (a New Quiz title Canvas holds more than once is skipped with the ids named
 OQ-10 (a New Quiz push checks for a conflict) was built in #692; QUIZ-42 now says so. Its timestamps are still to be confirmed on a live course (see Gaps).
 OQ-11 (the at-point New Quiz push stops repeating the item and rubric pass) was built in #692; QUIZ-44 now says so.
 OQ-13 (a New Quiz item pull writes the answer key) was built in #692; QUIZ-54 now says so. The reply shapes it reads are still to be confirmed on a live course (see Gaps).
+OQ-14 (a refused accommodations read keeps the table) was built in #692; QUIZ-24 and QUIZ-19 now say so.
 
 * Gaps
 
@@ -793,7 +796,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
-- QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).

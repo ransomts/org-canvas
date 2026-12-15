@@ -131,14 +131,14 @@ Read the syllabus first.
               :to-throw 'org-canvas-config-error))))
 
 (describe "org-canvas--accommodation-fetch"
-  (it "records a failed read on the pull summary and answers nil"
+  (it "records a failed read on the pull summary and answers unknown"
     (test-accommodations--with-course nil
       (let ((recorded nil))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (&rest _) (signal 'org-canvas-api-error '("403 Forbidden"))))
                   ((symbol-function 'org-canvas--pull-summary-record)
                    (lambda (&rest args) (setq recorded args))))
-          (expect (org-canvas--accommodation-fetch 7) :to-be nil))
+          (expect (org-canvas--accommodation-fetch 7) :to-be 'unknown))
         (expect (plist-get recorded :item) :to-equal "quiz 7 accommodations")
         (expect (plist-get recorded :file) :to-equal "quizzes.org")))))
 
@@ -150,6 +150,17 @@ Read the syllabus first.
               :to-equal "{\"quiz_extensions\":[{\"user_id\":9,\"extra_attempts\":0,\"extra_time\":15,\"manually_unlocked\":false}]}"))))
 
 (describe "org-canvas--accommodation-sync-for-quiz"
+  (it "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
+    (test-accommodations--with-course nil
+      (cl-letf (((symbol-function 'org-canvas--accommodation-fetch)
+                 (lambda (_quiz-id) 'unknown)))
+        (expect (org-canvas--accommodation-sync-for-quiz
+                 "7" (org-canvas--accommodation-parse-table
+                      '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
+                        ("Adams, Alice" "1" "30" ""))))
+                :to-equal '(:set 1 :cleared 0 :failed 0))
+        (expect (length test-accommodations--posts) :to-equal 1))))
+
   (it "sends a row that differs, skips one that matches, and clears a student without a row"
     (test-accommodations--with-course
         (list (test-accommodations--submission 1 1 30 nil)   ; matches the table
@@ -283,6 +294,18 @@ Read the syllabus first.
                              (split-string (buffer-string) "\n"))
                 :to-equal 1)
         (expect (buffer-string) :to-match "^| Beta, Bob +| +10 +|$"))))
+
+  (it "keeps the table when Canvas refuses the read (issue #692)"
+    (test-accommodations--with-course nil
+      (with-temp-file org-canvas-quizzes-file (insert test-accommodations--quiz))
+      (with-current-buffer (org-canvas--find-file-noselect org-canvas-quizzes-file)
+        (goto-char (point-min))
+        (let ((before (buffer-string)))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) (signal 'org-canvas-permission-error '("403 Forbidden"))))
+                    ((symbol-function 'org-canvas--pull-summary-record) #'ignore))
+            (org-canvas--accommodation-write-table 7))
+          (expect (buffer-string) :to-equal before)))))
 
   (it "runs from org-canvas-pull-quizzes and keeps the table out of the description"
     (test-accommodations--with-course
