@@ -891,11 +891,11 @@ returns a plist whose :outcome is `pulled', `dry-run' or `deleted'."
 
 ;;;###autoload
 (defun org-canvas-delete-all-new-quizzes ()
-  "Delete ALL New Quizzes in the configured course."
+  "Delete ALL New Quizzes in the configured course.
+A dry run lists the quizzes and logs what would go, sending nothing
+\(issue #695)."
   (interactive)
-  (unless org-canvas--inhibit-log-clear
-    (unless (y-or-n-p "Delete ALL new-quizzes in this course? ")
-      (user-error "Aborted")))
+  (org-canvas--delete-all-confirm "new-quizzes")
   ;; A delete is a write on new-quizzes.org, so a scoped identity is
   ;; refused before the list runs (issue #550).
   (org-canvas--check-write-scope org-canvas-new-quizzes-file "a delete-all")
@@ -904,9 +904,16 @@ returns a plist whose :outcome is `pulled', `dry-run' or `deleted'."
   (org-canvas--log-warning org-canvas--logger "========================================")
   (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF NEW-QUIZZES")
   (org-canvas--log-warning org-canvas--logger "========================================")
-  (let* ((endpoint (org-canvas--new-quiz-api-endpoint "quizzes"))
-         (remote-items (org-canvas-api-request-all-pages 'GET endpoint))
-         ;; What is about to go is written down before the deletes
+  (let ((remote-items (org-canvas-api-request-all-pages
+                       'GET (org-canvas--new-quiz-api-endpoint "quizzes"))))
+    (if org-canvas--dry-run
+        (org-canvas--delete-dry-run-preview
+         "new-quizzes" remote-items 'id 'title)
+      (org-canvas--new-quiz-delete-all-listed remote-items))))
+
+(defun org-canvas--new-quiz-delete-all-listed (remote-items)
+  "Delete REMOTE-ITEMS, every New Quiz the course lists, and unstamp them."
+  (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "new-quizzes" remote-items))
          (deleted 0)

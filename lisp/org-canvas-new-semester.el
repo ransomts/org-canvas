@@ -144,7 +144,8 @@ retarget applies."
   "Apply the rollover: strip FILES, retarget credentials, load them.
 DIRECTORY is the copied course directory and COURSE-ID the new
 course.  The session ends on the new course: the rewritten
-credentials file is loaded after the Org files are stripped, the
+credentials file is loaded after the Org files are stripped, with
+`org-canvas-write-allowlist' cleared first as activation clears it, the
 token cache and course zone are forgotten the way
 `org-canvas-activate-course' forgets them, and the directory watcher
 recomputes every registered file path."
@@ -155,6 +156,10 @@ recomputes every registered file path."
     (setq org-canvas-directory directory
           org-canvas-course-id course-id)
     (when credentials
+      ;; The file about to load sets what it scopes; an allowlist left
+      ;; by the old course must not carry over, as activation clears
+      ;; it (issues #550, #695).
+      (setq org-canvas-write-allowlist nil)
       (load credentials nil t t))
     (org-canvas--api-token-forget)
     (org-canvas--time-zone-reset)
@@ -214,6 +219,29 @@ drop, the new course ID, and what becomes of the credentials file."
 
 ;;;; The Command
 
+(defvar org-canvas-new-semester-confirmed nil
+  "When non-nil, answer yes to the rollover's confirmation alone.
+Bind it around a call to `org-canvas-new-semester' to confirm the
+strip in advance.  Unlike `org-canvas-assume-yes', which a rollover
+does not honour since it rewrites every Org file of the directory, it
+answers that question and no other; in batch, without it, the
+rollover writes nothing (issue #695).")
+
+(defun org-canvas--semester-confirm (headings course-id)
+  "Return non-nil when stripping HEADINGS headings for COURSE-ID is confirmed.
+Yes without asking when `org-canvas-new-semester-confirmed' is non-nil,
+else the answer `yes-or-no-p' reads; in batch, where nobody reads the
+report, an unconfirmed run writes nothing and says how to
+confirm (issue #695)."
+  (cond
+   (org-canvas-new-semester-confirmed t)
+   (noninteractive
+    (message "Nothing written: confirm with org-canvas-new-semester-confirmed bound to t")
+    nil)
+   (t (yes-or-no-p
+       (format "Strip the sync state of %d heading(s) and retarget the course to %s? "
+               headings course-id)))))
+
 (defun org-canvas--semester-default-directory ()
   "Return the initial default directory for the rollover prompt.
 The active course directory when one is set, else `default-directory'."
@@ -227,7 +255,8 @@ The active course directory when one is set, else `default-directory'."
   "Carry a copied course directory into its next semester (issue #547).
 Prompt for the copied directory and the new Canvas course ID, print
 every heading whose sync stamps it would strip together with the new
-course ID, and write nothing until confirmed.  On confirmation,
+course ID, and write nothing until confirmed: in batch, only with
+`org-canvas-new-semester-confirmed' bound.  On confirmation,
 strip every registry-known stamp (CANVAS_ID, CANVAS_URL, the
 companion id stamps a child heading carries, CANVAS_UPDATED_AT,
 PAYLOAD_HASH, the legacy per-entry LAST_SYNCED and the CANVAS_DELETED
@@ -251,9 +280,7 @@ are the editor's.  Sends nothing to Canvas."
            (headings (org-canvas--semester-plan-heading-count plan)))
       (org-canvas--report-display "*canvas-new-semester*"
         (lambda () (insert report)) #'special-mode)
-      (when (org-canvas--confirm
-             (format "Strip the sync state of %d heading(s) and retarget the course to %s? "
-                     headings course-id))
+      (when (org-canvas--semester-confirm headings course-id)
         (org-canvas--semester-apply directory course-id files)
         (org-canvas--user-message
           "New semester ready: %d heading(s) stripped; fix the dates and section names, then validate and sync"

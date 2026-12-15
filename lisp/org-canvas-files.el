@@ -1184,11 +1184,11 @@ correcting one file rather than a course."
 
 ;;;###autoload
 (defun org-canvas-delete-all-files ()
-  "Delete ALL files and folders in the course (Danger Zone)."
+  "Delete ALL files and folders in the course (Danger Zone).
+A dry run lists the files and logs what would go, sending nothing
+\(issue #695)."
   (interactive)
-  (unless org-canvas--inhibit-log-clear
-    (unless (y-or-n-p "Delete ALL files and folders in this course? ")
-      (user-error "Aborted")))
+  (org-canvas--delete-all-confirm "files and folders")
   ;; A delete is a write on files.org, so a scoped identity is refused
   ;; before the Danger Zone runs (issue #550).
   (org-canvas--check-write-scope org-canvas-files-file "a delete-all")
@@ -1201,48 +1201,55 @@ correcting one file rather than a course."
     (org-canvas--log-warning org-canvas--logger "========================================")
     (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF FILES AND FOLDERS")
     (org-canvas--log-warning org-canvas--logger "========================================")
+    (let ((remote-items (org-canvas-api-request-all-pages
+                         'GET (org-canvas-api-course-endpoint "files"))))
+      (if org-canvas--dry-run
+          (org-canvas--delete-dry-run-preview
+           "files" remote-items 'id 'display_name)
+        (org-canvas--file-delete-all-listed files-file remote-items)))))
 
-    (let* ((endpoint (org-canvas-api-course-endpoint "files"))
-           (remote-items (org-canvas-api-request-all-pages 'GET endpoint))
-           ;; The files about to go are written down before the deletes;
-           ;; the folders after them are paths, not content (issue #555).
-           (snapshot (org-canvas--delete-all-snapshot "files" remote-items))
-           (deleted-ids nil)
-           (deleted-file-count 0)
-           (deleted-folder-count 0))
+(defun org-canvas--file-delete-all-listed (files-file remote-items)
+  "Delete REMOTE-ITEMS, every file the course lists, then its folders.
+FILES-FILE is the expanded files.org whose stamps are cleared after."
+  (let* (;; The files about to go are written down before the deletes;
+         ;; the folders after them are paths, not content (issue #555).
+         (snapshot (org-canvas--delete-all-snapshot "files" remote-items))
+         (deleted-ids nil)
+         (deleted-file-count 0)
+         (deleted-folder-count 0))
 
-      (org-canvas--log-info org-canvas--logger "Found %d files on Canvas" (length remote-items))
+    (org-canvas--log-info org-canvas--logger "Found %d files on Canvas" (length remote-items))
 
-      ;; Delete all files first
-      (dolist (item remote-items)
-        (let* ((id (alist-get 'id item))
-               (name (alist-get 'display_name item)))
-          (org-canvas--log-info org-canvas--logger "Deleting file: '%s' (ID: %s)" name id)
-          (condition-case err
-              (progn
-                (org-canvas-api-request 'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url id))
-                (push (org-canvas--normalize-id id) deleted-ids)
-                (setq deleted-file-count (1+ deleted-file-count))
-                (org-canvas--log-info org-canvas--logger "  -> Deleted successfully"))
-            (error
-             (org-canvas--log-error org-canvas--logger "  -> Delete failed: %s" (error-message-string err))))))
+    ;; Delete all files first
+    (dolist (item remote-items)
+      (let* ((id (alist-get 'id item))
+             (name (alist-get 'display_name item)))
+        (org-canvas--log-info org-canvas--logger "Deleting file: '%s' (ID: %s)" name id)
+        (condition-case err
+            (progn
+              (org-canvas-api-request 'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url id))
+              (push (org-canvas--normalize-id id) deleted-ids)
+              (setq deleted-file-count (1+ deleted-file-count))
+              (org-canvas--log-info org-canvas--logger "  -> Deleted successfully"))
+          (error
+           (org-canvas--log-error org-canvas--logger "  -> Delete failed: %s" (error-message-string err))))))
 
-      ;; Delete all folders (after files are gone)
-      (org-canvas--log-info org-canvas--logger "----------------------------------------")
-      (org-canvas--log-info org-canvas--logger "Now deleting folders...")
-      (setq deleted-folder-count (org-canvas--file-delete-all-folders))
+    ;; Delete all folders (after files are gone)
+    (org-canvas--log-info org-canvas--logger "----------------------------------------")
+    (org-canvas--log-info org-canvas--logger "Now deleting folders...")
+    (setq deleted-folder-count (org-canvas--file-delete-all-folders))
 
-      ;; Clean local properties
-      (org-canvas--clean-local-sync-properties
-       files-file (org-canvas--delete-kept-ids remote-items 'id deleted-ids))
+    ;; Clean local properties
+    (org-canvas--clean-local-sync-properties
+     files-file (org-canvas--delete-kept-ids remote-items 'id deleted-ids))
 
-      (org-canvas--log-info org-canvas--logger "========================================")
-      (org-canvas--log-info org-canvas--logger ">>> MASS DELETION COMPLETE: %d files, %d folders removed"
-        deleted-file-count deleted-folder-count)
-      (org-canvas--log-info org-canvas--logger "========================================")
-      (message "Deletion complete. %d files, %d folders removed%s."
-               deleted-file-count deleted-folder-count
-               (org-canvas--delete-snapshot-note snapshot)))))
+    (org-canvas--log-info org-canvas--logger "========================================")
+    (org-canvas--log-info org-canvas--logger ">>> MASS DELETION COMPLETE: %d files, %d folders removed"
+      deleted-file-count deleted-folder-count)
+    (org-canvas--log-info org-canvas--logger "========================================")
+    (message "Deletion complete. %d files, %d folders removed%s."
+             deleted-file-count deleted-folder-count
+             (org-canvas--delete-snapshot-note snapshot))))
 
 (org-canvas-define-delete-at-point file
   :delete-url-fn (lambda (id)

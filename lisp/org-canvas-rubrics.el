@@ -1106,11 +1106,11 @@ Returns the string ID if deleted, nil otherwise."
 (defun org-canvas-delete-all-rubrics ()
   "Delete ALL rubrics in the configured course.
 First dissociates rubrics from assignments to avoid Canvas 500 errors.
-On failure, fetches detailed rubric info for diagnostics."
+On failure, fetches detailed rubric info for diagnostics.  A dry run
+lists the rubrics and logs what would go, dissociating and sending
+nothing (issue #695)."
   (interactive)
-  (unless org-canvas--inhibit-log-clear
-    (unless (y-or-n-p "Delete ALL rubrics in this course? ")
-      (user-error "Aborted")))
+  (org-canvas--delete-all-confirm "rubrics")
   ;; A delete is a write on rubrics.org, so a scoped identity is
   ;; refused before the dissociation runs (issue #550).
   (org-canvas--check-write-scope org-canvas-rubrics-file "a delete-all")
@@ -1121,13 +1121,21 @@ On failure, fetches detailed rubric info for diagnostics."
   (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF RUBRICS")
   (org-canvas--log-warning org-canvas--logger "========================================")
 
-  ;; Step 1: Dissociate rubrics from assignments
-  (org-canvas--rubric-dissociate-all)
+  (if org-canvas--dry-run
+      (org-canvas--delete-dry-run-preview
+       "rubrics" (org-canvas-api-request-all-pages
+                  'GET (org-canvas-api-course-endpoint "rubrics"))
+       'id 'title)
+    ;; Step 1: Dissociate rubrics from assignments
+    (org-canvas--rubric-dissociate-all)
+    ;; Step 2: Fetch all rubrics and delete with diagnostics on failure
+    (org-canvas--rubric-delete-all-listed
+     (org-canvas-api-request-all-pages
+      'GET (org-canvas-api-course-endpoint "rubrics")))))
 
-  ;; Step 2: Fetch all rubrics and delete with diagnostics on failure
-  (let* ((full-endpoint (org-canvas-api-course-endpoint "rubrics"))
-         (remote-items (org-canvas-api-request-all-pages 'GET full-endpoint))
-         ;; What is about to go is written down before the deletes
+(defun org-canvas--rubric-delete-all-listed (remote-items)
+  "Delete REMOTE-ITEMS, every rubric the course lists, and unstamp them."
+  (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "rubrics" remote-items))
          (deleted-count 0)

@@ -209,24 +209,52 @@ Signals on a key outside `org-canvas--delete-spec-keys' and when
 nothing an earlier run wrote reaches this run's completion message
 \(issue #555).")
 
-(defun org-canvas--delete-all-snapshot (feature-name items)
+(defun org-canvas--delete-all-snapshot (feature-name items &optional label)
   "Write one snapshot file of ITEMS, FEATURE-NAME's delete-all targets.
 The file is the drift delete's own — written by
 `org-canvas--diff-snapshot-write', so under
-`org-canvas-diff-delete-snapshot-directory' as <time>-FEATURE-all.json —
-holding the items as Canvas's listing returned them, as one JSON array:
-Canvas-only material included, an item no Org heading claims above all,
-since that is what no re-push rebuilds (issue #555).  Nothing is written
-when ITEMS is empty, and nothing on a course marked
-`org-canvas-read-only', whose DELETEs the transport refuses: no file
-may claim a delete that did not happen.  Return the file's path, or
-nil."
+`org-canvas-diff-delete-snapshot-directory' as <time>-FEATURE-LABEL.json,
+LABEL being \"all\" unless given (a prune and the orphan scan write
+\"orphans\", issue #695) — holding the items as Canvas's listing
+returned them, as one JSON array: Canvas-only material included, an
+item no Org heading claims above all, since that is what no re-push
+rebuilds (issue #555).  Nothing is written when ITEMS is empty, and
+nothing on a course marked `org-canvas-read-only', whose DELETEs the
+transport refuses: no file may claim a delete that did not happen.
+Return the file's path, or nil."
   (when (and items (not org-canvas-read-only))
-    (let ((file (org-canvas--diff-snapshot-write feature-name "all" items)))
+    (let ((file (org-canvas--diff-snapshot-write
+                 feature-name (or label "all") items)))
       (org-canvas--log-info org-canvas--logger
         "[Delete] Snapshot of the %d %s about to go: %s"
         (length items) feature-name file)
       file)))
+
+(defvar org-canvas--dry-run)
+
+(defun org-canvas--delete-dry-run-preview (feature-name items id-field
+                                                        title-field)
+  "Log the DELETE each of ITEMS would get, under a dry run; return 0.
+FEATURE-NAME names the kind of item; ID-FIELD and TITLE-FIELD are the
+alist keys of an item's id and title.  Nothing is sent and nothing is
+written: no snapshot, no stamp cleared, as a dry run of a sync writes
+nothing (issue #695)."
+  (dolist (item items)
+    (org-canvas--log-info org-canvas--logger
+      "[DRY-RUN] Would delete %s '%s' (ID: %s)"
+      feature-name (alist-get title-field item) (alist-get id-field item)))
+  (message "Would delete %d %s (dry run); nothing sent."
+           (length items) feature-name)
+  0)
+
+(defun org-canvas--delete-all-confirm (what)
+  "Ask whether to delete ALL WHAT in this course; `user-error' on a no.
+Nothing is asked when the course-wide delete has asked already
+\(`org-canvas--inhibit-log-clear'), or under a dry run, which sends
+nothing (issue #695)."
+  (unless (or org-canvas--inhibit-log-clear org-canvas--dry-run)
+    (unless (y-or-n-p (format "Delete ALL %s in this course? " what))
+      (user-error "Aborted"))))
 
 (defun org-canvas--delete-snapshot-note (snapshot)
   "Return the \"; its JSON is in SNAPSHOT\" clause for a message, or \"\"."
@@ -239,15 +267,13 @@ items, writes a JSON snapshot of those :skip-fn does not protect
 before the first DELETE goes out (`org-canvas--delete-all-snapshot',
 issue #555), deletes them, and clears the sync properties from :file,
 keeping those of the items still on Canvas.  Returns the count of
-successfully deleted items."
+successfully deleted items.  A dry run lists and logs what would go,
+and sends, snapshots and clears nothing (issue #695)."
   (let* ((spec (org-canvas--delete-spec spec))
          (feature-name (plist-get spec :feature))
-         (file (plist-get spec :file))
          (id-field (plist-get spec :id-field))
          (title-field (plist-get spec :title-field))
-         (id-property (plist-get spec :id-property))
          (skip-fn (plist-get spec :skip-fn))
-         (delete-data (plist-get spec :delete-data))
          (full-endpoint (org-canvas--delete-spec-list-url spec))
          (remote-items (org-canvas-api-request-all-pages
                         'GET full-endpoint (plist-get spec :list-params))))
@@ -257,6 +283,18 @@ successfully deleted items."
       (org-canvas--prune-protected-note
        remote-items skip-fn (plist-get spec :skip-reason)))
 
+    (if org-canvas--dry-run
+        (org-canvas--delete-dry-run-preview
+         feature-name (org-canvas--delete-queued-items remote-items skip-fn)
+         id-field title-field)
+      (org-canvas--delete-all-send spec remote-items))))
+
+(defun org-canvas--delete-all-send (spec remote-items)
+  "Snapshot, delete and unstamp REMOTE-ITEMS, the listing of SPEC's feature.
+SPEC is a filled delete spec.  Return the count Canvas deleted."
+  (let ((feature-name (plist-get spec :feature))
+        (id-field (plist-get spec :id-field))
+        (skip-fn (plist-get spec :skip-fn)))
     (let ((del-fn (org-canvas--delete-spec-item-url-fn spec)))
       ;; What is about to go is written down before any of it goes, and
       ;; the path travels to the runtime's completion message (issue
@@ -270,23 +308,23 @@ successfully deleted items."
                       remote-items
                       (org-canvas--delete-all-options
                        :url-fn del-fn
-                       :id-field id-field :title-field title-field
-                       :skip-fn skip-fn :delete-data delete-data)))
+                       :id-field id-field
+                       :title-field (plist-get spec :title-field)
+                       :skip-fn skip-fn
+                       :delete-data (plist-get spec :delete-data))))
              (deleted-count (car result)))
 
         ;; Clear every stamp but those of the items still on Canvas (#324)
         (org-canvas--clean-local-sync-properties
-         file
+         (plist-get spec :file)
          (org-canvas--delete-kept-ids remote-items id-field (cdr result))
-         id-property)
+         (plist-get spec :id-property))
 
         (org-canvas--log-info org-canvas--logger "========================================")
         (org-canvas--log-info org-canvas--logger ">>> MASS DELETION COMPLETE: %d removed" deleted-count)
         (org-canvas--log-info org-canvas--logger "========================================")
 
         deleted-count))))
-
-(defvar org-canvas--dry-run)
 
 (defvar org-canvas-delete-confirmed nil
   "When non-nil, answer yes to the delete-at-point confirmation alone.
@@ -348,8 +386,9 @@ an empty reply signals: the DELETE must not go without its snapshot."
   "Send the DELETE REQUEST describes, then clean the heading it names.
 REQUEST is an `org-canvas--delete-request'.  The item is read and
 snapshotted first (`org-canvas--delete-item-snapshot'); a failed
-snapshot stops the delete.  Return `deleted', or nil after logging
-the failure."
+snapshot stops the delete.  The heading's file is saved once its
+stamps are cleared.  Return `deleted', or nil after logging the
+failure."
   (let* ((feature-name (org-canvas--delete-request-feature-name request))
          (title (org-canvas--delete-request-title request))
          (canvas-id (org-canvas--delete-request-canvas-id request))
@@ -373,6 +412,9 @@ the failure."
             (funcall post-delete-fn pom))
           ;; The children went with it on Canvas: clear theirs too (#331)
           (org-canvas--clear-subtree-sync-properties pom)
+          ;; The file must stop naming an item Canvas no longer holds,
+          ;; as every other at-point writer saves (issue #695).
+          (when buffer-file-name (org-canvas--save-buffer))
           (org-canvas--log-info org-canvas--logger "Cleaned local properties")
           (message "%s '%s' deleted%s." (capitalize feature-name) title
                    (org-canvas--delete-snapshot-note snapshot))
@@ -454,10 +496,12 @@ to `org-canvas--delete-all-items'."
     (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF %s" feature-upper)
     (org-canvas--log-warning org-canvas--logger "========================================")
     (let ((deleted-count (org-canvas--delete-all-items spec)))
-      (message "%s deletion complete. %d removed%s."
-               (capitalize feature-name) deleted-count
-               (org-canvas--delete-snapshot-note
-                org-canvas--delete-all-snapshot-path)))))
+      ;; A dry run's preview has said what would go (issue #695).
+      (unless org-canvas--dry-run
+        (message "%s deletion complete. %d removed%s."
+                 (capitalize feature-name) deleted-count
+                 (org-canvas--delete-snapshot-note
+                  org-canvas--delete-all-snapshot-path))))))
 
 ;;;; Orphan Pruning
 ;;
@@ -497,7 +541,8 @@ its `:skip-reason' or nil."
 SPEC is a delete spec (`org-canvas--delete-spec-keys').  Lists the
 orphans and asks for confirmation before deleting; never touches items
 whose ID appears in :file or that :skip-fn protects.  Returns the
-number of deleted items."
+number of deleted items.  A dry run asks nothing and logs the orphans
+it would delete, sending nothing (issue #695)."
   ;; Before the listing reads and the snapshot question: the file's
   ;; orphans stay on Canvas when this identity may not write it (#550).
   (org-canvas--check-write-scope (plist-get spec :file) "a prune")
@@ -540,28 +585,44 @@ number of deleted items."
         (org-canvas--log-warning org-canvas--logger
           "[Prune] Orphaned: '%s' (ID: %s)"
           (alist-get title-field item) (alist-get id-field item)))
-      (if (not (y-or-n-p
-                (format "Prune %d orphaned %s from Canvas (%s)? "
-                        (length orphans) feature-name
-                        (mapconcat (lambda (item)
-                                     (format "'%s'" (alist-get title-field item)))
-                                   orphans ", "))))
-          (progn (message "Prune aborted.") 0)
-        (display-buffer (get-buffer-create org-canvas--log-buffer-name))
-        (let* ((del-fn (org-canvas--delete-spec-item-url-fn spec))
-               (result (org-canvas--delete-items-queued
-                        orphans
-                        (org-canvas--delete-all-options
-                         :url-fn del-fn
-                         :id-field id-field :title-field title-field
-                         :delete-data (plist-get spec :delete-data))))
-               (deleted-count (car result)))
-          (org-canvas--log-info org-canvas--logger
-            "[Prune] Complete: %d of %d orphaned %s removed"
-            deleted-count (length orphans) feature-name)
-          (message "Pruned %d orphaned %s from Canvas."
-                   deleted-count feature-name)
-          deleted-count)))))
+      (cond
+       (org-canvas--dry-run
+        (org-canvas--delete-dry-run-preview
+         feature-name orphans id-field title-field))
+       ((not (y-or-n-p
+              (format "Prune %d orphaned %s from Canvas (%s)? "
+                      (length orphans) feature-name
+                      (mapconcat (lambda (item)
+                                   (format "'%s'" (alist-get title-field item)))
+                                 orphans ", "))))
+        (message "Prune aborted.")
+        0)
+       (t (org-canvas--prune-delete-orphans spec orphans))))))
+
+(defun org-canvas--prune-delete-orphans (spec orphans)
+  "Snapshot ORPHANS, then delete each from Canvas; return the count deleted.
+SPEC is the prune's filled delete spec.  The snapshot,
+<time>-FEATURE-orphans.json, is written before the first DELETE, as a
+delete-all writes its own (issue #695); the Org file is not touched."
+  (let* ((feature-name (plist-get spec :feature))
+         (snapshot (org-canvas--delete-all-snapshot
+                    feature-name orphans "orphans")))
+    (display-buffer (get-buffer-create org-canvas--log-buffer-name))
+    (let* ((result (org-canvas--delete-items-queued
+                    orphans
+                    (org-canvas--delete-all-options
+                     :url-fn (org-canvas--delete-spec-item-url-fn spec)
+                     :id-field (plist-get spec :id-field)
+                     :title-field (plist-get spec :title-field)
+                     :delete-data (plist-get spec :delete-data))))
+           (deleted-count (car result)))
+      (org-canvas--log-info org-canvas--logger
+        "[Prune] Complete: %d of %d orphaned %s removed"
+        deleted-count (length orphans) feature-name)
+      (message "Pruned %d orphaned %s from Canvas%s."
+               deleted-count feature-name
+               (org-canvas--delete-snapshot-note snapshot))
+      deleted-count)))
 
 (defmacro org-canvas-define-delete-all (feature &rest args)
   "Define delete-all and prune functions for FEATURE.
@@ -599,9 +660,7 @@ explicit confirmation."
        (defun ,fn-name ()
          ,(format "Delete ALL %s in the configured course." feature-name)
          (interactive)
-         (unless org-canvas--inhibit-log-clear
-           (unless (y-or-n-p ,(format "Delete ALL %s in this course? " feature-name))
-             (user-error "Aborted")))
+         (org-canvas--delete-all-confirm ,feature-name)
          (org-canvas--delete-all-runtime
           (list :feature ,feature-name
                 :endpoint ,endpoint :file ,file-expr

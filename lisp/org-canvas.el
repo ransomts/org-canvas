@@ -455,8 +455,25 @@ Each tier is a list of (FN LABEL) pairs.")
 (defun org-canvas-delete-all ()
   "Delete ALL Canvas content for this course.
 This is a destructive operation that removes all synced content from Canvas.
-Deletion order is reverse of sync order to respect dependencies."
+Deletion order is reverse of sync order to respect dependencies.  A type
+that fails for any reason but a write-allowlist refusal stops the run,
+and the closing message names it and every type not reached (issue
+#695).  A dry run asks nothing and has every type log what would go,
+sending nothing.  Return nil when every type ran, else the label of
+the type the run stopped at."
   (interactive)
+  (unless org-canvas--dry-run
+    (org-canvas--delete-all-ask))
+  (org-canvas-clear-log)
+  (display-buffer (get-buffer-create org-canvas--log-buffer-name))
+  (let ((org-canvas--inhibit-log-clear t))
+    (org-canvas--log-info org-canvas--logger "Starting Global Delete...")
+    (let ((stopped (org-canvas--delete-all-run-types)))
+      (org-canvas--delete-all-report stopped)
+      (car stopped))))
+
+(defun org-canvas--delete-all-ask ()
+  "Ask the course-wide delete's two questions; `user-error' on a no."
   (let ((synced-count 0))
     (dolist (entry (org-canvas--status-content-types))
       (let ((file-var (cadr entry))
@@ -473,27 +490,58 @@ Deletion order is reverse of sync order to respect dependencies."
                      org-canvas-course-id synced-count))
       (user-error "Aborted")))
   (unless (yes-or-no-p "This cannot be undone.  Do you wish to continue? ")
-    (user-error "Aborted"))
-  (org-canvas-clear-log)
-  (display-buffer (get-buffer-create org-canvas--log-buffer-name))
-  (let ((org-canvas--inhibit-log-clear t))
-    (org-canvas--log-info org-canvas--logger "Starting Global Delete...")
-    (dolist (tier org-canvas--delete-tiers)
-      (org-canvas--run-tier
-       tier (lambda (fn label)
-              (org-canvas--log-info org-canvas--logger "[Delete] %s..." label)
-              ;; A file this identity may not write is left standing and
-              ;; named, as a sync leaves it (issue #550).
-              (condition-case err
-                  (funcall fn)
-                (org-canvas-write-scope-error
-                 (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s"
-                   label (error-message-string err)))))))
+    (user-error "Aborted")))
+
+(defun org-canvas--delete-all-run-types ()
+  "Run each delete-all of `org-canvas--delete-tiers', in order.
+A type whose file the write allowlist does not name is logged as a skip
+and the run goes on, as a sync leaves it (issue #550).  Any other error
+stops the run there (issue #695).  Return nil when every type ran,
+else (LABEL MESSAGE NOT-REACHED): the type that failed, its error's
+text, and the labels of the types after it."
+  (let ((entries (apply #'append org-canvas--delete-tiers))
+        (stopped nil))
+    (while (and entries (not stopped))
+      (let ((fn (caar entries))
+            (label (cadar entries)))
+        (setq entries (cdr entries))
+        (org-canvas--log-info org-canvas--logger "[Delete] %s..." label)
+        (condition-case err
+            (funcall fn)
+          (org-canvas-write-scope-error
+           (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s"
+             label (error-message-string err)))
+          (error
+           (org-canvas--log-error org-canvas--logger "[Delete] %s failed: %s"
+             label (error-message-string err))
+           (setq stopped (list label (error-message-string err)
+                               (mapcar #'cadr entries)))))))
+    stopped))
+
+(defun org-canvas--delete-all-report (stopped)
+  "Say how the course-wide delete ended; STOPPED is the run's result.
+`org-canvas--delete-all-run-types' returns STOPPED: nil when every
+type ran, else the type that failed, its error and the types not
+reached."
+  (cond
+   (org-canvas--dry-run
+    (message "Global Delete dry run: nothing sent; see *canvas-log* for what would go."))
+   (stopped
+    (org-canvas--log-info org-canvas--logger "Global Delete stopped at %s."
+      (car stopped))
+    ;; The error's text is Canvas's, not ours: it goes through the
+    ;; redacting message (issue #154).
+    (org-canvas--user-message
+      "Global Delete stopped at %s: %s.  Not reached: %s.  Snapshots of what went are under %s; see *canvas-log*."
+      (nth 0 stopped) (nth 1 stopped)
+      (if (nth 2 stopped) (string-join (nth 2 stopped) ", ") "none")
+      (org-canvas--diff-snapshot-dir)))
+   (t
     (org-canvas--log-info org-canvas--logger "Global Delete Complete.")
     ;; Each feature's run wrote its own snapshot there before deleting
     ;; (issue #555), so the message names the directory holding them.
     (message "Global Delete Complete. Snapshots of what went are under %s; see *canvas-log*."
-             (org-canvas--diff-snapshot-dir))))
+             (org-canvas--diff-snapshot-dir)))))
 
 ;;;; Force Push (Bypass Conflict Detection)
 

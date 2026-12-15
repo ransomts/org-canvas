@@ -470,7 +470,7 @@ Sections are never pushed — they're pulled from Canvas and used locally
 for override management. The pull:
 
 1. Fetches sections via GET =/sections=
-2. Matches by CANVAS_ID (allows local heading renames)
+2. Matches by CANVAS_ID (allows local heading renames); a section no id names is written into the first level-1 heading with no CANVAS_ID that carries its name before a new heading is appended, so the headings a semester rollover stripped are stamped again rather than doubled, and an overrides table's link to one keeps resolving (#695)
 3. Marks a stamped heading Canvas no longer lists =CANVAS_DELETED= when its own read (GET =/sections/:id=) is a 404, as every list pull does; it used to warn only (#687)
 
 An empty list writes the empty-file note only into a file with no heading. Grading periods follow the same two rules since #687: an empty list used to replace =grading-periods.org= whatever it held, and a period Canvas deleted was never marked. Neither is in the feature registry, so each hands the unlisted check an entry of its own naming the item endpoint (=org-canvas--sections-gone-feature=, =org-canvas--grading-periods-gone-feature=).
