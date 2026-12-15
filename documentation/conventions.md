@@ -19,7 +19,7 @@ Each rule is the sentence a contributor needs before writing code; the pointer n
 ## JSON/API
 - Nested payloads (assignments, pages, modules, rubrics, files) use hash-tables; flat payloads (discussions, announcements, quizzes, outcomes) use alists; both serialize via `json-encode` — design.org, "Payload Format: Hash-Tables vs Alists"
 - `org-canvas-api-request` decodes with `json-read`, so a JSON array arrives as a **vector**: walk a reply with `cl-find-if`/`seq-*`, or coerce with `(append reply nil)` first. An empty vector is also non-nil, so it passes a `when` guard (#153). A list-returning test stub hides both — api-interaction.org, "A Reply Is Parsed JSON: Arrays Are Vectors"
-- Booleans: `t` for true, `:json-false` for false (nil is JSON null, which Canvas reads differently). Org properties are strings — compare with `"true"`/`"false"` — design.org, "Boolean Handling"
+- Booleans: `t` for true, `:json-false` for false (nil is JSON null, which Canvas reads differently). Org properties are strings — read one with `org-canvas--interpret-boolean`, which ignores letter case as validation does (#693), never `(equal v "true")` — design.org, "Boolean Handling"
 - The codebase passes `'POST`; `org-canvas-api-request` lowercases it for plz (`'post`). Uppercase or keyword methods to plz are a 400 — api-interaction.org, "Method Symbol Convention"
 - GraphQL (post policies, posting grades; #202): a read goes through `org-canvas--graphql-query`, which lifts the read-only guard for that one request and refuses a mutation; a write goes through `org-canvas--graphql-mutate`, which keeps the guard and the dry run. A 200 reply carrying `errors` is an `org-canvas-api-error` — decisions.org, "Post Policies Are GraphQL"
 

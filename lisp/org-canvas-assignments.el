@@ -423,9 +423,7 @@ here since they require file I/O."
 Association flags and the optional flags use this rather than a plain
 boolean so that a property left out of the drawer is not sent as
 false, while one written false is (issue #704)."
-  (cond ((null raw) nil)
-        ((string-equal "true" raw) t)
-        ((string-equal "false" raw) :json-false)))
+  (org-canvas--interpret-tristate raw))
 
 (defun org-canvas--assignment-remote-hide-score-total (item)
   "Return the hide_score_total flag of ITEM's rubric settings.

@@ -89,15 +89,15 @@ off).  A course whose settings hold no enabled deduction is a
        (let ((deduction (org-canvas--submissions-late-policy-value
                          "LATE_SUBMISSION_DEDUCTION")))
          (unless (and deduction
-                      (equal (org-entry-get (point) "LATE_SUBMISSION_DEDUCTION_ENABLED")
-                             "true"))
+                      (org-canvas--interpret-boolean
+                       (org-entry-get (point) "LATE_SUBMISSION_DEDUCTION_ENABLED")))
            (user-error "The late policy in %s takes nothing (LATE_SUBMISSION_DEDUCTION_ENABLED)"
                        file))
          (list :deduction deduction
                :interval (or (org-entry-get (point) "LATE_SUBMISSION_INTERVAL") "day")
-               :minimum (and (equal (org-entry-get
-                                     (point) "LATE_SUBMISSION_MINIMUM_PERCENT_ENABLED")
-                                    "true")
+               :minimum (and (org-canvas--interpret-boolean
+                              (org-entry-get
+                               (point) "LATE_SUBMISSION_MINIMUM_PERCENT_ENABLED"))
                              (org-canvas--submissions-late-policy-value
                               "LATE_SUBMISSION_MINIMUM_PERCENT"))))))))
 

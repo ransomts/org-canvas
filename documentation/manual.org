@@ -414,7 +414,10 @@ is.
 =org-canvas-read-only= the push-only findings are held back and
 counted in =suppressed=, unless =--all=.  The links whose targets
 merely lack a Canvas id, which the text report folds into one line,
-are listed, marked =pending_sync=.  Errors and warnings come first,
+are listed, marked =pending_sync=, and every one is also =push_only=.
+=files_checked= and =files_skipped= count distinct files, as the text
+report's closing line does: =modules.org= counts once though modules
+and module items both read it (#693).  Errors and warnings come first,
 notes last, each in the order found.  A finding a heading or an
 override row accepts (see [[*Accepting a Finding With a Reason][Accepting
 a Finding With a Reason]]) leaves =findings= and is counted in
@@ -426,7 +429,7 @@ under =--all= and is =[]= otherwise (#538).
  "course": "/home/me/courses/ethics/",  // org-canvas-directory
  "all": false,                          // --all given
  "counts": {"error": 1, "warning": 3, "note": 2},
- "files_checked": 12, "files_skipped": 0,
+ "files_checked": 12, "files_skipped": 0,  // distinct files
  "suppressed": 0,                       // push-only findings held back
  "accepted": 1,                         // findings an accept took out
  "findings": [
@@ -787,6 +790,8 @@ All syncable headings support these properties:
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
 =CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
+
+A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= is read as false by the push, as it is by =org-canvas-validate=, which reports any other value as an error (#693).
 
 ** settings.org
 
@@ -1229,6 +1234,8 @@ A pull reads and writes groups at level 2.  It moves a level-1 heading holding a
 :WEIGHT: 30
 :END:
 #+end_src
+
+=org-canvas-validate= warns when a weighted group's =DROP_LOWEST= plus =DROP_HIGHEST= would drop every assignment it holds. It counts the assignments whose =GROUP= link names the group's heading exactly, or whose plain-text =GROUP= is its title, as the push resolves it: a group =Quiz= does not count the assignments of =Quizzes= (#693).
 
 ** quizzes.org
 
@@ -5525,7 +5532,7 @@ to protect a *push* — and a course marked read-only will never make one:
 (setq org-canvas-read-only t)
 #+end_src
 
-With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is reported as pending first sync, like one whose target is merely unsynced, so a read-only course holds it back too (open: specs/validation.org, OQ-1). What was held back is named in a line of its own rather than dropped silently:
+With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. Every link whose target is waiting for its first sync is push-only, a module item's and an override section link's included. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is not waiting for anything: it is a broken link, listed on its own as an error, read-only course or not, as a module item's missing heading is (#693). What was held back is named in a line of its own rather than dropped silently:
 
 #+begin_example
 32 push-only finding(s) suppressed (org-canvas-read-only is set); M-x org-canvas-validate-all shows them

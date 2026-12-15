@@ -398,6 +398,12 @@ All boolean properties use =:json-false= for false values. The
 =org-canvas-define-parse= macro handles this automatically for
 =:type boolean= properties.
 
+An Org value is read with =org-canvas--interpret-boolean=, never by
+comparing the string with ="true"= or ="false"=: validation accepts
+either word in any letter case, so the push must read =FALSE= as
+false too, or =PUBLISHED: FALSE= validates clean and publishes (issue
+#693).
+
 * Duplicate and Superseded Titles (issue #164)
 
 Spec: [[file:../specs/pull.org::#pull-31][PULL-31]], [[file:../specs/rubrics.org::#rub-33][RUB-33]], [[file:../specs/validation.org::#val-32][VAL-32]], [[file:../specs/validation.org::#val-33][VAL-33]]

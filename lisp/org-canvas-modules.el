@@ -550,7 +550,8 @@ explicitly unpublished — the content is live but nobody can reach it."
   (let ((released nil)
         (unresolved nil)
         (module-unpublished
-         (equal (org-entry-get module-pom "PUBLISHED") "false")))
+         (not (org-canvas--interpret-boolean
+               (org-entry-get module-pom "PUBLISHED") t))))
     (dolist (marker (org-canvas--module-item-release-markers module-pom))
       (save-excursion
         (let ((result (org-canvas--module-publish-item

@@ -26,20 +26,24 @@
 (defun org-canvas--interpret-boolean (value &optional default-true)
   "Interpret string VALUE as a boolean (pure, no buffer access).
 If DEFAULT-TRUE is non-nil, returns t unless VALUE is \"false\".
-Otherwise returns t only if VALUE is \"true\".
-VALUE may be nil (property not set)."
-  (if default-true
-      (not (string-equal "false" value))
-    (string-equal "true" value)))
+Otherwise returns t only if VALUE is \"true\".  Letter case is
+ignored, as validation ignores it: PUBLISHED: FALSE is false (issue
+#693).  VALUE may be nil (property not set)."
+  (let ((value (and value (downcase value))))
+    (if default-true
+        (not (string-equal "false" value))
+      (string-equal "true" value))))
 
 (defun org-canvas--interpret-tristate (value)
   "Return t for \"true\", `:json-false' for \"false\", else nil.
 VALUE is a property string, nil when the property is not set.  An
 optional flag reads through this rather than a plain boolean so that
 one written false is sent as false while one left out of the drawer
-is not sent at all (issue #711)."
-  (cond ((equal value "true") t)
-        ((equal value "false") :json-false)))
+is not sent at all (issue #711).  Letter case is ignored, as
+`org-canvas--interpret-boolean' ignores it (issue #693)."
+  (pcase (and value (downcase value))
+    ("true" t)
+    ("false" :json-false)))
 
 (defun org-canvas--interpret-number (value &optional default)
   "Interpret string VALUE as a number (pure, no buffer access).
@@ -111,7 +115,8 @@ When BOOLEAN-P is non-nil, convert \"true\"/\"false\" to t/:json-false."
   (when-let* ((val (plist-get data key)))
     (puthash api-key
              (if boolean-p
-                 (if (equal val "true") t :json-false)
+                 (org-canvas--to-json-boolean
+                  (org-canvas--interpret-boolean val))
                val)
              hash)))
 
