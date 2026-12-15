@@ -69,7 +69,7 @@ credentials file.
 | Option                                    | Default                  | Meaning |
 |-------------------------------------------+--------------------------+---------|
 | =org-canvas-image-folder=                   | ="org-canvas-images"=      | Canvas folder that inline images from a heading's body are uploaded into |
-| =org-canvas-max-file-size-mb=               | =500=                      | Largest file to upload; a larger one is skipped with a warning |
+| =org-canvas-max-file-size-mb=               | =500=                      | Largest file to upload; a larger one fails its heading, and the push goes on |
 | =org-canvas-upload-timeout=                 | =120=                      | Seconds a Canvas file upload may take, separate from =org-canvas-request-timeout= |
 | =org-canvas-submissions-notes-template=     | a one-line reminder       | Text placed under each student's =Notes= heading at pull time; nil omits the heading |
 | =org-canvas-assignment-sort=                | =position=                 | Order assignments within their group on pull: =position= (Canvas's UI order) or =due-at= |
@@ -907,7 +907,7 @@ Set the Dashboard thumbnail for the course using the =COURSE_IMAGE= property:
 :COURSE_IMAGE: [[file:images/banner.png]]
 #+end_src
 
-This uploads the local image to Canvas and sets it as the course card image.  You can also use a direct URL:
+This uploads the local image to Canvas and sets it as the course card image.  The upload happens only when the image changed since the last push that sent it: after that push, the hash of its bytes is kept on the settings heading as =COURSE_IMAGE_HASH=, and an image with the same hash is neither uploaded nor sent again, so the course keeps the one it has.  Delete the property to force an upload.  You can also use a direct URL:
 
 #+begin_src org
 :COURSE_IMAGE: https://example.com/images/banner.png
@@ -917,7 +917,7 @@ This uploads the local image to Canvas and sets it as the course card image.  Yo
 
 Image links in page, announcement, discussion, and assignment body text (=[[file:diagram.png]]=) are automatically uploaded to Canvas and replaced with preview URLs during sync.  Supported formats: PNG, JPEG, GIF, SVG, WebP, BMP.
 
-Images are uploaded to a Canvas folder named =org-canvas-images/= and cached per sync session to avoid re-uploading unchanged files.
+Images are uploaded to a Canvas folder named =org-canvas-images/=, under their file name.  An image the folder already holds is sent by that copy only when the bytes are the same; an edited image is uploaded again over its old copy.  A different size settles it, a copy Canvas changed after your file is taken as the same, and otherwise Canvas's copy is read once a session and compared.  When the course's Org files link two different images of one file name from two directories, each is kept under its file name with a short hash of its directory added, so neither replaces the other; the =<img>= alt is still the file name.  An image that is missing, or whose upload fails, is warned about and sent as its description or file name, never as a local path Canvas cannot serve.
 
 A bare image link becomes an =<img>= in the pushed body, whose =src= is the image's =/courses/<id>/files/<file-id>/preview= URL, the form Canvas's own editor writes.  The paragraph's =#+ATTR_HTML= attributes land on the =<img>=, so give every figure its alt text there (unquoted: =:alt "x"= keeps the quotes):
 
@@ -2366,7 +2366,9 @@ Binary file uploads with folder organization.
 - Headings with file links (=[[file:...][name]]=) = Files to upload
 - Headings without file links = Folder containers
 - Heading nesting creates the Canvas folder hierarchy
-- The link display text becomes the file's display name in Canvas
+- The link display text becomes the file's display name in Canvas; a bare =[[file:path]]= link is named by its file name
+- A push at point (=org-canvas-sync-file-at-point=) on a folder heading is refused with a message; push a file heading, or the whole file
+- A file larger than =org-canvas-max-file-size-mb= fails its heading, and the push goes on to the next
 
 Supported link formats:
 
@@ -2374,7 +2376,7 @@ Supported link formats:
 |----------------------------+-------------------------------|
 | =[[file:path][Name]]=        | Standard file link            |
 | =[[pdf:path::page][Name]]=   | PDF with optional page ref    |
-| =[[file:path]]=              | Bare file link (filename used)|
+| =[[file:path]]=              | Bare file link (file name used)|
 
 *** Properties
 
@@ -2401,7 +2403,11 @@ org-canvas tracks the two halves separately in =PAYLOAD_HASH=, which is stored a
 Before either kind of write, a file that already exists on Canvas is checked
 for remote modification, and a file changed in the Canvas web UI opens the same
 diff prompt as any other conflict.  Choosing *pull* there overwrites your local
-copy with the one Canvas is serving.
+copy with the one Canvas is serving; the summary counts it as pulled, and a skip there as a conflict.  An unchanged file is checked too, against the =modified_at= of the files list the sync already reads (no request per file), so a file replaced on Canvas is not silently kept; a push at point reads the one file.  A dry run asks nothing, and counts a file Canvas changed since the last sync as one that would conflict.
+
+A new heading (no =CANVAS_ID=) whose folder already holds a file of the same name adopts it instead of overwriting it: the heading takes that file's id, and when the bytes agree only the metadata is sent; when they differ the file is uploaded over it.  When the folder holds several files of that name, the heading is skipped and they are named.  A rename or move onto a name the destination folder already holds is refused: the heading fails, naming the file it would have replaced, and =org-canvas-validate= reports two file headings pushed under one name into one folder.
+
+A usage-rights write that fails is a warning and the file still counts as synced, but its =PAYLOAD_HASH= is not updated, so the next push tries the rights again.
 
 *** Visibility
 

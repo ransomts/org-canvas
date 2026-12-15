@@ -395,7 +395,7 @@ and :deferred, so a batch caller can set its exit status."
     (org-canvas--sync-log-global-summary)
     (org-canvas--log-info org-canvas--logger "========================================")
     ;; Clear session-scoped caches
-    (setq org-canvas--image-cache nil)
+    (org-canvas--image-cache-clear)
     (org-canvas--sync-report-global-counters)
     (copy-sequence org-canvas--sync-global-counters)))
 

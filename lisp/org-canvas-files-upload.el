@@ -43,7 +43,7 @@ DISPLAY-NAME is used for error messages.  Signals an error on failure."
   (let ((size-mb (/ (file-attribute-size (file-attributes abs-path)) org-canvas--bytes-per-mb)))
     (when (> size-mb org-canvas-max-file-size-mb)
       (org-canvas--log-warning org-canvas--logger
-        "[Stage 1: Parse] Skipping '%s': %.1f MB exceeds limit of %d MB"
+        "[Stage 1: Parse] '%s' fails: %.1f MB exceeds the limit of %d MB"
         display-name size-mb org-canvas-max-file-size-mb)
       (org-canvas--signal 'org-canvas-validation-error
         "File '%s' (%.1f MB) exceeds max size of %d MB"
@@ -611,7 +611,8 @@ drift report compare for files (issue #94)."
   "Set usage rights on FILE-ID using DATA plist properties.
 Calls PUT /api/v1/courses/:id/usage_rights with file_ids[] and
 usage_rights[...] parameters.  Only called when at least
-USE_JUSTIFICATION is set."
+USE_JUSTIFICATION is set.  Return non-nil when the rights were set; a
+failure is logged as a warning and answered with nil."
   (when-let* ((justification (plist-get data :use-justification)))
     (let* ((endpoint (org-canvas-api-course-endpoint "usage_rights"))
            (payload (make-hash-table :test 'equal))
@@ -624,7 +625,7 @@ USE_JUSTIFICATION is set."
       (org-canvas--log-info org-canvas--logger
         "[Usage Rights] Setting usage rights for file %s: %s" file-id justification)
       (condition-case err
-          (org-canvas-api-request 'PUT endpoint :data payload)
+          (progn (org-canvas-api-request 'PUT endpoint :data payload) t)
         (error
          (org-canvas--log-warning org-canvas--logger
            "[Usage Rights] Failed for file %s: %s"

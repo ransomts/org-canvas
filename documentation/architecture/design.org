@@ -970,6 +970,8 @@ The cache is lazy-initialized: the first image lookup fetches the
 Canvas folder contents (one API call), and subsequent lookups hit the
 cache. If a course has no images, no extra API call is made.
 
+Since #691 the listing keeps each file object, so an image held by name is compared with Canvas's copy (size, then content time, then bytes) and uploaded again when it differs, and two images of one file name in different directories are given distinct Canvas names; see the push decisions, "Files Adopt Their Twins and Follow the Pipeline's Conflict Rules".
+
 * Complexity Management
 
 The codebase targets no function above cognitive complexity 15

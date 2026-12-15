@@ -19,7 +19,9 @@
 ;;;; Helper Functions
 
 (describe "org-canvas--file-extract-link-path"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "extracts path from [[file:path][name]] link"
     (expect (org-canvas--file-extract-link-path "[[file:docs/syllabus.pdf][Syllabus]]")
@@ -46,7 +48,9 @@
             :to-equal "my documents/file.pdf")))
 
 (describe "org-canvas--file-get-display-name"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "extracts display name from link"
     (expect (org-canvas--file-get-display-name "[[file:doc.pdf][My Document]]")
@@ -65,7 +69,9 @@
             :to-equal "Week 1 - Introduction")))
 
 (describe "org-canvas--file-guess-content-type"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (describe "document types"
     (it "returns application/pdf for PDF files"
@@ -165,7 +171,9 @@
               :to-equal "application/octet-stream"))))
 
 (describe "org-canvas--file-get-folder-path"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "returns empty string for top-level headings"
     (with-temp-org-buffer
@@ -211,7 +219,9 @@
 ;;;; Folder Operations (mocked)
 
 (describe "org-canvas--file-get-root-folder (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-root-folder-cache nil))
@@ -229,7 +239,9 @@
       (expect (test-org-canvas-api-call-count) :to-equal 1))))
 
 (describe "org-canvas--file-ensure-subfolder (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "returns existing folder when found"
     (with-test-api-responses '(("folders/100/folders" . [((id . 200) (name . "Labs"))
@@ -246,7 +258,9 @@
         (expect-api-called 'POST "folders/100/folders")))))
 
 (describe "org-canvas--file-resolve-folder-by-path (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-folder-cache (make-hash-table :test 'equal))
@@ -305,7 +319,9 @@
 ;;;; Pre-flight Operations
 
 (describe "org-canvas--file-collect-folder-paths"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "collects unique folder paths from file"
     (with-test-course
@@ -350,7 +366,9 @@
 ;;;; Ensure Folders Exist
 
 (describe "org-canvas--file-ensure-folders-exist (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "does nothing when folder-paths is nil"
     (with-org-canvas-test-config
@@ -397,7 +415,9 @@
 ;;;; Delete Functions
 
 (describe "org-canvas-delete-file-at-point"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "errors when no CANVAS_ID property found"
     (with-temp-org-buffer
@@ -410,7 +430,9 @@
              :to-throw 'user-error))))
 
 (describe "org-canvas--file-get-all-folders (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-root-folder-cache nil))
@@ -434,7 +456,9 @@
         (expect (alist-get 'id (car result)) :to-equal 400)))))
 
 (describe "org-canvas--file-delete-all-folders (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-root-folder-cache nil))
@@ -477,7 +501,9 @@
 ;;;; Delete File at Point
 
 (describe "org-canvas-delete-file-at-point (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "deletes file and clears properties when confirmed"
     (with-org-canvas-test-config
@@ -547,7 +573,9 @@
 ;;;; Sync Files Pipeline
 
 (describe "org-canvas-sync-files (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-root-folder-cache nil)
@@ -657,7 +685,9 @@
 ;;;; Delete All Files
 
 (describe "org-canvas-delete-all-files (mocked)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (before-each
     (setq org-canvas--file-root-folder-cache nil)
@@ -847,7 +877,9 @@
 ;;;; Folder Path Resolution Edge Cases
 
 (describe "org-canvas--file-ensure-subfolder"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "creates subfolder when not found in existing list"
     (with-org-canvas-test-config
@@ -870,7 +902,9 @@
 ;;;; Pre-flight Folder Operations
 
 (describe "org-canvas--file-collect-folder-paths edge cases"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "handles file with only root-level files"
     (with-test-course
@@ -905,7 +939,9 @@
 ;;;; Coverage Gap Tests
 
 (describe "org-canvas--file-resolve-folder-by-path cached intermediate"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "uses cached intermediate folder path"
     (with-org-canvas-test-config
@@ -927,7 +963,9 @@
           (expect ensure-calls :to-contain "Level2"))))))
 
 (describe "org-canvas-sync-files pre-flight warning"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "continues sync when pre-flight check fails"
     (let ((temp-file (make-temp-file "org-test-" nil ".org"))
@@ -978,7 +1016,9 @@ a heading the parser declines answers :skip, as the runner would count it."
       (if data (org-canvas--file-sync-parsed-entry data ctx) :skip))))
 
 (describe "org-canvas--file-sync-parsed-entry with usage rights"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "calls set-usage-rights when USE_JUSTIFICATION is present and push returns id"
     (let* ((temp-dir (make-temp-file "files-test" t))
@@ -1084,7 +1124,9 @@ a heading the parser declines answers :skip, as the runner would count it."
         (expect called :to-be nil)))))
 
 (describe "file headline sanitization"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "escapes brackets in display names used as link descriptions"
     (expect (org-canvas--file-sanitize-headline-desc "[bracketed].pdf")
@@ -1103,7 +1145,9 @@ a heading the parser declines answers :skip, as the runner would count it."
             :to-equal "x\\[1\\]\\[2\\].png")))
 
 (describe "org-canvas--file-safe-local-path (path-traversal guard)"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "keeps a normal file inside the content directory"
     (expect (org-canvas--file-safe-local-path "report.pdf" "/course/content")
@@ -1126,7 +1170,9 @@ a heading the parser declines answers :skip, as the runner would count it."
 ;;;; Unchanged-File Skip and ID-Change Propagation (issue #22)
 
 (describe "org-canvas--file-content-hash"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "is stable for identical content and settings"
     (let ((temp-file (make-temp-file "hash-test" nil ".pdf")))
@@ -1180,7 +1226,9 @@ a heading the parser declines answers :skip, as the runner would count it."
         (delete-file temp-file)))))
 
 (describe "org-canvas--file-sync-parsed-entry unchanged skip"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "skips an unchanged file without touching the API"
     (let* ((temp-dir (make-temp-file "files-test" t))
@@ -1311,7 +1359,9 @@ a heading the parser declines answers :skip, as the runner would count it."
         (delete-directory temp-dir t)))))
 
 (describe "org-canvas-sync-files ID-change propagation"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "keeps module hashes intact; the items digest picks up the new ID"
     ;; The old behavior cleared PAYLOAD_HASH on every module.  Now the
@@ -1534,7 +1584,9 @@ a heading the parser declines answers :skip, as the runner would count it."
         (expect warned :to-match "modules sync restores them")))))
 
 (describe "org-canvas--file-warn-changed-ids"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "reports the changed file names"
     ;; Issue #77: an id change no longer costs the module items, so this
@@ -1597,7 +1649,9 @@ a heading the parser declines answers :skip, as the runner would count it."
 ;;;; Dry run (issue #34)
 
 (describe "org-canvas--file-sync-parsed-entry dry run"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "records neither CANVAS_ID nor PAYLOAD_HASH"
     (with-org-canvas-test-config
@@ -1964,6 +2018,8 @@ a heading the parser declines answers :skip, as the runner would count it."
                 :to-be org-canvas--dry-run-response)))))
 
 (describe "org-canvas--file-sync-metadata-only"
+  (before-each (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
+
   (it "records the update and stores the hash on success"
     (let (recorded)
       (cl-letf (((symbol-function 'org-canvas--file-update-metadata)
@@ -2015,7 +2071,9 @@ a heading the parser declines answers :skip, as the runner would count it."
                :not :to-throw)))))
 
 (describe "org-canvas--file-sync-parsed-entry routing"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (defun test-files-49--route (stored data)
     "Run the entry decision with STORED as the recorded hash.
@@ -2107,7 +2165,7 @@ Returns the symbol naming the path taken."
                         (list :canvas-id "42" :display-name "Doc"
                               :local-path temp-file :folder-path ""
                               :published t))
-                       :to-equal :skip))))
+                       :to-equal :conflict))))
         (delete-file temp-file))))
 
   (it "does not prompt for a file Canvas has never seen"
@@ -2212,7 +2270,9 @@ Returns the symbol naming the path taken."
 ;;;; Mutation hardening (issue #38)
 
 (describe "org-canvas-sync-files reported counts"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   ;; Every `1+' in the counter dispatch survived being flipped to `1-':
   ;; tests asserted that a sync ran and which requests it made, never the
@@ -2275,7 +2335,9 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
     (expect (cdr (test-files--sync-with '(:success))) :not :to-match "would sync")))
 
 (describe "org-canvas--file-get-all-folders ordering"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   ;; The comparator coalesces a missing full_name with `or ... ""'.  Both
   ;; the `or' and the `>' survived, because no fixture folder lacked a
@@ -2356,7 +2418,9 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
                 :to-equal '(3 2))))))
 
 (describe "org-canvas-delete-all-files reported count"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   ;; `(setq deleted-file-count (1+ deleted-file-count))' survived: the
   ;; closing message was never read back, so the tally could be wrong.
@@ -2423,7 +2487,9 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
                   :to-equal 'push))))))
 
 (describe "files on the sync macro"
-  (before-each (test-org-canvas-reset-file-caches))
+  (before-each (test-org-canvas-reset-file-caches)
+               ;; Twins in a folder are specced in their own describes (#691).
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
 
   (it "generates the sync and the push at point"
     (expect (commandp 'org-canvas-sync-files) :to-be t)
@@ -2451,11 +2517,11 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
                            (lambda (paths) (setq ensured paths)))
                           ((symbol-function 'org-canvas--log-info)
                            (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
-                  (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx))
+                  (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx :counters (list :success 0)))
                   (expect ensured :to-equal '("Week 1"))
                   (setq ensured nil)
                   (let ((org-canvas--dry-run t))
-                    (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx)))
+                    (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx :counters (list :success 0))))
                   (expect ensured :to-be nil)
                   (expect (cl-some (lambda (l) (string-match-p "Would ensure folder exists: Week 1" l)) logged)
                           :to-be-truthy)))))
@@ -2474,7 +2540,7 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
                            (lambda (&rest _) (signal 'error '("Connection refused"))))
                           ((symbol-function 'org-canvas--log-warning)
                            (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
-                  (expect (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx)) :not :to-throw)
+                  (expect (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx :counters (list :success 0))) :not :to-throw)
                   (expect (car (last warned)) :to-match "Connection refused")))))
         (let ((buf (find-buffer-visiting files-file))) (when buf (kill-buffer buf)))
         (delete-file files-file))))
@@ -2502,6 +2568,500 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
       (expect (plist-get seen :title-key) :to-be :display-name)
       (expect (plist-get seen :prepare) :to-be #'org-canvas--file-sync-prepare)
       (expect (plist-get seen :after-sync) :to-be #'org-canvas--file-sync-after))))
+
+;;;; The decided changes of issue #691
+
+(defmacro test-files-691--with-file (var content &rest body)
+  "Bind VAR to a temp file holding CONTENT around BODY, then delete it."
+  (declare (indent 2))
+  `(let ((,var (make-temp-file "files-691-" nil ".pdf")))
+     (unwind-protect
+         (progn (with-temp-file ,var (insert ,content)) ,@body)
+       (delete-file ,var))))
+
+(defun test-files-691--data (path &rest overrides)
+  "Return file data for PATH, with OVERRIDES applied."
+  (let ((data (list :canvas-id "42" :display-name "Doc" :local-path path
+                    :folder-path "" :published t)))
+    (while overrides
+      (setq data (plist-put data (pop overrides) (pop overrides))))
+    data))
+
+(defun test-files-691--run-ctx (remote-updated &rest more)
+  "Return a run context whose snapshot holds REMOTE-UPDATED, an alist.
+MORE is passed on to `org-canvas--sync-make-ctx'."
+  (let ((index (make-hash-table :test 'equal)))
+    (dolist (cell remote-updated) (puthash (car cell) (cdr cell) index))
+    (apply #'org-canvas--sync-make-ctx
+           :counters (list :success 0) :remote-updated index more)))
+
+(defconst test-files-691--heading
+  "* [[file:doc.pdf][Doc]]\n:PROPERTIES:\n:CANVAS_ID: 42\n:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z\n:END:\n"
+  "A stamped file heading with a baseline.")
+
+(describe "a bare file link heading (issue #691)"
+  (it "is named by its file name, not its link markup"
+    (expect (org-canvas--file-get-display-name "[[file:content/week 1/notes.pdf]]")
+            :to-equal "notes.pdf")
+    (expect (org-canvas--file-get-display-name "[[file:a.pdf][Alpha]]")
+            :to-equal "Alpha")
+    (expect (org-canvas--file-get-display-name "Week 1") :to-equal "Week 1"))
+
+  (it "parses to the file name"
+    (let ((dir (make-temp-file "bare-" t)))
+      (unwind-protect
+          (let ((org-canvas-files-file (expand-file-name "files.org" dir)))
+            (with-temp-file (expand-file-name "x.pdf" dir) (insert "x"))
+            (with-temp-file org-canvas-files-file (insert "* [[file:x.pdf]]\n"))
+            (with-current-buffer (find-file-noselect org-canvas-files-file)
+              (unwind-protect
+                  (progn
+                    (goto-char (point-min))
+                    (expect (plist-get (org-canvas--file-parse-entry) :display-name)
+                            :to-equal "x.pdf"))
+                (kill-buffer))))
+        (delete-directory dir t)))))
+
+(describe "a push at point on a folder heading (issue #691)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "is refused with a user-error before any preparation"
+    (let ((dir (make-temp-file "folder-at-point-" t))
+          (requests nil) (collected nil))
+      (unwind-protect
+          (let ((org-canvas-files-file (expand-file-name "files.org" dir))
+                (org-canvas--preflight-passed t))
+            (with-temp-file org-canvas-files-file
+              (insert "* Week 1\n** [[file:a.pdf][a.pdf]]\n"))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas-api-request)
+                           (lambda (&rest args) (push args requests) nil))
+                          ((symbol-function 'org-canvas--file-collect-folder-paths)
+                           (lambda (&rest _) (setq collected t) nil)))
+                  (with-current-buffer (find-file-noselect org-canvas-files-file)
+                    (unwind-protect
+                        (progn
+                          (goto-char (point-min))
+                          (expect (org-canvas-sync-file-at-point)
+                                  :to-throw 'user-error))
+                      (kill-buffer)))))))
+        (delete-directory dir t))
+      (expect requests :to-be nil)
+      (expect collected :to-be nil)))
+
+  (it "runs the preparation and pushes a file heading"
+    (let ((dir (make-temp-file "file-at-point-" t))
+          (collected nil))
+      (unwind-protect
+          (let ((org-canvas-files-file (expand-file-name "files.org" dir))
+                (org-canvas--preflight-passed t))
+            (with-temp-file (expand-file-name "a.pdf" dir) (insert "a"))
+            (with-temp-file org-canvas-files-file (insert "* [[file:a.pdf][a.pdf]]\n"))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas-api-request)
+                           (lambda (&rest _) nil))
+                          ((symbol-function 'org-canvas--file-collect-folder-paths)
+                           (lambda (&rest _) (setq collected t) nil))
+                          ((symbol-function 'org-canvas--file-folder-twins)
+                           (lambda (&rest _) nil))
+                          ((symbol-function 'org-canvas--file-sync-upload)
+                           (lambda (&rest _) :success)))
+                  (with-current-buffer (find-file-noselect org-canvas-files-file)
+                    (unwind-protect
+                        (progn
+                          (goto-char (point-min))
+                          (expect (org-canvas--ctx-get (org-canvas-sync-file-at-point)
+                                                       :outcome)
+                                  :to-be 'synced))
+                      (kill-buffer)))))))
+        (delete-directory dir t))
+      (expect collected :to-be-truthy))))
+
+(describe "a failed usage-rights write withholds the hash (issue #691)"
+  (it "keeps the old PAYLOAD_HASH after an upload, without failing the heading"
+    (with-temp-org-buffer
+     "* [[file:doc.pdf][Doc]]\n"
+     (org-back-to-heading t)
+     (cl-letf (((symbol-function 'org-canvas--file-finalize) #'ignore)
+               ((symbol-function 'org-canvas--file-apply-settings) #'ignore)
+               ((symbol-function 'org-canvas--file-set-usage-rights)
+                (lambda (&rest _) nil)))
+       (expect (org-canvas--file-record-upload
+                '(:display-name "Doc" :use-justification "own_copyright")
+                '((id . 42)) "bytes:meta" nil)
+               :not :to-throw)
+       (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be nil))))
+
+  (it "keeps the old PAYLOAD_HASH after a metadata update"
+    (with-temp-org-buffer
+     "* [[file:doc.pdf][Doc]]\n"
+     (org-back-to-heading t)
+     (cl-letf (((symbol-function 'org-canvas--file-finalize) #'ignore)
+               ((symbol-function 'org-canvas--file-set-usage-rights)
+                (lambda (&rest _) nil)))
+       (org-canvas--file-record-metadata-update
+        '(:display-name "Doc" :use-justification "own_copyright")
+        '((id . 42)) "bytes:meta")
+       (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be nil))))
+
+  (it "stores the hash when the rights landed, or when none are declared"
+    (with-temp-org-buffer
+     "* [[file:doc.pdf][Doc]]\n"
+     (org-back-to-heading t)
+     (cl-letf (((symbol-function 'org-canvas--file-finalize) #'ignore)
+               ((symbol-function 'org-canvas--file-set-usage-rights)
+                (lambda (&rest _) t)))
+       (org-canvas--file-record-metadata-update
+        '(:display-name "Doc" :use-justification "own_copyright")
+        '((id . 42)) "bytes:meta")
+       (expect (org-entry-get (point) "PAYLOAD_HASH") :to-equal "bytes:meta")
+       (org-canvas--file-record-metadata-update
+        '(:display-name "Doc") '((id . 42)) "bytes:meta2")
+       (expect (org-entry-get (point) "PAYLOAD_HASH") :to-equal "bytes:meta2")))))
+
+(describe "files follow the pipeline's conflict rules (issue #691)"
+  (before-each (test-org-canvas-reset-file-caches)
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
+
+  (it "skips a matching hash when the snapshot shows Canvas unchanged"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (let ((data (test-files-691--data path)))
+          (org-canvas-org-set-property (point) "PAYLOAD_HASH"
+                                       (org-canvas--file-content-hash data))
+          (spy-on 'org-canvas--file-check-conflict)
+          (expect (org-canvas--file-sync-parsed-entry
+                   data (test-files-691--run-ctx
+                         '(("42" . "2025-12-01T00:00:00Z"))))
+                  :to-be :skip)
+          (expect 'org-canvas--file-check-conflict :not :to-have-been-called)))))
+
+  (it "leaves the skip for the conflict check when the snapshot shows Canvas changed it"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (let ((data (test-files-691--data path)) (uploaded nil))
+          (org-canvas-org-set-property (point) "PAYLOAD_HASH"
+                                       (org-canvas--file-content-hash data))
+          (cl-letf (((symbol-function 'org-canvas--file-check-conflict)
+                     (lambda (&rest _) 'push))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) (setq uploaded t) :success)))
+            (expect (org-canvas--file-sync-parsed-entry
+                     data (test-files-691--run-ctx
+                           '(("42" . "2026-06-01T00:00:00Z"))))
+                    :to-be :success)
+            (expect uploaded :to-be-truthy))))))
+
+  (it "reads the one file when pushed at point with a matching hash"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (let ((data (test-files-691--data path)) (asked nil))
+          (org-canvas-org-set-property (point) "PAYLOAD_HASH"
+                                       (org-canvas--file-content-hash data))
+          (with-org-canvas-test-config
+            (cl-letf (((symbol-function 'org-canvas-api-request)
+                       (lambda (&rest _) '((id . 42) (modified_at . "2026-06-01T00:00:00Z"))))
+                      ((symbol-function 'org-canvas--file-check-conflict)
+                       (lambda (&rest _) (setq asked t) 'skip)))
+              (expect (org-canvas--file-sync-parsed-entry
+                       data (org-canvas--sync-make-ctx :feature-name "file"))
+                      :to-be :conflict)
+              (expect asked :to-be-truthy)))))))
+
+  (it "counts a pull at the conflict as pulled and a skip as a conflict"
+    (test-files-691--with-file path "new bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (org-canvas-org-set-property (point) "PAYLOAD_HASH" "aaa:bbb")
+        (let ((answer 'pulled))
+          (cl-letf (((symbol-function 'org-canvas--file-check-conflict)
+                     (lambda (&rest _) answer))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) (error "Must not send"))))
+            (expect (org-canvas--file-sync-parsed-entry (test-files-691--data path))
+                    :to-be :pulled)
+            (setq answer 'skip)
+            (expect (org-canvas--file-sync-parsed-entry (test-files-691--data path))
+                    :to-be :conflict))))))
+
+  (it "counts a dry run that would meet a conflict as one, and sends nothing"
+    (test-files-691--with-file path "new bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (org-canvas-org-set-property (point) "PAYLOAD_HASH" "aaa:bbb")
+        (let ((org-canvas--dry-run t) (logged nil))
+          (cl-letf (((symbol-function 'org-canvas--file-check-conflict)
+                     (lambda (&rest _) (error "A dry run must not ask")))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) (error "Must not send")))
+                    ((symbol-function 'org-canvas--log-info)
+                     (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
+            (expect (org-canvas--file-sync-parsed-entry
+                     (test-files-691--data path)
+                     (test-files-691--run-ctx '(("42" . "2026-06-01T00:00:00Z"))))
+                    :to-be :dry-run-conflict)
+            (expect (car logged) :to-match "Would CONFLICT 'Doc'"))))))
+
+  (it "previews the push when the dry run finds Canvas unchanged"
+    (test-files-691--with-file path "new bytes"
+      (with-temp-org-buffer test-files-691--heading
+        (org-back-to-heading t)
+        (org-canvas-org-set-property (point) "PAYLOAD_HASH" "aaa:bbb")
+        (let ((org-canvas--dry-run t))
+          (cl-letf (((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) :dry-run)))
+            (expect (org-canvas--file-sync-parsed-entry
+                     (test-files-691--data path)
+                     (test-files-691--run-ctx '(("42" . "2025-06-01T00:00:00Z"))))
+                    :to-be :dry-run))))))
+
+  (it "maps the new outcomes onto the runner's push results"
+    (cl-letf (((symbol-function 'org-canvas--file-sync-parsed-entry)
+               (lambda (data &optional _ctx) (plist-get data :outcome))))
+      (expect (org-canvas--file-push (list :outcome :dry-run-conflict) nil)
+              :to-be 'dry-run-conflict)
+      (expect (org-canvas--file-push (list :outcome :conflict) nil) :to-be 'conflict)
+      (expect (org-canvas--file-push (list :outcome :pulled) nil) :to-be 'pulled)
+      (expect (org-canvas--file-push (list :outcome :duplicate) nil) :to-be 'duplicate)))
+
+  (it "reports each in the run's counts"
+    (let ((counters (car (test-files--sync-with
+                          '(:dry-run-conflict :conflict :pulled :duplicate)))))
+      (expect (plist-get counters :dry-run-conflict) :to-equal 1)
+      (expect (plist-get counters :conflict) :to-equal 1)
+      (expect (plist-get counters :pulled) :to-equal 1)
+      (expect (plist-get counters :skip) :to-equal 1)))
+
+  (it "says at point that a dry run would stop at a conflict"
+    (let ((dir (make-temp-file "dry-conflict-" t)) (said nil))
+      (unwind-protect
+          (let ((org-canvas-files-file (expand-file-name "files.org" dir))
+                (org-canvas--preflight-passed t)
+                (org-canvas--dry-run t))
+            (with-temp-file (expand-file-name "a.pdf" dir) (insert "a"))
+            (with-temp-file org-canvas-files-file
+              (insert "* [[file:a.pdf][a.pdf]]\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\n"))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas-api-request) (lambda (&rest _) nil))
+                          ((symbol-function 'org-canvas--file-sync-parsed-entry)
+                           (lambda (&rest _) :dry-run-conflict))
+                          ((symbol-function 'message)
+                           (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+                  (with-current-buffer (find-file-noselect org-canvas-files-file)
+                    (unwind-protect
+                        (progn
+                          (goto-char (point-min))
+                          (expect (org-canvas--ctx-get (org-canvas-sync-file-at-point)
+                                                       :outcome)
+                                  :to-be 'dry-run-conflict))
+                      (kill-buffer)))))))
+        (delete-directory dir t))
+      (expect (car said) :to-match "would stop at a conflict"))))
+
+(describe "a new file heading adopts its twin (issue #691)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "uploads when its folder holds no file of that name"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+        (org-back-to-heading t)
+        (let (args)
+          (cl-letf (((symbol-function 'org-canvas--file-folder-twins) (lambda (&rest _) nil))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (_data _hash old-id &optional _ctx) (setq args (list old-id)) :success)))
+            (expect (org-canvas--file-sync-parsed-entry
+                     (test-files-691--data path :canvas-id nil))
+                    :to-be :success)
+            (expect args :to-equal '(nil)))))))
+
+  (it "adopts one twin and sends only the metadata when the bytes agree"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+        (org-back-to-heading t)
+        (let ((data (test-files-691--data path :canvas-id nil :pom (point))) sent)
+          (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+                     (lambda (&rest _) '(((id . 7) (display_name . "Doc") (folder_id . 1)
+                                          (modified_at . "2026-02-01T00:00:00Z")))))
+                    ((symbol-function 'org-canvas--file-remote-bytes)
+                     (lambda (&rest _) "bytes"))
+                    ((symbol-function 'org-canvas--file-sync-metadata-only)
+                     (lambda (d _hash &optional _ctx) (setq sent (plist-get d :canvas-id)) :success))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) (error "Must not upload equal bytes"))))
+            (expect (org-canvas--file-sync-parsed-entry data) :to-be :success)
+            (expect sent :to-equal "7")
+            (expect (org-entry-get (point) "CANVAS_ID") :to-equal "7")
+            (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
+                    :to-equal "2026-02-01T00:00:00Z"))))))
+
+  (it "adopts one twin and uploads over it when the bytes differ"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+        (org-back-to-heading t)
+        (let ((data (test-files-691--data path :canvas-id nil :pom (point))) old)
+          (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+                     (lambda (&rest _) '(((id . 7) (display_name . "Doc") (folder_id . 1)))))
+                    ((symbol-function 'org-canvas--file-remote-bytes)
+                     (lambda (&rest _) "other bytes"))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (_d _hash old-id &optional _ctx) (setq old old-id) :success)))
+            (expect (org-canvas--file-sync-parsed-entry data) :to-be :success)
+            (expect old :to-equal "7"))))))
+
+  (it "stamps nothing when a dry run would adopt"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+        (org-back-to-heading t)
+        (let ((org-canvas--dry-run t)
+              (data (test-files-691--data path :canvas-id nil :pom (point))))
+          (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+                     ;; The adopted file is no twin of itself.
+                     (lambda (d &rest _)
+                       (unless (plist-get d :canvas-id)
+                         '(((id . 7) (display_name . "Doc") (folder_id . 1))))))
+                    ((symbol-function 'org-canvas--file-remote-bytes)
+                     (lambda (&rest _) "bytes"))
+                    ((symbol-function 'org-canvas--file-update-metadata)
+                     (lambda (&rest _) org-canvas--dry-run-response)))
+            (expect (org-canvas--file-sync-parsed-entry data) :to-be :dry-run)
+            (expect (org-entry-get (point) "CANVAS_ID") :to-be nil))))))
+
+  (it "skips as a duplicate, naming them, when the folder holds several"
+    (test-files-691--with-file path "bytes"
+      (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+        (org-back-to-heading t)
+        (let (warned)
+          (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+                     (lambda (&rest _) '(((id . 7)) ((id . 8)))))
+                    ((symbol-function 'org-canvas--file-sync-upload)
+                     (lambda (&rest _) (error "Must not upload")))
+                    ((symbol-function 'org-canvas--log-warning)
+                     (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
+            (expect (org-canvas--file-sync-parsed-entry
+                     (test-files-691--data path :canvas-id nil))
+                    :to-be :duplicate)
+            (expect (car warned) :to-match "ids 7, 8")))))))
+
+(describe "org-canvas--file-folder-twins (issue #691)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "reads the run's snapshot, in the target folder only, leaving out the file itself"
+    (let ((titles (make-hash-table :test 'equal)))
+      (puthash "Doc" '(((id . 7) (display_name . "Doc") (folder_id . 1))
+                       ((id . 8) (display_name . "Doc") (folder_id . 2))
+                       ((id . 42) (display_name . "Doc") (folder_id . 1)))
+               titles)
+      (cl-letf (((symbol-function 'org-canvas--file-target-folder-id) (lambda (_) 1))
+                ((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _) (error "The snapshot answers"))))
+        (expect (mapcar (lambda (f) (alist-get 'id f))
+                        (org-canvas--file-folder-twins
+                         '(:display-name "Doc" :folder-path "" :canvas-id "42")
+                         (org-canvas--sync-make-ctx :remote-titles titles)))
+                :to-equal '(7)))))
+
+  (it "reads the folder's own list without a snapshot"
+    (let (url)
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas--file-target-folder-id) (lambda (_) 1))
+                  ((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (_m u &rest _) (setq url u)
+                     (vector '((id . 7) (display_name . "Doc") (folder_id . 1))
+                             '((id . 9) (display_name . "Other") (folder_id . 1))))))
+          (expect (length (org-canvas--file-folder-twins
+                           '(:display-name "Doc" :folder-path "Week 1")
+                           (org-canvas--sync-make-ctx :remote-titles 'none)))
+                  :to-equal 1)
+          (expect url :to-match "/api/v1/folders/1/files")))))
+
+  (it "finds the folder by path in a dry run, creating nothing, and none when absent"
+    (let ((org-canvas--dry-run t) urls)
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas--file-target-folder-id)
+                   (lambda (_) (error "A dry run must not create folders")))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (_m u &rest _) (push u urls)
+                     (signal 'org-canvas-api-error
+                             (list "Not found" :status 404)))))
+          (cl-letf (((symbol-function 'org-canvas--404-error-p) (lambda (_) t)))
+            (expect (org-canvas--file-folder-twins
+                     '(:display-name "Doc" :folder-path "Week 1/Readings")
+                     nil)
+                    :to-be nil))
+          (expect (car urls) :to-match "folders/by_path/Week%201/Readings")))))
+
+  (it "fails on a folder read that is not a 404, since unknown is never empty"
+    (let ((org-canvas--dry-run t))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) (signal 'org-canvas-api-error (list "Forbidden"))))
+                  ((symbol-function 'org-canvas--404-error-p) (lambda (_) nil)))
+          (expect (org-canvas--file-folder-twins
+                   '(:display-name "Doc" :folder-path "") nil)
+                  :to-throw 'org-canvas-api-error)))))
+
+  (it "reads the folder id from the last folder by_path answers"
+    (let ((org-canvas--dry-run t))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) (vector '((id . 1)) '((id . 5))))))
+          (expect (org-canvas--file-folder-id-by-path "Week 1") :to-equal 5))))))
+
+(describe "a rename onto another file's name is refused (issue #691)"
+  (it "fails the metadata update, naming the file, and sends nothing"
+    (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+               (lambda (&rest _) '(((id . 8) (display_name . "Doc")))))
+              ((symbol-function 'org-canvas--file-update-metadata)
+               (lambda (&rest _) (error "Must not send the PUT"))))
+      (expect (org-canvas--file-sync-metadata-only
+               '(:canvas-id "42" :display-name "Doc" :folder-path "Week 1") "a:b")
+              :to-throw 'org-canvas-validation-error
+              '("'Doc' would replace another Canvas file of that name in folder 'Week 1' (id 8); rename the heading or move that file"))))
+
+  (it "fails the replacement upload of a moved file the same way"
+    (cl-letf (((symbol-function 'org-canvas--file-folder-twins)
+               (lambda (&rest _) '(((id . 8)))))
+              ((symbol-function 'org-canvas--file-push-to-api)
+               (lambda (&rest _) (error "Must not upload"))))
+      (expect (org-canvas--file-sync-upload
+               '(:canvas-id "42" :display-name "Doc" :folder-path "") "a:b" "42")
+              :to-throw 'org-canvas-validation-error))))
+
+(describe "org-canvas--validate-file-name-collisions (issue #691)"
+  (it "reports a second file heading pushed under one name into one folder"
+    (require 'org-canvas-validate-content)
+    (let ((file (make-temp-file "collide-" nil ".org")))
+      (unwind-protect
+          (let ((org-canvas-files-file file))
+            (with-temp-file file
+              (insert "* Week 1\n** [[file:a.pdf][Notes]]\n** [[file:b.pdf][Notes]]\n"
+                      "* Week 2\n** [[file:c.pdf][Notes]]\n* [[file:x/d.pdf]]\n* [[file:y/d.pdf]]\n"))
+            (let ((issues (org-canvas--validate-file-name-collisions file)))
+              (expect (length issues) :to-equal 2)
+              (expect (plist-get (car issues) :line) :to-equal 3)
+              (expect (plist-get (car issues) :message) :to-match "line 2.*'Notes'.*'Week 1'")
+              (expect (plist-get (cadr issues) :message) :to-match "'d.pdf'.*'root'")))
+        (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+        (delete-file file)))))
+
+(describe "org-canvas--file-set-usage-rights answer (issue #691)"
+  (it "answers t when the rights were set and nil when the write failed"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request) (lambda (&rest _) nil))
+                ((symbol-function 'org-canvas--log-warning) #'ignore))
+        (expect (org-canvas--file-set-usage-rights 5 '(:use-justification "own_copyright"))
+                :to-be t))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "Refused")))
+                ((symbol-function 'org-canvas--log-warning) #'ignore))
+        (expect (org-canvas--file-set-usage-rights 5 '(:use-justification "own_copyright"))
+                :to-be nil)))))
 
 (provide 'org-canvas-files-test)
 ;;; org-canvas-files-test.el ends here

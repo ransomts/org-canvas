@@ -79,10 +79,11 @@ non-nil, is folded into the payload hash (see
 mean in a full run.  Returns the context, so a caller can read what
 the push recorded in it — its :outcome above all: `synced',
 `unchanged', `conflict', `pulled', `duplicate', `fragment' (a create
-refused as a stranded body fragment, issue #391) or `dry-run' (issue
-#287).  The push runs in a context of its own, so a capital answer at
-its conflict prompt is forgotten when it returns rather than applied
-to every later push at point (issue #141)."
+refused as a stranded body fragment, issue #391), `dry-run' (issue
+#287) or `dry-run-conflict' (issue #691).  The push runs in a context
+of its own, so a capital answer at its conflict prompt is forgotten
+when it returns rather than applied to every later push at point
+\(issue #141)."
   (org-canvas--sync-check-spec spec '(:feature :parse :build :push :finalize))
   (org-back-to-heading t)
   (org-canvas--sync-refuse-deleted)
@@ -145,7 +146,7 @@ to every later push at point (issue #141)."
                           'fragment
                         (funcall push-fn data payload ctx))))
         (cond
-         ((memq response '(conflict pulled duplicate fragment))
+         ((memq response '(conflict pulled duplicate fragment dry-run-conflict))
           (plist-put ctx :outcome response)
           (org-canvas--push-at-point-report-stop feature-name title response))
          ((eq response 'skip)
@@ -189,12 +190,15 @@ was sent (issue #410)."
   "Say why the single-entry push of TITLE stopped with OUTCOME.
 FEATURE-NAME names the module.  OUTCOME is `conflict', `pulled' or
 `duplicate', the symbols `org-canvas--push-to-api' returns in place
-of a response, or `fragment', a create the runtime refused before the
-push (issue #391); finalizing one as if it were a response is a type
-error, which is how a conflict at point used to end in a backtrace."
+of a response, `dry-run-conflict', a dry run of a push that previews
+its own writes meeting a conflict (issue #691), or `fragment', a
+create the runtime refused before the push (issue #391); finalizing
+one as if it were a response is a type error, which is how a conflict
+at point used to end in a backtrace."
   (let ((why (pcase outcome
                ('conflict "not pushed — the remote item was modified since the last sync")
                ('pulled "not pushed — the remote version was pulled instead")
+               ('dry-run-conflict "would stop at a conflict — Canvas changed it since the last sync (dry run)")
                ('fragment "not created — it has no CANVAS_ID and looks like a body fragment an older pull left behind; fold it into the item above, or confirm the create")
                (_ "not pushed — Canvas already holds this title; adopt it with M-x org-canvas-adopt-at-point or rename"))))
     (org-canvas--log-warning org-canvas--logger "[Sync] '%s' %s" title why)

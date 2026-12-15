@@ -59,6 +59,8 @@
 (require 'url-util)
 
 (declare-function org-canvas--validate-file-structure "org-canvas-validate-content")
+(declare-function org-canvas--validate-file-name-collisions
+                  "org-canvas-validate-content" (file))
 
 ;; The upload and pull halves require this file back; requiring them here
 ;; would make a loop of it.  `org-canvas.el' loads all three.
@@ -158,10 +160,13 @@ uses (issue #50)."
     (:org-prop "COPYRIGHT" :data-key :copyright :type string
      :remote-fn org-canvas--file-remote-copyright
      :doc "Copyright holder recorded with the usage rights"))
-  :structural-fn #'org-canvas--validate-file-structure)
+  :structural-fn #'org-canvas--validate-file-structure
+  :file-fn #'org-canvas--validate-file-name-collisions)
 
 (defcustom org-canvas-max-file-size-mb 500
-  "Maximum file size in MB.  Files larger than this are skipped with a warning."
+  "Maximum file size in MB.
+A file larger than this fails its heading: nothing is sent for it, the
+push counts it a failure and goes on to the next heading."
   :type 'integer
   :group 'org-canvas)
 
@@ -196,11 +201,18 @@ Returns nil if no file link found."
 
 (defun org-canvas--file-get-display-name (heading-text)
   "Extract the display name from HEADING-TEXT.
-For links like [[file:path][name]], returns name.
-For plain headings, returns the heading text."
-  (if (and heading-text (string-match "\\[\\[[^]]+\\]\\[\\([^]]+\\)\\]\\]" heading-text))
-      (match-string 1 heading-text)
-    heading-text))
+For links like [[file:path][name]], returns name.  A bare
+[[file:path]] has no description, so it is named by its file name,
+as the manual says, never by the link markup (issue #691).  For plain
+headings, returns the heading text."
+  (cond
+   ((and heading-text
+         (string-match "\\[\\[[^]]+\\]\\[\\([^]]+\\)\\]\\]" heading-text))
+    (match-string 1 heading-text))
+   ((and heading-text
+         (string-match "\\[\\[file:\\([^]]+\\)\\]\\]" heading-text))
+    (file-name-nondirectory (match-string 1 heading-text)))
+   (t heading-text)))
 
 (defun org-canvas--file-sanitize-headline-desc (display-name)
   "Escape Org link-breaking chars in DISPLAY-NAME for safe link description use.
@@ -609,17 +621,32 @@ the package does."
       :updated-field 'modified_at
       :ctx ctx))))
 
+(defun org-canvas--file-usage-rights-landed-p (fid data)
+  "Return non-nil unless DATA's usage rights failed to reach file FID.
+A heading without USE_JUSTIFICATION sends none, which is not a
+failure.  A failed write is a warning that never fails the heading,
+but its PAYLOAD_HASH is withheld, so the next push sees the heading
+changed and tries the rights again, as a failed visibility write is
+\(issue #691)."
+  (or (not (and fid (plist-get data :use-justification)))
+      (org-canvas--file-set-usage-rights fid data)
+      (progn
+        (org-canvas--log-warning org-canvas--logger
+          "[Usage Rights] '%s' keeps its old PAYLOAD_HASH, so the next push retries its usage rights"
+          (plist-get data :display-name))
+        nil)))
+
 (defun org-canvas--file-record-metadata-update (data response file-hash)
   "Record an in-place metadata update of DATA at point.
 RESPONSE is the updated Canvas file object and FILE-HASH the hash to
-store.  Unlike `org-canvas--file-record-upload' this does not re-apply
-the visibility settings — the PUT already carried them — and the file
-id is unchanged by construction, so there is no id rotation to report."
+store, unless the usage rights failed
+\(`org-canvas--file-usage-rights-landed-p').  Unlike
+`org-canvas--file-record-upload' this does not re-apply the visibility
+settings — the PUT already carried them — and the file id is unchanged
+by construction, so there is no id rotation to report."
   (org-canvas--file-finalize data response)
-  (let ((fid (alist-get 'id response)))
-    (when (and fid (plist-get data :use-justification))
-      (org-canvas--file-set-usage-rights fid data)))
-  (org-canvas-org-set-property (point) org-canvas--prop-payload-hash file-hash))
+  (when (org-canvas--file-usage-rights-landed-p (alist-get 'id response) data)
+    (org-canvas-org-set-property (point) org-canvas--prop-payload-hash file-hash)))
 
 (defun org-canvas--file-record-upload (data response file-hash old-id &optional ctx)
   "Record a completed upload of DATA at point.
@@ -630,22 +657,207 @@ applies visibility and usage rights, and notes an id change in CTX's
 :file-changed-ids for `org-canvas--file-warn-changed-ids'.
 
 Ordering matters on failure: CANVAS_ID is written first and
-PAYLOAD_HASH last, so a settings or usage-rights error leaves the id
-recorded (no duplicate upload next run) with the entry still dirty (the
-settings are retried)."
+PAYLOAD_HASH last, so a settings error leaves the id recorded (no
+duplicate upload next run) with the entry still dirty (the settings
+are retried).  A usage-rights failure withholds the hash the same way,
+as a warning rather than an error."
   (org-canvas--file-finalize data response)
   (let ((fid (alist-get 'id response)))
     (when fid
       (org-canvas--file-apply-settings fid data))
-    (when (and fid (plist-get data :use-justification))
-      (org-canvas--file-set-usage-rights fid data))
     (when (and old-id fid (not (string= (format "%s" fid) old-id)))
-      (org-canvas--ctx-push ctx :file-changed-ids (plist-get data :display-name))))
-  (org-canvas-org-set-property (point) org-canvas--prop-payload-hash file-hash))
+      (org-canvas--ctx-push ctx :file-changed-ids (plist-get data :display-name)))
+    (when (org-canvas--file-usage-rights-landed-p fid data)
+      (org-canvas-org-set-property (point) org-canvas--prop-payload-hash file-hash))))
 
-(defun org-canvas--file-sync-metadata-only (data file-hash)
+;;;; Twins in a Folder (issue #691)
+;;
+;; An upload carries `on_duplicate=overwrite', and so does the metadata
+;; PUT, so a file Canvas already holds under the same name in the target
+;; folder is overwritten by either.  A new heading adopts such a twin
+;; first, as every other create path does (hard rule 20); a rename or a
+;; move onto another file's name is refused, never overwritten.
+
+(defun org-canvas--file-folder-id-by-path (folder-path)
+  "Return the id of the Canvas folder at FOLDER-PATH, or nil when absent.
+Reads `folders/by_path' and creates nothing, so a dry run may ask.
+Only a 404 means absent; any other failed read signals, since a folder
+that cannot be read is unknown, never empty (hard rule 16)."
+  (condition-case err
+      (alist-get 'id (car (last (append
+                                 (org-canvas-api-request
+                                  'GET (org-canvas-api-course-endpoint
+                                        "folders/by_path/%s"
+                                        (mapconcat #'url-hexify-string
+                                                   (split-string folder-path "/" t)
+                                                   "/")))
+                                 nil))))
+    (error
+     (if (org-canvas--404-error-p err)
+         nil
+       (signal (car err) (cdr err))))))
+
+(defun org-canvas--file-existing-folder-id (folder-path)
+  "Return the id of FOLDER-PATH's Canvas folder, or nil when it is absent.
+A real run made every folder in its preparation, so the cached lookup
+answers; a dry run made none, so it reads without creating."
+  (if org-canvas--dry-run
+      (org-canvas--file-folder-id-by-path folder-path)
+    (org-canvas--file-target-folder-id folder-path)))
+
+(defun org-canvas--file-folder-candidates (name folder-id ctx)
+  "Return the Canvas files that may be named NAME in folder FOLDER-ID.
+CTX's snapshot answers when the run read the course's files list;
+otherwise the folder's own list is read, one GET.  A failed read
+signals: an unread list is unknown, never empty (hard rule 16)."
+  (let ((titles (org-canvas--ctx-get ctx :remote-titles)))
+    (if (hash-table-p titles)
+        (gethash name titles)
+      (append (org-canvas-api-request-all-pages
+               'GET (format "%s/api/v1/folders/%s/files"
+                            org-canvas-base-url folder-id))
+              nil))))
+
+(defun org-canvas--file-folder-twins (data ctx)
+  "Return the other Canvas files named as DATA's file, in its target folder.
+A file carrying DATA's own CANVAS_ID is not a twin of it.  CTX is the
+run context, whose snapshot is read when it has one."
+  (let* ((name (plist-get data :display-name))
+         (own-id (plist-get data :canvas-id))
+         (folder-id (org-canvas--file-existing-folder-id
+                     (plist-get data :folder-path))))
+    (when folder-id
+      (seq-filter
+       (lambda (file)
+         (and (equal (alist-get 'display_name file) name)
+              (equal (format "%s" (alist-get 'folder_id file))
+                     (format "%s" folder-id))
+              (not (equal (format "%s" (alist-get 'id file)) own-id))))
+       (org-canvas--file-folder-candidates name folder-id ctx)))))
+
+(defun org-canvas--file-twin-ids (twins)
+  "Return the ids of TWINS, comma-separated."
+  (mapconcat (lambda (twin) (format "%s" (alist-get 'id twin))) twins ", "))
+
+(defun org-canvas--file-refuse-collision (data ctx)
+  "Signal when sending DATA's stamped file would overwrite another file.
+A rename or a move onto a name the destination folder already holds
+would replace that file through `on_duplicate=overwrite'; the heading
+fails instead, naming the file it would have replaced (issue #691).
+CTX is the run context."
+  (when-let* ((twins (org-canvas--file-folder-twins data ctx)))
+    (org-canvas--signal 'org-canvas-validation-error
+      "'%s' would replace another Canvas file of that name in folder '%s' (id %s); rename the heading or move that file"
+      (plist-get data :display-name)
+      (let ((path (plist-get data :folder-path)))
+        (if (string-empty-p path) "root" path))
+      (org-canvas--file-twin-ids twins))))
+
+(defun org-canvas--file-sync-new (data file-hash &optional ctx)
+  "Push DATA, a file heading with no CANVAS_ID, adopting a twin first.
+FILE-HASH is stored on success, CTX is the run context.  No twin in
+the target folder: the file is uploaded.  One: it is adopted and
+compared (`org-canvas--file-adopt-twin').  Several: the heading is
+skipped as a duplicate and the twins named, since only a person can
+say which one the heading means (PUSH-28)."
+  (let ((twins (org-canvas--file-folder-twins data ctx)))
+    (cond
+     ((null twins)
+      (org-canvas--file-sync-upload data file-hash nil ctx))
+     ((cdr twins)
+      (org-canvas--log-warning org-canvas--logger
+        "[Duplicate] '%s' is held %d times in its folder (ids %s); not uploaded, since an upload would overwrite one of them"
+        (plist-get data :display-name) (length twins)
+        (org-canvas--file-twin-ids twins))
+      :duplicate)
+     (t (org-canvas--file-adopt-twin data (car twins) file-hash ctx)))))
+
+(defun org-canvas--file-adopt-twin (data twin file-hash &optional ctx)
+  "Adopt TWIN, the Canvas file DATA's new heading names, then sync it.
+The heading takes TWIN's id and content time, as any adoption does
+\(PUSH-27), and the bytes are compared with Canvas's copy: when they
+agree only the metadata is sent, in place; when they differ, or a
+forced re-upload is running, the file is uploaded over TWIN.  A dry
+run stamps nothing and says what it would do.  FILE-HASH is stored on
+success, CTX is the run context."
+  (let* ((id (format "%s" (alist-get 'id twin)))
+         (name (plist-get data :display-name))
+         (adopted (plist-put (copy-sequence data) :canvas-id id)))
+    (if org-canvas--dry-run
+        (org-canvas--log-info org-canvas--logger
+          "[DRY-RUN] Would adopt '%s', which its folder already holds as id %s"
+          name id)
+      (org-canvas--file-finalize adopted twin)
+      (org-canvas--log-info org-canvas--logger
+        "[Adopt] '%s' adopts the file its folder already holds, id %s" name id))
+    (if (and (not org-canvas--file-force-upload)
+             (org-canvas--file-bytes-match-p
+              (org-canvas--file-read-bytes (plist-get data :local-path))
+              (org-canvas--file-remote-bytes id name)))
+        (org-canvas--file-sync-metadata-only adopted file-hash ctx)
+      (org-canvas--file-sync-upload adopted file-hash id ctx))))
+
+;;;; Conflicts (issue #691)
+;;
+;; Files follow PUSH-12, PUSH-16 and PUSH-25: the content time comes
+;; from the files list the run already fetched (`modified_at', #94), a
+;; push at point reads the one file, a dry run counts a conflict as one,
+;; and a conflict answered with pull or skip is counted as such.
+
+(defun org-canvas--file-remote-newer (data ctx)
+  "Return Canvas's `modified_at' for DATA's file when it is past the baseline.
+Inside a run (CTX carries :counters) the run's snapshot answers, with
+no request; a push at point reads the one file, as PUSH-16 says.  Nil
+without CTX, without conflict detection, or when Canvas has not
+changed the file since."
+  (let ((canvas-id (plist-get data :canvas-id)))
+    (cond
+     ((null ctx) nil)
+     ((org-canvas--ctx-get ctx :counters)
+      (org-canvas--sync-remote-newer-at canvas-id ctx))
+     (t
+      (when-let* ((feature (and org-canvas-detect-conflicts
+                                (org-canvas--registry-find-feature "files")))
+                  (index (org-canvas--push-at-point-remote-index
+                          feature canvas-id (plist-get data :display-name))))
+        (org-canvas--sync-remote-newer-at
+         canvas-id (org-canvas--sync-make-ctx :remote-updated index)))))))
+
+(defun org-canvas--file-drifted-p (data ctx)
+  "Return non-nil when Canvas changed DATA's unchanged file after its baseline.
+CTX is the run context.  A matching hash proves only the local side
+unchanged; a drifted file leaves the skip and meets the conflict check
+\(PUSH-16)."
+  (when-let* ((updated (org-canvas--file-remote-newer data ctx)))
+    (org-canvas--log-warning org-canvas--logger
+      "[Drift] '%s' is unchanged locally but Canvas has it as modified at %s — comparing"
+      (plist-get data :display-name) updated)
+    t))
+
+(defun org-canvas--file-conflict-outcome (data ctx)
+  "Return the outcome a conflict stops DATA's push with, or nil to go on.
+A real run asks (`org-canvas--file-check-conflict'): a pull is
+`:pulled', a skip `:conflict' (PUSH-25).  A dry run answers from the
+snapshot, without asking, and counts a file Canvas changed after the
+baseline as `:dry-run-conflict' (PUSH-12).  CTX is the run context."
+  (if org-canvas--dry-run
+      (when-let* ((updated (org-canvas--file-remote-newer data ctx)))
+        (org-canvas--log-info org-canvas--logger
+          "[DRY-RUN] Would CONFLICT '%s' (remote modified at %s%s)"
+          (plist-get data :display-name) updated
+          (org-canvas--dry-run-decision-note 'org-canvas-conflict-strategy))
+        :dry-run-conflict)
+    (pcase (org-canvas--file-check-conflict data ctx)
+      ('push nil)
+      ('pulled :pulled)
+      (_ :conflict))))
+
+(defun org-canvas--file-sync-metadata-only (data file-hash &optional ctx)
   "Apply DATA's metadata to Canvas in place and record the result.
-FILE-HASH is stored on success.  Returns :success or :dry-run."
+FILE-HASH is stored on success; CTX is the run context.  A rename or a
+move onto another file's name is refused first
+\(`org-canvas--file-refuse-collision').  Returns :success or :dry-run."
+  (org-canvas--file-refuse-collision data ctx)
   (let ((response (org-canvas--file-update-metadata data)))
     (cond
      ((org-canvas--dry-run-response-p response)
@@ -659,8 +871,12 @@ FILE-HASH is stored on success.  Returns :success or :dry-run."
 (defun org-canvas--file-sync-upload (data file-hash old-id &optional ctx)
   "Upload DATA's file to Canvas and record the result.
 FILE-HASH is stored on success; OLD-ID is the id the entry carried
-beforehand; CTX is the run context.  Returns :success or :dry-run."
+beforehand; CTX is the run context.  A replacement that would land on
+another file's name is refused first
+\(`org-canvas--file-refuse-collision').  Returns :success or :dry-run."
   (org-canvas--log-info org-canvas--logger "----------------------------------------")
+  (when old-id
+    (org-canvas--file-refuse-collision data ctx))
   (let ((response (org-canvas--file-push-to-api data ctx)))
     (cond
      ((org-canvas--dry-run-response-p response)
@@ -672,54 +888,70 @@ beforehand; CTX is the run context.  Returns :success or :dry-run."
       (org-canvas--file-record-upload data response file-hash old-id ctx)
       :success))))
 
-(defun org-canvas--file-sync-parsed-entry (data &optional ctx)
-  "Sync the file described by DATA, with point on its heading.
-CTX is the run context.  Returns :success, :skip (nothing changed, or
-the user resolved a conflict by skipping or pulling), or :dry-run.
-
-Three outcomes, cheapest first: an entry whose stored hash still
-matches is skipped; one whose bytes match but whose metadata does not
-is updated in place, keeping its Canvas file id; only a genuine content
-change falls back to delete-and-re-upload.  Before either write, a file
-that already exists on Canvas is checked for remote modification —
-files used to bypass conflict detection completely (issue #49).
-
-During a dry run the writes return the sentinel and none of the
-bookkeeping runs: no CANVAS_ID is written, no PAYLOAD_HASH is stored,
-and no usage rights are set — a preview must never leave an entry
-looking synced."
-  (let* ((file-hash (org-canvas--file-content-hash data))
-         (stored-hash (org-entry-get (point) org-canvas--prop-payload-hash))
-         (old-id (plist-get data :canvas-id))
-         (fresh (org-canvas--file-hash-parts file-hash))
-         (parts (org-canvas--file-hash-parts stored-hash))
-         (display-name (plist-get data :display-name)))
+(defun org-canvas--file-sync-stamped (data file-hash stored-hash &optional ctx)
+  "Send DATA's stamped file, which changed or which Canvas changed.
+FILE-HASH is DATA's hash now and STORED-HASH the one on its heading;
+CTX is the run context.  Cheapest first: only the metadata half
+differs, one PUT; a legacy hash Canvas's copy settles, a skip;
+anything else, including a file whose hash matches but which Canvas
+changed and the user chose to push, an upload."
+  (let ((fresh (org-canvas--file-hash-parts file-hash))
+        (parts (org-canvas--file-hash-parts stored-hash))
+        (old-id (plist-get data :canvas-id)))
     (cond
-     ;; Every skip below reasons from a hash; a forced run is the answer
-     ;; when the hash is right and the bytes on Canvas are not.
-     (org-canvas--file-force-upload
-      (org-canvas--log-info org-canvas--logger
-        "[Force] Re-uploading '%s' regardless of its hash" display-name)
-      (org-canvas--file-sync-upload data file-hash old-id ctx))
-     ((and old-id stored-hash (string= file-hash stored-hash))
-      (org-canvas--log-info org-canvas--logger
-        "[Skip] '%s' unchanged — keeping Canvas file ID %s" display-name old-id)
-      :skip)
-     ((and old-id (not org-canvas--dry-run)
-           (not (eq (org-canvas--file-check-conflict data ctx) 'push)))
-      :skip)
-     ((and old-id parts fresh (string= (car parts) (car fresh)))
-      (org-canvas--file-sync-metadata-only data file-hash))
+     ((and parts (string= (car parts) (car fresh))
+           (not (string= file-hash stored-hash)))
+      (org-canvas--file-sync-metadata-only data file-hash ctx))
      ;; A pre-split hash is not evidence of a content change (issue #71).
-     ((and old-id (org-canvas--file-legacy-hash-p stored-hash)
+     ((and (org-canvas--file-legacy-hash-p stored-hash)
            (org-canvas--file-migrate-legacy-hash data file-hash))
       :skip)
      (t
       (when (org-canvas--file-legacy-hash-p stored-hash)
         (org-canvas--log-warning org-canvas--logger
           "[Files] '%s' does not match its Canvas copy — re-uploading, which rotates its file id"
-          display-name))
+          (plist-get data :display-name)))
       (org-canvas--file-sync-upload data file-hash old-id ctx)))))
+
+(defun org-canvas--file-sync-parsed-entry (data &optional ctx)
+  "Sync the file described by DATA, with point on its heading.
+CTX is the run context.  Returns :success, :skip (nothing changed),
+:conflict or :pulled (the user resolved a conflict by skipping or
+pulling), :duplicate (several twins in the folder), :dry-run or
+:dry-run-conflict.
+
+A heading without CANVAS_ID adopts a same-named file in its folder
+before uploading (`org-canvas--file-sync-new').  A stamped one whose
+hash matches is skipped, unless Canvas changed it after the baseline;
+otherwise the conflict check runs first and the tiers of
+`org-canvas--file-sync-stamped' decide what is sent.
+
+During a dry run the writes return the sentinel and none of the
+bookkeeping runs: no CANVAS_ID is written, no PAYLOAD_HASH is stored,
+and no usage rights are set — a preview must never leave an entry
+looking synced."
+  (let ((file-hash (org-canvas--file-content-hash data))
+        (stored-hash (org-entry-get (point) org-canvas--prop-payload-hash))
+        (old-id (plist-get data :canvas-id)))
+    (cond
+     ((not old-id)
+      (org-canvas--file-sync-new data file-hash ctx))
+     ;; Every skip below reasons from a hash; a forced run is the answer
+     ;; when the hash is right and the bytes on Canvas are not.
+     (org-canvas--file-force-upload
+      (org-canvas--log-info org-canvas--logger
+        "[Force] Re-uploading '%s' regardless of its hash"
+        (plist-get data :display-name))
+      (org-canvas--file-sync-upload data file-hash old-id ctx))
+     ((and (equal file-hash stored-hash)
+           (not (org-canvas--file-drifted-p data ctx)))
+      (org-canvas--log-info org-canvas--logger
+        "[Skip] '%s' unchanged — keeping Canvas file ID %s"
+        (plist-get data :display-name) old-id)
+      :skip)
+     (t
+      (or (org-canvas--file-conflict-outcome data ctx)
+          (org-canvas--file-sync-stamped data file-hash stored-hash ctx))))))
 
 (defun org-canvas--file-push (data _payload &optional ctx)
   "Sync the file DATA describes; the `:push' of the files pipeline.
@@ -727,14 +959,20 @@ Files own their change detection (`:hash' is `push'): the tiers in
 `org-canvas--file-sync-parsed-entry' compare bytes and metadata, decide
 between a metadata PUT, a legacy-hash migration and a re-upload, and
 record the outcome themselves, hash included.  So the runner sees only
-the outcome: `skip' when nothing was sent, the dry-run sentinel when a
-preview ran (`:dry-run' is `push', so the tiers' own [DRY-RUN] lines
-reach the log), and t for an entry the tiers recorded — there is no
-response to finalize and no hash for the runner to stamp.  CTX is the
-run context, where an id change is noted."
+the outcome: `skip' when nothing was sent, `conflict', `pulled' and
+`duplicate' as any push reports them, `dry-run-conflict' for a dry run
+that would stop at a conflict, the dry-run sentinel when a preview ran
+\(`:dry-run' is `push', so the tiers' own [DRY-RUN] lines reach the
+log), and t for an entry the tiers recorded — there is no response to
+finalize and no hash for the runner to stamp.  CTX is the run context,
+where an id change is noted."
   (pcase (org-canvas--file-sync-parsed-entry data ctx)
     (:skip 'skip)
     (:dry-run org-canvas--dry-run-response)
+    (:dry-run-conflict 'dry-run-conflict)
+    (:conflict 'conflict)
+    (:pulled 'pulled)
+    (:duplicate 'duplicate)
     (_ t)))
 
 (defun org-canvas--file-announce-legacy-hashes (targets)
@@ -784,14 +1022,31 @@ of the same global run); until then those items are missing."
     (length recreated-names)
     (mapconcat (lambda (x) (format "'%s'" x)) recreated-names ", ")))
 
-(defun org-canvas--file-sync-prepare (_ctx)
+(defun org-canvas--file-refuse-folder-at-point (ctx)
+  "Refuse a push at point on a folder heading, before any preparation.
+CTX is the run context; one with :counters is a whole run, whose
+folder headings are counted as skips instead.  A folder heading sends
+nothing itself, and a push at point on one used to run the whole
+preparation and then fail with a type error (issue #691)."
+  (unless (org-canvas--ctx-get ctx :counters)
+    (save-excursion
+      (org-back-to-heading t)
+      (unless (org-canvas--file-extract-link-path
+               (and (looking-at org-complex-heading-regexp)
+                    (match-string-no-properties 4)))
+        (user-error "'%s' is a folder heading; push one of its file headings, or run org-canvas-sync-files"
+                    (org-get-heading t t t t))))))
+
+(defun org-canvas--file-sync-prepare (ctx)
   "Ready a files run: caches, course access, folders, legacy hashes.
 The `:prepare' of the files pipeline, run once before the first entry
-\(and before a push at point).  Resets the session folder caches,
+\(and before a push at point, which CTX without :counters is: a folder
+heading there is refused first).  Resets the session folder caches,
 checks the course is reachable (a failure is a warning, not a stop),
 pre-creates every folder the manifest names — a POST, so a dry run
 only lists them — and says how many entries carry a pre-split hash
 \(issue #71)."
+  (org-canvas--file-refuse-folder-at-point ctx)
   (setq org-canvas--file-root-folder-cache nil)
   (setq org-canvas--file-folder-cache (make-hash-table :test 'equal))
   (let ((files-file (expand-file-name org-canvas-files-file)))

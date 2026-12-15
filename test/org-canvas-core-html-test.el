@@ -1089,11 +1089,15 @@ Bind `html' to the pushed HTML in BODY."
                          (lambda (&rest _) (error "Network error")))
                         ((symbol-function 'org-canvas--image-replace-link)
                          (lambda (&rest _) (setq replaced t))))
-                (let ((rep (list :path "test.png" :start 1 :end 20 :display nil)))
-                  ;; Should not error, just warn
-                  (org-canvas--resolve-single-image rep temp-dir folder-id-ref 1 1)
-                  ;; Image should NOT have been replaced (upload failed)
-                  (expect replaced :to-be nil))))
+                (with-temp-buffer
+                  (insert "[[file:test.png]]")
+                  (let ((rep (list :path "test.png" :start 1 :end (point-max)
+                                   :display nil)))
+                    ;; Should not error, just warn
+                    (org-canvas--resolve-single-image rep temp-dir folder-id-ref 1 1)
+                    ;; Not linked to Canvas: sent as its file name (#691)
+                    (expect replaced :to-be nil)
+                    (expect (buffer-string) :to-equal "test.png")))))
           (delete-directory temp-dir t))))))
 
 (describe "org-canvas--resolve-single-image echo area warnings"
@@ -1111,9 +1115,11 @@ Bind `html' to the pushed HTML in BODY."
                            (lambda () 1))
                           ((symbol-function 'org-canvas--upload-file)
                            (lambda (&rest _) (error "Upload failed"))))
-                  (org-canvas--resolve-single-image
-                   (list :start 0 :end 10 :path "test.png" :display nil)
-                   temp-dir (list nil) 1 1)
+                  (with-temp-buffer
+                    (insert "[[file:test.png]]")
+                    (org-canvas--resolve-single-image
+                     (list :start 1 :end (point-max) :path "test.png" :display nil)
+                     temp-dir (list nil) 1 1))
                   (expect 'message :to-have-been-called-with
                           "WARNING: Image upload failed: %s" "test.png"))))
           (delete-directory temp-dir t)))))
@@ -1123,9 +1129,11 @@ Bind `html' to the pushed HTML in BODY."
       (spy-on 'message)
       (spy-on 'org-canvas--log-warning)
       (let ((org-canvas--image-cache (make-hash-table :test 'equal)))
-        (org-canvas--resolve-single-image
-         (list :start 0 :end 10 :path "nonexistent.png" :display nil)
-         "/tmp/no-such-dir" (list nil) 1 1)
+        (with-temp-buffer
+          (insert "[[file:nonexistent.png]]")
+          (org-canvas--resolve-single-image
+           (list :start 1 :end (point-max) :path "nonexistent.png" :display nil)
+           "/tmp/no-such-dir" (list nil) 1 1))
         (expect 'message :to-have-been-called-with
                 "WARNING: Image not found: %s"
                 (expand-file-name "nonexistent.png" "/tmp/no-such-dir"))))))
@@ -1284,6 +1292,184 @@ more
       (let ((result (org-canvas--html-to-org "<p>Test</p>")))
         (expect result :to-match "WARNING")
         (expect result :to-match "<p>Test</p>")))))
+
+;;;; Images and their bytes (issue #691)
+
+(defmacro test-images-691--with (spec &rest body)
+  "Run BODY in a fresh image session over a temp directory.
+SPEC is (DIR); DIR is bound to the directory, which is removed after."
+  (declare (indent 1))
+  `(let ((,(car spec) (make-temp-file "img-691-" t))
+         (org-canvas--image-cache (make-hash-table :test 'equal))
+         (org-canvas--image-remote (make-hash-table :test 'equal))
+         (org-canvas--image-session (make-hash-table :test 'equal))
+         (org-canvas--image-name-index (make-hash-table :test 'equal)))
+     (unwind-protect
+         (with-org-canvas-test-config
+           (let ((org-canvas-course-id "1")
+                 (org-canvas-base-url "https://canvas.example.com"))
+             ,@body))
+       (delete-directory ,(car spec) t))))
+
+(defun test-images-691--resolve (path dir)
+  "Resolve a bare link to PATH from DIR; return the text it became."
+  (with-temp-buffer
+    (insert (format "[[file:%s]]" path))
+    (org-canvas--resolve-single-image
+     (list :start 1 :end (point-max) :path path :display nil)
+     dir (list 5) 1 1)
+    (buffer-string)))
+
+(defvar test-org-691-pages nil
+  "A course file variable the image name index reads, in one spec.")
+
+(describe "an image is checked against the folder's copy (issue #691)"
+  (it "uploads again, by its name, when the size differs"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "fig.png" dir) (insert "new bytes"))
+      (puthash "fig.png" '((id . 3) (size . 2) (url . "u")) org-canvas--image-remote)
+      (puthash "fig.png" "https://canvas.example.com/courses/1/files/3/preview"
+               org-canvas--image-cache)
+      (let (named)
+        (cl-letf (((symbol-function 'org-canvas--upload-file)
+                   (lambda (_path _url name) (setq named name) '((id . 4)))))
+          (expect (test-images-691--resolve "fig.png" dir)
+                  :to-equal "[[https://canvas.example.com/courses/1/files/4/preview]]")
+          (expect named :to-equal "fig.png")
+          (expect (gethash "fig.png" org-canvas--image-remote) :to-be nil)))))
+
+  (it "sends the copy, reading nothing, when Canvas's is newer and the same size"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "fig.png" dir) (insert "1234"))
+      (puthash "fig.png" '((id . 3) (size . 4) (modified_at . "2999-01-01T00:00:00Z"))
+               org-canvas--image-remote)
+      (cl-letf (((symbol-function 'org-canvas--image-remote-bytes)
+                 (lambda (&rest _) (error "Must not download")))
+                ((symbol-function 'org-canvas--upload-file)
+                 (lambda (&rest _) (error "Must not upload"))))
+        (expect (test-images-691--resolve "fig.png" dir)
+                :to-equal "[[https://canvas.example.com/courses/1/files/3/preview]]"))))
+
+  (it "compares the bytes when the local file is newer, once a session"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "fig.png" dir) (insert "1234"))
+      (puthash "fig.png" '((id . 3) (size . 4) (modified_at . "2000-01-01T00:00:00Z"))
+               org-canvas--image-remote)
+      (let ((reads 0))
+        (cl-letf (((symbol-function 'org-canvas--image-remote-bytes)
+                   (lambda (&rest _) (setq reads (1+ reads)) "1234"))
+                  ((symbol-function 'org-canvas--upload-file)
+                   (lambda (&rest _) (error "Must not upload"))))
+          (expect (test-images-691--resolve "fig.png" dir)
+                  :to-match "files/3/preview")
+          (expect (test-images-691--resolve "fig.png" dir)
+                  :to-match "files/3/preview")
+          (expect reads :to-equal 1)))))
+
+  (it "uploads when the bytes differ though the size agrees"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "fig.png" dir) (insert "1234"))
+      (puthash "fig.png" '((id . 3) (size . 4)) org-canvas--image-remote)
+      (cl-letf (((symbol-function 'org-canvas--image-remote-bytes)
+                 (lambda (&rest _) "5678"))
+                ((symbol-function 'org-canvas--upload-file)
+                 (lambda (&rest _) '((id . 6)))))
+        (expect (test-images-691--resolve "fig.png" dir)
+                :to-match "files/6/preview"))))
+
+  (it "names a dry run's upload of a changed image and leaves the link"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "fig.png" dir) (insert "1234"))
+      (puthash "fig.png" '((id . 3) (size . 9)) org-canvas--image-remote)
+      (let ((org-canvas--dry-run t))
+        (cl-letf (((symbol-function 'org-canvas--upload-file)
+                   (lambda (&rest _) (error "Must not upload"))))
+          (expect (test-images-691--resolve "fig.png" dir)
+                  :to-equal "[[file:fig.png]]")))))
+
+  (it "tells apart two images of one name in different directories"
+    (test-images-691--with (dir)
+      (let ((org-canvas-directory dir)
+            (course (expand-file-name "pages.org" dir))
+            (named nil))
+        (make-directory (expand-file-name "a" dir))
+        (make-directory (expand-file-name "b" dir))
+        (with-temp-file (expand-file-name "a/fig.png" dir) (insert "A"))
+        (with-temp-file (expand-file-name "b/fig.png" dir) (insert "B"))
+        (with-temp-file course (insert "* P\n[[file:a/fig.png]] [[file:b/fig.png]]\n"))
+        (setq org-canvas--image-name-index nil)
+        (let ((org-canvas--file-var-registry '((test-org-691-pages . "pages.org")
+                                               (test-org-691-unbound . "x.org")))
+              (test-org-691-pages course))
+          (cl-letf (((symbol-function 'org-canvas--upload-file)
+                     (lambda (_p _u name) (push name named)
+                       (list (cons 'id (length named))))))
+            (test-images-691--resolve "a/fig.png" dir)
+            (test-images-691--resolve "b/fig.png" dir)))
+        (expect (length named) :to-equal 2)
+        (expect (car named) :not :to-equal (cadr named))
+        (expect (car named) :to-match "\\`fig-[0-9a-f]\\{8\\}\\.png\\'")
+        (expect (org-canvas--image-url-name
+                 "https://canvas.example.com/courses/1/files/2/preview")
+                :to-equal "fig.png"))))
+
+  (it "keeps the plain file name for an image no other directory shares"
+    (test-images-691--with (dir)
+      (with-temp-file (expand-file-name "solo.png" dir) (insert "S"))
+      (expect (org-canvas--image-canvas-name (expand-file-name "solo.png" dir))
+              :to-equal "solo.png")))
+
+  (it "forgets every table when the session is cleared"
+    (let ((org-canvas--image-cache 1) (org-canvas--image-remote 2)
+          (org-canvas--image-session 3) (org-canvas--image-name-index 4))
+      (org-canvas--image-cache-clear)
+      (expect (list org-canvas--image-cache org-canvas--image-remote
+                    org-canvas--image-session org-canvas--image-name-index)
+              :to-equal '(nil nil nil nil))))
+
+  (it "keeps the folder's file objects beside their URLs"
+    (let ((org-canvas--image-cache nil) (org-canvas--image-remote nil))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) (vector '((id . 9)))))
+                  ((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest _) (list '((id . 3) (display_name . "fig.png") (size . 4))))))
+          (org-canvas--image-cache-init)
+          (expect (alist-get 'size (gethash "fig.png" org-canvas--image-remote))
+                  :to-equal 4)))))
+
+  (it "answers a Canvas copy it cannot read with nil and a warning"
+    (let (warned)
+      (cl-letf (((symbol-function 'url-copy-file)
+                 (lambda (&rest _) (error "Refused")))
+                ((symbol-function 'org-canvas--log-warning)
+                 (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
+        (expect (org-canvas--image-remote-bytes '((url . "u") (display_name . "fig.png")))
+                :to-be nil)
+        (expect (car warned) :to-match "fig.png"))))
+
+  (it "reads a Canvas copy it can fetch"
+    (cl-letf (((symbol-function 'url-copy-file)
+               (lambda (_url file &rest _)
+                 (with-temp-file file (set-buffer-multibyte nil) (insert "\377PNG")))))
+      (expect (org-canvas--image-remote-bytes '((url . "u")))
+              :to-equal (unibyte-string 255 80 78 71)))))
+
+(describe "an image that cannot be sent goes out as text (issue #691)"
+  (it "sends a missing image as its description"
+    (test-images-691--with (dir)
+      (with-temp-buffer
+        (insert "[[file:gone.png][The chart]]")
+        (org-canvas--resolve-single-image
+         (list :start 1 :end (point-max) :path "gone.png" :display "The chart")
+         dir (list 5) 1 1)
+        (expect (buffer-string) :to-equal "The chart"))))
+
+  (it "still sends a missing image the folder holds by name"
+    (test-images-691--with (dir)
+      (puthash "gone.png" "https://canvas.example.com/courses/1/files/3/preview"
+               org-canvas--image-cache)
+      (expect (test-images-691--resolve "gone.png" dir) :to-match "files/3/preview"))))
 
 (provide 'org-canvas-core-html-test)
 ;;; org-canvas-core-html-test.el ends here
