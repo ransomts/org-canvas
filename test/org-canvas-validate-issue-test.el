@@ -2005,5 +2005,30 @@
           (expect (org-entry-get (point) "VALIDATE_ACCEPT")
                   :to-equal "lock-window In class"))))))
 
+(describe "VALIDATE_ACCEPT on a type that reports no check id (VAL-19)"
+  (it "is read, and called a stale-accept note"
+    (with-validate-test-dir dir
+      (with-temp-file (expand-file-name "outcomes.org" dir)
+        (insert "* Critical thinking\n:PROPERTIES:\n"
+                ":VALIDATE_ACCEPT: date-order Moved by hand\n:END:\n"))
+      (with-temp-file (expand-file-name "pages.org" dir)
+        (insert "* Syllabus\n:PROPERTIES:\n"
+                ":VALIDATE_ACCEPT: lock-window The page never locks\n:END:\n"))
+      (test-validate-create-empty-files dir '("outcomes.org" "pages.org"))
+      (let* ((issues (plist-get (org-canvas--validate-run-all-specs) :issues))
+             (accepts (cl-remove-if-not
+                       (lambda (i) (equal (plist-get i :property) "VALIDATE_ACCEPT"))
+                       issues)))
+        (expect (mapcar (lambda (i)
+                          (list (file-name-nondirectory (plist-get i :file))
+                                (plist-get i :severity) (plist-get i :line)
+                                (plist-get i :check) (plist-get i :message)))
+                        accepts)
+                :to-have-same-items-as
+                '(("outcomes.org" note 1 nil
+                   "Stale accept: VALIDATE_ACCEPT date-order matched no finding here; remove it (Moved by hand)")
+                  ("pages.org" note 1 nil
+                   "Stale accept: VALIDATE_ACCEPT lock-window matched no finding here; remove it (The page never locks)")))))))
+
 (provide 'org-canvas-validate-issue-test)
 ;;; org-canvas-validate-issue-test.el ends here

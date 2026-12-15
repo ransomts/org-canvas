@@ -91,7 +91,7 @@ A rubric heading's =FREE_FORM_CRITERION_COMMENTS= must be sent on every push as 
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-build-payload" › "sets free_form_criterion_comments to :json-false when nil"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-rubric-structure" › "warns when the rubric heading sets HIDE_SCORE_TOTAL (issue #689)"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-rubric-structure" › "says nothing of HIDE_SCORE_TOTAL on a criterion heading"
-- Untested (gap): no test pushes a rubric heading that carries =HIDE_SCORE_TOTAL= and checks that the payload has no =hide_score_total=; the payload builder has no code that reads it.
+- Verified: =test/org-canvas-rubrics-test.el= › "a rubric heading's HIDE_SCORE_TOTAL (RUB-05)" › "is never sent by a push"
 - Source: #685, #689
 
 ** What a Push Sends
@@ -142,7 +142,7 @@ Before the PUT of a stamped rubric, the push must read the rubric as Canvas hold
 
 A rubric PUT must never be stopped as a conflict ([[file:push-pipeline.org::#push-20][PUSH-20]]): Canvas reports no time a rubric last changed, so there is nothing to compare with the baseline, and an edit made to a rubric in the web UI is overwritten by the next push of a changed heading. No =CANVAS_UPDATED_AT= is written on a rubric heading.
 
-- Untested (gap): no test runs a rubric PUT with conflict detection on. The statement rests on the Rubric object in =canvas-openapi3.yaml=, which has no =updated_at=; a live course has not been probed for one.
+- Verified: =test/org-canvas-rubrics-test.el= › "a rubric update with conflict detection on (RUB-09)" › "is sent, never stopped as a conflict, and writes no CANVAS_UPDATED_AT"
 - Source: [[file:../architecture/decisions/push-and-publish.org::*Rubrics Update In Place (issue #123)][push decisions, "Rubrics Update In Place"]]
 
 *** RUB-10 A dry run of an update previews the PUT and nothing else
@@ -203,7 +203,7 @@ After Canvas accepts a rubric push, the rubric heading must be stamped as [[file
 
 A rubric's =PAYLOAD_HASH= must be computed from its content only: stamping =CANVAS_CRITERION_ID= on its criteria, or the ids an update sends, must never make an unchanged rubric look changed to the skip in [[file:push-pipeline.org::#push-15][PUSH-15]].
 
-- Untested (gap): no test pushes a rubric, stamps its criterion ids and checks that the next run hashes it the same.
+- Verified: =test/org-canvas-rubrics-test.el= › "a rubric's payload hash and its criterion ids (RUB-14)" › "is the same on the run after the push stamped the ids, so that run skips it"
 - Source: #256; [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]]
 
 ** A Rubric Several Assignments Grade With
@@ -372,7 +372,8 @@ When Canvas's reply for a rubric carries a criteria list, the pull must replace 
 
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-pull-item" › "does nothing for nil criteria"
 - Verified: =test/org-canvas-roundtrip-test.el= › "pull idempotence (round-trip guard)" › "rubric pull is idempotent"
-- Untested (gap): no test checks that a reply with an empty criteria list empties the rubric's body, nor that local criterion headings are dropped by a pull that carries criteria.
+- Verified: =test/org-canvas-rubrics-test.el= › "a rubric pull replaces the criteria wholesale (RUB-27)" › "empties the body when the reply carries an empty criteria list"
+- Verified: =test/org-canvas-rubrics-test.el= › "a rubric pull replaces the criteria wholesale (RUB-27)" › "drops a local criterion heading Canvas does not list"
 
 *** RUB-28 A pulled outcome is a link when outcomes.org knows it, else the bare id
 :PROPERTIES:
@@ -528,11 +529,8 @@ OQ-6 (a criterion's long description without a ratings table) was built in #689 
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- RUB-05: no test checks that a rubric heading's =HIDE_SCORE_TOTAL= stays out of the payload.
-- RUB-09: no test runs a rubric PUT with conflict detection on; the absence of =updated_at= rests on the OpenAPI file, not a live probe.
-- RUB-14: no test checks that stamping criterion ids leaves the rubric's next payload hash unchanged.
+- RUB-09 (not probed): the absence of =updated_at= on a rubric rests on the OpenAPI file, not a live probe.
 - RUB-24 (not probed): that an assignment PUT's reply carries =rubric_settings= rests on =canvas-openapi3.yaml=, whose =Assignment= schema lists it; a GET read-back was seen to carry it on a live course (#683), a PUT reply was not. If the PUT reply leaves it out, the warning never fires and the push stays silent, as before. Probe on a sandbox course: push an assignment, attach a rubric to it in Canvas, remove =RUBRIC_LINK= and change another property, push the heading, and check the log for the =[Rubric]= warning.
 - RUB-35 (not probed): =canvas-openapi3.yaml= lists no =rubric_associations= endpoint, so that =DELETE rubric_associations/ID= with the association's own id removes exactly that association, and that a PUT of =points_possible= alone restores the points Canvas reset, rest on the issue's live workaround (Canvas answered 200 and the points went back to the rubric's total), not a probe of the command. Probe on a sandbox course: attach rubric R to assignments A and B, run the command at A's heading, then =GET rubrics/R?include[]=associations= (B's association must remain, A's must be gone) and =GET assignments/A= (=points_possible= must equal A's =POINTS=, =rubric_settings= absent).
-- RUB-27: no test covers a reply with an empty criteria list, nor that a pull with criteria drops local-only criterion headings.
 - RUB-15: the behavior it guards (Canvas forking a rubric several assignments grade with) is confirmed only on a live course; the tests hold the requests, not Canvas's answer.
 - RUB-31 (OQ-3, not probed): =canvas-openapi3.yaml= lists no =rubric_associations= endpoint at all and gives =RubricSettings.id= no meaning, so whether the delete-all dissociation's id is right rests on a live probe. On a sandbox course, never a live one: (1) push a rubric R and two assignments A and B with =RUBRIC_LINK= naming R; (2) =GET assignments/A= and note =rubric_settings.id=; (3) =GET rubrics/R?include[]=associations= and note the =id= of A's association (=association_type= =Assignment=, =association_id= A) — if it equals =rubric_settings.id=, the question is settled for the read and step 4 confirms it; (4) =DELETE rubric_associations/<rubric_settings.id>= and record the status and the reply body, whose =id=, =rubric_id=, =association_type= and =association_id= say which association went (a 404 means the dissociation is a no-op; a reply naming another rubric or course means it deleted the wrong thing, the dangerous case); (5) =GET rubrics/R?include[]=associations= again and =GET assignments/A= and =B=, to see whether A lost R, whether B kept it, and whether =use_rubric_for_grading= moved. If =rubric_settings.id= is R's id rather than the association's, RUB-31 must change to read each rubric's associations and delete by association id, as RUB-15 does.

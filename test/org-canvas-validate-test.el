@@ -12,6 +12,7 @@
 (require 'buttercup)
 (require 'test-helper)
 (require 'org-canvas)
+(require 'org-canvas-batch)
 
 (describe "org-canvas-validate"
   (it "creates *canvas-validate* buffer"
@@ -589,6 +590,239 @@ history and not a finding at all.")
       (test-validate-create-empty-files dir)
       (cl-letf (((symbol-function 'princ) #'ignore))
         (expect (org-canvas-validate) :to-equal 0)))))
+
+(defconst test-725-rv--demo-dir
+  (expand-file-name "demo-course"
+                    (locate-dominating-file
+                     (or load-file-name buffer-file-name default-directory)
+                     "demo-course"))
+  "The bundled demo course: every content type, a whole validation's worth.")
+
+(defun test-725-rv--snapshot (dir)
+  "Return an alist of (RELATIVE-NAME . BYTES) for every file under DIR."
+  (mapcar (lambda (file)
+            (cons (file-relative-name file dir)
+                  (with-temp-buffer
+                    (set-buffer-multibyte nil)
+                    (insert-file-contents-literally file)
+                    (buffer-string))))
+          (sort (directory-files-recursively dir "") #'string<)))
+
+(defmacro test-725-rv--with-demo-copy (&rest body)
+  "Run BODY in a fresh copy of the demo course, every file var bound to it.
+DIR is bound to the copy.  No API token is set, and the report and
+the batch exit are kept off the terminal."
+  (declare (indent 0))
+  `(with-test-course (dir :files nil)
+     (copy-directory (file-name-as-directory test-725-rv--demo-dir)
+                     (file-name-as-directory dir) nil t t)
+     (let ((org-canvas-api-token nil)
+           (org-canvas-read-only t))
+       (cl-letf (((symbol-function 'org-canvas--api-token) (lambda () nil))
+                 ((symbol-function 'princ) #'ignore)
+                 ((symbol-function 'terpri) #'ignore)
+                 ((symbol-function 'kill-emacs) #'ignore))
+         ,@body))))
+
+(defun test-725-rv--validate-every-way ()
+  "Run every validation entry point VAL-01 names, in turn."
+  (let ((noninteractive t))
+    (org-canvas-validate)
+    (org-canvas-validate-all)
+    (org-canvas-validate-batch)
+    (org-canvas-batch--cmd-validate '(:json t :args nil))
+    (org-canvas-batch--cmd-validate '(:json t :args ("--all")))))
+
+(describe "a whole validation run (issue #725)"
+  (it "sends no request, with no API token set (VAL-01)"
+    (test-725-rv--with-demo-copy
+      (test-org-canvas-recording-requests requests
+        (test-725-rv--validate-every-way)
+        (expect (plist-get (plist-get (org-canvas--validate-collect t) :stats) :checked)
+                :to-be-greater-than 10)
+        (expect requests :to-equal nil))))
+
+  (it "leaves every course file byte-identical, and saves nothing (VAL-02)"
+    (test-725-rv--with-demo-copy
+      (let ((before (test-725-rv--snapshot dir)))
+        (test-org-canvas-recording-requests requests
+          (test-725-rv--validate-every-way)
+          (expect requests :to-equal nil))
+        (expect (test-725-rv--snapshot dir) :to-equal before)
+        (let ((root (file-truename dir)))
+          (dolist (buffer (buffer-list))
+            (let ((file (buffer-file-name buffer)))
+              (when (and file (string-prefix-p root (file-truename file)))
+                (expect (cons file (buffer-modified-p buffer))
+                        :to-equal (cons file nil))))))))))
+
+(defconst test-725-rv--push-only-files
+  `(("assignments.org"
+     . ,(concat
+         "* Past HW\n:PROPERTIES:\n:DUE_AT: <2001-01-05 Fri>\n:END:\n"
+         "* Owned HW\n:PROPERTIES:\n:DOCUMENT_PROCESSOR: turnitin\n:END:\n"
+         "* Grouped HW\n:PROPERTIES:\n:CANVAS_ID: 10\n"
+         ":GROUP: [[file:assignment-groups.org::*Homework][Homework]]\n:END:\n"
+         "* Lost HW\n:PROPERTIES:\n:CANVAS_ID: 14\n"
+         ":GROUP: [[file:assignment-groups.org::*Nowhere][Nowhere]]\n:END:\n"
+         "* Override HW\n:PROPERTIES:\n:CANVAS_ID: 11\n:END:\n\n"
+         "#+NAME: overrides\n| Section | Due At |\n|---+---|\n"
+         "| [[file:sections.org::*Section A][Section A]] | <2099-03-10 Tue 23:59> |\n"
+         "| Group: Team Z | <2099-03-10 Tue 23:59> |\n"
+         "| Students: Nobody, Nell | <2099-03-10 Tue 23:59> |\n"
+         "| Students: Beta, Bob | <2099-03-10 Tue 23:59> |\n\n"
+         "* Late HW\n:PROPERTIES:\n:CANVAS_ID: 12\n:SUBMISSION: online_upload\n"
+         ":DUE_AT: <2020-03-10 Tue 23:59>\n:END:\n"
+         "* Future HW\n:PROPERTIES:\n:CANVAS_ID: 13\n:SUBMISSION: online_upload\n"
+         ":DUE_AT: <2099-03-10 Tue 23:59>\n:LOCK_AT: <2099-03-11 Wed 23:59>\n:END:\n"
+         "* Ordered HW\n:PROPERTIES:\n:CANVAS_ID: 15\n:DUE_AT: <2099-03-10 Tue 23:59>\n"
+         ":UNLOCK_AT: <2099-03-11 Wed 23:59>\n:END:\n"
+         "* Malformed HW\n:PROPERTIES:\n:CANVAS_ID: 16\n:POINTS: lots\n:END:\n"
+         "* Deleted HW\n:PROPERTIES:\n:CANVAS_ID: 17\n"
+         ":CANVAS_DELETED: <2026-10-01 Thu 10:00>\n:END:\n"
+         "* Essay\n:PROPERTIES:\n:CANVAS_ID: 18\n:DUE_AT: <2099-11-16 Mon 23:59>\n"
+         ":UNLOCK_AT: <2099-08-19 Wed 00:00>\n:END:\n"
+         "* Essay (OLD)\n:PROPERTIES:\n:CANVAS_ID: 19\n:END:\n"
+         "* Foreign HW\n:PROPERTIES:\n:CANVAS_ID: 20\n:END:\n"
+         "See https://canvas.test.edu/courses/999/assignments/1 for last term.\n"))
+    ("assignment-groups.org" . "* Homework\n")
+    ("sections.org" . "* Section A\n")
+    ("groups.org" . "* Teams\n** Team A\n:PROPERTIES:\n:CANVAS_ID: 55\n:END:\n")
+    ("people.org"
+     . ,(concat "* Students\n** Adams, Alice\n:PROPERTIES:\n:USER_ID: 1\n"
+                ":ENROLLMENT_STATE: active\n:END:\n"
+                "** Beta, Bob\n:PROPERTIES:\n:USER_ID: 2\n"
+                ":ENROLLMENT_STATE: deleted\n:DEPARTED: <2026-09-14 Mon 19:19>\n:END:\n"))
+    ("pages.org"
+     . ,(concat
+         "* Scheduled Draft\n:PROPERTIES:\n:CANVAS_URL: scheduled-draft\n"
+         ":PUBLISHED: false\n:PUBLISH_AT: <2099-01-05 Mon 09:00>\n:END:\n"
+         "* Home\n:PROPERTIES:\n:CANVAS_URL: home\n:FRONT_PAGE: true\n"
+         ":PUBLISH_AT: <2099-01-05 Mon 09:00>\n:END:\n"
+         "* Readings\n:PROPERTIES:\n:CANVAS_URL: readings\n:END:\n"
+         "[[file:content/gone.pdf][gone]]\n"
+         "[[file:content/draft.docx][draft]]\n"
+         "* Fragment\n:PROPERTIES:\n:CLASS: callout\n:END:\n"))
+    ("files.org" . "* [[file:content/draft.docx][draft.docx]]\n")
+    ("content/draft.docx" . "x")
+    ("modules.org"
+     . ,(concat
+         "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"
+         "** [[file:outcomes.org::*Critical thinking][Critical thinking]]\n"
+         "** [[file:pages.org::*Nope][Nope]]\n"
+         "** [[file:assignments.org::*Override HW][Override HW]]\n"
+         ":PROPERTIES:\n:PUBLISHED: true\n:END:\n"
+         "* Week 13\n:PROPERTIES:\n:CANVAS_ID: 2\n:UNLOCK_AT: <2099-11-17 Tue 00:00>\n:END:\n"
+         "** [[file:assignments.org::*Essay][Essay]]\n"))
+    ("rubrics.org"
+     . ,(concat
+         "* Rubric\n:PROPERTIES:\n:CANVAS_ID: 30\n:END:\n"
+         "** Thinking :5pt:\n:PROPERTIES:\n"
+         ":OUTCOME: [[file:outcomes.org::*Critical thinking][Critical thinking]]\n:END:\n"
+         "** Writing :5pt:\n:PROPERTIES:\n"
+         ":OUTCOME: [[file:outcomes.org::*Nowhere][Nowhere]]\n:END:\n"))
+    ("outcomes.org" . "* Critical thinking\n")
+    ("quizzes.org"
+     . ,(concat
+         "* Survey\n:PROPERTIES:\n:QUIZ_TYPE: survey\n:END:\n"
+         "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n"
+         "#+NAME: accommodations\n| Student | Extra time | Extra attempts |\n"
+         "|---+---+---|\n| Nobody, Nell | 10 | |\n| Beta, Bob | 10 | |\n"))
+    ("new-quizzes.org"
+     . ,(concat "* New Quiz\n:PROPERTIES:\n:CANVAS_ID: 40\n:END:\n"
+                "** Map\n:PROPERTIES:\n:CANVAS_ID: 41\n:TYPE: hot-spot\n:END:\n"))
+    ("settings.org"
+     . ,(concat "* Course\n:PROPERTIES:\n:END:\n\n"
+                "<p>Welcome</p>\n\n** Navigation\n1. Home\n\n** Office Hours\nTuesdays.\n")))
+  "A course holding one of each finding VAL-15 names.
+Each finding it lists as push-only, and each it says never is one.")
+
+(defconst test-725-rv--push-only-findings
+  '(;; Push-only, as VAL-15 lists them.
+    ("assignments.org" "DUE_AT: timestamp <2001-01-05 Fri> is in the past" t)
+    ("assignments.org" "GROUP: link target has no CANVAS_ID" t)
+    ("rubrics.org" "'Thinking' outcome link has no CANVAS_ID" t)
+    ("modules.org" "Module item target 'Critical thinking' has no CANVAS_ID" t)
+    ("assignments.org" "Override section link target has no CANVAS_ID" t)
+    ("pages.org" "content/draft.docx: files.org has it but no CANVAS_ID yet" t)
+    ("rubrics.org" "'Writing' outcome link has no CANVAS_ID" t)
+    ("pages.org" "content/gone.pdf: no such file" t)
+    ("assignments.org" "DOCUMENT_PROCESSOR is set by Canvas" t)
+    ("quizzes.org" "Survey sets no ANONYMOUS_SUBMISSIONS" t)
+    ("quizzes.org" "Accommodation student 'Nobody, Nell' is not in people.org" t)
+    ("quizzes.org" "Accommodation student 'Beta, Bob' is no longer enrolled" t)
+    ("assignments.org" "Override group 'Team Z' is not in groups.org" t)
+    ("assignments.org" "Override student(s) 'Nobody, Nell' not in people.org" t)
+    ("assignments.org" "Override student(s) 'Beta, Bob' no longer enrolled" t)
+    ("pages.org" "PUBLISHED: false is not sent beside PUBLISH_AT" t)
+    ("pages.org" "PUBLISH_AT on the front page" t)
+    ("modules.org" "PUBLISHED on a module item that links content is ignored" t)
+    ("new-quizzes.org" "TYPE hot-spot is not pushed" t)
+    ("settings.org" "`Office Hours' is not syllabus text" t)
+    ("settings.org" "The syllabus holds raw HTML tags" t)
+    ("assignments.org" "Lock window missing: due <2020-03-10 Tue 23:59>" t)
+    ;; Never push-only: the course's own state.
+    ("assignments.org" "2 entries share this title" nil)
+    ("assignments.org" "UNLOCK_AT is after DUE_AT" nil)
+    ("assignments.org" "link into course 999" nil)
+    ("pages.org" "probably a body fragment" nil)
+    ("assignments.org" "'Deleted HW' was deleted on Canvas" nil)
+    ("assignments.org" "'Late HW' is published but in no module" nil)
+    ("assignments.org" "Module 'Week 13' unlocks" nil)
+    ("assignments.org" "POINTS: 'lots' is not a valid number" nil)
+    ("assignments.org" "GROUP: link target not found" nil)
+    ("modules.org" "Module item links to missing heading" nil)
+    ("assignments.org" "Lock window mismatch: locks 24 hour(s)" nil))
+  "(FILE TEXT PUSH-ONLY) for each finding of `test-725-rv--push-only-files'.")
+
+(defun test-725-rv--findings (files)
+  "Return the findings of a whole validation of a course holding FILES."
+  (with-test-course (dir :files files)
+    (with-org-canvas-test-config
+      (let ((org-canvas-base-url "https://canvas.test.edu")
+            (org-canvas-validate-lock-after-due-hours 48)
+            (org-canvas-validate-require-unlock nil)
+            (org-canvas-validate-min-reach-days nil))
+        (plist-get (org-canvas--validate-run-all-specs) :issues)))))
+
+(defun test-725-rv--finding-row (issue)
+  "Return the row of `test-725-rv--push-only-findings' ISSUE is, or nil."
+  (cl-find-if (lambda (row)
+                (and (equal (car row) (file-name-nondirectory (plist-get issue :file)))
+                     (string-search (nth 1 row) (plist-get issue :message))))
+              test-725-rv--push-only-findings))
+
+(describe "the push-only mark across a whole validation (VAL-15)"
+  (it "marks every finding VAL-15 lists push-only, and no other"
+    (let ((issues (test-725-rv--findings test-725-rv--push-only-files)))
+      ;; Each finding the statement names is there, marked as it says.
+      (dolist (row test-725-rv--push-only-findings)
+        (let ((found (cl-remove-if-not
+                      (lambda (i) (eq (test-725-rv--finding-row i) row)) issues)))
+          (expect (list (nth 1 row) (length found)) :to-equal (list (nth 1 row) 1))
+          (expect (list (nth 1 row) (and (plist-get (car found) :push-only) t))
+                  :to-equal (list (nth 1 row) (nth 2 row)))))
+      ;; And nothing else the run found is push-only.
+      (dolist (issue issues)
+        (unless (test-725-rv--finding-row issue)
+          (expect (list (plist-get issue :message) (plist-get issue :push-only))
+                  :to-equal (list (plist-get issue :message) nil))))))
+
+  ;; VAL-15 lists the findings that are push-only "and only these", and
+  ;; a file heading pushed under the name of an earlier one in the same
+  ;; folder is not among them; FILE-21 (#691) has validation report it
+  ;; as an error held back on a read-only course, which is push-only.
+  ;; The two statements disagree: this spec holds VAL-15's reading.
+  (xit "never marks a file-name collision push-only, since VAL-15 does not list it"
+    (let* ((issues (test-725-rv--findings
+                    '(("files.org" . "* [[file:a.pdf][notes.pdf]]\n* [[file:b.pdf][notes.pdf]]\n")
+                      ("a.pdf" . "a") ("b.pdf" . "b"))))
+           (collision (cl-find-if (lambda (i)
+                                    (string-search "Another file heading"
+                                                   (plist-get i :message)))
+                                  issues)))
+      (expect collision :to-be-truthy)
+      (expect (plist-get collision :push-only) :to-be nil))))
 
 (describe "org-canvas-validate-batch (issue #169)"
   (it "exits non-zero when there are errors"
