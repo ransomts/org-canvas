@@ -398,7 +398,7 @@ Before anything is read, =org-canvas-pull-all= must ask whether to continue when
 :CUSTOM_ID: pull-29
 :END:
 
-Every pull command must check the token, the course id and that the course can be read before its first read, and stop with a message saying what to fix when a check fails, having read nothing else ([[file:push-pipeline.org::#push-50][PUSH-50]]): =org-canvas-pull-all= before its first content type, each one-type pull, =org-canvas-pull-at-point= after its question is answered yes, each pull by name, and =org-canvas-pull-headings=. One command must check once: inside a course pull no type checks again, and a list of headings is checked once. A pull by name under a dry run reads nothing and must not check (PULL-37).
+Every pull command must check the token, the course id and that the course can be read before its first read, and stop with a message saying what to fix when a check fails, having read nothing else ([[file:push-pipeline.org::#push-50][PUSH-50]]): =org-canvas-pull-all= before its first content type, each one-type pull (the people and groups pulls among them, #732), =org-canvas-pull-at-point= after its question is answered yes, each pull by name, and =org-canvas-pull-headings=. One command must check once: inside a course pull no type checks again, and a list of headings is checked once. A pull by name under a dry run reads nothing and must not check (PULL-37).
 
 - Verified: =test/org-canvas-core-pull-test.el= › "every pull command proves the connection first (issue #687)" › "checks before a one-type pull's first read"
 - Verified: =test/org-canvas-core-pull-test.el= › "every pull command proves the connection first (issue #687)" › "reads nothing when the check fails"
@@ -409,7 +409,9 @@ Every pull command must check the token, the course id and that the course can b
 - Verified: =test/org-canvas-test.el= › "a pull of one heading proves the connection first (issue #687)" › "checks after the question at point, and not when it is declined"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-all checks, asks and reports once (issue #687)" › "runs one preflight, one question and one summary for every type"
 - Verified: =test/org-canvas-test.el= › "a course pull whose preflight check fails (PULL-29, issue #725)" › "stops with the check's message, having run no type and read nothing"
-- Source: #687; [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
+- Verified: =test/org-canvas-groups-test.el= › "the groups pull keeps and marks what Canvas deleted (issue #732)" › "checks the connection before its first read, and reads nothing when it fails"
+- Verified: =test/org-canvas-people-test.el= › "the people pull runs as a pull command (issue #732)" › "checks the connection before its first read, and reads nothing when it fails"
+- Source: #687, #732; [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
 
 *** PULL-30 The course pull reports once, where its reader can see it
 :PROPERTIES:
@@ -627,11 +629,13 @@ A pull must leave no =FILE~= backup of any file it writes, whatever =make-backup
 :CUSTOM_ID: pull-46
 :END:
 
-Every pull command, a one-type pull, =org-canvas-pull-at-point=, a pull by name and =org-canvas-pull-headings=, must start with an empty pull summary and, when anything was recorded, print it at the end as =org-canvas-pull-all= does (PULL-30): into =*org-canvas-pull-summary*= interactively, to standard output under =noninteractive=, whether the pull finished or failed. A pull run inside another, each type inside =org-canvas-pull-all= and each heading inside =org-canvas-pull-headings=, must add its records to the outer command's summary and print none of its own.
+Every pull command, a one-type pull (the people and groups pulls among them, #732), =org-canvas-pull-at-point=, a pull by name and =org-canvas-pull-headings=, must start with an empty pull summary and, when anything was recorded, print it at the end as =org-canvas-pull-all= does (PULL-30): into =*org-canvas-pull-summary*= interactively, to standard output under =noninteractive=, whether the pull finished or failed. A pull run inside another, each type inside =org-canvas-pull-all= and each heading inside =org-canvas-pull-headings=, must add its records to the outer command's summary and print none of its own.
 
 - Verified: =test/org-canvas-core-pull-test.el= › "every pull command keeps its own pull summary (issue #687)" › "starts empty and prints at the end, even when the pull fails"
 - Verified: =test/org-canvas-core-pull-test.el= › "every pull command keeps its own pull summary (issue #687)" › "adds a pull inside another to the outer summary, printing nothing"
 - Verified: =test/org-canvas-core-pull-test.el= › "every pull command keeps its own pull summary (issue #687)" › "prints the heading a one-type pull found deleted"
+- Verified: =test/org-canvas-groups-test.el= › "the groups pull keeps and marks what Canvas deleted (issue #732)" › "prints its own pull summary at the end"
+- Verified: =test/org-canvas-people-test.el= › "the people pull runs as a pull command (issue #732)" › "starts an empty pull summary and prints it at the end"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-all checks, asks and reports once (issue #687)" › "runs one preflight, one question and one summary for every type"
 - Source: #687; [[file:../architecture/pull-system.org::*One Pull Command, One Preflight, One Summary (issue #687)][pull-system.org, "One Pull Command, One Preflight, One Summary"]]
 

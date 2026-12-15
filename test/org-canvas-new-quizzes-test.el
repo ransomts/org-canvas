@@ -310,8 +310,9 @@ What would happen?
                      :body-text "" :pom nil))))
       (expect (plist-get result :allowed_attempts) :to-equal 3)))
 
-  (it "validates scoring policy with fallback"
+  (it "sends nothing for a scoring policy not allowed (issue #730)"
     (spy-on 'org-canvas--log-warning)
+    (spy-on 'message)
     (let ((result (org-canvas--new-quiz-transform-props
                    '(:title-raw "Quiz"
                      :canvas-id nil :time-limit-raw nil
@@ -319,7 +320,9 @@ What would happen?
                      :attempts-raw nil :scoring-policy-raw "bad_policy"
                      :assignment-group-id nil :rubric-id nil
                      :body-text "" :pom nil))))
-      (expect (plist-get result :scoring_policy) :to-equal "keep_highest")))
+      (expect (plist-get result :scoring_policy) :to-be nil)
+      (expect 'org-canvas--log-warning :to-have-been-called)
+      (expect (org-canvas--new-quiz-settings-payload result) :to-be nil)))
 
   (it "passes through valid scoring policy"
     (let ((result (org-canvas--new-quiz-transform-props
@@ -491,7 +494,7 @@ Quiz description.
      (org-back-to-heading)
      (spy-on 'org-canvas--log-warning)
      (let ((data (org-canvas--new-quiz-parse-entry)))
-       (expect (plist-get data :scoring_policy) :to-equal "keep_highest"))))
+       (expect (plist-get data :scoring_policy) :to-be nil))))
 
   (it "parses quiz with no optional properties"
     (with-temp-org-buffer

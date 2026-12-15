@@ -55,9 +55,19 @@ FIND-FN looks the item up by title after a timeout.  POST-URL-FN and
 PUT-URL-FN build the create and update URLs where the course-scoped
 default is not where the feature lives.  UPDATED-FIELD names the
 response field that tracks modification: `updated_at' unless a module
-passes `modified_at', as files do.  CTX is the run context."
+passes `modified_at', as files do.  CTX is the run context.
+UPDATE-PAYLOAD-FN, when non-nil, turns the payload into the one an
+update sends: a group category leaves `create_group_count' out of
+every PUT, a twin's included (issue #732)."
   endpoint id-key title-key find-fn post-url-fn put-url-fn
-  updated-field ctx)
+  updated-field ctx update-payload-fn)
+
+(defun org-canvas--push-update-payload (options payload)
+  "Return the PAYLOAD an update sends under the push OPTIONS.
+OPTIONS is an `org-canvas--push-options'; its UPDATE-PAYLOAD-FN, when
+non-nil, is applied to PAYLOAD, which is otherwise sent as it is."
+  (let ((fn (org-canvas--push-options-update-payload-fn options)))
+    (if fn (funcall fn payload) payload)))
 
 (cl-defstruct (org-canvas--conflict-request
                (:copier nil)
@@ -709,7 +719,8 @@ one."
     (org-canvas--log-warning org-canvas--logger
       "[Recovery] '%s' is gone under its stamped id, but Canvas holds the title as id %s — updating that one instead of creating a second copy"
       title id)
-    (let ((response (org-canvas-api-request 'PUT url :data payload)))
+    (let ((response (org-canvas-api-request
+                     'PUT url :data (org-canvas--push-update-payload options payload))))
       (org-canvas--log-info org-canvas--logger "[Recovery] PUT successful for '%s'" title)
       response)))
 
@@ -1138,7 +1149,11 @@ Returns the API response alist, or one of the symbols `conflict',
     (org-canvas--log-info org-canvas--logger "[Execute] %s '%s' to %s" method title full-endpoint)
 
     (condition-case err
-        (let ((response (org-canvas-api-request method full-endpoint :data payload)))
+        (let ((response (org-canvas-api-request
+                         method full-endpoint
+                         :data (if (eq method 'PUT)
+                                   (org-canvas--push-update-payload options payload)
+                                 payload))))
           (org-canvas--log-info org-canvas--logger "[Execute] %s successful for '%s'" method title)
           response)
       (error

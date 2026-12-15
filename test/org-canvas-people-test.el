@@ -338,6 +338,37 @@ The course's people.org and sections.org are empty files in
         (test-people--enrollment 2 "Beta, Bob" "StudentEnrollment" 10))
   "Two students in one section.")
 
+(describe "the people pull runs as a pull command (issue #732)"
+  (it "checks the connection before its first read, and reads nothing when it fails"
+    (test-people--with-course
+        (list (test-people--enrollment 3 "Prof, Pat" "TeacherEnrollment" 10))
+        '(((id . 10) (name . "Lecture")))
+      (let ((checked-before nil)
+            (org-canvas--preflight-passed nil))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (setq checked-before (null test-people--reads)))))
+          (org-canvas-pull-people))
+        (expect checked-before :to-be t)
+        (setq test-people--reads nil)
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (signal 'org-canvas-api-error '("Connection failed")))))
+          (expect (org-canvas-pull-people) :to-throw 'org-canvas-api-error))
+        (expect test-people--reads :to-be nil))))
+
+  (it "starts an empty pull summary and prints it at the end"
+    (test-people--with-course
+        (list (test-people--enrollment 3 "Prof, Pat" "TeacherEnrollment" 10))
+        '(((id . 10) (name . "Lecture")))
+      (let ((shown 0))
+        (org-canvas--pull-summary-record :file "stale.org" :error "old")
+        (cl-letf (((symbol-function 'org-canvas--pull-summary-show)
+                   (lambda () (cl-incf shown))))
+          (org-canvas-pull-people))
+        (expect shown :to-equal 1)
+        (expect (cl-find "stale.org" (org-canvas--pull-summary-records)
+                         :key (lambda (r) (plist-get r :file)) :test #'equal)
+                :to-be nil)))))
+
 (describe "org-canvas-pull-people departures (issue #290)"
   (it "marks a heading Canvas no longer lists with the state Canvas gives and when"
     (test-people--with-course test-people--two '(((id . 10) (name . "Lecture")))

@@ -1048,7 +1048,7 @@ the run."
 
       ;; Points and grading
       (org-canvas--puthash-when assignment data :points_possible "points_possible")
-      (puthash "grading_type" (plist-get data :grading_type) assignment)
+      (org-canvas--puthash-when assignment data :grading_type "grading_type")
 
       ;; Dates
       (when (plist-get data :due_at)

@@ -77,19 +77,19 @@ A question's name must be its heading, its text the body above its first list li
 - Verified: =test/org-canvas-quizzes-test.el= › "question type fallback (issue #239)" › "reads QUESTION_TYPE when a file pulled before the fix carries no TYPE"
 - Source: #239, #407; [[file:../architecture/decisions/quizzes.org::*A Question Pulls in the Format Its Push Reads (issue #407)][quiz decisions, "A Question Pulls in the Format Its Push Reads"]]
 
-*** QUIZ-04 A quiz setting outside its list is replaced with a warning; a question TYPE outside its list is refused
+*** QUIZ-04 A quiz setting outside its list sends nothing, with a warning; a question TYPE outside its list is refused
 :PROPERTIES:
 :CUSTOM_ID: quiz-04
 :END:
 
-A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey= must be sent as =assignment=; a =HIDE_RESULTS= or =SCORING_POLICY= outside its list must be sent as the first value of that list. Each replacement must log one warning naming the property and the value used, and the push must go on. A question =TYPE= outside the types of QUIZ-03 must send nothing for that question and fail it with an =org-canvas-validation-error= naming the valid types, as a New Quiz item does (QUIZ-49); the quiz's other questions must still be sent (QUIZ-16).
+A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey=, or a =HIDE_RESULTS= or =SCORING_POLICY= outside its list, must send nothing for that field, so Canvas keeps what it holds; no other value is ever sent in its place. Each must log one warning naming the property and the value, and the push must go on. A question =TYPE= outside the types of QUIZ-03 must send nothing for that question and fail it with an =org-canvas-validation-error= naming the valid types, as a New Quiz item does (QUIZ-49); the quiz's other questions must still be sent (QUIZ-16).
 
-- Verified: =test/org-canvas-quizzes-test.el= › "QUIZ_TYPE validation" › "falls back to default for invalid quiz type"
-- Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid HIDE_RESULTS"
-- Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid SCORING_POLICY"
+- Verified: =test/org-canvas-quizzes-test.el= › "QUIZ_TYPE validation" › "sends nothing for an invalid quiz type (issue #730)"
+- Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "sends nothing for an invalid HIDE_RESULTS (issue #730)"
+- Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "sends nothing for an invalid SCORING_POLICY (issue #730)"
 - Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "is refused with a validation error naming the valid types"
 - Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "fails only that question, sends nothing for it, and syncs the rest"
-- Source: #340, #692
+- Source: #340, #692, #730
 
 ** What a Classic Quiz Push Sends
 
@@ -98,7 +98,7 @@ A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey
 :CUSTOM_ID: quiz-05
 :END:
 
-The quiz payload must always carry =title= and =quiz_type=, and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS=, =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must each be sent whenever the heading writes it, =false= included, and left out when it does not; for all but =ANONYMOUS_SUBMISSIONS=, a value other than =true= or =false= (case aside) must be left out too. Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
+The quiz payload must always carry =title= and =quiz_type= (except for a =QUIZ_TYPE= QUIZ-04 sends nothing for), and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS=, =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must each be sent whenever the heading writes it, =false= included, and left out when it does not; for all but =ANONYMOUS_SUBMISSIONS=, a value other than =true= or =false= (case aside) must be left out too. Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload" › "does not include shuffle_answers when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload new properties" › "includes show_correct_answers json-false when nil"
@@ -528,9 +528,10 @@ In =new-quizzes.org= each level-1 heading must be a New Quiz and each level-2 he
 :CUSTOM_ID: quiz-39
 :END:
 
-=TIME_LIMIT=, =SHUFFLE_ANSWERS=, =ONE_AT_A_TIME=, =ALLOWED_ATTEMPTS= and =SCORING_POLICY= must be sent inside =quiz_settings= and never at the top level of =quiz=, and only those the heading sets: =quiz_settings= must be left out when it sets none. =false= must be sent for a boolean written false. =TIME_LIMIT= in minutes must be sent as =has_time_limit= and whole seconds, 0 or less turning the limit off; =ONE_AT_A_TIME= as =one_at_a_time_type= =question= or =none=; =ALLOWED_ATTEMPTS= as =multiple_attempts= (1 or less a single attempt, more a limit, -1 unlimited); =SCORING_POLICY= as =score_to_keep= (=highest=, =latest=, =average=; a value with no mapping passes through).
+=TIME_LIMIT=, =SHUFFLE_ANSWERS=, =ONE_AT_A_TIME=, =ALLOWED_ATTEMPTS= and =SCORING_POLICY= must be sent inside =quiz_settings= and never at the top level of =quiz=, and only those the heading sets: =quiz_settings= must be left out when it sets none. =false= must be sent for a boolean written false. =TIME_LIMIT= in minutes must be sent as =has_time_limit= and whole seconds, 0 or less turning the limit off; =ONE_AT_A_TIME= as =one_at_a_time_type= =question= or =none=; =ALLOWED_ATTEMPTS= as =multiple_attempts= (1 or less a single attempt, more a limit, -1 unlimited); =SCORING_POLICY= as =score_to_keep= (=highest=, =latest=, =average=; a value with no mapping passes through), and a =SCORING_POLICY= outside its list must send no =score_to_keep=, with a warning (#730).
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-settings-payload (issue #321)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-transform-props" › "sends nothing for a scoring policy not allowed (issue #730)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-build-payload" › "builds payload with all fields, the settings under quiz_settings"
 - Verified: manual, live course: only a limited attempt count with =highest= kept has been read back (2026-09-25); the =latest= and =average= mappings rest on the pattern.
 - Source: #321; [[file:../architecture/decisions/quizzes.org::*New Quiz Settings Live Under quiz_settings (issue #321)][quiz decisions, "New Quiz Settings Live Under quiz_settings"]]

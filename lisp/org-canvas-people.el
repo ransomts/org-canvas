@@ -539,9 +539,15 @@ looked up in every enrollment state and marked with the state Canvas
 gives, or `absent', and DEPARTED, and the closing line names it.  A
 roster read that comes back empty leaves an existing file alone.  The
 file holds a roster of names afterwards; the pull keeps it out of a
-course repository."
+course repository.  It checks the connection first and prints its
+pull summary at the end, as every pull command does (issue #732)."
   (interactive)
   (org-canvas--start-operation "PULLING PEOPLE")
+  (org-canvas--pull-run #'org-canvas--people-pull-run))
+
+(defun org-canvas--people-pull-run ()
+  "Pull the roster, inside the pull command's run (issue #732)."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-people-file))
          (people (org-canvas--people-with-identifiers
                   (org-canvas--people-group

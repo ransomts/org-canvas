@@ -419,7 +419,9 @@ Returns an alist for the `assignment' key."
     (let ((base `((title . ,title)
                   (message . ,(plist-get data :message))
                   (published . ,(org-canvas--to-json-boolean (plist-get data :published)))
-                  (discussion_type . ,(plist-get data :discussion_type))
+                  ;; A DISCUSSION_TYPE not allowed sends nothing (#730)
+                  ,@(when-let* ((type (plist-get data :discussion_type)))
+                      `((discussion_type . ,type)))
                   (require_initial_post . ,(org-canvas--to-json-boolean (plist-get data :require_initial_post))))))
 
       ;; Simple non-nil field pushes: an optional flag is t or

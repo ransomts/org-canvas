@@ -89,16 +89,32 @@ category deleted on Canvas (issue #392)."
 
 ;;;; 3. Stage: Execution
 
+(defun org-canvas--group-category-url (id)
+  "Return the URL of group category ID, resolved through the registry.
+Canvas serves a category unscoped; the registry's item URL says where
+\(hard rule 13, issue #732)."
+  (org-canvas--feature-item-url
+   (org-canvas--registry-find-feature "Group Categories") id))
+
+(defun org-canvas--group-category-update-payload (payload)
+  "Return PAYLOAD without `create_group_count', for an update.
+Canvas creates that many groups again on every request carrying it,
+so the count goes on the create only (issue #732)."
+  (assq-delete-all 'create_group_count (copy-alist payload)))
+
 (defun org-canvas--group-category-push-to-api (data payload &optional ctx)
   "Send PAYLOAD derived from DATA to Canvas API in run context CTX.
 Group categories use split endpoints: POST is course-scoped,
-PUT is global."
+PUT is global.  An update, a twin's included, never carries
+`create_group_count' (issue #732)."
   (org-canvas--push-to-api data payload
                            (org-canvas--push-options
                             :ctx ctx
                             :endpoint "group_categories"
                             :find-fn (lambda (title) (org-canvas--search-item "group_categories" title :match-field 'name))
-                            :put-url-fn (lambda (id) (format "%s/api/v1/group_categories/%s" org-canvas-base-url id)))))
+                            :put-url-fn #'org-canvas--group-category-url
+                            :update-payload-fn
+                            #'org-canvas--group-category-update-payload)))
 
 ;;;; Main Sync Function
 
@@ -117,13 +133,10 @@ PUT is global."
   :endpoint "group_categories"
   :file org-canvas-group-categories-file
   :title-field 'name
-  :delete-url-fn (lambda (id)
-                   (format "%s/api/v1/group_categories/%s" org-canvas-base-url id)))
+  :delete-url-fn #'org-canvas--group-category-url)
 
 (org-canvas-define-delete-at-point group-category
-  :delete-url-fn (lambda (id)
-                   (format "%s/api/v1/group_categories/%s"
-                           org-canvas-base-url id)))
+  :delete-url-fn #'org-canvas--group-category-url)
 
 ;;;; Pull
 

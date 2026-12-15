@@ -800,6 +800,10 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
 
+=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+
+A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
+
 *** Structure
 
 - Single level-1 heading = Course name
@@ -838,7 +842,7 @@ Course-level settings such as timezone, homepage view, grading scheme, license, 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-Invalid enum values are replaced with the first valid option and a warning is logged.
+An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
 
 *** Time zone
 
@@ -2699,6 +2703,8 @@ Group sets for group assignments and group discussions.
 | =AUTO_LEADER=        | enum   | first, random        | How to assign group leaders               |
 | =CREATE_GROUP_COUNT= | number | integer              | Number of groups to create automatically  |
 
+=CREATE_GROUP_COUNT= is sent only when org-canvas creates the category, never on a later update, since Canvas reads it as an order to make that many groups again; to add groups to an existing category, do it in Canvas. A =SELF_SIGNUP= or =AUTO_LEADER= value not in the list sends nothing for that field, with a warning, so Canvas keeps what it has.
+
 *** Example
 
 #+begin_src org
@@ -2736,6 +2742,8 @@ made by Canvas -- from a category's =CREATE_GROUP_COUNT=, by student
 self-signup, or by hand in the web UI -- and membership is decided
 there, so nothing in this file is pushed and nothing local is deleted
 for being absent on Canvas.
+
+A category or group Canvas no longer lists is read on its own; when Canvas says it was deleted, its heading is kept, members and all, and marked =CANVAS_DELETED= with the date of the pull that found it gone, and the closing line and pull summary name it. When Canvas lists no category at all, a =groups.org= that already holds headings is kept and checked the same way; only a file with no heading gets the "Canvas returned 0 items" note. Run alone, =org-canvas-pull-groups= (like =org-canvas-pull-people=) checks the connection first and prints its pull summary at the end.
 
 *** Structure
 

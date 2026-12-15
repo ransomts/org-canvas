@@ -204,6 +204,103 @@ FILE is bound to the groups file path and DIR to the directory."
                      org-canvas--pull-tiers)
             :to-be-truthy)))
 
+;;;; groups.org follows PULL-14 and PULL-15, and runs as a pull command (issue #732)
+
+(defvar test-groups--item-reads nil
+  "Alist of URL suffix to the answer of a single read: `gone', `forbidden' or an item.")
+
+(defun test-groups--item-api (_method url &rest _args)
+  "Answer a single-item read of URL from `test-groups--item-reads'."
+  (let ((answer (cdr (cl-find-if (lambda (entry) (string-suffix-p (car entry) url))
+                                 test-groups--item-reads))))
+    (pcase answer
+      ('gone (signal 'org-canvas-api-error '("Not Found (HTTP 404)")))
+      ('forbidden (signal 'org-canvas-permission-error '("Forbidden (HTTP 403)")))
+      ('nil (error "Unexpected request: %s" url))
+      (_ answer))))
+
+(defun test-groups--deleted (file title)
+  "Return CANVAS_DELETED of the heading titled TITLE in FILE."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (org-mode)
+    (goto-char (point-min))
+    (re-search-forward (format "^\\*+ %s$" (regexp-quote title)))
+    (org-entry-get (point) "CANVAS_DELETED")))
+
+(describe "the groups pull keeps and marks what Canvas deleted (issue #732)"
+  (before-each (test-groups--set-fixture))
+
+  (it "keeps a file with headings when Canvas lists no category, marking what Canvas deleted"
+    (test-groups--with-course
+      (org-canvas-pull-groups)
+      (setq test-groups--categories nil
+            test-groups--item-reads
+            '(("/group_categories/10" . gone)
+              ("/group_categories/20" . ((id . 20) (name . "Empty Set")))
+              ("/groups/101" . gone)
+              ("/groups/102" . forbidden)))
+      (cl-letf (((symbol-function 'org-canvas-api-request) #'test-groups--item-api)
+                ((symbol-function 'org-canvas--log-warning) #'ignore))
+        (org-canvas-pull-groups))
+      (let ((text (test-groups--file-text file)))
+        (expect text :not :to-match "Canvas returned 0 items")
+        (expect text :to-match "^- Ada Lovelace\n"))
+      (expect (test-groups--deleted file "Project Teams") :to-match "^\\[[0-9-]+")
+      (expect (test-groups--deleted file "Team A") :to-match "^\\[[0-9-]+")
+      ;; Canvas still holds it, or cannot say: unmarked
+      (expect (test-groups--deleted file "Empty Set") :to-be nil)
+      (expect (test-groups--deleted file "Team B") :to-be nil)))
+
+  (it "marks a group its category no longer lists only on Canvas's word"
+    (test-groups--with-course
+      (org-canvas-pull-groups)
+      (setf (alist-get 10 test-groups--groups) nil
+            test-groups--item-reads
+            '(("/groups/101" . ((id . 101) (workflow_state . "deleted")))
+              ("/groups/102" . ((id . 102) (name . "Team B")))))
+      (let ((msgs nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request) #'test-groups--item-api)
+                  ((symbol-function 'org-canvas--log-warning) #'ignore)
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) msgs))))
+          (org-canvas-pull-groups))
+        (expect (car msgs) :to-match "no longer on Canvas: Team A"))
+      (expect (test-groups--deleted file "Team A") :to-be-truthy)
+      (expect (test-groups--deleted file "Team B") :to-be nil)
+      ;; Nothing is removed: the marked group keeps its members
+      (expect (test-groups--file-text file) :to-match "^- Ada Lovelace\n")))
+
+  (it "checks the connection before its first read, and reads nothing when it fails"
+    (test-groups--with-course
+      (let ((events nil)
+            (org-canvas--preflight-passed nil))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (push 'preflight events)))
+                  ((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest args) (push 'list events) (apply #'test-groups--api args))))
+          (org-canvas-pull-groups))
+        (expect (car (last events)) :to-be 'preflight)
+        (expect (cl-count 'preflight events) :to-equal 1)
+        (setq events nil)
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (signal 'org-canvas-api-error '("Connection failed"))))
+                  ((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest _) (push 'list events) nil)))
+          (expect (org-canvas-pull-groups) :to-throw 'org-canvas-api-error))
+        (expect events :to-be nil))))
+
+  (it "prints its own pull summary at the end"
+    (setq test-groups--users (list (cons 101 'forbidden) (cons 102 nil)))
+    (test-groups--with-course
+      (let ((printed nil))
+        (cl-letf (((symbol-function 'org-canvas--pull-summary-print)
+                   (lambda () (setq printed (org-canvas--pull-summary-records))))
+                  ((symbol-function 'org-canvas--log-warning) #'ignore))
+          (org-canvas-pull-groups))
+        (expect (length printed) :to-equal 1)
+        (expect (plist-get (car printed) :item) :to-equal "Team A")))))
+
 (describe "org-canvas--group-find-or-create-l2"
   (it "finds an existing group by id under the category and creates a missing one at its end"
     (with-temp-org-buffer
