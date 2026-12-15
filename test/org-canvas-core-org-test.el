@@ -1514,24 +1514,59 @@ Page content.
             (expect (file-exists-p (concat file "~")) :to-be nil))
         (delete-directory dir t))))
 
-  (it "leaves a file that already exists, and its backup, alone"
+  (it "leaves a file that already exists alone"
     (let* ((dir (make-temp-file "create-458-" t))
-           (file (expand-file-name "pages.org" dir))
-           (make-backup-files t)
-           (backup-inhibited nil)
-           (backup-directory-alist nil)
-           (backup-enable-predicate (lambda (_) t)))
+           (file (expand-file-name "pages.org" dir)))
       (unwind-protect
           (progn
             (with-temp-file file (insert "* Mine\n"))
             (expect (org-canvas--create-file file) :to-be nil)
+            (expect (with-temp-buffer (insert-file-contents file) (buffer-string))
+                    :to-equal "* Mine\n"))
+        (delete-directory dir t)))))
+
+(describe "org-canvas--save-buffer leaves no backup (issue #684)"
+  (it "saves over a file that already existed without copying it to FILE~"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "people.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Roster as it was\n"))
             (with-current-buffer (org-canvas--find-file-noselect file)
-              (expect (buffer-string) :to-equal "* Mine\n")
-              (goto-char (point-max))
-              (insert "* Pulled\n")
+              (erase-buffer)
+              (insert "* Roster as pulled\n")
               (org-canvas--save-buffer)
               (kill-buffer))
-            (expect (file-exists-p (concat file "~")) :to-be t))
+            (expect (test-backup-files dir) :to-be nil))
+        (delete-directory dir t))))
+
+  (it "leaves the user's own save of the same buffer its usual backup"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "pages.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Mine\n"))
+            (with-current-buffer (org-canvas--find-file-noselect file)
+              (insert "* Stamped\n")
+              (org-canvas--save-buffer)
+              (insert "* Typed\n")
+              (save-buffer)
+              (kill-buffer))
+            (expect (mapcar #'file-name-nondirectory (test-backup-files dir))
+                    :to-equal '("pages.org~")))
+        (delete-directory dir t))))
+
+  (it "writes a rolled-back file back without a backup"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "pages.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Old\n"))
+            (with-current-buffer (org-canvas--find-file-noselect file)
+              (insert "* New\n")
+              (org-canvas--restore-rolled-back-file)
+              (kill-buffer))
+            (expect (test-backup-files dir) :to-be nil))
         (delete-directory dir t)))))
 
 (describe "org-canvas--find-file-noselect (issue #121)"

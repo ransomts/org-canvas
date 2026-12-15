@@ -557,6 +557,16 @@ and, once per file, the =#+LAST_SYNCED= header (=org-canvas--pull-write-file-hea
 
 A pull of one heading (=org-canvas-pull-at-point=, and the pull choice at a conflict prompt) goes through =org-canvas--conflict-pull-local=, which does more: it stamps =CANVAS_UPDATED_AT= from the item's =updated_at=, deletes =PAYLOAD_HASH=, removes =CANVAS_DELETED= and refreshes the file's =#+LAST_SYNCED=.
 
+* Saving Without Backups (issues #458, #684)
+
+Spec: [[file:../specs/pull.org::#pull-45][PULL-45]], [[file:../specs/grading.org::#grade-53][GRADE-53]]
+
+Emacs backs a file up to =FILE~= on the first save of each visit that finds it on disk. A pull rewrites its files from Canvas, so every pull used to leave one: #458 stopped the backups of the stubs a pull into a fresh directory writes, by marking the buffer of a file =org-canvas--create-file= had just made as backed up. That covered only files the same visit created. A re-pull saved over files that already existed, so =people.org~=, =gradebook.org~=, the results files and the grading files were copied beside the new versions, holding the roster and grades as they were; and the files pull closed the buffer of the =files.org= it had created, so the next write in the run (a body linking an unlisted file appends a heading) opened a new buffer that was not marked and left =files.org~=.
+
+A batch Emacs never reads the init file, so a =backup-directory-alist= that sends backups elsewhere does not apply, and the backups land in the course directory, where a =.gitignore= naming =people.org= or the submissions directory does not match =people.org~=. Deleting the student-data files of a read-only mirror no longer removed the data.
+
+Every save org-canvas makes now goes through =org-canvas--save-visited-file=, which binds =make-backup-files= to nil around =save-buffer=: =org-canvas--save-buffer=, the rolled-back file restore, and the grading file's own saves. One place covers every pull, every push stamp and any writer added later, and a file org-canvas writes is either regenerated from Canvas or kept in git. The binding is dynamic, not a buffer-local =backup-inhibited=, so the user's own save of a buffer org-canvas visited keeps Emacs's usual backup. =org-canvas--create-file= now only writes the stub.
+
 * Full Pull vs Conflict Pull
 
 | Aspect           | Full Pull                         | Conflict Pull                    |

@@ -737,6 +737,15 @@
                   :to-equal 0)
           (expect (cl-count-if (lambda (c) (string-match-p "/assignments/1001$" (cdr c))) test-entry--calls)
                   :to-equal 1)))))
+  (it "leaves no grading-file backup behind when it pulls the column again (issue #684)"
+    (with-org-canvas-test-config
+      (with-submissions-dir
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (test-entry--canvas '((id . 1001) (name . "Homework 1")))))
+          (with-emacs-backups
+            (org-canvas-pull-submissions "1001")
+            (org-canvas-pull-submissions "1001"))
+          (expect (test-backup-files dir) :to-be nil)))))
   (it "takes an integer id too"
     (with-org-canvas-test-config
       (with-submissions-dir

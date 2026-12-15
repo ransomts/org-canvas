@@ -1,0 +1,2 @@
+* Fixed
+- #684 A pull no longer leaves =FILE~= backups in the course directory. Re-pulls copied the previous =people.org=, =gradebook.org=, quiz and rubric results and grading files to =people.org~= and the like, past a =.gitignore= naming the files, and a fresh pull still left =files.org~=. Every file org-canvas saves is now written without a backup, in batch and interactively; your own saves keep Emacs's usual backups.

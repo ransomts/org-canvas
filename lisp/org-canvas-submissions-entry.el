@@ -547,7 +547,7 @@ student's Comment to post heading and `S' instead."
           (org-canvas--submissions-post-comment
            org-canvas-submissions--assignment-id user-id text)
           (org-canvas--submissions-append-comment-to-buffer user-name text)
-          (when buffer-file-name (save-buffer))
+          (when buffer-file-name (org-canvas--save-visited-file))
           (message "Comment posted for %s" user-name))))))
 
 (defun org-canvas--submissions-post-comment (assignment-id user-id text)
@@ -628,7 +628,7 @@ Entries already downloaded are skipped."
         (let ((inhibit-read-only t))
           (org-canvas--submissions-rewrite-attachments entries))
         (when buffer-file-name
-          (save-buffer)))
+          (org-canvas--save-visited-file)))
       (org-canvas--user-message
        "Downloaded %d file(s) to %s%s%s" fetched dir
        (org-canvas--submissions-describe-off-instance
@@ -939,7 +939,7 @@ Return the buffer (issue #280)."
               (org-canvas--submissions-grading-file-path file))))
     (with-current-buffer buf
       (when (org-canvas--submissions-refresh-links)
-        (save-buffer)))
+        (org-canvas--save-visited-file)))
     (switch-to-buffer buf)
     buf))
 
@@ -1045,7 +1045,7 @@ and what changed since the last render is reported
                     (org-canvas--submissions-snapshot-scores submissions))
         (org-canvas-submissions-mode 1)
         (when buffer-file-name
-          (save-buffer))))
+          (org-canvas--save-visited-file))))
     (switch-to-buffer buf)
     buf))
 

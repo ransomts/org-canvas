@@ -1594,6 +1594,15 @@ text
         (expect text :to-match ":CONTENT_TYPE: +image/png")
         (expect text :to-match ":SIZE: +10"))))
 
+  (it "leaves no files.org~ when a link rewrite adds to the files pull's file (issue #684)"
+    ;; The files pull writes files.org and closes its buffer; a page
+    ;; body's link to an unknown file then appends to it in a new one.
+    (test-org-canvas--with-files-org "* Uploaded Media\n"
+      (with-emacs-backups
+        (org-canvas--files-org-append-fetched-entry "shot.png" "shot.png" 7 nil nil))
+      (expect (test-org-canvas--files-org-text) :to-match ":CANVAS_ID: +7")
+      (expect (test-backup-files dir) :to-be nil)))
+
   (it "starts a new parent heading on its own line"
     (test-org-canvas--with-files-org "* Other\nsome text"
       (org-canvas--files-org-append-fetched-entry "shot.png" "shot.png" 7 nil nil)

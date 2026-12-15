@@ -573,6 +573,26 @@ The files pull must download a file only when nothing is at its local path, or w
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "handles download errors gracefully"
 - Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
 
+** Saving
+
+*** PULL-45 A pull leaves no FILE~ backup
+:PROPERTIES:
+:CUSTOM_ID: pull-45
+:END:
+
+A pull must leave no =FILE~= backup of any file it writes, whatever =make-backup-files= says and whether the file is new or already there: a fresh pull, a re-pull, a later write to a file the same run closed (=files.org=, appended to when a body links an unlisted file), and the derived report files (=people.org=, =gradebook.org=, =quiz-results.org=, =rubric-results.org=) alike. The user's own later save of the same buffer must keep Emacs's usual backup. The grading file's case is [[file:grading.org::#grade-53][GRADE-53]].
+
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--create-file (issue #458)" › "writes the stub and leaves no backup when the pull saves over it"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--save-buffer leaves no backup (issue #684)" › "saves over a file that already existed without copying it to FILE~"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--save-buffer leaves no backup (issue #684)" › "leaves the user's own save of the same buffer its usual backup"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--save-buffer leaves no backup (issue #684)" › "writes a rolled-back file back without a backup"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--files-org-append-fetched-entry" › "leaves no files.org~ when a link rewrite adds to the files pull's file (issue #684)"
+- Verified: =test/org-canvas-people-test.el= › "org-canvas-pull-people" › "leaves no people.org~ behind when it pulls over the roster again (issue #684)"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-pull-gradebook" › "leaves no gradebook.org~ behind when it pulls the grades again (issue #684)"
+- Verified: =test/org-canvas-quiz-results-test.el= › "org-canvas-pull-quiz-results" › "leaves no quiz-results.org~ behind when it pulls the results again (issue #684)"
+- Verified: =test/org-canvas-rubric-results-test.el= › "org-canvas-pull-rubric-results" › "leaves no rubric-results.org~ behind when it pulls the results again (issue #684)"
+- Source: #458, #684; [[file:../architecture/pull-system.org::*Saving Without Backups (issues #458, #684)][pull-system.org, "Saving Without Backups"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

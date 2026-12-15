@@ -5266,7 +5266,7 @@ Instructors with existing Canvas courses can import their entire course into Org
 M-x org-canvas-pull-all
 #+end_src
 
-This creates (or updates) all =.org= files in your course directory with content pulled from Canvas. From the shell, =scripts/org-canvas pull-all= does the same (see [[*Running from the Shell][Running from the Shell]]). A file the pull creates leaves no =~= backup behind: its first content is a stub the pull writes over at once.  HTML content (page bodies, assignment descriptions, discussion messages, syllabus) is converted to Org format via [[https://pandoc.org/][pandoc]].
+This creates (or updates) all =.org= files in your course directory with content pulled from Canvas. From the shell, =scripts/org-canvas pull-all= does the same (see [[*Running from the Shell][Running from the Shell]]). A pull leaves no =~= backup of any file it writes, new or already there, in batch or interactively: the files are regenerated from Canvas, and a backup of =people.org= or a grading file would slip past a =.gitignore= that names the file. Your own saves of the same files keep Emacs's usual backups.  HTML content (page bodies, assignment descriptions, discussion messages, syllabus) is converted to Org format via [[https://pandoc.org/][pandoc]].
 
 ** pandoc Dependency
 

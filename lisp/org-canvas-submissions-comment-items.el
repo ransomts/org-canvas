@@ -501,7 +501,7 @@ is removed from the section."
     (let ((inhibit-read-only t))
       (org-canvas--submissions-ensure-bank-section)
       (let ((counts (org-canvas--submissions-bank-merge (if (eq live 'empty) nil live))))
-        (when buffer-file-name (save-buffer))
+        (when buffer-file-name (org-canvas--save-visited-file))
         (message "Comment bank: %d added, %d rewritten from Canvas"
                  (plist-get counts :added) (plist-get counts :rewritten))))))
 
@@ -556,7 +556,7 @@ never does."
                          (save-excursion (goto-char (plist-get item :end))
                                          (min (point-max) (1+ (line-end-position)))))
           (org-canvas--submissions-bank-set-baseline baseline))
-        (when buffer-file-name (save-buffer))
+        (when buffer-file-name (org-canvas--save-visited-file))
         (message "Saved comment %s deleted" (plist-get item :id))))))
 
 ;;;; Sent Comments (issue #419)

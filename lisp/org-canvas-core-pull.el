@@ -290,7 +290,7 @@ Saves the buffer.  Creates the file if it does not yet exist."
            (org-canvas-org-set-property pos "CONTENT_TYPE" content-type))
          (when size
            (org-canvas-org-set-property pos "SIZE" (format "%s" size)))))
-      (save-buffer))))
+      (org-canvas--save-visited-file))))
 
 (defun org-canvas--rewrite-fetch-unknown-file (id cache)
   "Fetch Canvas file ID, download it, register it, and return the relpath.
