@@ -474,9 +474,9 @@ falls back to positions 1 and 2, as the sync does."
 (defun org-canvas--validate-accommodation-row (cells columns row-loc)
   "Check one accommodations row, CELLS, and return its issues.
 The student must be a person heading in people.org or a literal #id
-\(push-only: the sync refuses a table with a row it cannot resolve); the cells at
-COLUMNS must be whole numbers (an error, since the sync refuses the
-table).  ROW-LOC locates the row."
+\(push-only: the sync refuses a table with a row it cannot
+resolve); the cells at COLUMNS must be whole numbers (an error, since
+the sync refuses the table).  ROW-LOC locates the row."
   (let ((student (or (nth 0 cells) ""))
         (issues nil))
     (unless (or (string-empty-p student)

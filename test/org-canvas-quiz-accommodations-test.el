@@ -197,7 +197,9 @@ Read the syllabus first.
                 :to-equal 1))))
 
   (it "logs a failed request, counts it failed, and goes on with the next row"
-    (test-accommodations--with-course nil
+    (test-accommodations--with-course
+        ;; A student with an extension and no row: the clear fails too.
+        (list (test-accommodations--submission 3 0 45 nil))
       (let ((errors nil))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest _)
@@ -207,8 +209,8 @@ Read the syllabus first.
           (expect (org-canvas--accommodation-sync-for-quiz
                    "7" '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil)
                          (:user-id "8" :extra-attempts 2 :extra-time 0 :unlocked nil)))
-                  :to-equal '(:set 0 :cleared 0 :failed 2)))
-        (expect (length errors) :to-equal 2)))))
+                  :to-equal '(:set 0 :cleared 0 :failed 3)))
+        (expect (length errors) :to-equal 3)))))
 
 (describe "org-canvas-sync-quiz-accommodations"
   (it "walks every quiz heading with a CANVAS_ID and a table"

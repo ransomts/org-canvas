@@ -483,8 +483,9 @@ SCORING_POLICY Canvas replaced was otherwise reported synced."
 (defun org-canvas--quiz-sync-children (data response)
   "Sync question groups and questions for the quiz in DATA/RESPONSE.
 Returns a plist (:groups N :questions N :failed N :groups-failed N)
-describing what was written, which `org-canvas--quiz-settle-publish-state\' uses to decide
-whether Canvas\'s cached totals still reflect the quiz."
+describing what was written, which
+`org-canvas--quiz-settle-publish-state' uses to decide whether
+Canvas's cached totals still reflect the quiz."
   (let ((quiz-id (or (alist-get 'id response)
                      (plist-get data :canvas-id)))
         (marker (point-marker)))

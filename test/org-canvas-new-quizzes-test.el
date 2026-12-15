@@ -5065,4 +5065,16 @@ symbols and arrays vectors."
       (expect (org-canvas--new-quiz-pull-values value) :to-equal '("France"))
       (expect (org-canvas--new-quiz-pull-values '(((id . 1)) ((id . 2))))
               :to-equal '(((id . 1)) ((id . 2))))
-      (expect (org-canvas--new-quiz-answer-text 3) :to-equal "3"))))
+      (expect (org-canvas--new-quiz-answer-text 3) :to-equal "3")
+      (expect (org-canvas--new-quiz-pull-list '("a" "b")) :to-equal '("a" "b"))))
+
+  (it "puts a category the order does not name after those it does"
+    (expect (org-canvas--new-quiz-pull-categorization-lines
+             '((categories . ((a . ((id . "a") (item_body . "A")))
+                              (b . ((id . "b") (item_body . "B")))))
+               (distractors . ((x . ((id . "x") (item_body . "x1")))
+                               (y . ((id . "y") (item_body . "y1")))))
+               (category_order . ["b"]))
+             '((value . [((id . "a") (scoring_data . ((value . ["x"]))))
+                         ((id . "b") (scoring_data . ((value . ["y"]))))])))
+            :to-equal '("- B: y1" "- A: x1"))))
