@@ -1443,28 +1443,12 @@ ITEMS is the text of the Comments section.  MORE follows the student."
 
 (defmacro with-canvas-requests-recorded (&rest body)
   "Run BODY with every route to Canvas recorded in `test-org-canvas-requests'.
-`org-canvas-api-request', which every REST read and write, every
-GraphQL request and the curl PATCH pass through, records (METHOD URL);
-`org-canvas--graphql-query' and `org-canvas--graphql-mutate' record
-\(query DOCUMENT) and (mutate WHAT), since a grading file's specs stub
-the first.  Nothing is sent and every request answers nil.  A spec
-that holds a command to touching no Canvas at all expects the list
-empty, rather than leaning on the network guard (issue #725)."
+The same recorder as `test-org-canvas-recording-requests', bound to a
+fixed variable: a spec that holds a command to touching no Canvas at
+all expects the list empty, rather than leaning on the network guard
+\(issue #725)."
   (declare (indent 0))
-  `(let ((test-org-canvas-requests nil))
-     (cl-letf (((symbol-function 'org-canvas-api-request)
-                (lambda (method url &rest _)
-                  (push (list method url) test-org-canvas-requests)
-                  nil))
-               ((symbol-function 'org-canvas--graphql-query)
-                (lambda (document &rest _)
-                  (push (list 'query document) test-org-canvas-requests)
-                  nil))
-               ((symbol-function 'org-canvas--graphql-mutate)
-                (lambda (what &rest _)
-                  (push (list 'mutate what) test-org-canvas-requests)
-                  nil)))
-       ,@body)))
+  `(test-org-canvas-recording-requests test-org-canvas-requests ,@body))
 
 ;;;; Validation Test Helpers
 
