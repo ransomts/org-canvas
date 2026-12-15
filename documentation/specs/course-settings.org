@@ -1,0 +1,319 @@
+#+TITLE: Spec: Course Settings
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =settings.org=, the one file that describes the course itself: its Org shape, what =org-canvas-sync-settings= sends (the course's own fields and syllabus, the late policy, the grade post policy, the navigation tabs), how a settings push is counted, and what =org-canvas-pull-settings= writes. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+The course is the one Canvas object org-canvas never creates, and its settings reach Canvas through four routes with rules of their own: the course PUT, the late policy (a separate endpoint that takes PATCH and 404s on PUT, #13), the grade post policy (GraphQL only, #202) and the navigation tabs (one PUT per tab). The syllabus is the text above the course heading's first sub-heading, because =** Navigation= is structure, not syllabus (#275), and a pull that rewrote the whole subtree once threw a hand-ordered tab list away (#277). The pieces a pull reads separately can each be refused (#142, #397). The settings module runs its own loop rather than the pipeline, so none of the pipeline's skips or conflict checks apply to it. Those rules lived in the module's commentary, the manual, =pull-system.org= and several decision entries; this file is the one list.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-settings.el= or a property the settings registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of =settings.org=; what each of the four routes sends and when; how a settings push ends and is counted, dry run included; what a pull reads and writes, the course card image and the navigation list included.
+
+Not in scope, each specified elsewhere:
+
+- The course card image as an upload (when a local =COURSE_IMAGE= is sent, and its hash): [[file:files.org::#file-46][FILE-46]]. A syllabus link to a file the course sync has not yet uploaded: [[file:files.org::#file-43][FILE-43]].
+- The connection check before the push ([[file:push-pipeline.org::#push-50][PUSH-50]]), the refused count ([[file:push-pipeline.org::#push-40][PUSH-40]]), the dry-run guarantee ([[file:push-pipeline.org::#push-10][PUSH-10]]) and the course sync's order ([[file:push-pipeline.org::#push-47][PUSH-47]]).
+- Pipeline-wide pull behavior (the file header, asking before an overwrite, the pull summary, the course pull's order): [[file:pull.org][pull.org]]. How a refused late-policy or tab read is reported is [[file:pull.org::#pull-25][PULL-25]].
+- What validation reports about =settings.org= (sub-headings the push leaves behind, raw HTML in the syllabus, a =GRADING_STANDARD_ID= that names no scheme, property values): [[file:validation.org::#val-50][VAL-50]], [[file:validation.org::#val-58][VAL-58]].
+- The schemes =GRADING_STANDARD_ID= names: [[file:grading-schemes.org][grading-schemes.org]].
+- An assignment's own post policy, and how its pull compares with the course's: [[file:assignments.org][assignments.org]]. Reading the late policy into a grading file: [[file:grading.org][grading.org]].
+- How =TIME_ZONE= sets the zone every timestamp is read and written in: the manual's "Time zone" section.
+
+The drift report does not read =settings.org=, and the course has no delete, prune, push by name or pull at point; nothing here specifies them.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape
+
+*** SET-01 The first heading is the course, and its syllabus is the text above its first sub-heading
+:PROPERTIES:
+:CUSTOM_ID: set-01
+:END:
+
+A settings push must read the first heading of =settings.org= as the course: its title (statistics cookie removed), its properties, and as its syllabus the text between the drawer and the first sub-heading, exported to HTML. =** Navigation= and every other sub-heading must never reach the syllabus. A missing file must fail with a configuration error, and a file with no heading with a validation error, each before any request.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-entry" › "extracts all properties from heading"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-entry" › "exports body as HTML"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-entry" › "keeps the Navigation tab list and its table of contents out of the syllabus (issue #275)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "signals error for missing file"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings error paths" › "errors when no heading found"
+- Source: #275; [[file:../architecture/decisions/pulls-and-batch.org::*The Syllabus Is the Text Above the First Sub-Heading (issue #275)][pull decisions, "The Syllabus Is the Text Above the First Sub-Heading"]]
+
+** The Course Push
+
+*** SET-02 One PUT to the course carries the name, the syllabus and what the heading writes
+:PROPERTIES:
+:CUSTOM_ID: set-02
+:END:
+
+A settings push must send one PUT to the course, its body one object under =course= carrying =name= (the heading's title, so a push renames the course), =syllabus_body=, and each course property the heading writes under its Canvas field: =TIME_ZONE= as =time_zone=, =APPLY_WEIGHTS= as =apply_assignment_group_weights=, and the others of the registry under their lower-case names (=hide_final_grades=, =public_syllabus=, =is_public=, =default_view=, =license=, =start_at=, =end_at=, =allow_student_discussion_topics=, =allow_student_discussion_editing=, =allow_student_forum_attachments=, =lock_all_announcements=, =restrict_student_future_view=, =restrict_student_past_view=, =show_announcements_on_home_page=, =home_page_announcement_limit=, =hide_distribution_graphs=, =grading_standard_id=). A property the heading does not write must be left out, and Canvas keeps its value. The late-policy properties, =POST_POLICY= and =COURSE_IMAGE= as a local file must never be in this body.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "builds hash-table with course key"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "omits nil properties"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "omits new settings when nil"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload (grading_standard_id)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push" › "calls PUT on the course endpoint"
+
+*** SET-03 Values are sent as Canvas types them
+:PROPERTIES:
+:CUSTOM_ID: set-03
+:END:
+
+A boolean property must be sent as =true= when it reads =true= (any case) and as =false= for any other value written. =HOME_PAGE_ANNOUNCEMENT_LIMIT= and =GRADING_STANDARD_ID= must be sent as numbers. =START_AT= and =END_AT= must be sent in ISO 8601, read in the course's zone. Strings (=TIME_ZONE=) are sent as written.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "handles boolean conversion for public settings"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "converts new boolean settings to t/:json-false"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload" › "converts HOME_PAGE_ANNOUNCEMENT_LIMIT to number"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "parses START_AT timestamp to ISO8601"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "parses END_AT timestamp to ISO8601"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "passes string properties through unchanged"
+
+*** SET-04 An enum value not allowed is replaced by the first allowed one, with a warning
+:PROPERTIES:
+:CUSTOM_ID: set-04
+:END:
+
+A =DEFAULT_VIEW=, =LICENSE= or =LATE_SUBMISSION_INTERVAL= that is not one of its allowed values must be logged and shown as a warning naming the property, the value and its replacement, and the first allowed value (=feed=, =private=, =day=) must be sent in its place (OQ-1). An allowed value must be sent as written.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "validates DEFAULT_VIEW against allowed values"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "passes valid DEFAULT_VIEW through"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "validates LICENSE against allowed values"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "passes valid LICENSE through"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "validates LATE_SUBMISSION_INTERVAL against allowed values"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "passes valid LATE_SUBMISSION_INTERVAL through"
+
+*** SET-05 A course image URL is sent as image_url
+:PROPERTIES:
+:CUSTOM_ID: set-05
+:END:
+
+A =COURSE_IMAGE= that is an =http= or =https= URL must be sent as =image_url= as written; one that is an Org file link must be uploaded and sent as =image_id= as [[file:files.org::#file-46][FILE-46]] says. With neither, no image field must be sent.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "detects course-image URL"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-transform-props" › "extracts file path from course-image Org link"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-entry (course image)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-payload (course image)"
+
+*** SET-06 Every settings push sends the course PUT, whatever Canvas holds
+:PROPERTIES:
+:CUSTOM_ID: set-06
+:END:
+
+A settings push that is not a dry run must send the course PUT every time it runs: no payload-hash skip and no conflict check apply to it, so a value changed in Canvas since the last pull is overwritten by the one the heading writes (OQ-3).
+
+- Untested (gap): no test pushes settings twice, or after a change on Canvas, and checks that the PUT is sent each time.
+
+** The Late Policy
+
+*** SET-07 The late policy goes by PATCH, and is created by POST only after a 404
+:PROPERTIES:
+:CUSTOM_ID: set-07
+:END:
+
+When the heading writes any =LATE_SUBMISSION_*= or =MISSING_SUBMISSION_*= property, the push must, after the course PUT, send the written ones (and only those) under =late_policy= with PATCH to the course's =late_policy= (=late_submission_deduction=, =late_submission_deduction_enabled=, =late_submission_interval=, =late_submission_minimum_percent=, =late_submission_minimum_percent_enabled=, =missing_submission_deduction=, =missing_submission_deduction_enabled=; booleans and numbers typed as SET-03 says). It must never use PUT. When the PATCH answers 404, the push must send the same body once with POST. When the heading writes none of them, no late-policy request must be sent.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-build-late-policy-payload"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "calls PATCH on late_policy endpoint (PUT is not routed — issue #13)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "does nothing when payload is nil"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "falls back to POST when PATCH returns 404 (no policy yet)"
+- Source: #13; hard rule 4; [[file:../architecture/api-interaction.org::*HTTP Library: Use =plz= instead of =request.el=][api-interaction.org, "HTTP Library"]]
+
+*** SET-08 A late-policy failure is logged, and the push goes on
+:PROPERTIES:
+:CUSTOM_ID: set-08
+:END:
+
+A PATCH that fails other than with 404 must be logged as one error with Canvas's reason and must never be followed by a POST. A POST that fails must be logged as an error; when Canvas says the course already has a late policy, the line must name the contradiction (the PATCH did not reach a policy that exists). Either way the settings push must go on to the post policy and the tabs, and must still be counted as a success (OQ-2).
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "reports a non-404 PATCH failure without attempting POST"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "names the contradiction when POST 400s with 'only one late policy'"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy (both PATCH and POST fail)" › "logs error when PATCH 404s and POST fails"
+- Source: #13
+
+** The Post Policy
+
+*** SET-09 POST_POLICY is set by one GraphQL mutation after the course PUT
+:PROPERTIES:
+:CUSTOM_ID: set-09
+:END:
+
+=POST_POLICY= must never be sent over REST. When the heading writes =manual= or =automatic=, the push must, after the course PUT, send one =setCoursePostPolicy= mutation with the course id and =postManually= =true= for =manual= and =false= (never null) for =automatic=. A heading that does not write it, or writes another value (which warns), must send no mutation. After a mutation that was sent, not a dry run, the push must log a warning that Canvas rewrote every assignment's policy and that =org-canvas-diff-adopt-stamps= restamps them.
+
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "parses POST_POLICY and rejects a value outside the enum"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "sets the course policy through the mutation and forgets the cache"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "sends automatic as a JSON false, never as null"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "sends nothing when the heading declares no policy"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "names the stamp adoption that follows a sent policy change, not a dry run (issue #257)"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "runs the policy push inside the settings sync, after the course PUT"
+- Verified: =test/org-canvas-graphql-contract-test.el= › "the variables the callers build, against the fixture's input types" › "org-canvas--settings-push-post-policy sends what its mutation declares"
+- Source: #202, #257; [[file:../architecture/decisions/pulls-and-batch.org::*Post Policies Are GraphQL (issue #202)][pull decisions, "Post Policies Are GraphQL"]]
+
+** The Navigation Tabs
+
+*** SET-10 The Navigation list is the tab order, struck-through tabs hidden
+:PROPERTIES:
+:CUSTOM_ID: set-10
+:END:
+
+The numbered list under the course heading's =** Navigation= sub-heading, up to the next level-2 heading, must be read as the course's tabs in order: the Nth item is position N, and an item written =+Label+= is hidden. Without a =** Navigation= sub-heading, or with an empty one, no tab request must be sent.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-navigation"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-parse-navigation (last heading)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "skips when no navigation specified"
+
+*** SET-11 Only a tab that differs is sent, and Home and Settings never
+:PROPERTIES:
+:CUSTOM_ID: set-11
+:END:
+
+After the post policy, the push must read the course's tabs once and match each listed label to a tab by its label, ignoring case. A tab whose hidden state or position differs must get one PUT to =tabs/ID= carrying =hidden= and =position=; a tab that agrees must get none. =Home= and =Settings= must never be sent, and asking to hide one must log a warning that Canvas does not allow it. A label Canvas does not list must be logged as a warning and sent nothing. A tab PUT that fails must be logged as a warning and the other tabs go on, and the settings push is still counted a success (OQ-2).
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "PUTs changed tabs"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "warns when trying to hide Home tab"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs (edge cases)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-single-tab on a vector (issue #153)"
+
+** How a Settings Push Ends
+
+*** SET-12 A dry run sends nothing and counts each write it would send
+:PROPERTIES:
+:CUSTOM_ID: set-12
+:END:
+
+Under a dry run the settings push must send no request other than the connection check's read (no course PUT, late-policy write, mutation, tab read or tab PUT, and no image upload) and write nothing to the file; it must log what each would send and count, as =:dry-run= and never =:success=, one for the course PUT plus one each for the late policy, the post policy and the tab list when the heading declares them, and say that count in its closing message.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push" › "returns dry-run response in dry-run mode"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "logs tab changes in dry-run mode"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "records a dry run as would-sync, not as a success"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "counts every previewed write and says so (issue #636)"
+- Source: #66, #636; hard rules 1 and 15
+
+*** SET-13 A refused course PUT is refused; any other failure is the push's failure
+:PROPERTIES:
+:CUSTOM_ID: set-13
+:END:
+
+When a step of the push other than the late policy (SET-08) and a single tab's PUT (SET-11) ends in a role refusal or a disabled feature, the course PUT, the post-policy mutation and the tab read among them, the settings push must be counted as refused ([[file:push-pipeline.org::#push-40][PUSH-40]]). Any other error of those steps must be logged as one error, counted as one failure named =Settings=, and reported in the echo area with secrets masked; in both cases nothing after the failure is sent and the command returns nil instead of signalling. A push that is counted a success writes no per-entry =LAST_SYNCED=.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "counts a refused settings push as refused, not failed (issue #686)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings error paths" › "logs error on sync failure"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push error handling" › "re-signals API error"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-finalize" › "does not write per-entry LAST_SYNCED (file-level header instead)"
+- Source: #686
+
+** What a Pull Writes
+
+*** SET-14 A pull names the heading after the course and writes the course's fields
+:PROPERTIES:
+:CUSTOM_ID: set-14
+:END:
+
+=org-canvas-pull-settings= must read the course once, asking for its syllabus, its course image and =post_manually=, and write onto the first heading of =settings.org= (creating the file and the heading when either is missing, and never a second level-1 heading): the course name as the heading's text, and each course property of SET-02 from its field. A field other than a boolean that Canvas answers with null must write nothing; a number must be written as its digits; a timestamp in the course's zone; a boolean as the registry's default rules say, so a false one is left out, except =APPLY_WEIGHTS=, which is written either way. =POST_POLICY= must be written =manual= or =automatic= from =post_manually=, and nothing when Canvas does not say.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings" › "creates file and populates properties"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings" › "sets new boolean and number settings properties on pull"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings" › "updates existing file without duplicating headings"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings heading creation" › "creates heading when file has no headings"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-pull-single-field"
+- Verified: =test/org-canvas-settings-test.el= › "course post policy (issue #202)" › "pulls the policy from post_manually and asks for the include"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-set-boolean-property" › "sets false for a spec that always emits its default (issue #637)"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-set-boolean-property" › "registers APPLY_WEIGHTS as always emitted (issue #637)"
+- Source: #320, #637
+
+*** SET-15 A pull writes the late policy, and a 404 means the course has none
+:PROPERTIES:
+:CUSTOM_ID: set-15
+:END:
+
+A pull must read the course's =late_policy= and write each late-policy property from its field as SET-14 writes a course field. A 404 must be taken as a course with no late policy: logged at info, written nothing, and recorded nowhere else. Any other failure of that read is [[file:pull.org::#pull-25][PULL-25]]'s, and the properties the file had must stay.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings (late policy + grading_standard_id)" › "sets GRADING_STANDARD_ID and late policy properties on pull"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "treats a 404 on the late policy as the course having none"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "warns and records a summary entry when the late policy is forbidden"
+- Source: #142, #397
+
+*** SET-16 A pull writes the syllabus as Org above the first sub-heading
+:PROPERTIES:
+:CUSTOM_ID: set-16
+:END:
+
+A pull must convert Canvas's syllabus from HTML to Org, with Canvas file links made local, and must write it in place of the text between the drawer and the first sub-heading, keeping every sub-heading as it was. An empty syllabus must write no text. What it writes must push back as the same HTML, never as escaped tags.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-replace-syllabus-body (issue #277)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings syllabus (issue #459)"
+- Source: #277, #459; [[file:../architecture/pull-system.org::*Custom Pull: Settings (issue #277)][pull-system.org, "Custom Pull: Settings"]]
+
+*** SET-17 A pull rebuilds the Navigation list, and a failed read keeps the old one
+:PROPERTIES:
+:CUSTOM_ID: set-17
+:END:
+
+A pull must read the course's tabs and, when Canvas lists any, replace the course heading's =** Navigation= sub-heading with one list of every tab in Canvas's position order, numbered from 1, a hidden tab written =+Label+=, placed at the end of the course heading's subtree; there must be exactly one =** Navigation= afterwards, and the sub-headings after the old one must stay. When the read fails (recorded as [[file:pull.org::#pull-25][PULL-25]] says, a 404 included) or Canvas lists no tabs, the list the file had must stay as it was.
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-pull-tabs"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-pull-tabs (edge cases)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-pull-tabs on a vector (issue #153)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-insert-navigation-heading"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings (with navigation tabs)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "keeps the Navigation list the file had when the tab read fails (issue #277)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "keeps the Navigation list the file had when Canvas lists no tabs (issue #277)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "replaces the Navigation list, once, when the tab read succeeds (issue #277)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings optional pieces (issue #142)" › "does not treat a tabs 404 as an answer"
+- Source: #142, #153, #277, #397, #486
+
+*** SET-18 A pull downloads the course image and writes a link to the copy
+:PROPERTIES:
+:CUSTOM_ID: set-18
+:END:
+
+When the course answers an =image_download_url=, a pull must download it to =content/course_image/NAME= under the course directory, NAME the URL's last path segment without its query or fragment, and write =COURSE_IMAGE= as an Org file link to that copy, never the signed URL. Without one it must download nothing and leave =COURSE_IMAGE= as it was.
+
+- Verified: =test/org-canvas-settings-test.el= › "course image download"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings (course image)"
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-course-image-basename"
+
+*** SET-19 A pull of a file with content asks first
+:PROPERTIES:
+:CUSTOM_ID: set-19
+:END:
+
+Before it overwrites a =settings.org= that already holds the course, the pull must ask as every whole-file pull does, and on a no must stop with nothing written ([[file:pull.org::#pull-40][PULL-40]]).
+
+- Verified: =test/org-canvas-settings-test.el= › "org-canvas-pull-settings" › "aborts when user declines overwrite of existing file"
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The order of the late-policy, post-policy and tab writes after the course PUT, as long as each follows it.
+- Whether the tab list is read before or after the other writes, as long as it is read at most once per push.
+- Where in the course heading's subtree the pulled =** Navigation= goes, as long as SET-17's one-list rule holds and the other sub-headings stay.
+- The wording of log lines, warnings and closing messages, beyond what a statement says they must name.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1. A mistyped enum changes the course* (SET-04). A =DEFAULT_VIEW: module= is sent as =feed=, moving the course home page to the activity stream; a mistyped =LICENSE= is sent as =private=, and a mistyped =LATE_SUBMISSION_INTERVAL= as =day=. =POST_POLICY= instead sends nothing for a value it does not know (SET-09), and =org-canvas-validate= already reports the value. Options: (a) send nothing for a value not allowed, warn as now, and let Canvas keep what it has; (b) keep the replacement. Recommendation: (a), so a typo never changes what students see.
+- *OQ-2. Suspected bug: a failed late policy or tab write still counts the settings push a success.* A late-policy failure is logged as an error (SET-08) and a tab failure as a warning (SET-11), but the push records =:success 1= and says "Settings sync complete.", so the course sync's summary hides a policy that never reached Canvas. Options: (a) count the push as failed, named =Settings= with the piece that failed, and refused when that piece was a role refusal; (b) keep the success and add the piece to the summary as a failure of its own; (c) leave it, the log being enough. Recommendation: (a), the smallest change that keeps the summary honest.
+- *OQ-3. A settings push overwrites whatever changed on Canvas* (SET-06). Every push sends every written property and the syllabus, with no payload-hash skip and no conflict check, and the drift report does not read =settings.org=; Canvas's course object carries no =updated_at= (=canvas-openapi3.yaml=), so the pipeline's time check is not available. Options: (a) intended: =settings.org= is the source of truth and always wins; (b) read the course before the PUT and ask, as a conflict does, when a written field or the syllabus differs from both the file and what the last pull wrote; (c) add a payload-hash skip, which spares a request but still overwrites a change made in Canvas. Recommendation: (a), written into the manual, with the drift report taking =settings.org= on as a later issue if a course needs it.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- SET-02: no test checks a full push's body against a heading, nor that the late-policy properties and =POST_POLICY= stay out of the course body.
+- SET-06: untested, as its line says.
+- SET-08 and SET-11: no test checks the settings count after a late-policy or tab failure.
+- SET-12: no test checks that a dry run with a changed local =COURSE_IMAGE= counts no upload; FILE-46's dry-run test covers the upload itself.
+- SET-14: no test writes a timestamp through a whole pull and checks its zone.
+- SET-17: the order of a pulled list is tested; where in the subtree it lands when the course heading has sub-headings after =Navigation= is tested only for the remove step.
