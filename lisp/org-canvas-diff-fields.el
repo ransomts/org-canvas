@@ -57,7 +57,7 @@ store nor pull, so an exact comparison was a DUE_AT row that nothing
 but a push could clear (issue #176)."
   (let ((remote (org-canvas--diff-normalize-remote remote)))
     (pcase type
-      ('boolean (eq (string= local "true") (and remote t)))
+      ('boolean (eq (org-canvas--interpret-boolean local) (and remote t)))
       ('number (and remote (= (string-to-number local)
                               (if (stringp remote) (string-to-number remote) remote))))
       ('timestamp

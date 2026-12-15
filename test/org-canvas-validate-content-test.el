@@ -266,7 +266,7 @@ No level-2 children here.
           (when buf (kill-buffer buf)))
         (delete-file target-file))))
 
-  (it "returns warning when target heading has no CANVAS_ID"
+  (it "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
     (let ((target-file (make-temp-file "test-pages" nil ".org")))
       (unwind-protect
           (progn
@@ -280,7 +280,9 @@ No level-2 children here.
                     (issues (org-canvas--validate-module-item-link loc)))
                (expect issues :not :to-be nil)
                (expect (plist-get (car issues) :severity) :to-equal 'warning)
-               (expect (plist-get (car issues) :message) :to-match "no CANVAS_ID"))))
+               (expect (plist-get (car issues) :message) :to-match "no CANVAS_ID")
+               (expect (plist-get (car issues) :pending-sync) :to-be t)
+               (expect (plist-get (car issues) :push-only) :to-be t))))
         (let ((buf (find-buffer-visiting target-file)))
           (when buf (kill-buffer buf)))
         (delete-file target-file))))

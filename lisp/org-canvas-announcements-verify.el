@@ -94,7 +94,7 @@ assignment's and a module's `name' the same way (issue #667)."
 (defun org-canvas--announcement-verify-published-p (pom)
   "Return non-nil when the heading at POM asks to be published.
 PUBLISHED defaults to true, as the push sends it."
-  (not (equal (org-entry-get pom "PUBLISHED") "false")))
+  (org-canvas--interpret-boolean (org-entry-get pom "PUBLISHED") t))
 
 (defun org-canvas--announcement-verify-published (pom item)
   "Return the published row of the heading at POM against Canvas ITEM."
@@ -144,7 +144,8 @@ lie ahead, and a published heading wants a `posted_at'."
 (defun org-canvas--announcement-verify-comments (pom item)
   "Return the comments row of the heading at POM against Canvas ITEM.
 The push locks the topic unless ALLOW_COMMENTS is true."
-  (let ((org (equal (org-entry-get pom "ALLOW_COMMENTS") "true"))
+  (let ((org (org-canvas--interpret-boolean
+              (org-entry-get pom "ALLOW_COMMENTS")))
         (canvas (org-canvas--announcement-remote-allow-comments item)))
     (org-canvas--announcement-verify-row
      "comments" (eq org (and canvas t))

@@ -73,6 +73,16 @@
 ;; (issue #260).
 (require 'org-canvas)
 
+;; Every command that can push proves the connection first
+;; (`org-canvas--sync-preflight', issue #686), a GET to the course
+;; that a spec mocking one feature's endpoints never meant to answer.
+;; The suite starts as if its run had already passed that check, as
+;; the per-type syncs `org-canvas-sync' runs start; a spec about the
+;; check binds `org-canvas--preflight-passed' to nil.  The network
+;; guard below is untouched: a check that did run unmocked would
+;; still be refused.
+(setq org-canvas--preflight-passed t)
+
 ;; Suppress "Non-existent agenda file" prompt in batch mode.
 ;; Org checks agenda files when opening .org buffers; temp files deleted
 ;; during test cleanup trigger an interactive prompt that hangs batch runs.
@@ -1181,6 +1191,23 @@ and `test-refresh--log'; a prompt fails."
    (append overrides
            '((id . 50002) (user_id . 5002)
              (user . ((id . 5002) (name . "Bob Beta") (sortable_name . "Beta, Bob")))))))
+
+;;;; Backups (issue #684)
+
+(defmacro with-emacs-backups (&rest body)
+  "Run BODY with Emacs making FILE~ backups beside every file it saves.
+This is an unconfigured batch Emacs: backups on, no directory to send
+them to, and no exemption for a temporary directory, where specs run."
+  (declare (indent 0))
+  `(let ((make-backup-files t)
+         (backup-inhibited nil)
+         (backup-directory-alist nil)
+         (backup-enable-predicate (lambda (_) t)))
+     ,@body))
+
+(defun test-backup-files (dir)
+  "Return the FILE~ backups anywhere under DIR."
+  (directory-files-recursively dir "~\\'"))
 
 (defmacro with-submissions-dir (&rest body)
   "Run BODY with `org-canvas-submissions-directory' bound to a fresh DIR.

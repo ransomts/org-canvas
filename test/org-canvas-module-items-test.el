@@ -221,42 +221,27 @@
                            '(("pages.org" "* My Page\n:PROPERTIES:\n:CANVAS_ID: 111\n:END:\n")))
       (let ((temp-file (expand-file-name "pages.org" dir)))
         (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "My Page" "My Page")))
+                       temp-file "My Page")))
           (expect result :to-be-truthy)
           (expect (car result) :to-equal "111")))))
 
-  (it "falls back to display title when exact heading search fails"
-    (with-test-course (dir :files
-                           '(("pages.org" "* [[file:content/foo.pdf][Foo Document]]\n:PROPERTIES:\n:CANVAS_ID: 222\n:END:\n")))
-      (let ((temp-file (expand-file-name "pages.org" dir)))
-        (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "NonexistentHeading" "Foo Document")))
-          (expect result :to-be-truthy)
-          (expect (car result) :to-equal "222")))))
-
-  (it "falls back to partial title match"
+  (it "never falls back to a heading the link does not name exactly (issue #688)"
+    ;; The description fallback and the prefix match both resolved a
+    ;; link to a heading it did not name; a miss is unresolved now.
     (with-test-course (dir :files
                            '(("pages.org" "* Introduction to Canvas\n:PROPERTIES:\n:CANVAS_ID: 333\n:END:\n")))
       (let ((temp-file (expand-file-name "pages.org" dir)))
-        (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "WontMatch" "Canvas")))
-          (expect result :to-be-truthy)
-          (expect (car result) :to-equal "333")))))
-
-  (it "returns nil when neither heading nor title matches"
-    (with-test-course (dir :files
-                           '(("pages.org" "* Some Other Heading\n:PROPERTIES:\n:CANVAS_ID: 444\n:END:\n")))
-      (let ((temp-file (expand-file-name "pages.org" dir)))
-        (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "NoMatch" "AlsoNoMatch")))
-          (expect result :to-be nil)))))
+        (expect (org-canvas--module-search-heading-for-id temp-file "Introduction")
+                :to-be nil)
+        (expect (org-canvas--module-search-heading-for-id temp-file "WontMatch")
+                :to-be nil))))
 
   (it "returns page-url when CANVAS_URL is set"
     (with-test-course (dir :files
                            '(("pages.org" "* My Page\n:PROPERTIES:\n:CANVAS_URL: my-page-url\n:END:\n")))
       (let ((temp-file (expand-file-name "pages.org" dir)))
         (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "My Page" "My Page")))
+                       temp-file "My Page")))
           (expect result :to-be-truthy)
           (expect (cdr result) :to-equal "my-page-url")))))
 
@@ -265,7 +250,7 @@
                            '(("pages.org" "* Page [with brackets]\n:PROPERTIES:\n:CANVAS_ID: 666\n:END:\n")))
       (let ((temp-file (expand-file-name "pages.org" dir)))
         (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file "Page \\[with brackets\\]" "Page")))
+                       temp-file "Page \\[with brackets\\]")))
           (expect result :to-be-truthy)
           (expect (car result) :to-equal "666")))))
 
@@ -274,7 +259,7 @@
                            '(("pages.org" "* First\n:PROPERTIES:\n:CANVAS_ID: 555\n:END:\n* Second\n")))
       (let ((temp-file (expand-file-name "pages.org" dir)))
         (let ((result (org-canvas--module-search-heading-for-id
-                       temp-file nil "anything")))
+                       temp-file nil)))
           (expect result :to-be-truthy)
           (expect (car result) :to-equal "555"))))))
 
@@ -944,19 +929,15 @@
            (item (gethash "module_item" payload)))
       (expect (gethash "published" item 'absent) :to-be 'absent)))
 
-  (it "sends published when the item heading declares it"
-    (let* ((data '(:type "File" :title "lecture.pdf" :content-id 42
-                   :published t :published-specified t))
-           (payload (org-canvas--module-item-build-payload data 1))
-           (item (gethash "module_item" payload)))
-      (expect (gethash "published" item) :to-be t)))
-
-  (it "sends published false when the item heading declares it"
-    (let* ((data '(:type "File" :title "lecture.pdf" :content-id 42
-                   :published nil :published-specified t))
-           (payload (org-canvas--module-item-build-payload data 1))
-           (item (gethash "module_item" payload)))
-      (expect (gethash "published" item) :to-equal :json-false))))
+  (it "never sends published for a content item, even one its heading declares (issue #688)"
+    ;; The object's own heading owns its state (Hard Rule 17): an item's
+    ;; flag, which a pull used to write, undid an edit there.
+    (dolist (published '(t nil))
+      (let* ((data (list :type "File" :title "lecture.pdf" :content-id 42
+                         :published published :published-specified t))
+             (payload (org-canvas--module-item-build-payload data 1))
+             (item (gethash "module_item" payload)))
+        (expect (gethash "published" item 'absent) :to-be 'absent)))))
 
 (describe "org-canvas--module-item-transform-props (published-specified)"
   (it "flags published as specified when the heading sets PUBLISHED"
@@ -1042,7 +1023,7 @@
        (org-canvas--module-pull-insert-content-item
         '((id . 2) (type . "Page") (title . "Reading 1")
           (page_url . "reading-1") (position . 1) (indent . 0))
-        2 t))
+        2))
      (expect (buffer-string) :to-match ":ITEM_TYPE: Page")))
 
   (it "emits :ITEM_TYPE: Assignment for Assignment items"
@@ -1059,7 +1040,7 @@
        (org-canvas--module-pull-insert-content-item
         '((id . 3) (type . "Assignment") (title . "HW 1")
           (content_id . 999) (position . 1) (indent . 0))
-        3 t))
+        3))
      (expect (buffer-string) :to-match ":ITEM_TYPE: Assignment")))
 
   (it "emits :ITEM_TYPE: ExternalUrl for ExternalUrl items"
@@ -2074,7 +2055,9 @@ POST with id 900."
            (expect (test-org-canvas-179--request requests 'POST ".") :to-be nil)
            (expect (plist-get ctx :module-items-adopted) :to-equal '("5864670")))))))
 
-  (it "adopts nothing when the item list could not be fetched"
+  (it "adopts nothing, and creates nothing, when the item list could not be fetched"
+    ;; Creating blind could duplicate the item a lost stamp left behind;
+    ;; the heading waits for the retry pass instead (issue #688).
     (with-org-canvas-test-config
       (test-org-canvas-179--with-remote (error "listing failed")
         (test-org-canvas-179--with-assignment-link
@@ -2087,8 +2070,8 @@ POST with id 900."
 "
            (org-back-to-heading)
            (org-canvas--module-sync-items 781703 (point) default-directory ctx)
-           (expect (test-org-canvas-179--request requests 'POST "modules/781703/items$")
-                   :to-be-truthy))))))
+           (expect (test-org-canvas-179--request requests 'POST ".") :to-be nil)
+           (expect (length (plist-get ctx :module-items-pending)) :to-equal 1))))))
 
   (it "matches a page by its url when the link carries no content id"
     (let ((data '(:type "Page" :title "Welcome" :page-url "welcome")))
@@ -3544,7 +3527,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
        (org-canvas--module-pull-insert-content-item
         '((id . 1) (type . "Page") (title . "x")
           (content_id . 99) (indent . 0))
-        1 nil))
+        1))
      (expect (buffer-string) :not :to-match ":INDENT:")))
 
   (it "emits :INDENT: when value is nonzero on linked content item"
@@ -3556,7 +3539,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
        (org-canvas--module-pull-insert-content-item
         '((id . 1) (type . "Page") (title . "x")
           (content_id . 99) (indent . 2))
-        1 nil))
+        1))
      (expect (buffer-string) :to-match ":INDENT: +2")))
 
   (it "omits :INDENT: when value is 0 on ExternalUrl"
@@ -3612,7 +3595,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
                   (lambda (type cid title) (setq asked (list type cid)) (or title "Untitled"))))
          (org-canvas--module-pull-insert-content-item
           '((id . 2) (type . "Page") (title . "Course Home") (page_url . "course-home"))
-          2 t))
+          2))
        (expect asked :to-equal '("Page" "course-home")))))
 
   (it "still resolves every other type by content_id"
@@ -3622,7 +3605,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
                   (lambda (type cid title) (setq asked (list type cid)) (or title "Untitled"))))
          (org-canvas--module-pull-insert-content-item
           '((id . 3) (type . "Assignment") (title . "HW1") (content_id . 77))
-          3 t))
+          3))
        (expect asked :to-equal '("Assignment" 77)))))
 
   (it "links a Page item to the pages.org heading carrying its CANVAS_URL"
@@ -3637,7 +3620,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
             (test-199--in-module
              (org-canvas--module-pull-insert-content-item
               '((id . 2) (type . "Page") (title . "Course Home") (page_url . "course-home"))
-              2 t)
+              2)
              (expect (buffer-string)
                      :to-match "\\*\\* \\[\\[file:pages.org::\\*Course Home\\]\\[Course Home\\]\\]")))
         (let ((buf (find-buffer-visiting (expand-file-name "pages.org" dir))))
@@ -3651,7 +3634,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
        (org-canvas--module-pull-insert-content-item
         '((id . 4) (type . "Quiz") (title . "Quiz 1") (content_id . 9)
           (completion_requirement . ((type . "min_score") (min_score . 80))))
-        4 t))
+        4))
      (org-back-to-heading t)
      (expect (org-entry-get (point) "COMPLETION_REQUIREMENT") :to-equal "min_score")
      (expect (org-entry-get (point) "MIN_SCORE") :to-equal "80")))
@@ -3663,7 +3646,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
        (org-canvas--module-pull-insert-content-item
         '((id . 5) (type . "Assignment") (title . "HW2") (content_id . 8)
           (completion_requirement . :null))
-        5 t))
+        5))
      (org-back-to-heading t)
      (expect (org-entry-get (point) "COMPLETION_REQUIREMENT") :to-be nil)
      (expect (org-entry-get (point) "MIN_SCORE") :to-be nil))))
@@ -3700,7 +3683,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
       (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
                  (lambda (&rest _) (error "Must not hit the API"))))
         (with-temp-org-buffer
-         "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 500\n:END:\n** Stale Local Item\n"
+         "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 500\n:END:\n** Stale Local Item\n:PROPERTIES:\n:CANVAS_ID: 499\n:END:\n"
          (org-back-to-heading)
          (org-canvas--module-pull-item
           '((id . 500) (name . "Week 1")
@@ -3720,7 +3703,7 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
                      '(((id . 502) (type . "SubHeader")
                         (title . "Fetched Header") (published . t))))))
           (with-temp-org-buffer
-           "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 500\n:END:\n** Old Item\n"
+           "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 500\n:END:\n** Old Item\n:PROPERTIES:\n:CANVAS_ID: 498\n:END:\n"
            (org-back-to-heading)
            (org-canvas--module-pull-item '((id . 500) (name . "Week 1")) (point))
            (expect fetched-url :to-match "modules/500/items")
@@ -3825,6 +3808,342 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
                :to-equal '("SubHeader" "Assignment" "ExternalUrl" nil))
        ;; The old item under Week 03 was replaced, not kept.
        (expect (assoc "Old item" ids) :to-be nil)))))
+
+;;;; The Decided Module Changes (issue #688)
+
+(defun test-688--recorder (requests remote)
+  "Return an API stand-in pushing (METHOD URL DATA) onto REQUESTS's car.
+A GET of a module's items answers REMOTE (the symbol `fail' signals);
+any other request answers an object carrying the id its URL ends in."
+  (lambda (method url &rest args)
+    (push (list method url (plist-get args :data)) (car requests))
+    (cond ((and (eq method 'GET) (string-match-p "/items\\'" url))
+           (if (eq remote 'fail) (error "listing failed") remote))
+          ((string-match "/\\([0-9]+\\)\\'" url)
+           `((id . ,(string-to-number (match-string 1 url)))))
+          (t '((id . 9001))))))
+
+(defun test-688--sent (requests method pattern)
+  "Return the (METHOD URL DATA) entries of REQUESTS whose URL matches PATTERN."
+  (cl-remove-if-not (lambda (r) (and (eq (car r) method)
+                                     (string-match-p pattern (cadr r))))
+                    requests))
+
+(defun test-688--item-field (request field)
+  "Return FIELD of the module_item REQUEST sent, or `absent'."
+  (gethash field (gethash "module_item" (nth 2 request)) 'absent))
+
+(defmacro test-688--with-items (remote &rest body)
+  "Run BODY with module item requests recorded in `requests' (a cell).
+REMOTE answers the module's item list."
+  (declare (indent 1))
+  `(let ((requests (list nil)))
+     (with-org-canvas-test-config
+       (cl-letf (((symbol-function 'org-canvas-api-request)
+                  (test-688--recorder requests ,remote))
+                 ((symbol-function 'org-canvas-api-request-all-pages)
+                  (lambda (method url &rest args)
+                    (append (apply (test-688--recorder requests ,remote)
+                                   method url args)
+                            nil))))
+         ,@body))))
+
+(defconst test-688--assignments
+  "* R10
+:PROPERTIES:
+:CANVAS_ID: 610
+:END:
+* R1
+:PROPERTIES:
+:CANVAS_ID: 601
+:END:
+** R2
+:PROPERTIES:
+:CANVAS_ID: 602
+:END:
+* R3 Stakeholders
+:PROPERTIES:
+:CANVAS_ID: 603
+:END:
+"
+  "Assignments where R10 comes before R1 and R2 sits below level 1.")
+
+(describe "a module item link names its heading exactly (issue #688)"
+  (it "resolves R1 to R1, never to the R10 before it"
+    (with-test-course (dir :files `(("assignments.org" . ,test-688--assignments)))
+      (with-temp-org-buffer "* Week 1
+** [[file:assignments.org::*R1][R1]]
+** [[file:assignments.org::*R3 Stakeholders][R3]]
+** [[file:assignments.org::*R10][R10]]
+"
+        (let ((ids nil))
+          (dolist (title '("R1]]" "R3]]" "R10]]"))
+            (goto-char (point-min))
+            (search-forward title)
+            (push (plist-get (org-canvas--module-item-parse-entry dir) :content-id) ids))
+          (expect (nreverse ids) :to-equal '(601 603 610))))))
+
+  (it "leaves unresolved a link to a heading below level 1, or one its description alone names"
+    (with-test-course (dir :files `(("assignments.org" . ,test-688--assignments)))
+      (with-temp-org-buffer "* Week 1
+** [[file:assignments.org::*R2][R2]]
+** [[file:assignments.org::*R3][R3 Stakeholders]]
+** [[file:assignments.org::*R1][R1]]
+"
+        (dolist (title '("[R2]]" "[R3 Stakeholders]]"))
+          (goto-char (point-min))
+          (search-forward title)
+          (let ((data (org-canvas--module-item-parse-entry dir)))
+            (expect (plist-get data :content-id) :to-be nil)
+            (expect (org-canvas--module-item-unresolved-p data) :to-be-truthy))))))
+
+  (it "leaves unresolved a link with no heading part when the file's first heading has no id"
+    (with-test-course (dir :files '(("pages.org" . "* Draft\n* Syllabus\n:PROPERTIES:\n:CANVAS_URL: syllabus\n:END:\n")))
+      (with-temp-org-buffer "* Week 1
+** [[file:pages.org][Syllabus]]
+"
+        (let ((warnings nil))
+          (cl-letf (((symbol-function 'org-canvas--log-warning)
+                     (lambda (_logger fmt &rest args) (push (apply #'format fmt args) warnings))))
+            (goto-char (point-min))
+            (search-forward "[Syllabus]]")
+            (expect (plist-get (org-canvas--module-item-parse-entry dir) :page-url) :to-be nil)
+            (expect (member "[Module Item] No heading 'Syllabus' with a Canvas id in pages.org" warnings) :to-be-truthy))))))
+
+  (it "is named by validation, which finds the heading as the push does"
+    (with-test-course (dir :files `(("assignments.org" . ,test-688--assignments)
+                                    ("modules.org" . "* Week 1
+** [[file:assignments.org::*R2][R2]]
+** [[file:assignments.org::*R1][R1]]
+** [[file:assignments.org::*R10][R10]]
+")))
+      (with-current-buffer (find-file-noselect (expand-file-name "modules.org" dir))
+        (let ((found nil))
+          (dolist (title '("[R2]]" "[R1]]" "[R10]]"))
+            (goto-char (point-min))
+            (search-forward title)
+            (org-back-to-heading t)
+            (push (org-canvas--validate-module-item-link
+                   (list :file (buffer-file-name) :line 1 :heading title))
+                  found))
+          (setq found (nreverse found))
+          (expect (plist-get (car (nth 0 found)) :message)
+                  :to-match "no level-1 heading 'R2'")
+          (expect (nth 1 found) :to-be nil)
+          (expect (nth 2 found) :to-be nil))))))
+
+(defconst test-688--typed
+  "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** Midterm (New Quiz)
+:PROPERTIES:
+:CANVAS_ID: 55
+:ITEM_TYPE: Assignment
+:PUBLISHED: true
+:END:
+** Gradescope Lab
+:PROPERTIES:
+:CANVAS_ID: 56
+:ITEM_TYPE: ExternalTool
+:END:
+** Unstamped Tool
+:PROPERTIES:
+:ITEM_TYPE: ExternalTool
+:END:
+"
+  "A module whose items declare a type and link nothing.")
+
+(describe "a module item that declares a type is never a SubHeader (issue #688)"
+  (it "updates a stamped typed heading by its id under its declared type"
+    (test-688--with-items '(((id . 55) (type . "Assignment"))
+                            ((id . 56) (type . "ExternalTool")))
+      (with-temp-org-buffer test-688--typed
+        (org-back-to-heading t)
+        (org-canvas--module-sync-items 100 (point) default-directory
+                                       (org-canvas--sync-make-ctx)))
+      (let ((put-55 (car (test-688--sent (car requests) 'PUT "items/55\\'")))
+            (put-56 (car (test-688--sent (car requests) 'PUT "items/56\\'"))))
+        (expect (test-688--item-field put-55 "type") :to-equal "Assignment")
+        (expect (test-688--item-field put-56 "type") :to-equal "ExternalTool")
+        ;; A content item never sends a publish state (OQ-3).
+        (expect (test-688--item-field put-55 "published") :to-be 'absent))))
+
+  (it "skips an unstamped typed heading as unresolved, and creates nothing"
+    (test-688--with-items '(((id . 55) (type . "Assignment"))
+                            ((id . 56) (type . "ExternalTool")))
+      (let ((ctx (org-canvas--sync-make-ctx)))
+        (with-temp-org-buffer test-688--typed
+          (org-back-to-heading t)
+          (expect (org-canvas--module-sync-items 100 (point) default-directory ctx)
+                  :to-equal '(2 1 0)))
+        (expect (test-688--sent (car requests) 'POST ".") :to-be nil)
+        (expect (plist-get (car (plist-get ctx :module-items-pending)) :title)
+                :to-equal "Unstamped Tool"))))
+
+  (it "reads no SubHeader from a typed heading for its web page"
+    (with-temp-org-buffer test-688--typed
+      (search-forward "Gradescope Lab")
+      (org-back-to-heading t)
+      (expect (org-canvas--module-subheader-p) :to-be nil)
+      (expect (org-canvas--module-item-self-owned-p) :to-be nil))))
+
+(describe "a module item that links content carries no publish state (issue #688)"
+  (it "is pulled without PUBLISHED, while a SubHeader and an external URL keep theirs"
+    (let ((org-canvas-emit-defaults nil))
+      (with-temp-org-buffer "* Module\n"
+        (goto-char (point-max))
+        (cl-letf (((symbol-function 'org-canvas--module-resolve-item-link)
+                   (lambda (_type _cid title) title)))
+          (org-canvas--module-pull-insert-items
+           [((type . "SubHeader") (title . "Section 1") (id . 1) (published . t))
+            ((type . "Assignment") (title . "HW 1") (id . 2) (content_id . 9)
+             (published . :json-false))
+            ((type . "ExternalUrl") (title . "Link") (id . 3)
+             (external_url . "https://x.com") (published . :json-false))]))
+        (let ((published nil))
+          (dolist (title '("Section 1" "HW 1" "Link"))
+            (goto-char (point-min))
+            (re-search-forward title)
+            (org-back-to-heading t)
+            (push (org-entry-get (point) "PUBLISHED") published))
+          (expect (nreverse published) :to-equal '("true" nil "false"))))))
+
+  (it "is flagged by validation when its heading declares PUBLISHED"
+    (with-temp-org-buffer "* Week 1
+** [[file:assignments.org::*R1][R1]]
+:PROPERTIES:
+:PUBLISHED: false
+:END:
+** Readings
+:PROPERTIES:
+:PUBLISHED: false
+:END:
+** Syllabus
+:PROPERTIES:
+:EXTERNAL_URL: https://x.com
+:PUBLISHED: true
+:END:
+"
+      (let ((found nil))
+        (dolist (title '("[R1]]" "Readings" "Syllabus"))
+          (goto-char (point-min))
+          (search-forward title)
+          (org-back-to-heading t)
+          (push (org-canvas--validate-module-item-published
+                 (list :file (buffer-file-name) :line 1 :heading title))
+                found))
+        (setq found (nreverse found))
+        (expect (plist-get (car (nth 0 found)) :property) :to-equal "PUBLISHED")
+        (expect (plist-get (car (nth 0 found)) :severity) :to-be 'warning)
+        (expect (plist-get (car (nth 0 found)) :push-only) :to-be t)
+        (expect (nth 1 found) :to-be nil)
+        (expect (nth 2 found) :to-be nil)))))
+
+(defconst test-688--unread
+  "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** Stamped Header
+:PROPERTIES:
+:CANVAS_ID: 55
+:ITEM_TYPE: SubHeader
+:END:
+** New Header
+** Another New Header
+"
+  "A module with one stamped item and two unstamped ones.")
+
+(describe "an unreadable item list creates nothing (issue #688)"
+  (it "PUTs a stamped item and leaves each unstamped one pending, with a warning"
+    (let ((warnings nil)
+          (ctx (org-canvas--sync-make-ctx))
+          (org-canvas--sync-global-counters (list :success 0 :skip 0 :fail 0))
+          (org-canvas--sync-global-feature-stats nil))
+      (test-688--with-items 'fail
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings))))
+          (with-temp-org-buffer test-688--unread
+            (org-back-to-heading t)
+            (expect (org-canvas--module-sync-items 100 (point) default-directory ctx)
+                    :to-equal '(1 2 0))))
+        (expect (test-688--sent (car requests) 'PUT "items/55\\'") :to-be-truthy)
+        (expect (test-688--sent (car requests) 'POST ".") :to-be nil))
+      (expect (mapcar (lambda (e) (plist-get e :title))
+                      (plist-get ctx :module-items-pending))
+              :to-equal '("Another New Header" "New Header"))
+      (expect (plist-get (car org-canvas--sync-global-feature-stats) :skipped-titles)
+              :to-equal '("New Header (its module's items could not be read)"
+                          "Another New Header (its module's items could not be read)"))
+      (expect (cl-count-if (lambda (w) (string-match-p "items could not be read" w))
+                           warnings)
+              :to-equal 2)))
+
+  (it "lets the retry pass create a pending SubHeader once the list reads"
+    (test-688--with-items nil
+      (with-temp-org-buffer test-688--unread
+        (search-forward "** New Header")
+        (org-back-to-heading t)
+        (expect (org-canvas--module-retry-single-pending
+                 (list :module-id 100 :marker (point-marker) :title "New Header"
+                       :dir default-directory))
+                :to-equal "New Header")
+        (expect (org-entry-get (point) "CANVAS_ID") :to-equal "9001"))
+      (expect (length (test-688--sent (car requests) 'POST "modules/100/items\\'"))
+              :to-equal 1))))
+
+(describe "a module pull keeps what Canvas cannot hold (issue #688)"
+  (it "keeps an item's PUBLISH_AT and every unstamped item heading, byte-stable on a re-pull"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 500
+:PUBLISH_AT: <2026-09-01 Tue 08:00>
+:END:
+** Draft Header
+Notes about the draft.
+** Section A
+:PROPERTIES:
+:CANVAS_ID: 501
+:ITEM_TYPE: SubHeader
+:PUBLISH_AT: <2026-09-03 Thu 08:00>
+:END:
+** Gone From Canvas
+:PROPERTIES:
+:CANVAS_ID: 499
+:END:
+** [[file:pages.org::*Later][Later]]
+* Week 2
+:PROPERTIES:
+:CANVAS_ID: 600
+:END:
+"
+        (let ((module '((id . 500) (name . "Week 1")
+                        (items . [((id . 502) (type . "SubHeader") (title . "Section B")
+                                   (position . 2) (published . t))
+                                  ((id . 501) (type . "SubHeader") (title . "Section A")
+                                   (position . 1) (published . t))])))
+              (first nil))
+          (org-canvas--module-pull-item module (point-min))
+          (setq first (buffer-string))
+          (org-canvas--module-pull-item module (point-min))
+          (expect (buffer-string) :to-equal first)
+          (expect first :not :to-match "Gone From Canvas")
+          (expect first :to-match "\\* Week 1\n:PROPERTIES:\n:CANVAS_ID: 500\n:PUBLISH_AT: <2026-09-01 Tue 08:00>\n:END:\n\\*\\* Section A\n")
+          (expect first :to-match ":ITEM_TYPE: SubHeader\n:PUBLISHED: true\n:PUBLISH_AT: <2026-09-03 Thu 08:00>\n:END:\n\\*\\* Section B\n")
+          (expect first :to-match ":END:\n\\*\\* Draft Header\nNotes about the draft.\n\\*\\* \\[\\[file:pages.org::\\*Later\\]\\[Later\\]\\]\n\\* Week 2\n")))))
+
+  (it "keeps an unstamped item heading under a module heading with no drawer"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Week 1
+** Draft Header
+* Week 2
+"
+        (goto-char (point-min))
+        (expect (org-canvas--module-pull-replace-items nil) :to-equal 0)
+        (expect (buffer-string) :to-equal "* Week 1\n** Draft Header\n* Week 2\n")))))
 
 (provide 'org-canvas-module-items-test)
 ;;; org-canvas-module-items-test.el ends here

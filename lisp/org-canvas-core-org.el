@@ -26,11 +26,24 @@
 (defun org-canvas--interpret-boolean (value &optional default-true)
   "Interpret string VALUE as a boolean (pure, no buffer access).
 If DEFAULT-TRUE is non-nil, returns t unless VALUE is \"false\".
-Otherwise returns t only if VALUE is \"true\".
-VALUE may be nil (property not set)."
-  (if default-true
-      (not (string-equal "false" value))
-    (string-equal "true" value)))
+Otherwise returns t only if VALUE is \"true\".  Letter case is
+ignored, as validation ignores it: PUBLISHED: FALSE is false (issue
+#693).  VALUE may be nil (property not set)."
+  (let ((value (and value (downcase value))))
+    (if default-true
+        (not (string-equal "false" value))
+      (string-equal "true" value))))
+
+(defun org-canvas--interpret-tristate (value)
+  "Return t for \"true\", `:json-false' for \"false\", else nil.
+VALUE is a property string, nil when the property is not set.  An
+optional flag reads through this rather than a plain boolean so that
+one written false is sent as false while one left out of the drawer
+is not sent at all (issue #711).  Letter case is ignored, as
+`org-canvas--interpret-boolean' ignores it (issue #693)."
+  (pcase (and value (downcase value))
+    ("true" t)
+    ("false" :json-false)))
 
 (defun org-canvas--interpret-number (value &optional default)
   "Interpret string VALUE as a number (pure, no buffer access).
@@ -102,7 +115,8 @@ When BOOLEAN-P is non-nil, convert \"true\"/\"false\" to t/:json-false."
   (when-let* ((val (plist-get data key)))
     (puthash api-key
              (if boolean-p
-                 (if (equal val "true") t :json-false)
+                 (org-canvas--to-json-boolean
+                  (org-canvas--interpret-boolean val))
                val)
              hash)))
 
@@ -149,6 +163,23 @@ or items, a rubric's criteria, a module's items) with it (issue #331)."
 
 ;;;; Course Files in Batch: Freshness and Saving
 
+;; A pull rewrites its files from Canvas, and a push stamps them; Emacs
+;; would back the old copy up to FILE~ on the first save of each visit.
+;; A batch run never reads the init file, so a `backup-directory-alist'
+;; sending backups elsewhere does not apply, and FILE~ lands in the
+;; course directory, past a .gitignore that names people.org,
+;; gradebook.org and the grading files (issue #684).
+
+(defun org-canvas--save-visited-file ()
+  "Save the current buffer to its file, leaving no FILE~ backup behind.
+Every course file org-canvas writes is saved through here, so no pull
+or push copies the previous version beside the new one (issue #684):
+the file is regenerated from Canvas or kept in git, and a backup of a
+roster or a grading file slips past the .gitignore naming the file.
+The user's own saves of the same buffer keep Emacs's usual backups."
+  (let ((make-backup-files nil))
+    (save-buffer)))
+
 (defun org-canvas--save-buffer ()
   "Save the current buffer when modified and log the file path written.
 Use in place of `save-buffer' so the sync log records each modified
@@ -159,7 +190,7 @@ has no associated file (e.g., a scratch buffer used for HTML export)
 the save still happens but no log line is emitted."
   (org-canvas--ensure-buffer-fresh)
   (when (buffer-modified-p)
-    (save-buffer)
+    (org-canvas--save-visited-file)
     (org-canvas--note-saved-content)
     (when buffer-file-name
       (org-canvas--log-info org-canvas--logger "[Saved] %s" buffer-file-name))))
@@ -276,7 +307,7 @@ visited\" question, and the write is forced even for an unmodified
 buffer, since its last save is exactly what the client undid."
   (set-visited-file-modtime)
   (set-buffer-modified-p t)
-  (save-buffer)
+  (org-canvas--save-visited-file)
   (org-canvas--note-saved-content)
   (org-canvas--log-info org-canvas--logger "[Saved] %s" buffer-file-name))
 
@@ -347,17 +378,12 @@ sessions keep Emacs's own prompt."
 
 (defun org-canvas--create-file (file &optional contents)
   "Write FILE with CONTENTS (default empty) unless it exists.
-Return non-nil when FILE was created.  The buffer visiting the new
-file counts as backed up already: a pull writes a stub, visits it and
-saves its own content over it, and Emacs backs a file up on the first
-save that finds it on disk, so every pull into a fresh course directory
-left a FILE~ copy of the stub, most of them empty (issue #458).  The
-stub holds nothing worth keeping; a file that already existed is left
-alone and keeps Emacs's usual backup."
+Return non-nil when FILE was created.  A pull writes the stub, visits
+it and saves its own content over it; that save goes through
+`org-canvas--save-visited-file', so the stub is never backed up to
+FILE~ (issues #458 and #684)."
   (unless (file-exists-p file)
     (with-temp-file file (insert (or contents "")))
-    (with-current-buffer (org-canvas--find-file-noselect file)
-      (setq buffer-backed-up t))
     t))
 
 (defun org-canvas-org-set-property (pom property value)
@@ -1139,6 +1165,22 @@ Returns the report text."
           (princ text)
         (display-buffer (current-buffer)))
       text)))
+
+(defvar org-canvas--preflight-passed nil
+  "Non-nil once the running command has proved the connection.
+`org-canvas-sync' and `org-canvas-sync-headings' set it after their
+own `org-canvas--preflight-check' passes, so the per-type syncs and
+the per-heading pushes they run do not check again (issue #686).")
+
+(defun org-canvas--sync-preflight ()
+  "Prove the connection before a command's first write, once per run.
+Calls `org-canvas--preflight-check' unless the running command already
+has (`org-canvas--preflight-passed').  Every command that can push
+calls this before its first write: a one-type sync, a push at point
+and a push by title stop with one message saying what to fix rather
+than failing at each heading (issue #686)."
+  (unless org-canvas--preflight-passed
+    (org-canvas--preflight-check)))
 
 (defun org-canvas--preflight-check ()
   "Validate credentials and connection before syncing.

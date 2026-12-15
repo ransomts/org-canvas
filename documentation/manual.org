@@ -414,7 +414,10 @@ is.
 =org-canvas-read-only= the push-only findings are held back and
 counted in =suppressed=, unless =--all=.  The links whose targets
 merely lack a Canvas id, which the text report folds into one line,
-are listed, marked =pending_sync=.  Errors and warnings come first,
+are listed, marked =pending_sync=, and every one is also =push_only=.
+=files_checked= and =files_skipped= count distinct files, as the text
+report's closing line does: =modules.org= counts once though modules
+and module items both read it (#693).  Errors and warnings come first,
 notes last, each in the order found.  A finding a heading or an
 override row accepts (see [[*Accepting a Finding With a Reason][Accepting
 a Finding With a Reason]]) leaves =findings= and is counted in
@@ -426,7 +429,7 @@ under =--all= and is =[]= otherwise (#538).
  "course": "/home/me/courses/ethics/",  // org-canvas-directory
  "all": false,                          // --all given
  "counts": {"error": 1, "warning": 3, "note": 2},
- "files_checked": 12, "files_skipped": 0,
+ "files_checked": 12, "files_skipped": 0,  // distinct files
  "suppressed": 0,                       // push-only findings held back
  "accepted": 1,                         // findings an accept took out
  "findings": [
@@ -787,6 +790,8 @@ All syncable headings support these properties:
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
 =CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
+
+A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= is read as false by the push, as it is by =org-canvas-validate=, which reports any other value as an error (#693).
 
 ** settings.org
 
@@ -1229,6 +1234,8 @@ A pull reads and writes groups at level 2.  It moves a level-1 heading holding a
 :WEIGHT: 30
 :END:
 #+end_src
+
+=org-canvas-validate= warns when a weighted group's =DROP_LOWEST= plus =DROP_HIGHEST= would drop every assignment it holds. It counts the assignments whose =GROUP= link names the group's heading exactly, or whose plain-text =GROUP= is its title, as the push resolves it: a group =Quiz= does not count the assignments of =Quizzes= (#693).
 
 ** quizzes.org
 
@@ -1839,22 +1846,28 @@ Course navigation structure with ordered content.
 | =REQUIRE_SEQUENTIAL_PROGRESSION= | boolean   | Force items to be completed in order |
 | =PREREQUISITE_MODULE_IDS=        | string    | Comma-separated module IDs required  |
 
+A push sends every one of these on each module it pushes, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list); left unsent, Canvas kept the old value. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
+
+=org-canvas-sync-module-at-point= with point on an item heading pushes the module that holds it, items included.
+
 *** Module Item Properties
 
 | Property               | Type    | Description                                                                    |
 |------------------------+---------+--------------------------------------------------------------------------------|
-| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool (open: specs/modules.org, OQ-2) |
+| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool; a declared type is never sent as a SubHeader |
 | =INDENT=                 | number  | Indentation level (0-5)                                                        |
 | =COMPLETION_REQUIREMENT= | string  | must_view, must_submit, must_contribute, min_score                             |
 | =MIN_SCORE=              | number  | Required score for min_score completion                                        |
 | =EXTERNAL_URL=           | string  | URL for ExternalUrl items                                                      |
 | =NEW_TAB=                | boolean | Open external URL in new tab                                                   |
-| =PUBLISHED=              | boolean | Publish state; SubHeader and ExternalUrl items default to true, content items omit it unless set |
+| =PUBLISHED=              | boolean | Publish state of a SubHeader or ExternalUrl item (default true); never sent for a content item |
 | =PUBLISH_AT=             | timestamp | Release date for this item; overrides the module's own =PUBLISH_AT=          |
 
 A SubHeader or ExternalUrl item has no content behind it, so its publish state is its own: the push always sends =published=, true unless the heading says =PUBLISHED: false=.
 
-An item that points at content (Assignment, Quiz, Page, Discussion, File) sends =published= only when its heading sets =PUBLISHED=.  Left unset, org-canvas omits the field and Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  When the item heading does set =PUBLISHED=, the push sends it and Canvas applies it to the content behind the item, overriding the content's own heading.  A pull writes =PUBLISHED= on every item as Canvas reports it, content items included, so after a pull the item's value is what a push sends (open: specs/modules.org, OQ-3).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
+An item that points at content (Assignment, Quiz, Page, Discussion, File, ExternalTool) never sends =published=, even when its heading sets =PUBLISHED=: Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  The content's own heading owns that state; set it there, or publish a whole week with =org-canvas-publish-module=.  A pull writes =PUBLISHED= only on SubHeader and ExternalUrl items, and =org-canvas-validate= warns about a content item heading that still carries one, which an older pull wrote (#688).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
+
+A pull rewrites a module's items from Canvas, but keeps what Canvas cannot hold: an item's =PUBLISH_AT= goes back on the pulled item with the same =CANVAS_ID=, and an item heading with no =CANVAS_ID= (one not pushed yet) is kept whole, after the pulled items (#688).
 
 *** Item Type Resolution
 
@@ -1871,6 +1884,10 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 | File        | files.org (or direct file path) |
 | SubHeader   | (no link - text only) |
 | ExternalUrl | (uses EXTERNAL_URL)   |
+
+A link's heading part must be the exact text of a level-1 heading in the linked file, as =org-canvas-sync-assignment= and its siblings match a title: =[[file:assignments.org::*R1][R1]]= never resolves to =R10=, and a heading at level 2 or below, or one the link's description happens to name, does not answer.  In =files.org=, where files nest under folder headings, a heading at any depth answers.  A link whose heading part matches no such heading is skipped as unresolved, and =org-canvas-validate= reports it as a missing heading (#688).
+
+A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved.
 
 *** Moving Items Between Modules
 
@@ -1920,7 +1937,9 @@ and falls back to delete-and-create when that fails (#105):
 Dropping the =:CANVAS_ID:= drawer by hand before the move still works -- it is
 what the reconcile does for you -- and a same-module reorder keeps the id and
 goes out as an update, as before.  If the item list cannot be fetched, the
-run says so and falls back to updating by id, reconciling nothing.
+run says so and falls back to updating by id, reconciling nothing; an item heading with no =CANVAS_ID= is then not created but left pending, with a warning, for the retry at the end of =org-canvas-sync= or the next sync, since creating it blind could duplicate an item a lost stamp left behind (#688).
+
+A dry run (=org-canvas-sync-dry-run=, or a push at point under it) of a module it would push reads that module's items and walks them as a push would, sending nothing: the log names each item it would create or update, with the completion requirement it would send, each twin it would adopt, each move and delete, and each item left in place or pending.  A module not on Canvas yet has no items to read, and the log says they would be created with it (#688).
 
 =org-canvas-validate= warns when two item headings claim the same
 =CANVAS_ID=: a block that was copied rather than cut.  The sync copes (the
@@ -2233,6 +2252,8 @@ Discussion boards for student interaction.
 | =CHECKPOINT_REPLY_DUE_AT= | timestamp | Due date of the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLIES_REQUIRED= | number | Replies to peers required (default 1) |
 
+=PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= are sent as written: =true= turns the setting on and =false= turns it off, so a discussion pinned in the web UI is unpinned by writing =PINNED: false=. A flag left out of the drawer is not sent, and Canvas keeps whatever it holds.
+
 *** Checkpoints
 
 A checkpointed discussion grades the first post and the replies to
@@ -2309,6 +2330,8 @@ Course announcements.
 | =DELAYED_POST_AT= | timestamp | Scheduled post time            |
 | =ALLOW_COMMENTS= | boolean   | Allow student replies          |
 | =SPECIFIC_SECTIONS= | string | Comma-separated section names (resolved to IDs via sections.org) |
+
+Replies are closed unless =ALLOW_COMMENTS= is =true=: the push locks the announcement with a fixed lock date in the past. =ALLOW_COMMENTS: true= clears the lock date, so it also reopens replies on an announcement locked by an earlier push or in the web UI.
 
 *** Example
 
@@ -3594,6 +3617,8 @@ while dozens of items disagreed.
 When the snapshot cannot be fetched, the run reports how many entries it
 skipped without checking, rather than letting the summary imply a comparison
 that did not happen.
+
+A push of one heading -- at point, by title, or through =org-canvas-sync-headings= -- does the same with one read of its item instead of a snapshot.  When the hash matches and Canvas has changed the item since the baseline, the heading goes through the comparison and the push, pull or skip question below, as in a sync, rather than being reported unchanged; a batch run with no =org-canvas-conflict-strategy= skips it and reports a conflict.  With =org-canvas-detect-conflicts= off nothing is read, and when the read fails the heading is skipped with a warning saying it was not checked.
 
 ** Interactive Resolution
 
@@ -5272,7 +5297,7 @@ Instructors with existing Canvas courses can import their entire course into Org
 M-x org-canvas-pull-all
 #+end_src
 
-This creates (or updates) all =.org= files in your course directory with content pulled from Canvas. From the shell, =scripts/org-canvas pull-all= does the same (see [[*Running from the Shell][Running from the Shell]]). A file the pull creates leaves no =~= backup behind: its first content is a stub the pull writes over at once.  HTML content (page bodies, assignment descriptions, discussion messages, syllabus) is converted to Org format via [[https://pandoc.org/][pandoc]].
+This creates (or updates) all =.org= files in your course directory with content pulled from Canvas. From the shell, =scripts/org-canvas pull-all= does the same (see [[*Running from the Shell][Running from the Shell]]). A pull leaves no =~= backup of any file it writes, new or already there, in batch or interactively: the files are regenerated from Canvas, and a backup of =people.org= or a grading file would slip past a =.gitignore= that names the file. Your own saves of the same files keep Emacs's usual backups.  HTML content (page bodies, assignment descriptions, discussion messages, syllabus) is converted to Org format via [[https://pandoc.org/][pandoc]].
 
 ** pandoc Dependency
 
@@ -5519,7 +5544,7 @@ to protect a *push* — and a course marked read-only will never make one:
 (setq org-canvas-read-only t)
 #+end_src
 
-With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is reported as pending first sync, like one whose target is merely unsynced, so a read-only course holds it back too (open: specs/validation.org, OQ-1). What was held back is named in a line of its own rather than dropped silently:
+With that set, validation reports only what describes the course — title collisions and superseded twins, a module item whose heading is missing, malformed properties, structural problems — and holds back every push-only finding, the advice that only matters before a write, such as links whose target has no =CANVAS_ID= yet and a past date on a heading that has none (see [[*Dates Already Past][Dates Already Past]]; a pulled mirror has few of either). [[file:specs/validation.org::#val-15][VAL-15]] says which findings are push-only. Every link whose target is waiting for its first sync is push-only, a module item's and an override section link's included. A link property (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) whose target file or heading does not exist is not waiting for anything: it is a broken link, listed on its own as an error, read-only course or not, as a module item's missing heading is (#693). What was held back is named in a line of its own rather than dropped silently:
 
 #+begin_example
 32 push-only finding(s) suppressed (org-canvas-read-only is set); M-x org-canvas-validate-all shows them
@@ -6486,7 +6511,9 @@ Your API token has expired or been revoked. Generate a new one at Canvas > Accou
 
 *** "Permission denied (HTTP 403)"
 
-Your token lacks the required scope. Ensure the token has full access to the course, or generate a new token with broader permissions.
+Your token lacks the required scope, or your enrolment's role cannot write that content type (a Designer cannot write group categories or the late policy). Ensure the token has full access to the course, or ask for a Teacher enrolment.
+
+In a sync, a 403 that is not a rate limit, and a 404 saying the feature is disabled for this course, are counted as *refused* rather than failed: the log gives one warning per content type naming the reason, the type's summary says how many were refused, the final table gains a =Refused= column, and the closing message names the count.  A pull counts the same answers as skips.
 
 *** "N heading(s) have LAST_SYNCED but no CANVAS_ID"
 
@@ -6607,13 +6634,13 @@ emacs --batch -l ~/.emacs.d/init.el \
 
 ** Preflight Check
 
-When running =org-canvas-sync=, a preflight check runs automatically before any content is synced. It validates:
+Every command that pushes runs a preflight check before its first write: =org-canvas-sync=, each one-type sync (=org-canvas-sync-pages= and the rest, settings, overrides and accommodations included), each push at point or by title, and =org-canvas-sync-headings=. It validates:
 
 1. An API token resolves: =org-canvas-api-token= is non-empty, or =auth-source= has an entry for the host (see "Keeping the Token in authinfo")
 2. =org-canvas-course-id= is set and non-empty
 3. The API connection works (fetches course name)
 
-If any check fails, the sync aborts with an actionable error message before any API calls are made. Individual sync commands (e.g., =org-canvas-sync-pages=) do not run the preflight check.
+If any check fails, the command stops with one actionable error message before anything is sent or written to your files. =org-canvas-sync= checks once for the whole course and =org-canvas-sync-headings= once for its whole list, not once per type or per heading.
 
 ** Logging
 
@@ -6891,7 +6918,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =COMPLETION_REQUIREMENT= | enum | must_view, must_submit, must_contribute, min_score |  | must_view, must_submit, must_contribute, min_score |
 | =MIN_SCORE= | number |  |  | Required score for min_score completion |
 | =NEW_TAB= | boolean | true, false |  | Open external URL in new tab |
-| =PUBLISHED= | boolean | true, false |  | Publish state for this item; omit to keep the linked content's own state |
+| =PUBLISHED= | boolean | true, false |  | Publish state of a SubHeader or external URL item; content items take their object's |
 | =PUBLISH_AT= | timestamp |  |  | Release date for this item; overrides the module's own PUBLISH_AT |
 
 ** Modules

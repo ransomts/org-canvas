@@ -337,6 +337,7 @@ and :deferred, so a batch caller can set its exit status."
         (org-canvas--sync-global-counters
          (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
         (org-canvas--sync-global-feature-stats nil)
+        (org-canvas--preflight-passed nil)
         (results nil))
     (org-canvas--log-info org-canvas--logger "========================================")
     (if org-canvas--dry-run
@@ -345,6 +346,9 @@ and :deferred, so a batch caller can set its exit status."
     (org-canvas--log-info org-canvas--logger "Course: %s | URL: %s" org-canvas-course-id org-canvas-base-url)
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--preflight-check)
+    ;; Once per course sync: the per-type syncs below do not check again
+    ;; (issue #686).
+    (setq org-canvas--preflight-passed t)
     ;; Apply the release schedule first: publishing a module edits objects
     ;; owned by other features, which sync in earlier tiers.
     (unless org-canvas--dry-run
@@ -404,8 +408,11 @@ and :deferred, so a batch caller can set its exit status."
     (let ((fail-count (plist-get org-canvas--sync-global-counters :fail))
           (deferred-count (or (plist-get org-canvas--sync-global-counters
                                          :deferred)
-                              0)))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s"
+                              0))
+          (refused-count (or (plist-get org-canvas--sync-global-counters
+                                        :refused)
+                             0)))
+      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s"
                (if (> fail-count 0) "WARNING: " "")
                (plist-get org-canvas--sync-global-counters :success)
                (plist-get org-canvas--sync-global-counters :skip)
@@ -413,6 +420,11 @@ and :deferred, so a batch caller can set its exit status."
                (if (> deferred-count 0)
                    (format " %d deferred (will apply on a future sync)."
                            deferred-count)
+                 "")
+               ;; A role refusal or a disabled feature (issue #686).
+               (if (> refused-count 0)
+                   (format " %d refused by Canvas (a role refusal or a disabled feature)."
+                           refused-count)
                  "")
                (if (> fail-count 0)
                    " Check *canvas-log* for error details."

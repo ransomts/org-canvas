@@ -123,6 +123,16 @@
         (expect text :not :to-match "user_id\\|:PROPERTIES:")
         (expect text :to-match "^#\\+LAST_SYNCED:"))))
 
+  (it "leaves no gradebook.org~ behind when it pulls the grades again (issue #684)"
+    (test-gradebook--with-course
+        (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (with-emacs-backups
+        (org-canvas-pull-gradebook)
+        (org-canvas-pull-gradebook))
+      (expect (test-backup-files dir) :to-be nil)))
+
   (it "keeps gradebook.org out of git when the course directory is a work tree (issue #549)"
     (test-gradebook--with-course
         (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0))

@@ -267,6 +267,19 @@ disagreed, 0 failed types against 1 non-fatal error. Any other failure
 of those reads stays an error, so an unattended run can treat every
 error as real.
 
+A push counts the same two refusals apart too, under =:refused=
+(issue #686): neither a failure, since nothing broke, nor a skip, since
+the heading did want sending. =org-canvas--sync-process-entry= routes
+an error =org-canvas--api-skip-error-p= recognises to
+=org-canvas--sync-count-refusal=, which logs the type's first refusal
+as one warning naming the type and Canvas's reason and sends the rest
+to the debug log, since a role that cannot write pages cannot write any
+of them. =:refused= is a stat key (hard rule 15), so the course sync's
+table grows a Refused column when a run has some, the type's summary
+says how many, and the closing line names them. The settings push,
+which has its own loop, counts its refusal the same way. A push at
+point has no counters, so a refusal there stays the command's error.
+
 ** Read-Only Courses (issue #163)
 
 Spec: [[file:../specs/push-pipeline.org::#push-41][PUSH-41]], [[file:../specs/pull.org::#pull-12][PULL-12]], [[file:../specs/course-lifecycle.org::#life-03][LIFE-03]], [[file:../specs/course-lifecycle.org::#life-12][LIFE-12]]
@@ -681,10 +694,11 @@ returns ='pulled=, or returns ='conflict= (for skip).
 
 ** Baseline, Drift-Aware Skip, and Strategy Rules
 
-Spec: [[file:../specs/push-pipeline.org::#push-03][PUSH-03]], [[file:../specs/push-pipeline.org::#push-16][PUSH-16]]
+Spec: [[file:../specs/push-pipeline.org::#push-03][PUSH-03]], [[file:../specs/push-pipeline.org::#push-15][PUSH-15]], [[file:../specs/push-pipeline.org::#push-16][PUSH-16]]
 
 - Baseline is =org-canvas--conflict-baseline=: the entry's own =CANVAS_UPDATED_AT= (the remote =updated_at= finalize recorded on the last push — Canvas's clock, so no skew allowance, and present on push-only courses), falling back to the file-level =#+LAST_SYNCED= header. Pushes now write that header too, stamped from the newest remote =updated_at= of the run and rounded up a minute (issue #48). The write is forward-only (=org-canvas--sync-advance-file-header=) and every single-entry push advances it from the stamp finalize just wrote (=org-canvas--sync-advance-header-from-entry=, issue #104: a file maintained at point read 13 days stale). Since that advance never compared the file's other entries, the verified-skip path backfills =CANVAS_UPDATED_AT= on a legacy entry from the snapshot (=org-canvas--sync-backfill-baseline=) so the header stops being anyone's baseline after one full sync
 - The payload-hash skip is drift-aware: =org-canvas--sync-fetch-remote-snapshot= takes one list snapshot per feature and =org-canvas--sync-remote-drifted-p= pulls any remotely-modified entry off the skip path so it goes through the normal conflict comparison. A matching hash only proves the /local/ file is unchanged — without this, an item edited only in the web UI was skipped forever. When the snapshot is unavailable, =org-canvas--sync-warn-unverified-skips= says how many entries went unchecked
+- A push of one heading is drift-aware too (issue #686). It has no snapshot, so when its hash matches, =org-canvas--push-at-point-remote-drifted-p= reads the item once (the registry's item URL and =:item-params=, the feature's modified field) and asks =org-canvas--sync-remote-drifted-p= the sync's question from that one-entry index. A drifted heading then takes the push path, where =org-canvas--push-to-api='s own conflict check reads it again and asks push, pull or skip; under a batch run with no strategy that is skip, reported as =conflict=. With conflict detection off nothing is read; a failed read is a warning and the heading is skipped as before. The generated entry spec carries =:registry-name= (the plural the registry knows) for that read, since a push at point names its feature in the singular. One consequence: the override-only push of #410, whose restamp needs the assignment skipped as unchanged, now meets the conflict prompt first when the web edit moved the assignment's =updated_at=; answering push sends the unchanged assignment and reconciles the table
 - =org-canvas--conflict-check= returns =(cons 'conflict REMOTE-RESPONSE)= (not bare ='conflict=)
 - =org-canvas--resolve-conflict= shows a diff buffer and prompts: push/pull/skip (capitals = apply to all)
 - =:conflict-apply-all= in the run context: the batch decision, created empty by each run and discarded with it (issue #141)
@@ -793,6 +807,8 @@ Invoked via =M-x org-canvas-sync-dry-run=.
 Spec: [[file:../specs/push-pipeline.org::#push-12][PUSH-12]]
 
 The dry-run branch of =org-canvas--sync-execute-pipeline= returns before the push, where the conflict check lives, so it used to count every pending entry as a push. =org-canvas--sync-dry-run-entry= answers from the snapshot in ctx (=:remote-updated= via =org-canvas--sync-remote-newer-at=, =:remote-titles= via =org-canvas--sync-remote-items-titled=) and counts a would-stop entry as =:dry-run-conflict=, which is in =org-canvas--sync-stat-keys= (a key left out is silently dropped — issue #66). Dry-run mode detection is =org-canvas--sync-stats-dry-run-p=, which also consults =org-canvas--dry-run= itself: a run where every pending entry would conflict has a =:dry-run= total of zero.
+
+A feature whose post-fn pushes children the dry-run branch never reaches can declare =:dry-run-preview FN= on =org-canvas-define-sync=: =org-canvas--sync-dry-run-preview= calls =FN= with the parsed data and the run context after the entry's dry-run line, in the whole-file pipeline and in a push at point alike. =FN= must guard its own writes (Hard Rule 1); modules point it at their item walk (#688; [[file:../specs/modules.org::#mod-05][MOD-05]]).
 
 ** Dry Run Is a Per-Module Obligation, Not a Shared Guarantee
 
@@ -990,6 +1006,23 @@ validates connectivity before a sync session:
 
 Called by =org-canvas-sync= at the start. If this fails, no items are
 synced.
+
+Every other command that pushes runs it too, through
+=org-canvas--sync-preflight= (issue #686): the generated one-type
+syncs (=org-canvas--sync-run-pipeline=, after the file is validated),
+the hand-written ones (settings, overrides, accommodations, final grade
+overrides), every push at point and by title
+(=org-canvas--push-at-point-runtime=, and the New Quiz one), and
+=org-canvas-sync-headings=. The check runs once per command:
+=org-canvas-sync= and =org-canvas-sync-headings= set
+=org-canvas--preflight-passed= after their own check, and the per-type
+syncs and per-heading pushes they run skip it. A one-type sync with bad
+credentials used to fail at each heading's first request, one
+=[FAILED]= line per heading; it now stops with one message before it
+reads anything else. The test suite starts with
+=org-canvas--preflight-passed= set, as a course sync's per-type runs
+do, so a spec that mocks one feature's endpoints is not asked to answer
+the course read; a spec about the check binds it to nil.
 
 * Request Logging
 

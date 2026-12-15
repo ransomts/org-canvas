@@ -273,6 +273,15 @@ CORRECT marks it right, as Canvas marks a survey's first option."
     (expect (org-canvas--table-number "A") :to-equal "A")))
 
 (describe "org-canvas-pull-quiz-results"
+  (it "leaves no quiz-results.org~ behind when it pulls the results again (issue #684)"
+    (test-quiz-results--with-course
+        (list (test-quiz-results--quiz 1 "Syllabus Quiz"))
+        (list (cons 1 (test-quiz-results--stats 55 (list test-quiz-results--q1))))
+      (with-emacs-backups
+        (org-canvas-pull-quiz-results)
+        (org-canvas-pull-quiz-results))
+      (expect (test-backup-files dir) :to-be nil)))
+
   (it "writes one heading per published quiz, in order, with its properties and table"
     (test-quiz-results--with-course
         (list (test-quiz-results--quiz 1 "Syllabus Quiz")

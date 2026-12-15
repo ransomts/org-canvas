@@ -388,6 +388,7 @@ extensions Canvas holds: the table is the whole set."
         (quizzes 0) (set 0) (cleared 0))
     (unless (file-exists-p file)
       (org-canvas--signal 'org-canvas-config-error "Quizzes file not found: %s" file))
+    (org-canvas--sync-preflight)
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--log-info org-canvas--logger ">>> STARTING ACCOMMODATION SYNC")
     (org-canvas--log-info org-canvas--logger "File: %s" file)
@@ -410,6 +411,7 @@ extensions Canvas holds: the table is the whole set."
   (unless (derived-mode-p 'org-mode)
     (user-error "Not in an Org buffer"))
   (org-canvas--check-write-scope (buffer-file-name) "an accommodations sync")
+  (org-canvas--sync-preflight)
   (org-canvas-clear-log)
   (save-excursion
     (org-back-to-heading t)

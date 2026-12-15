@@ -372,7 +372,7 @@ column's downloads.  Return the report text."
     (let ((inhibit-read-only t))
       (org-canvas--submissions-mark-same-as students groups))
     (when (and buffer-file-name (buffer-modified-p))
-      (save-buffer))
+      (org-canvas--save-visited-file))
     (let ((text (org-canvas--report-display
                  org-canvas--submissions-uploads-buffer
                  (lambda () (org-canvas--submissions-uploads-render name students groups))

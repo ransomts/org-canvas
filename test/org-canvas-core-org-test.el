@@ -13,6 +13,9 @@
 (require 'org-canvas-assignments)
 (require 'org-canvas-sections)
 (require 'org-canvas-files)
+(require 'org-canvas-settings)
+(require 'org-canvas-new-quizzes)
+(require 'org-canvas-diff-fields)
 
 ;;;; 4. Org Interaction Layer
 
@@ -102,6 +105,20 @@
      (org-back-to-heading)
      (expect (org-canvas-org-get-number-property (point) "POINTS" 42)
              :to-equal 42))))
+
+(describe "org-canvas--interpret-tristate (issue #711)"
+  (it "reads true as t, false as the JSON false and an unset value as nil"
+    (expect (org-canvas--interpret-tristate "true") :to-be t)
+    (expect (org-canvas--interpret-tristate "false") :to-be :json-false)
+    (expect (org-canvas--interpret-tristate nil) :to-be nil))
+
+  (it "reads any other value as unset, as a plain boolean reads it false"
+    (expect (org-canvas--interpret-tristate "yes") :to-be nil)
+    (expect (org-canvas--interpret-tristate "") :to-be nil))
+
+  (it "ignores letter case, as a plain boolean does (issue #693)"
+    (expect (org-canvas--interpret-tristate "TRUE") :to-be t)
+    (expect (org-canvas--interpret-tristate "False") :to-be :json-false)))
 
 (describe "org-canvas--require-title"
   (it "does nothing for non-empty title"
@@ -1514,24 +1531,59 @@ Page content.
             (expect (file-exists-p (concat file "~")) :to-be nil))
         (delete-directory dir t))))
 
-  (it "leaves a file that already exists, and its backup, alone"
+  (it "leaves a file that already exists alone"
     (let* ((dir (make-temp-file "create-458-" t))
-           (file (expand-file-name "pages.org" dir))
-           (make-backup-files t)
-           (backup-inhibited nil)
-           (backup-directory-alist nil)
-           (backup-enable-predicate (lambda (_) t)))
+           (file (expand-file-name "pages.org" dir)))
       (unwind-protect
           (progn
             (with-temp-file file (insert "* Mine\n"))
             (expect (org-canvas--create-file file) :to-be nil)
+            (expect (with-temp-buffer (insert-file-contents file) (buffer-string))
+                    :to-equal "* Mine\n"))
+        (delete-directory dir t)))))
+
+(describe "org-canvas--save-buffer leaves no backup (issue #684)"
+  (it "saves over a file that already existed without copying it to FILE~"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "people.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Roster as it was\n"))
             (with-current-buffer (org-canvas--find-file-noselect file)
-              (expect (buffer-string) :to-equal "* Mine\n")
-              (goto-char (point-max))
-              (insert "* Pulled\n")
+              (erase-buffer)
+              (insert "* Roster as pulled\n")
               (org-canvas--save-buffer)
               (kill-buffer))
-            (expect (file-exists-p (concat file "~")) :to-be t))
+            (expect (test-backup-files dir) :to-be nil))
+        (delete-directory dir t))))
+
+  (it "leaves the user's own save of the same buffer its usual backup"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "pages.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Mine\n"))
+            (with-current-buffer (org-canvas--find-file-noselect file)
+              (insert "* Stamped\n")
+              (org-canvas--save-buffer)
+              (insert "* Typed\n")
+              (save-buffer)
+              (kill-buffer))
+            (expect (mapcar #'file-name-nondirectory (test-backup-files dir))
+                    :to-equal '("pages.org~")))
+        (delete-directory dir t))))
+
+  (it "writes a rolled-back file back without a backup"
+    (let* ((dir (make-temp-file "save-684-" t))
+           (file (expand-file-name "pages.org" dir)))
+      (unwind-protect
+          (with-emacs-backups
+            (with-temp-file file (insert "* Old\n"))
+            (with-current-buffer (org-canvas--find-file-noselect file)
+              (insert "* New\n")
+              (org-canvas--restore-rolled-back-file)
+              (kill-buffer))
+            (expect (test-backup-files dir) :to-be nil))
         (delete-directory dir t)))))
 
 (describe "org-canvas--find-file-noselect (issue #121)"
@@ -1841,6 +1893,42 @@ Page content.
   (it "keeps a line whose checkbox is not at its start as a distractor"
     (expect (org-canvas--parse-matching-line "tick [X] here")
             :to-equal '("tick [X] here"))))
+
+(describe "boolean properties in any letter case (issue #693)"
+  (it "reads FALSE as false and TRUE as true, defaulted or not"
+    (expect (org-canvas--interpret-boolean "FALSE" t) :to-be nil)
+    (expect (org-canvas--interpret-boolean "False" t) :to-be nil)
+    (expect (org-canvas--interpret-boolean "TRUE") :to-be t)
+    (expect (org-canvas--interpret-boolean nil t) :to-be t)
+    (expect (org-canvas--interpret-boolean nil) :to-be nil))
+
+  (it "sends a hash-table payload's boolean in any letter case"
+    (let ((hash (make-hash-table :test #'equal)))
+      (org-canvas--puthash-when hash '(:a "TRUE" :b "False") :a "a" t)
+      (org-canvas--puthash-when hash '(:a "TRUE" :b "False") :b "b" t)
+      (expect (gethash "a" hash) :to-be t)
+      (expect (gethash "b" hash) :to-be :json-false)))
+
+  (it "sends a settings boolean in any letter case"
+    (expect (org-canvas--settings-convert-field-value "True" "IS_PUBLIC" 'boolean)
+            :to-be t)
+    (expect (org-canvas--settings-convert-field-value "FALSE" "IS_PUBLIC" 'boolean)
+            :to-be :json-false))
+
+  (it "reads an assignment's tri-state flag in any letter case"
+    (expect (org-canvas--assignment-tristate "TRUE") :to-be t)
+    (expect (org-canvas--assignment-tristate "False") :to-be :json-false)
+    (expect (org-canvas--assignment-tristate nil) :to-be nil))
+
+  (it "reads a New Quiz setting in any letter case"
+    (expect (org-canvas--new-quiz-setting-boolean "TRUE") :to-be t)
+    (expect (org-canvas--new-quiz-setting-boolean "False") :to-be :json-false)
+    (expect (org-canvas--new-quiz-setting-boolean nil) :to-be nil))
+
+  (it "finds no drift between TRUE and a true Canvas value"
+    (expect (org-canvas--diff-values-equal-p 'boolean "TRUE" t) :to-be-truthy)
+    (expect (org-canvas--diff-values-equal-p 'boolean "False" :json-false)
+            :to-be-truthy)))
 
 (provide 'org-canvas-core-org-test)
 ;;; org-canvas-core-org-test.el ends here

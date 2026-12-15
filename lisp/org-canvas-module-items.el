@@ -52,21 +52,6 @@ original default (#435)."
      ((equal basename (file-name-nondirectory org-canvas-files-file)) "File")
      (t "Page"))))
 
-(defun org-canvas--module-search-by-display-title (title)
-  "Search current buffer for a heading whose display TITLE matches.
-Returns a (CANVAS_ID . CANVAS_URL) cons cell, or nil."
-  (goto-char (point-min))
-  (let (canvas-id page-url)
-    (while (and (not (or canvas-id page-url))
-                (re-search-forward "^\\*+ " nil t))
-      (let ((h (org-get-heading t t t t)))
-        (when (or (string= h title)
-                  (and h (string-match-p (regexp-quote title) h)))
-          (setq canvas-id (org-entry-get (point) "CANVAS_ID"))
-          (setq page-url (org-entry-get (point) "CANVAS_URL")))))
-    (when (or canvas-id page-url)
-      (cons canvas-id page-url))))
-
 (defun org-canvas--module-get-ids-at-point ()
   "Return (CANVAS_ID . CANVAS_URL) cons at point, or nil if neither is set."
   (let ((canvas-id (org-entry-get (point) "CANVAS_ID"))
@@ -74,27 +59,30 @@ Returns a (CANVAS_ID . CANVAS_URL) cons cell, or nil."
     (when (or canvas-id page-url)
       (cons canvas-id page-url))))
 
-(defun org-canvas--module-search-heading-for-id (abs-file heading title)
+(defun org-canvas--module-search-heading-for-id (abs-file heading)
   "Search ABS-FILE for HEADING and return its Canvas IDs.
-First tries exact match on HEADING (with Org bracket unescaping).
-Falls back to matching TITLE against `org-get-heading' output, which
-handles Emacs 29/30 differences in link stripping.
+HEADING, a link's heading part, must be a level-1 heading's exact text
+\(`org-canvas--module-link-heading-position'): a near miss used to
+resolve to the first heading that began with it, so R1 linked R10, or
+to one whose text held the link's description (issue #688).  With no
+HEADING, the file's first level-1 heading.
 Returns a (CANVAS_ID . CANVAS_URL) cons cell, or nil if not found."
-  (with-current-buffer (org-canvas--find-file-noselect abs-file)
-    (save-excursion
-      (goto-char (point-min))
-      (if heading
-          (if (re-search-forward
-               (org-canvas--module-heading-search-regexp heading) nil t)
-              (org-canvas--module-get-ids-at-point)
-            (org-canvas--module-search-by-display-title title))
-        (when (re-search-forward "^\\* " nil t)
+  (let ((pos (if heading
+                 (org-canvas--module-link-heading-position abs-file heading)
+               (with-current-buffer (org-canvas--find-file-noselect abs-file)
+                 (save-excursion
+                   (goto-char (point-min))
+                   (and (re-search-forward "^\\* " nil t) (point)))))))
+    (when pos
+      (with-current-buffer (org-canvas--find-file-noselect abs-file)
+        (save-excursion
+          (goto-char pos)
           (org-canvas--module-get-ids-at-point))))))
 
-(defun org-canvas--module-lookup-ids-in-file (abs-file heading title)
-  "Look up Canvas IDs in ABS-FILE for HEADING (with TITLE fallback).
+(defun org-canvas--module-lookup-ids-in-file (abs-file heading)
+  "Look up Canvas IDs in ABS-FILE for HEADING.
 Returns a plist (:canvas-id ID :canvas-url URL) or nil."
-  (let ((ids (org-canvas--module-search-heading-for-id abs-file heading title)))
+  (let ((ids (org-canvas--module-search-heading-for-id abs-file heading)))
     (when ids
       (list :canvas-id (car ids) :canvas-url (cdr ids)))))
 
@@ -183,7 +171,7 @@ Returns a plist (:type TYPE :content-id ID :page-url URL :title TITLE) or nil."
               (expand-file-name file modules-file-dir))
             nil)
            (t
-            (let ((found (org-canvas--module-lookup-ids-in-file abs-file heading title)))
+            (let ((found (org-canvas--module-lookup-ids-in-file abs-file heading)))
               (cond
                (found
                 (let ((canvas-id (plist-get found :canvas-id))
@@ -196,7 +184,8 @@ Returns a plist (:type TYPE :content-id ID :page-url URL :title TITLE) or nil."
                         :title title)))
                (t
                 (org-canvas--log-warning org-canvas--logger
-                  "[Module Item] No CANVAS_ID found for: %s" heading)
+                  "[Module Item] No heading '%s' with a Canvas id in %s"
+                  (or heading title) file)
                 nil)))))))))))
 
 ;;;; 1. Stage: Extraction - Module Items
@@ -204,16 +193,27 @@ Returns a plist (:type TYPE :content-id ID :page-url URL :title TITLE) or nil."
 (defun org-canvas--module-subheader-p ()
   "Return non-nil when the module item heading at point is a SubHeader.
 The parse's rule without its link resolution: ITEM_TYPE says so, or
-the heading is neither an external URL nor a link to a file."
+the heading declares no type and is neither an external URL nor a
+link to a file.  A heading declaring another type is never a
+SubHeader, link or no link (issue #688)."
   (let ((type (org-entry-get (point) "ITEM_TYPE")))
-    (or (equal type "SubHeader")
-        (not (or (org-entry-get (point) "EXTERNAL_URL")
-                 (save-excursion
-                   (org-back-to-heading t)
-                   (and (looking-at org-complex-heading-regexp)
-                        (string-match-p "\\[\\[file:"
-                                        (or (match-string-no-properties 4)
-                                            "")))))))))
+    (if type
+        (equal type "SubHeader")
+      (not (or (org-entry-get (point) "EXTERNAL_URL")
+               (save-excursion
+                 (org-back-to-heading t)
+                 (and (looking-at org-complex-heading-regexp)
+                      (string-match-p "\\[\\[file:"
+                                      (or (match-string-no-properties 4)
+                                          "")))))))))
+
+(defun org-canvas--module-item-self-owned-p ()
+  "Return non-nil when the module item heading at point owns its publish state.
+A SubHeader or an external URL has no object behind it; any other item
+links content whose own heading owns that state (issue #47, #688)."
+  (or (org-canvas--module-subheader-p)
+      (org-entry-get (point) "EXTERNAL_URL")
+      (equal (org-entry-get (point) "ITEM_TYPE") "ExternalUrl")))
 
 (defun org-canvas--module-subheader-web-path ()
   "Return the page of the SubHeader item at point: its module's, or nil.
@@ -318,10 +318,11 @@ when available."
   "The authoring state a module item heading carries into its parse result.
 CANVAS-ID is the item's existing Canvas id, INDENT the module nesting
 the heading sits at, PUBLISHED its published state, and
-PUBLISHED-SPECIFIED whether the heading said so at all; POM marks where
-the heading sits.  Every slot but POM is read from the heading's
-properties, so they arrive together and leave together."
-  canvas-id indent published published-specified pom)
+PUBLISHED-SPECIFIED whether the heading said so at all, ITEM-TYPE the
+type its ITEM_TYPE declares; POM marks where the heading sits.  Every
+slot but POM is read from the heading's properties, so they arrive
+together and leave together."
+  canvas-id indent published published-specified item-type pom)
 
 (defun org-canvas--module-heading-context-from-raw (raw pom)
   "Return the `org-canvas--module-heading-context' that RAW and POM describe.
@@ -332,16 +333,41 @@ RAW is the heading's raw property plist, as
    :indent (org-canvas--interpret-number (plist-get raw :indent-raw) 0)
    :published (org-canvas--interpret-boolean (plist-get raw :published-raw) t)
    :published-specified (and (plist-get raw :published-raw) t)
+   :item-type (plist-get raw :item-type-raw)
    :pom pom))
+
+(defun org-canvas--module-unlinked-log (title type link-file context)
+  "Log how the unresolved item TITLE of TYPE is read.
+LINK-FILE is the file its link names, nil for none; CONTEXT its
+`org-canvas--module-heading-context'."
+  (cond
+   (link-file
+    (org-canvas--log-warning org-canvas--logger
+      "[Stage 1: Parse] Unresolved link: '%s' (type: %s)" title type))
+   ((not (org-canvas--module-heading-context-item-type context))
+    (org-canvas--log-info org-canvas--logger
+      "[Stage 1: Parse] Processing SubHeader: '%s'" title))
+   ((org-canvas--module-heading-context-canvas-id context)
+    (org-canvas--log-info org-canvas--logger
+      "[Stage 1: Parse] Processing Item: '%s' -> %s (ID: %s), updated by its id: it links nothing"
+      title type (org-canvas--module-heading-context-canvas-id context)))
+   (t
+    (org-canvas--log-warning org-canvas--logger
+      "[Stage 1: Parse] Unresolved: '%s' declares ITEM_TYPE %s but links nothing and has no CANVAS_ID"
+      title type))))
 
 (defun org-canvas--module-classify-unlinked-heading
     (heading-with-links raw-heading context)
   "Classify a module item heading whose link could not be fully resolved.
-Distinguishes two cases:
+Distinguishes three cases:
   1. Heading contains a [[file:...]] link but the target has no CANVAS_ID
      yet — returns a plist with the correct :type (Page/Assignment/etc.)
      and nil :content-id so `sync-items' skips it.
-  2. Heading is genuinely plain text — returns a SubHeader plist.
+  2. Heading links nothing but declares an ITEM_TYPE — returns that
+     type, never a SubHeader; with a CANVAS_ID it carries :by-id, so
+     the item is updated by its id, and without one it is unresolved
+     and skipped (issue #688).
+  3. Heading is genuinely plain text — returns a SubHeader plist.
 HEADING-WITH-LINKS is the raw buffer text (from `org-complex-heading-regexp'
 group 4), RAW-HEADING is from `org-get-heading', and CONTEXT is the
 heading's `org-canvas--module-heading-context', whose fields are passed
@@ -350,20 +376,20 @@ through to the returned plist."
          (link-file (when (and link-src
                                (string-match "\\[\\[file:\\([^]:]+\\)" link-src))
                       (match-string 1 link-src)))
-         (link-type (when link-file
-                      (org-canvas--module-item-type-from-file link-file)))
+         (declared (org-canvas--module-heading-context-item-type context))
+         (type (cond (declared)
+                     (link-file (org-canvas--module-item-type-from-file link-file))
+                     (t "SubHeader")))
          (link-title (when (and link-file
                                 (string-match "\\]\\[\\([^]]+\\)\\]\\]$" link-src))
                        (match-string 1 link-src))))
-    (if link-file
-        (org-canvas--log-warning org-canvas--logger
-          "[Stage 1: Parse] Unresolved link: '%s' (type: %s)"
-          (or link-title raw-heading) link-type)
-      (org-canvas--log-info org-canvas--logger
-        "[Stage 1: Parse] Processing SubHeader: '%s'" raw-heading))
+    (org-canvas--module-unlinked-log (or link-title raw-heading) type link-file context)
     (append
-     (list :type (if link-file link-type "SubHeader")
-           :title (or link-title raw-heading))
+     (list :type type
+           :title (or link-title raw-heading)
+           :by-id (and declared (not link-file)
+                       (org-canvas--module-heading-context-canvas-id context)
+                       t))
      (list :canvas-id (org-canvas--module-heading-context-canvas-id context)
            :indent (org-canvas--module-heading-context-indent context)
            :published (org-canvas--module-heading-context-published context)
@@ -453,13 +479,12 @@ minimum score; nil when DATA has no :completion-requirement."
 
       ;; Published state.  For an item pointing at content another feature
       ;; owns, Canvas reads module_item[published] as an instruction to publish
-      ;; that content, so sending it unconditionally overrode PUBLISHED: false
-      ;; in files.org and friends (issue #47).  Send it only when this heading
-      ;; declares it: omitted, a new item inherits the content's own state and
-      ;; an existing one keeps its state.  Self-owned types always carry it —
-      ;; they have no content behind them, and Canvas creates them unpublished.
-      (when (or (plist-get data :published-specified)
-                (member item-type org-canvas--module-item-self-owned-types))
+      ;; that content, so sending it overrode PUBLISHED: false in files.org
+      ;; and friends (issue #47) -- and an item PUBLISHED a pull had written
+      ;; undid the object's own on the next sync (issue #688).  So only the
+      ;; self-owned types send it, always: they have no content behind them,
+      ;; and Canvas creates them unpublished.
+      (when (member item-type org-canvas--module-item-self-owned-types)
         (puthash "published" (org-canvas--to-json-boolean (plist-get data :published)) item))
 
       ;; Completion requirement.  The body goes out as JSON, where the
@@ -554,8 +579,12 @@ the flag PUT after the create (`org-canvas--module-item-ensure-published')."
     ;; (Hard Rule 1).
     (if org-canvas--dry-run
         (progn
-          (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s item '%s' to %s"
-            method title endpoint)
+          (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s item '%s' to %s%s"
+            method title endpoint
+            (if (plist-get data :completion-requirement)
+                (format " with completion requirement %s"
+                        (plist-get data :completion-requirement))
+              ""))
           org-canvas--dry-run-response)
       ;; Whatever created the item — the POST, the re-POST after a 404,
       ;; or the search after a timeout — Canvas ignored the published
@@ -1119,6 +1148,46 @@ non-nil when it was deleted."
         module-id (or (alist-get 'title item) "?") id)
       nil))))
 
+(defun org-canvas--module-item-unresolved-p (data)
+  "Return non-nil when the item DATA describes has nothing to send.
+A SubHeader, an external URL with its address, an item whose link
+resolved to a content id or page url, and a typed heading updated by
+its id (:by-id, issue #688) can go out; anything else names content
+that has no Canvas id yet, or none at all."
+  (let ((type (plist-get data :type)))
+    (not (or (equal type "SubHeader")
+             (and (equal type "ExternalUrl") (plist-get data :external-url))
+             (plist-get data :content-id)
+             (plist-get data :page-url)
+             (plist-get data :by-id)))))
+
+(defun org-canvas--module-item-hold-reason (data remote)
+  "Return why item DATA stays pending this pass, or nil to send it.
+REMOTE is its module's item list.  An unresolved item waits for its
+target; an unstamped one waits when the list could not be read, since
+the twin lookup a create needs first (Hard Rule 20) has nothing to
+look in, and creating blind could duplicate an item (Hard Rule 16,
+issue #688)."
+  (cond ((org-canvas--module-item-unresolved-p data)
+         "no linked content synced")
+        ((and (eq remote 'unknown) (not (plist-get data :canvas-id)))
+         "its module's items could not be read")))
+
+(defun org-canvas--module-item-hold (data module-id marker reason dir ctx)
+  "Leave the item DATA at MARKER in MODULE-ID pending for REASON.
+It is logged, and remembered in CTX's :module-items-pending for the
+end-of-run retry pass, which resolves its link against DIR.  Returns
+the title as the summary names it."
+  (let ((title (plist-get data :title)))
+    (org-canvas--log-warning org-canvas--logger "[Module Item] Skipping '%s': %s"
+      title reason)
+    (org-canvas--ctx-push ctx :module-items-pending
+                          (list :module-id module-id
+                                :marker (copy-marker marker)
+                                :title title
+                                :dir dir))
+    (format "%s (%s)" title reason)))
+
 (defun org-canvas--module-sync-items (module-id module-pom modules-file-dir
                                                 &optional ctx)
   "Sync all items for MODULE-ID starting from MODULE-POM.
@@ -1158,31 +1227,20 @@ Returns (success-count skip-count fail-count)."
         (save-excursion
           (goto-char (marker-position marker))
           (condition-case err
-              (let* ((data (org-canvas--module-item-parse-entry modules-file-dir))
-                     (item-type (plist-get data :type)))
+              (let ((data (org-canvas--module-item-parse-entry modules-file-dir)))
                 (org-canvas--module-item-settle-foreign-id
                  data module-id remote position ctx)
                 (let ((adopted (org-canvas--module-item-adopt-twin
                                 data module-id remote claimed ctx)))
                   (when adopted (push adopted claimed)))
-                ;; Skip items without content ID (except SubHeader and ExternalUrl)
-                (if (and (not (string= item-type "SubHeader"))
-                         (not (string= item-type "ExternalUrl"))
-                         (not (plist-get data :content-id))
-                         (not (plist-get data :page-url)))
+                ;; An unresolved item, or an unstamped one whose module's
+                ;; list could not be read, waits for the retry pass.
+                (if-let* ((reason (org-canvas--module-item-hold-reason data remote)))
                     (progn
-                      (org-canvas--log-warning org-canvas--logger "[Module Item] Skipping '%s': no linked content synced"
-                        (plist-get data :title))
                       (setq skip-count (1+ skip-count))
-                      (push (format "%s (no linked content synced)"
-                                    (plist-get data :title))
-                            skipped-titles)
-                      ;; Remember the item for the end-of-run retry pass
-                      (org-canvas--ctx-push ctx :module-items-pending
-                                            (list :module-id module-id
-                                                  :marker (copy-marker marker)
-                                                  :title (plist-get data :title)
-                                                  :dir modules-file-dir)))
+                      (push (org-canvas--module-item-hold
+                             data module-id marker reason modules-file-dir ctx)
+                            skipped-titles))
                   (let* ((payload (org-canvas--module-item-build-payload data position))
                          (response (org-canvas--module-item-push-to-api module-id data payload)))
                     (org-canvas--module-item-finalize data response)
@@ -1208,8 +1266,10 @@ Returns (success-count skip-count fail-count)."
     ;; Release markers to avoid memory leaks
     (dolist (m item-markers) (set-marker m nil))
 
+    ;; A dry run's items are previews, counted as such (Hard Rule 15).
     (org-canvas--sync-record-feature-stats "Module Items"
-      (list :success success-count :skip skip-count :fail fail-count
+      (list (if org-canvas--dry-run :dry-run :success) success-count
+            :skip skip-count :fail fail-count
             :skipped-titles skipped-titles :failed-titles failed-titles))
 
     (list success-count skip-count fail-count)))
@@ -1322,8 +1382,7 @@ already-synced on the next run."
           (goto-char marker)
           (condition-case err
               (let ((data (org-canvas--module-item-parse-entry (plist-get entry :dir))))
-                (when (and (or (plist-get data :content-id)
-                               (plist-get data :page-url))
+                (when (and (not (org-canvas--module-item-unresolved-p data))
                            (org-canvas--module-retry-adopt data module-id marker cache))
                   (org-canvas--module-retry-push data module-id marker)
                   title))
@@ -1618,13 +1677,15 @@ Optional INDENT is emitted as :INDENT: only when nonzero."
    (point) "PUBLISHED" item-published "module-items")
     (goto-char (save-excursion (org-end-of-subtree t t) (point)))))
 
-(defun org-canvas--module-pull-insert-content-item (item item-id item-published)
-  "Insert a content-linked heading from ITEM with ITEM-ID and ITEM-PUBLISHED.
+(defun org-canvas--module-pull-insert-content-item (item item-id)
+  "Insert a content-linked heading from ITEM with ITEM-ID.
 A Page item carries no `content_id'; Canvas names the page by
 `page_url', which is what pages.org stamps as CANVAS_URL, so that is
 what the resolver is given for a Page (issue #199).  The completion
 requirement is written back as COMPLETION_REQUIREMENT and MIN_SCORE,
-the properties the push reads."
+the properties the push reads.  No PUBLISHED: the content's own
+heading owns its publish state, and an item that carried one undid an
+edit there on the next push (issue #688)."
   (let* ((item-type (alist-get 'type item))
          (item-title (alist-get 'title item))
          (content-id (if (equal item-type "Page")
@@ -1641,8 +1702,6 @@ the properties the push reads."
         (org-canvas-org-set-property (point) "ITEM_TYPE" item-type))
       (when (and indent (numberp indent) (> indent 0))
         (org-canvas-org-set-property (point) "INDENT" (format "%s" indent)))
-      (org-canvas--pull-set-boolean-property
-   (point) "PUBLISHED" item-published "module-items")
       (let ((type (alist-get 'type requirement))
             (min-score (alist-get 'min_score requirement)))
         (when (stringp type)
@@ -1671,8 +1730,66 @@ inserted."
          ((equal item-type "ExternalUrl")
           (org-canvas--module-pull-insert-external-url item item-id item-published))
          (t
-          (org-canvas--module-pull-insert-content-item item item-id item-published)))
+          (org-canvas--module-pull-insert-content-item item item-id)))
         (cl-incf count)))
+    count))
+
+(defun org-canvas--module-subtree-text (marker)
+  "Return the subtree of the heading at MARKER as text ending in one newline."
+  (save-excursion
+    (goto-char marker)
+    (let ((start (point)))
+      (org-end-of-subtree t t)
+      (concat (string-trim-right (buffer-substring-no-properties start (point)))
+              "\n"))))
+
+(defun org-canvas--module-pull-local-items (module-pom)
+  "Return the parts of the item headings under MODULE-POM a pull retains.
+A plist: :publish-at, an alist of (CANVAS_ID . PUBLISH_AT) for the
+stamped items carrying a release date, which is org-canvas's own and
+Canvas never holds; :unstamped, the text of each item heading with no
+CANVAS_ID, subtree and all, in file order, which Canvas cannot list
+since it has never seen it (issue #688)."
+  (let (publish-at unstamped)
+    (dolist (marker (org-canvas--module-collect-item-markers module-pom))
+      (let ((id (org-entry-get marker "CANVAS_ID"))
+            (date (org-entry-get marker "PUBLISH_AT")))
+        (cond ((not (org-canvas--nonempty-string-p id))
+               (push (org-canvas--module-subtree-text marker) unstamped))
+              (date (push (cons id date) publish-at))))
+      (set-marker marker nil))
+    (list :publish-at publish-at :unstamped (nreverse unstamped))))
+
+(defun org-canvas--module-pull-restore-local (module-pom kept)
+  "Put back under MODULE-POM what `org-canvas--module-pull-local-items' KEPT.
+Point is where the pulled items end, at the start of a line.  The
+unstamped headings follow the pulled ones, in their old order; each
+PUBLISH_AT goes back on the pulled item carrying the same id.  The item
+markers are collected before any property is written (Hard Rule 9)."
+  (dolist (text (plist-get kept :unstamped))
+    (insert text))
+  (when-let* ((dates (plist-get kept :publish-at)))
+    (dolist (marker (org-canvas--module-collect-item-markers module-pom))
+      (when-let* ((date (cdr (assoc (org-entry-get marker "CANVAS_ID") dates))))
+        (org-canvas-org-set-property marker "PUBLISH_AT" date))
+      (set-marker marker nil))))
+
+(defun org-canvas--module-pull-replace-items (items)
+  "Replace the item headings of the module heading at point with ITEMS.
+ITEMS is Canvas's item list for the module, nil for none.  Everything
+below the module's drawer is rewritten from it, blank lines around the
+old items included, so a re-pull is byte-stable (issue #403) -- except
+what Canvas cannot hold: an item's PUBLISH_AT and an unstamped item
+heading are kept (issue #688).  Returns the count of items inserted."
+  (let* ((module-pom (copy-marker (save-excursion (org-back-to-heading t) (point))))
+         (kept (org-canvas--module-pull-local-items module-pom))
+         (count 0))
+    (goto-char module-pom)
+    (org-canvas--pull-clear-entry-contents)
+    (when items
+      (setq count (org-canvas--module-pull-insert-items items)))
+    (org-canvas--module-pull-restore-local module-pom kept)
+    (set-marker module-pom nil)
     count))
 
 (defun org-canvas--module-pull-item (item pos)
@@ -1704,9 +1821,7 @@ ITEM lacks an `items' key."
                                        "modules/%s/items" mid))
                                 nil)))))
         (goto-char pom)
-        (org-canvas--pull-clear-entry-contents)
-        (when items
-          (org-canvas--module-pull-insert-items items))))))
+        (org-canvas--module-pull-replace-items items)))))
 
 (provide 'org-canvas-module-items)
 ;;; org-canvas-module-items.el ends here

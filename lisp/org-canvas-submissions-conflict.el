@@ -490,7 +490,7 @@ LATE is the alist of late statuses sent, (USER-ID . STORED) each; see
            ch (assoc (plist-get ch :user-id) late)))))
     (org-canvas--submissions-refresh-links))
   (when buffer-file-name
-    (save-buffer)))
+    (org-canvas--save-visited-file)))
 
 ;;;; Reading the Score Back (issue #665)
 ;;

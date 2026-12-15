@@ -402,7 +402,7 @@ CONTEXT is the run's plist."
     (when (and writes (org-canvas--submissions-window-confirm (length writes)))
       (save-excursion
         (dolist (r writes) (org-canvas--submissions-window-write r context)))
-      (when buffer-file-name (save-buffer))
+      (when buffer-file-name (org-canvas--save-visited-file))
       (length writes))))
 
 ;;;###autoload

@@ -593,9 +593,18 @@ nil when the rule does not apply."
 
 ;;;; 5. Assignment Weighting
 
+(defun org-canvas--validate-group-name (group)
+  "Return the assignment group GROUP names, a link or plain text."
+  (if (string-match "::\\*\\(.+\\)\\]\\[" group)
+      (org-canvas--unescape-org-brackets (match-string 1 group))
+    (string-trim group)))
+
 (defun org-canvas--count-assignments-in-group (group-name assignments-file)
   "Count assignments in GROUP-NAME by scanning ASSIGNMENTS-FILE.
-A heading Canvas deleted is not counted (issue #402)."
+An assignment counts when its GROUP link's heading, or its plain-text
+GROUP, is GROUP-NAME exactly, as the push resolves it: a substring
+let a group Quiz count the assignments of Quizzes (issue #693).  A
+heading Canvas deleted is not counted (issue #402)."
   (if (and assignments-file (file-exists-p assignments-file))
       (let ((count 0))
         (with-current-buffer (org-canvas--find-file-noselect assignments-file)
@@ -606,7 +615,8 @@ A heading Canvas deleted is not counted (issue #402)."
                (let ((group-prop (org-entry-get (point) "GROUP")))
                  (when (and group-prop
                             (not (org-canvas--sync-deleted-stamp))
-                            (string-match (regexp-quote group-name) group-prop))
+                            (equal group-name
+                                   (org-canvas--validate-group-name group-prop)))
                    (setq count (1+ count)))))
              "LEVEL=1" 'file)))
         count)

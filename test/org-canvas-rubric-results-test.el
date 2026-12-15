@@ -150,6 +150,15 @@ directory, DIR, which BODY may use."
     (expect (org-canvas--table-number "A") :to-equal "A")))
 
 (describe "org-canvas-pull-rubric-results"
+  (it "leaves no rubric-results.org~ behind when it pulls the results again (issue #684)"
+    (test-rubric-results--with-course
+        (list (test-rubric-results--assignment 1 "Essay 1" test-rubric-results--clarity))
+        (list (cons 1 (list (test-rubric-results--submission 11 '("_10" 4 "r1")))))
+      (with-emacs-backups
+        (org-canvas-pull-rubric-results)
+        (org-canvas-pull-rubric-results))
+      (expect (test-backup-files dir) :to-be nil)))
+
   (it "writes one heading per rubric assignment, in order, with its properties and table"
     (test-rubric-results--with-course
         (list (test-rubric-results--assignment 1 "Essay 1"

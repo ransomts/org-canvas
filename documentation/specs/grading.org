@@ -735,6 +735,18 @@ A =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= must be a change; a blank
 - Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)"
 - Source: #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
 
+** Saving
+
+*** GRADE-54 A grading file is saved without a FILE~ backup
+:PROPERTIES:
+:CUSTOM_ID: grade-54
+:END:
+
+A pull or re-pull of a column, and every grading command that saves the grading file itself, must leave no =FILE~= backup of it beside the file, whatever =make-backup-files= says. This is [[file:pull.org::#pull-45][PULL-45]] for the grading file.
+
+- Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-pull-submissions with an argument" › "leaves no grading-file backup behind when it pulls the column again (issue #684)"
+- Source: #684; [[file:../architecture/pull-system.org::*Saving Without Backups (issues #458, #684)][pull-system.org, "Saving Without Backups"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

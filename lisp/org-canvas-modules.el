@@ -56,13 +56,15 @@
 ;; The item layer lives in org-canvas-module-items.el (issue #593), which
 ;; requires this file; these are the calls back into it.
 (declare-function org-canvas--module-item-read-props "org-canvas-module-items")
-(declare-function org-canvas--module-pull-insert-items "org-canvas-module-items")
+(declare-function org-canvas--module-pull-replace-items "org-canvas-module-items")
 (declare-function org-canvas--module-pull-item "org-canvas-module-items")
 (declare-function org-canvas--module-sync-items "org-canvas-module-items")
+(declare-function org-canvas--module-item-self-owned-p "org-canvas-module-items")
 ;; The file vars belong to the content modules, which are loaded beside
 ;; this one; read at call time by `org-canvas--module-file-for-type'.
 (defvar org-canvas-pages-file)
 (defvar org-canvas-quizzes-file)
+(defvar org-canvas-files-file)
 
 ;;;; Configuration
 
@@ -119,11 +121,13 @@
      :doc "Required score for min_score completion")
     (:org-prop "NEW_TAB" :data-key :new_tab :type boolean
      :doc "Open external URL in new tab")
-    ;; Absent means "keep the content's own state", so true and false
-    ;; are both statements a pull must write (issue #323).
+    ;; A SubHeader's or an external URL's own state: true and false are
+    ;; both statements a pull must write (issue #323).  An item that
+    ;; links content never carries it; the object's heading owns that
+    ;; state (issue #688).
     (:org-prop "PUBLISHED" :data-key :published :type boolean
      :absent-inherits t
-     :doc "Publish state for this item; omit to keep the linked content's own state")
+     :doc "Publish state of a SubHeader or external URL item; content items take their object's")
     (:org-prop "PUBLISH_AT" :data-key :publish_at :type timestamp :local-only t
      :doc "Release date for this item; overrides the module's own PUBLISH_AT"))
   :structural-fn #'org-canvas--validate-module-item-link
@@ -145,13 +149,6 @@ where sibling dirs aren't nested).  Returns absolute path, or nil."
                         abs-file fallback))
         (if (file-exists-p fallback) fallback nil)))))
 
-(defun org-canvas--module-heading-search-regexp (heading)
-  "Return a regexp matching the Org line whose heading text is HEADING.
-Org escapes brackets inside link components, so `\\[' and `\\]' are
-unescaped before quoting; the stars tolerate extra spaces."
-  (format "^\\*+ +%s"
-          (regexp-quote (org-canvas--unescape-org-brackets heading))))
-
 (defun org-canvas--module-extract-heading-link-path (heading)
   "Return the file-link target embedded in HEADING text, or nil.
 Matches `[[file:PATH][...]]' or bare `[[file:PATH]]' anywhere in
@@ -160,6 +157,33 @@ HEADING.  Used to look up file-typed module items in files.org."
              (or (string-match "\\[\\[file:\\([^]]+\\)\\]\\[" heading)
                  (string-match "\\[\\[file:\\([^]]+\\)\\]\\]" heading)))
     (match-string 1 heading)))
+
+(defun org-canvas--module-files-file-p (abs-file)
+  "Return non-nil when ABS-FILE is the course's files file.
+Its headings nest under folder headings, so a link into it names a
+heading at any depth."
+  (equal (file-name-nondirectory abs-file)
+         (file-name-nondirectory org-canvas-files-file)))
+
+(defun org-canvas--module-link-heading-position (abs-file heading)
+  "Return the position of the heading in ABS-FILE that HEADING names, or nil.
+HEADING is the heading part of a module item's link, Org's bracket
+escapes undone before comparing.  It must be a level-1 heading's
+exact text, as a push by name compares it
+\(`org-canvas--sync-heading-matches-p'): a prefix never matches, so
+R1 is never R10, and a heading at another level never answers.  A
+miss is nil, never a nearer heading, so the item is unresolved and
+validation names it (issue #688).  In the files file a heading at any
+depth answers, since files nest under their folders."
+  (let ((target (org-canvas--unescape-org-brackets heading))
+        (match (if (org-canvas--module-files-file-p abs-file) t "LEVEL=1")))
+    (with-current-buffer (org-canvas--find-file-noselect abs-file)
+      (save-excursion
+        (car (delq nil (org-map-entries
+                        (lambda ()
+                          (and (org-canvas--sync-heading-matches-p target nil nil)
+                               (point)))
+                        match 'file)))))))
 
 (defun org-canvas--module-parse-prerequisite-ids (prereq-string)
   "Parse PREREQ-STRING into a list of module IDs.
@@ -198,8 +222,12 @@ Pure function — no buffer access."
                                 (plist-get raw :publish-final-grade-raw)))))
 
 (defun org-canvas--module-parse-entry ()
-  "Extract module data from the Org heading at point (level 1)."
+  "Extract module data from the module heading at point or above it.
+Point on an item heading climbs to the level-1 module that holds it,
+so a push at point there pushes that module with its items (issue
+#688); point is left on the module heading."
   (org-back-to-heading t)
+  (while (and (> (org-outline-level) 1) (org-up-heading-safe)))
   (org-canvas--log-debug org-canvas--logger "[Stage 1: Parse] Starting module extraction at point %d" (point))
 
   (let* ((pom (point))
@@ -238,20 +266,20 @@ Pure function — no buffer access."
       (when (plist-get data :position)
         (puthash "position" (plist-get data :position) module))
 
-      (when (plist-get data :unlock-at)
-        (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Unlock at: %s" (plist-get data :unlock-at))
-        (puthash "unlock_at" (plist-get data :unlock-at) module))
-
-      (when (plist-get data :prerequisite-module-ids)
-        (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Prerequisites: %s"
-          (plist-get data :prerequisite-module-ids))
-        (puthash "prerequisite_module_ids" (plist-get data :prerequisite-module-ids) module))
-
-      (when (plist-get data :require-sequential-progress)
-        (puthash "require_sequential_progress" t module))
-
-      (when (plist-get data :publish-final-grade)
-        (puthash "publish_final_grade" t module))
+      ;; Every attribute below goes out whether the heading sets it or
+      ;; not: a property set false, or removed, is sent as false, null or
+      ;; an empty list, so Canvas clears what the heading no longer says.
+      ;; Sent only when set, Canvas kept the old value (issue #688).
+      (puthash "unlock_at" (plist-get data :unlock-at) module)
+      (puthash "prerequisite_module_ids"
+               (vconcat (plist-get data :prerequisite-module-ids)) module)
+      (puthash "require_sequential_progress"
+               (org-canvas--to-json-boolean
+                (plist-get data :require-sequential-progress))
+               module)
+      (puthash "publish_final_grade"
+               (org-canvas--to-json-boolean (plist-get data :publish-final-grade))
+               module)
 
       (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Module payload complete")
 
@@ -301,6 +329,25 @@ CTX is the run context the items record their moves and skips in."
       (org-canvas--log-info org-canvas--logger "[Module Items] Syncing items for module %s..." module-id)
       (org-canvas--module-sync-items module-id (point) modules-file-dir ctx))))
 
+(defun org-canvas--module-dry-run-items (data ctx)
+  "Preview the item pass a push of module DATA would make, in run context CTX.
+Called by a dry run on a module it would push: the module's items are
+read from Canvas and walked as a push walks them, so the log names the
+items each would create, update, move, adopt, delete or leave pending,
+and the completion requirements it would set; every write in that walk
+is guarded, so nothing is sent and nothing is stamped (issue #688).  A
+module not on Canvas yet has no items to read: the dry run says its
+items would be created with it."
+  (let ((module-id (plist-get data :canvas-id)))
+    (if module-id
+        (org-canvas--module-sync-items
+         module-id (plist-get data :pom)
+         (file-name-directory (expand-file-name org-canvas-modules-file))
+         ctx)
+      (org-canvas--log-info org-canvas--logger
+        "[DRY-RUN] Module '%s' is new: its items would be created with it"
+        (plist-get data :title)))))
+
 (defun org-canvas--module-finalize (data response &optional ctx)
   "Finalize module sync for DATA/RESPONSE in run context CTX; sync child items."
   (org-canvas--finalize-item data response
@@ -339,15 +386,13 @@ on 9.6."
 
 (defun org-canvas--module-heading-position (abs-file heading title)
   "Return the position of HEADING in ABS-FILE, or nil.
-Falls back to matching TITLE when the exact heading text is not found."
-  (with-current-buffer (org-canvas--find-file-noselect abs-file)
-    (save-excursion
-      (goto-char (point-min))
-      (if heading
-          (if (re-search-forward
-               (org-canvas--module-heading-search-regexp heading) nil t)
-              (progn (org-back-to-heading t) (point))
-            (org-canvas--module-heading-position-by-title title))
+HEADING is a link's heading part, matched as a push matches it
+\(`org-canvas--module-link-heading-position'); a miss is nil.  A link
+with no heading part is matched on its description, TITLE."
+  (if heading
+      (org-canvas--module-link-heading-position abs-file heading)
+    (with-current-buffer (org-canvas--find-file-noselect abs-file)
+      (save-excursion
         (org-canvas--module-heading-position-by-title title)))))
 
 (defun org-canvas--module-file-heading-position (files-org rel-path)
@@ -436,10 +481,7 @@ still in the future, see `org-canvas--module-item-held-p'), or
                  heading-with-links
                  (org-canvas--strip-statistics-cookie
                   (org-get-heading t t t t))))
-         (self-owned (or (org-entry-get (point) "EXTERNAL_URL")
-                         (not (and heading-with-links
-                                   (string-match-p "\\[\\[file:"
-                                                   heading-with-links)))))
+         (self-owned (org-canvas--module-item-self-owned-p))
          (target (unless self-owned
                    (org-canvas--module-item-target
                     heading-with-links modules-file-dir))))
@@ -550,7 +592,8 @@ explicitly unpublished — the content is live but nobody can reach it."
   (let ((released nil)
         (unresolved nil)
         (module-unpublished
-         (equal (org-entry-get module-pom "PUBLISHED") "false")))
+         (not (org-canvas--interpret-boolean
+               (org-entry-get module-pom "PUBLISHED") t))))
     (dolist (marker (org-canvas--module-item-release-markers module-pom))
       (save-excursion
         (let ((result (org-canvas--module-publish-item
@@ -645,6 +688,9 @@ finalize must not dirty the hash for the next run."
   ;; digest into the payload hash so they dirty the module (issue #26).
   :hash-extra #'org-canvas--module-items-digest
   :dry-run-uncompared "module items"
+  ;; A dry run previews the item pass too, reading the module's items
+  ;; and sending nothing (issue #688).
+  :dry-run-preview #'org-canvas--module-dry-run-items
   :pull-item-fn #'org-canvas--module-pull-item)
 
 ;;;; Delete Functions
@@ -695,13 +741,14 @@ keeps its module-item links resolving (#435)."
           (goto-char pos)
           (when mname (org-edit-headline mname))
           (org-canvas-org-save-sync-state pos mid)
+          ;; The module's own attributes, as the one-module pull writes
+          ;; them, so a mirror keeps a module Canvas holds unpublished
+          ;; unpublished on the next push (issue #688).
+          (org-canvas--pull-item-from-registry "modules" mod pos)
           (cl-incf mod-count)
-          ;; The items are rewritten from scratch, blank lines around
-          ;; the old ones included, so a re-pull is byte-stable (#403).
-          (org-canvas--pull-clear-entry-contents)
-          (when items
-            (setq item-count (+ item-count
-                                (org-canvas--module-pull-insert-items items))))))
+          (goto-char pos)
+          (setq item-count (+ item-count
+                              (org-canvas--module-pull-replace-items items)))))
       ;; A module Canvas deleted is marked, never an item (#399).
       (setq unlisted (org-canvas--pull-mark-unlisted
                       (org-canvas--pull-gone-request

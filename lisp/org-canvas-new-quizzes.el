@@ -369,8 +369,9 @@ Returns a plist of raw values with no transformations applied."
   "Return the JSON boolean for the property string RAW, or nil.
 \"true\" is t and \"false\" `:json-false', which the payload sends; any
 other value, absence included, is nil and is left out, so a heading
-that does not set a setting never resets it on Canvas (issue #321)."
-  (pcase raw
+that does not set a setting never resets it on Canvas (issue #321).
+Letter case is ignored (issue #693)."
+  (pcase (and raw (downcase raw))
     ("true" t)
     ("false" :json-false)))
 
@@ -811,6 +812,7 @@ and changed nothing in the file (issue #692)."
   (unless (= (org-outline-level) 1)
     (user-error "Point must be on a level-1 quiz heading"))
   (org-canvas--sync-refuse-deleted)
+  (org-canvas--sync-preflight)
   (let* ((data (org-canvas--new-quiz-parse-entry))
          (payload (org-canvas--new-quiz-build-payload data))
          (response (org-canvas--new-quiz-push-to-api data payload)))

@@ -1032,6 +1032,7 @@ Split so the dry run can be bound around the whole run, the way
       (org-canvas--signal 'org-canvas-config-error
         "No %s: pull the gradebook first (org-canvas-pull-gradebook)"
         (file-name-nondirectory file)))
+    (org-canvas--sync-preflight)
     (org-canvas-clear-log)
     (display-buffer (get-buffer-create org-canvas--log-buffer-name))
     (let ((table (with-current-buffer (org-canvas--find-file-noselect file)

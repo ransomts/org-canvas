@@ -239,16 +239,23 @@ stamped at the send warns that editing it sends nothing (issue #232)."
 
 ;;;; 3. Module Structure
 
+(declare-function org-canvas--module-link-heading-position "org-canvas-modules"
+                  (abs-file heading))
+
 (defun org-canvas--validate-module-item-target (abs-path clean-heading file-path loc)
   "Validate that CLEAN-HEADING exists in ABS-PATH and has a CANVAS_ID.
-FILE-PATH is the relative path for error messages.  LOC is the location plist.
+The heading is found as the push finds it: a level-1 heading of that
+exact text (`org-canvas--module-link-heading-position'), so an item
+the push skips for its link is named here (issue #688).  FILE-PATH is
+the relative path for error messages.  LOC is the location plist.
 Returns a list of issues."
-  (let ((heading-point (org-canvas--find-heading-in-file abs-path clean-heading)))
+  (let ((heading-point (org-canvas--module-link-heading-position
+                        abs-path clean-heading)))
     (cond
      ((not heading-point)
       (list (org-canvas--validate-make-issue
              'error loc nil
-             (format "Module item links to missing heading: '%s' in %s"
+             (format "Module item links to missing heading: no level-1 heading '%s' in %s"
                      clean-heading file-path))))
      (t
       (with-current-buffer (org-canvas--find-file-noselect abs-path)
@@ -308,18 +315,37 @@ LOC is a (:file :line :heading) plist."
                (format "Module item links to missing file: %s (not on disk, and no files.org heading links to it)"
                        path)))))))
 
+(declare-function org-canvas--module-item-self-owned-p "org-canvas-module-items" ())
+
+(defun org-canvas--validate-module-item-published (loc)
+  "Flag a PUBLISHED on the module item at point that links content.
+LOC is a (:file :line :heading) plist.  The push never sends it: the
+object's own heading owns its publish state (Hard Rule 17), and an
+item's flag used to undo an edit there (issue #688).  A SubHeader and
+an external URL own theirs, so are left alone."
+  (when (and (org-entry-get (point) "PUBLISHED")
+             (not (org-canvas--module-item-self-owned-p)))
+    (list (org-canvas--validate-push-only
+           (org-canvas--validate-make-issue
+            'warning loc "PUBLISHED"
+            "PUBLISHED on a module item that links content is ignored: set it on the content's own heading, or use org-canvas-publish-module")))))
+
 (defun org-canvas--validate-module-item-link (loc)
   "Check that module item link at point resolves to a synced heading.
 LOC is a (:file :line :heading) plist.
-Skips items with EXTERNAL_URL property or plain-text SubHeaders."
-  (unless (org-entry-get (point) "EXTERNAL_URL")
-    (when-let* ((raw-heading (save-excursion
-                               (org-back-to-heading t)
-                               (looking-at org-complex-heading-regexp)
-                               (match-string-no-properties 4))))
-      (if (string-match-p "\\[\\[file:[^]]+::\\*" raw-heading)
-          (org-canvas--validate-module-heading-link raw-heading loc)
-        (org-canvas--validate-module-file-link raw-heading loc)))))
+Skips items with EXTERNAL_URL property or plain-text SubHeaders.  Also
+flags a content item's PUBLISHED
+\(`org-canvas--validate-module-item-published')."
+  (append
+   (org-canvas--validate-module-item-published loc)
+   (unless (org-entry-get (point) "EXTERNAL_URL")
+     (when-let* ((raw-heading (save-excursion
+                                (org-back-to-heading t)
+                                (looking-at org-complex-heading-regexp)
+                                (match-string-no-properties 4))))
+       (if (string-match-p "\\[\\[file:[^]]+::\\*" raw-heading)
+           (org-canvas--validate-module-heading-link raw-heading loc)
+         (org-canvas--validate-module-file-link raw-heading loc))))))
 
 ;;;; 4. Quizzes and Accommodations
 
