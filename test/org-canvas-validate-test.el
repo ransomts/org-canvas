@@ -808,12 +808,9 @@ Each finding it lists as push-only, and each it says never is one.")
           (expect (list (plist-get issue :message) (plist-get issue :push-only))
                   :to-equal (list (plist-get issue :message) nil))))))
 
-  ;; VAL-15 lists the findings that are push-only "and only these", and
-  ;; a file heading pushed under the name of an earlier one in the same
-  ;; folder is not among them; FILE-21 (#691) has validation report it
-  ;; as an error held back on a read-only course, which is push-only.
-  ;; The two statements disagree: this spec holds VAL-15's reading.
-  (xit "never marks a file-name collision push-only, since VAL-15 does not list it"
+  ;; FILE-21 (#691): a name collision is an error held back on a
+  ;; read-only course, so VAL-15 lists it among the push-only findings.
+  (it "marks a file-name collision push-only, as FILE-21 decides"
     (let* ((issues (test-725-rv--findings
                     '(("files.org" . "* [[file:a.pdf][notes.pdf]]\n* [[file:b.pdf][notes.pdf]]\n")
                       ("a.pdf" . "a") ("b.pdf" . "b"))))
@@ -822,7 +819,7 @@ Each finding it lists as push-only, and each it says never is one.")
                                                    (plist-get i :message)))
                                   issues)))
       (expect collision :to-be-truthy)
-      (expect (plist-get collision :push-only) :to-be nil))))
+      (expect (plist-get collision :push-only) :to-be t))))
 
 (describe "org-canvas-validate-batch (issue #169)"
   (it "exits non-zero when there are errors"
