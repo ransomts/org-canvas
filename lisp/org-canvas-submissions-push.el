@@ -338,18 +338,58 @@ score as last pulled or pushed; a heading without that property falls
 back to the in-memory snapshot taken at render time.  Each heading's
 Rubric table is compared with its CANVAS_RUBRIC the same way.  A
 student who left the course is never a diff: Canvas has no submission
-of theirs to grade any more (issue #282)."
+of theirs to grade any more (issue #282).  A heading whose values
+cannot be sent is refused alone, as (:user-id :name :refused WHY),
+and the other headings are still read (issue #706)."
   (let ((changes nil))
     (save-excursion
       (goto-char (point-min))
       (while (re-search-forward "^\\* " nil t)
         (org-back-to-heading t)
         (let ((change (and (not (org-canvas--submissions-left-p))
-                           (org-canvas--submissions-detail-change-at-point))))
+                           (org-canvas--submissions-detail-change-or-refusal))))
           (when change
             (push change changes)))
         (forward-line 1)))
     (nreverse changes)))
+
+(defun org-canvas--submissions-detail-change-or-refusal ()
+  "Return the change of the student heading at point, its refusal, or nil.
+A `user-error' while reading the heading's values -- a SCORE that is
+no score, one the rubric total contradicts, a LATE_STATUS that is no
+status -- refuses that heading alone: the value is
+\(:user-id ID :name NAME :refused WHY), logged as a warning, so one
+row cannot hold back the rest of the column (issue #706)."
+  (condition-case err
+      (org-canvas--submissions-detail-change-at-point)
+    (user-error
+     (let ((user-id (org-entry-get (point) "USER_ID"))
+           (why (error-message-string err)))
+       (when user-id
+         (org-canvas--log-warning org-canvas--logger "[Grades] Not sent: %s" why)
+         (list :user-id (string-to-number user-id)
+               :name (org-get-heading t t t t)
+               :refused why))))))
+
+(defun org-canvas--submissions-split-refused (collected)
+  "Split COLLECTED into (SENDABLE . REFUSED), the refused marked :refused."
+  (let ((refused (seq-filter (lambda (c) (plist-get c :refused)) collected)))
+    (cons (seq-remove (lambda (c) (plist-get c :refused)) collected) refused)))
+
+(defun org-canvas--submissions-rows-refused-note (refused)
+  "Return the note a push message ends with for REFUSED rows, or \"\".
+Each refusal's own words name the student and what to fix."
+  (if refused
+      (format "; %d row(s) not sent: %s" (length refused)
+              (mapconcat (lambda (r) (plist-get r :refused)) refused "; "))
+    ""))
+
+(defun org-canvas--submissions-rows-refused-result (refused)
+  "Return the plist a push reports REFUSED rows under.
+:rows-refused counts them; :rows-refused-why lists each refusal's
+words, which name the student."
+  (list :rows-refused (length refused)
+        :rows-refused-why (mapcar (lambda (r) (plist-get r :refused)) refused)))
 
 (defun org-canvas--submissions-detail-change-at-point ()
   "Return the grade change plist for the heading at point, or nil.
@@ -377,7 +417,7 @@ one sent after the assessment (`org-canvas--submissions-grade-after')."
          (late (and user-id (org-canvas--submissions-late-status-change-at-point name)))
          (derived (org-canvas--submissions-rubric-derived-score
                    rubric old-score new-score name))
-         (score (if derived (plist-get derived :new-score) new-score)))
+         (score (or (plist-get derived :new-score) new-score)))
     (when (and user-id (or rubric late (not (equal new-score old-score))))
       (append (list :user-id user-id
                     :name name
@@ -390,10 +430,27 @@ one sent after the assessment (`org-canvas--submissions-grade-after')."
               rubric
               late))))
 
+(defun org-canvas--submissions-summary-change (user-id name cell old-score)
+  "Return the change of NAME's (USER-ID) Score CELL against OLD-SCORE, or nil.
+A CELL that is no score refuses its row alone, as
+\(:user-id USER-ID :name NAME :refused WHY), logged as a warning
+\(issue #706)."
+  (condition-case err
+      (let ((new-score (org-canvas--submissions-typed-score cell old-score name)))
+        (unless (equal new-score old-score)
+          (append (list :user-id user-id :name name
+                        :old-score old-score :new-score new-score)
+                  (org-canvas--submissions-clear-change old-score new-score))))
+    (user-error
+     (let ((why (error-message-string err)))
+       (org-canvas--log-warning org-canvas--logger "[Grades] Not sent: %s" why)
+       (list :user-id user-id :name name :refused why)))))
+
 (defun org-canvas--submissions-collect-summary-changes ()
   "Return grade diffs from summary view by parsing org-table rows.
 A blank Score cell leaves the grade alone and a clear word takes it
-away, as SCORE does in the grading file."
+away, as SCORE does in the grading file.  A cell that is no score
+refuses its row alone (issue #706)."
   (let ((changes nil)
         (name-to-uid (org-canvas--submissions-build-name-uid-map)))
     (save-excursion
@@ -412,14 +469,11 @@ away, as SCORE does in the grading file."
                    (old-score (when user-id
                                 (alist-get user-id
                                            org-canvas-submissions--original-scores)))
-                   (new-score (and user-id
-                                   (org-canvas--submissions-typed-score
-                                    score-cell old-score name))))
-              (when (and user-id (not (equal new-score old-score)))
-                (push (append (list :user-id user-id :name name
-                                    :old-score old-score :new-score new-score)
-                              (org-canvas--submissions-clear-change old-score new-score))
-                      changes)))))
+                   (change (and user-id
+                                (org-canvas--submissions-summary-change
+                                 user-id name score-cell old-score))))
+              (when change
+                (push change changes)))))
         (forward-line 1)))
     (nreverse changes)))
 
@@ -763,6 +817,13 @@ Return a plist (issue #450 spells out the types):
                    as marked CONFLICT, or found by the push's check);
   :conflict-names  list of strings, their students' names (issue
                    #440);
+  :rows-refused    integer, the rows not sent because a value in them
+                   cannot be: a SCORE the rubric total contradicts
+                   with no SCORE_REASON, a LATE_STATUS that is no
+                   status (issue #706); the rest of the column goes;
+  :rows-refused-why
+                   list of strings, why each was refused, naming the
+                   student;
   :edited, :deleted, :refused, :failed, :errored, :dry-run
                    integers, the sent comments rewritten, deleted,
                    not sent, refused by Canvas, failed in Emacs (issue
@@ -928,6 +989,8 @@ LINE is logged as a [DRY-RUN] line (issue #441)."
             (string-join
              (delq nil (list (and fields (json-encode fields))
                              (and after (concat "then " (json-encode after)))
+                             (and change (plist-get change :score-reason)
+                                  (format "reason %S" (plist-get change :score-reason)))
                              (and late (format "late status %s" late))
                              (and text (format "comment %S"
                                                (replace-regexp-in-string "\n+" " " text)))))
@@ -957,7 +1020,8 @@ land); :state, the grade send's (`completed', `failed', `unconfirmed',
 `dry-run', or nil when no grade was sent) and :message its reason;
 :late and :comments, the late statuses set and the comments posted;
 the keys of `org-canvas--submissions-plan-result' (:conflicts,
-:conflict-names, :missing, :unchanged) and of
+:conflict-names, :rows-refused, :rows-refused-why, :missing,
+:unchanged) and of
 `org-canvas--submissions-comment-edit-result'; and under a dry run
 :would-send, one (:user-id :name :line) per student.  Posting is left
 to the caller."
@@ -977,7 +1041,7 @@ to the caller."
          (lowered (org-canvas--submissions-record-all
                    assignment-id changes (car late) applied)))
     (org-canvas--user-message
-     "%s%s and %d comment(s)%s%s%s%s%s%s"
+     "%s%s and %d comment(s)%s%s%s%s%s%s%s"
      (org-canvas--submissions-grades-note (length grading) outcome)
      (if (car late) (format ", %d late status(es)" (length (car late))) "")
      posted
@@ -986,6 +1050,7 @@ to the caller."
      (org-canvas--submissions-lowered-note lowered)
      (org-canvas--submissions-describe-bank saved bank)
      (org-canvas--submissions-conflicts-note (plist-get plan :conflicts))
+     (org-canvas--submissions-rows-refused-note (plist-get plan :rows-refused))
      (org-canvas--submissions-only-note plan))
     (append (list :pushed (if applied (length grading) 0)
                   :state (plist-get outcome :state)

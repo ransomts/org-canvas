@@ -248,7 +248,7 @@ A student's grade must be sent when the typed =SCORE= differs from =CANVAS_SCORE
 :CUSTOM_ID: grade-18
 :END:
 
-A Rubric Score cell must be empty, a number from 0 to the row's Max, or =none= (any case); anything else must be a =user-error= naming the student and criterion before anything is sent for anyone. A partly scored table must be sent, and the confirmation must say how many are partly scored. A row typed =none= must be sent with empty points and its comment, so Canvas drops that criterion. A table emptied by hand while Canvas holds an assessment must be a =user-error= that names =none=; an empty table where Canvas holds none is no change.
+A Rubric Score cell must be empty, a number from 0 to the row's Max, or =none= (any case); anything else must refuse that student's row, naming the student and criterion (GRADE-52). A partly scored table must be sent, and the confirmation must say how many are partly scored. A row typed =none= must be sent with empty points and its comment, so Canvas drops that criterion. A table emptied by hand while Canvas holds an assessment must refuse its row, naming =none=; an empty table where Canvas holds none is no change.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "rubric change detection" › "refuses a score that is not a number or exceeds the criterion's points"
 - Verified: =test/org-canvas-submissions-push-test.el= › "rubric change detection" › "refuses a table emptied by hand over an assessment, naming none"
@@ -261,14 +261,19 @@ A Rubric Score cell must be empty, a number from 0 to the row's Max, or =none= (
 :CUSTOM_ID: grade-19
 :END:
 
-When =CANVAS_RUBRIC_USE_FOR_GRADING= is true and the rows changed, the rows' total must be sent as the grade with the assessment, and written as =SCORE= once it lands, unless =SCORE= was edited. An edited =SCORE= that disagrees with the total, or a clear beside rows that carry points, must be a =user-error=; one that agrees, or =EX=, must stand. When the rubric is not used for grading, the score and the assessment must be sent as independent fields of one request.
+When =CANVAS_RUBRIC_USE_FOR_GRADING= is true and the rows changed, the rows' total must be sent as the grade with the assessment, and written as =SCORE= once it lands, unless =SCORE= was edited. An edited =SCORE= that disagrees with the total, or a clear beside rows that carry points, must refuse its row (GRADE-52), the refusal naming =SCORE_REASON=; one that agrees, or =EX=, must stand. A heading with a non-blank =SCORE_REASON= must keep its =SCORE=, edited or not, whatever the total: the rows must go first and the =SCORE= after them on its own, as in GRADE-20, and the confirmation and a dry run must show the reason beside the score; a clear beside rows that carry points must still refuse its row. A ruling and an import must let such a =SCORE= stand too. When the rubric is not used for grading, the score and the assessment must be sent as independent fields of one request.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "rubric change detection" › "derives the score from the rows when the rubric is used for grading"
 - Verified: =test/org-canvas-submissions-push-test.el= › "rubric change detection" › "keeps a score edited to the rows' total, and refuses one that disagrees"
 - Verified: =test/org-canvas-submissions-push-test.el= › "rubric change detection" › "leaves the score alone when the rubric is not used for grading"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "refuses a clear beside changed Rubric rows that set the grade"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing rubric assessments with S" › "sends the rows with the derived grade in one PUT and records the baselines"
-- Source: #250, #417
+- Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "keeps a SCORE its SCORE_REASON explains, and sends it after the rows"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "keeps the score when only the rows change, instead of setting their total"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "still refuses a clear beside rows that carry points, and a blank reason"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "lets a ruling and an import keep a SCORE beside a SCORE_REASON"
+- Untested (gap): that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points; not probed live (#706)
+- Source: #250, #417, #706
 
 *** GRADE-20 Rows without points go first, and the grade follows on its own
 :PROPERTIES:
@@ -285,11 +290,11 @@ On a rubric used for grading, a change whose rows carry no points (comments only
 :CUSTOM_ID: grade-21
 :END:
 
-A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when Canvas holds a late policy status, writing a value it does not know as it comes. A typed =LATE_STATUS= (any case) that differs from its baseline must be a change, a row with no status included; a blank or absent one must not be, so the way back to no override is =none=. A typed value other than =late=, =missing=, =extended= or =none=, or one on a heading without =SUBMISSION_ID=, must be a =user-error= before anything is sent for anyone.
+A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when Canvas holds a late policy status, writing a value it does not know as it comes. A typed =LATE_STATUS= (any case) that differs from its baseline must be a change, a row with no status included; a blank or absent one must not be, so the way back to no override is =none=. A typed value other than =late=, =missing=, =extended= or =none=, or one on a heading without =SUBMISSION_ID=, must refuse its row (GRADE-52).
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "the late status in a grading file (issue #352)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-late-status-change-at-point"
-- Source: #352; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
+- Source: #352, #706; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
 
 ** The Grade Push
 
@@ -687,6 +692,23 @@ The comment and grade imports must find a row by (user id, criterion id), a draf
 - Verified: =test/org-canvas-peer-reviews-test.el= › "org-canvas-pull-peer-reviews" › "is not in the pull tiers"
 - Source: #437, #438, #450, #499; [[file:../architecture/decisions/grading-and-submissions.org::*Comment Rules Warn as Well as Fail, and Live Beside the Course (issue #499)][grading decisions, "Comment Rules Warn as Well as Fail, and Live Beside the Course"]], [[file:../architecture/decisions/grading-and-submissions.org::*Similarity and AI Writing Are Read Across Columns, Without a Grading File (issue #437)][grading decisions, "Similarity and AI Writing Are Read Across Columns, Without a Grading File"]]
 
+** Refused Rows
+
+*** GRADE-52 A row whose values cannot be sent is refused alone
+:PROPERTIES:
+:CUSTOM_ID: grade-52
+:END:
+
+A student row whose =SCORE=, Rubric cells or =LATE_STATUS= cannot be sent as typed (GRADE-18, GRADE-19, GRADE-21, or a =SCORE= or summary Score cell that is no score) must send nothing for that student and must not stop the rest of the column: every other row must still be read and sent. Each refused row must be logged as a warning, listed under =Not sent:= with its reason in the confirmation, counted in the question (=skipping N refused row(s)=) and named with its reason in the closing message, =Nothing to push= included. =org-canvas-push-submission-grades= must report them as =:rows-refused= and =:rows-refused-why=, and the batch =push-grades= must exit 1 when any row was refused. The summary table's pending count must count a refused row.
+
+- Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "collects the other rows beside a refused one"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "pushes the rest of the column and names the refused row"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "says so when the only row with a change is refused"
+- Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-collect-summary-changes" › "refuses a cell that is no score for its row alone (issue #706)"
+- Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sends nothing for a value Canvas does not take"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "pushes a grading file's named rows, printing what a dry run would send (#441)"
+- Source: #706
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -718,3 +740,4 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - GRADE-46: that these commands send nothing is held by the test network guard (any unmocked request fails the spec), not by an assertion of their own.
 - GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
+- GRADE-19: that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points, as a =SCORE_REASON= row sends it, is not probed live (#706); the specs hold only the order of the two requests.

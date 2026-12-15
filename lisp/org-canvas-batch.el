@@ -511,11 +511,13 @@ non-nil for --dry-run or -n.  Anything else is a usage error."
 
 (defun org-canvas-batch--push-grades-ok-p (result)
   "Return non-nil when RESULT, a grade push's plist, left nothing behind.
-Grades that did not land, conflicts, ids with no row or nothing to
-send, and sent-comment changes not sent all count against it."
+Grades that did not land, conflicts, rows refused (issue #706), ids
+with no row or nothing to send, and sent-comment changes not sent all
+count against it."
   (and result
        (not (memq (plist-get result :state) '(failed unconfirmed)))
        (zerop (+ (plist-get result :conflicts) (plist-get result :refused)
+                 (plist-get result :rows-refused)
                  (plist-get result :failed)
                  (or (plist-get result :errored) 0)))
        (null (plist-get result :missing))

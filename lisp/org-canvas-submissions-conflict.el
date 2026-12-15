@@ -347,10 +347,13 @@ A cleared grade reads clear, never nil (issue #417)."
 (defun org-canvas--submissions-describe-changes (diffs)
   "Return DIFFS as one line per student: old and new score, rubric, lateness."
   (mapconcat (lambda (ch)
-               (format "  %s: %s → %s%s%s"
+               (format "  %s: %s → %s%s%s%s"
                        (plist-get ch :name)
                        (or (plist-get ch :old-score) "nil")
                        (org-canvas--submissions-describe-new-score ch)
+                       (if-let* ((reason (plist-get ch :score-reason)))
+                           (format " (%s)" reason)
+                         "")
                        (org-canvas--submissions-describe-rubric ch)
                        (org-canvas--submissions-describe-late ch)))
              diffs "\n"))
@@ -648,7 +651,10 @@ that conflict with what Canvas holds now are skipped and marked (see
 `org-canvas-submissions-check-conflicts'), and a heading already
 marked CONFLICT sends nothing until `org-canvas-submissions-take-canvas'
 or `org-canvas-submissions-keep-mine' resolves it (issue #440); both
-are named in the closing message.  After a successful push
+are named in the closing message.  A row whose values cannot be
+sent -- a SCORE the rubric total contradicts without a SCORE_REASON,
+a LATE_STATUS that is no status -- is skipped and named too, and the
+rest of the column goes (issue #706).  After a successful push
 the baselines, the comment records, and the file are updated.  A
 LATE_STATUS that differs from its CANVAS_LATE_STATUS is sent too, one
 GraphQL request per student before the grades (issue #665), and so
@@ -693,26 +699,37 @@ Return the push's plist, nil when declined."
                                        (cdr student) (error-message-string err))
              nil))))
 
-(defun org-canvas--submissions-confirm-push (diffs drafts bank conflicts &optional comments)
+(defun org-canvas--submissions-confirm-push (diffs drafts bank conflicts
+                                                    &optional comments refused)
   "Show the grade DIFFS and ask whether to push them with DRAFTS and BANK.
 CONFLICTS are counted in the question.  COMMENTS, the sent comments
 as (SENDABLE . REFUSED), are listed one per line, what will not be
-sent among them, and the sendable counted in the question.  The
-question goes through `org-canvas--confirm', so
-`org-canvas-assume-yes' and a batch Emacs answer it yes."
+sent among them, and the sendable counted in the question.  REFUSED,
+the rows whose values cannot be sent (issue #706), are listed with
+why and counted in the question.  The question goes through
+`org-canvas--confirm', so `org-canvas-assume-yes' and a batch Emacs
+answer it yes."
   (let ((lines (delq nil (list (when diffs
                                  (concat "Grade changes:\n"
                                          (org-canvas--submissions-describe-changes diffs)))
+                               (when refused
+                                 (concat "Not sent:\n"
+                                         (mapconcat (lambda (r)
+                                                      (concat "  " (plist-get r :refused)))
+                                                    refused "\n")))
                                (when (or (car comments) (cdr comments))
                                  (concat "Sent comments:\n"
                                          (org-canvas--submissions-list-comment-edits comments)))))))
     (when lines
       (message "%s" (string-join lines "\n"))))
   (org-canvas--confirm
-   (format "Push %s%s%s? "
+   (format "Push %s%s%s%s? "
            (org-canvas--submissions-describe-push diffs drafts bank (car comments))
            (if conflicts
                (format ", skipping %d conflict(s)" (length conflicts))
+             "")
+           (if refused
+               (format ", skipping %d refused row(s)" (length refused))
              "")
            (if (cdr comments)
                (format ", leaving %d comment change(s) unsent" (length (cdr comments)))
@@ -742,12 +759,16 @@ drafts and sent-comment edits, and no Comment Bank item, which belongs
 to no row (issue #441).  The keys are :changes, :drafts, :bank,
 :comments (SENDABLE . REFUSED), :conflicts (the headings held back as
 marked CONFLICT, issue #440, and those the push's own check finds,
-which are marked here) and the :missing and :unchanged of
-`org-canvas--submissions-only-leftovers'."
-  (pcase-let* ((`(,pending ,drafts ,held)
-                (org-canvas--submissions-hold-conflicted
+which are marked here), :rows-refused (the headings whose values
+cannot be sent, each (:user-id :name :refused WHY), issue #706) and
+the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
+  (pcase-let* ((`(,collected . ,refused)
+                (org-canvas--submissions-split-refused
                  (org-canvas--submissions-only-rows
-                  only (org-canvas--submissions-collect-grade-changes))
+                  only (org-canvas--submissions-collect-grade-changes))))
+               (`(,pending ,drafts ,held)
+                (org-canvas--submissions-hold-conflicted
+                 collected
                  (org-canvas--submissions-only-rows
                   only (org-canvas--submissions-collect-comment-drafts))))
                (`(,changes . ,found)
@@ -756,9 +777,10 @@ which are marked here) and the :missing and :unchanged of
                (comments (org-canvas--submissions-pending-comment-edits assignment-id only)))
     (org-canvas--submissions-mark-conflicts found)
     (append (list :changes changes :drafts drafts :comments comments :conflicts conflicts
+                  :rows-refused refused
                   :bank (unless only (org-canvas--submissions-bank-pending)))
             (org-canvas--submissions-only-leftovers
-             only (append changes drafts (car comments) (cdr comments) conflicts)))))
+             only (append changes drafts (car comments) (cdr comments) conflicts refused)))))
 
 (defun org-canvas--submissions-plan-sends-p (plan)
   "Return non-nil when PLAN, a push plan, has anything to send."
@@ -776,8 +798,9 @@ which are marked here) and the :missing and :unchanged of
      "")))
 
 (defun org-canvas--submissions-plan-result (plan)
-  "Return the keys a push reports for PLAN's conflicts and restriction."
+  "Return the keys a push reports for PLAN's conflicts, refusals and restriction."
   (append (org-canvas--submissions-conflict-result (plist-get plan :conflicts))
+          (org-canvas--submissions-rows-refused-result (plist-get plan :rows-refused))
           (list :missing (plist-get plan :missing)
                 :unchanged (plist-get plan :unchanged))))
 
@@ -806,8 +829,9 @@ marked."
     (let* ((plan (org-canvas--submissions-push-plan assignment-id only))
            (comments (plist-get plan :comments)))
       (cond ((not (org-canvas--submissions-plan-sends-p plan))
-             (message "Nothing to push%s%s%s"
+             (message "Nothing to push%s%s%s%s"
                       (org-canvas--submissions-conflicts-note (plist-get plan :conflicts))
+                      (org-canvas--submissions-rows-refused-note (plist-get plan :rows-refused))
                       (org-canvas--submissions-refused-note (cdr comments))
                       (org-canvas--submissions-only-note plan))
              (append (list :pushed 0 :state nil :late 0 :comments 0)
@@ -816,7 +840,7 @@ marked."
             ((or (not ask)
                  (org-canvas--submissions-confirm-push
                   (plist-get plan :changes) (plist-get plan :drafts) (plist-get plan :bank)
-                  (plist-get plan :conflicts) comments))
+                  (plist-get plan :conflicts) comments (plist-get plan :rows-refused)))
              (org-canvas--submissions-push-all assignment-id plan))))))
 
 (defun org-canvas--submissions-push-landed-p (result)

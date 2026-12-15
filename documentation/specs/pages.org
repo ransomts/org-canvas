@@ -1,0 +1,239 @@
+#+TITLE: Spec: Pages
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =pages.org= and the wiki pages it holds: the Org shape of a page, how a page is identified by its slug, what a push sends (=org-canvas-sync-pages=, =org-canvas-sync-page-at-point=), the front page, scheduled publication, what =org-canvas-pull-pages= writes, including when the course has turned its Pages tab off, and deleting pages. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+Pages are the one content type Canvas identifies by a slug derived from the title rather than by a number, so a page is stamped with =CANVAS_URL=, not =CANVAS_ID=, and every rule that assumes an id has a page-shaped exception. The front page is a page with rules of its own: pull once skipped it and left the course home page out of the source of truth (#82), a delete-all must never take it, and Canvas refuses to unpublish it. Scheduled publication (#379) is Canvas's own =publish_at=, which any request that changes the published state silently clears. A course can turn its Pages tab off and 404 the list while still serving every page a module links (#485). Those rules lived in the module's commentary, the registry entry and four decision entries; this file is the one list.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-pages.el= or a property the pages registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of a page heading; its identity; the payload a push sends and what it leaves out; the front page on push, pull and delete; =PUBLISH_AT= on push and pull; what a pull reads and writes; the fallback when the pages list is refused; deleting a page at point.
+
+Not in scope, each specified elsewhere:
+
+- Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, retries, dry run, summary counts, the course sync's order): [[file:push-pipeline.org][push-pipeline.org]]. Where a page behavior is a case of one of its statements, the statement here links to it rather than restating it.
+- Pipeline-wide pull behavior (matching headings, marking deletions, the file header, skip reporting): [[file:pull.org][pull.org]]; PULL-21 already says a pull writes the front page.
+- How a page body's links to other course files and images are resolved: [[file:files.org][files.org]] and [[file:push-pipeline.org][push-pipeline.org]].
+- Module items that link a page: [[file:modules.org][modules.org]].
+- What validation reports about a page (the front page's publish state and schedule, VAL-44; editing roles; titles): [[file:validation.org][validation.org]].
+- What the drift report compares, beyond the scheduled-page rule in PAGE-12: [[file:drift-report.org][drift-report.org]].
+- Delete-all, prune, adoption by title and the orphan scan in general, including that they hold the front page back: [[file:course-lifecycle.org][course-lifecycle.org]], LIFE-32 and the adoption statements.
+- Publishing one heading or many (=org-canvas-publish=), which refuses to unpublish the front page: [[file:course-lifecycle.org][course-lifecycle.org]].
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape of a Page
+
+*** PAGE-01 A page is a level-1 heading whose body is its content
+:PROPERTIES:
+:CUSTOM_ID: page-01
+:END:
+
+A page must be read from a level-1 heading in =pages.org=. Its title is the heading text with any statistics cookie removed; its body is the heading's body exported to HTML, with links to other course files resolved to their Canvas URLs. A heading whose export fails must fail that heading's push with the export error, and the other headings go on.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-parse-entry" › "extracts page title from heading"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-parse-entry" › "exports body content to HTML"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-parse-entry export edge cases"
+
+*** PAGE-02 A page is identified by CANVAS_URL, and the slug follows a rename
+:PROPERTIES:
+:CUSTOM_ID: page-02
+:END:
+
+A page heading must be matched to its Canvas page by =CANVAS_URL=, the page's slug: a heading with one is updated with PUT to =pages/SLUG=, and one without is created with POST. After every successful push the heading's =CANVAS_URL= must be the =url= Canvas replied with, so a page Canvas re-slugged after a title change is matched by its new slug next time. A reply with no =url= must fail the heading's push with an API error. A pull also writes the page's numeric id as =CANVAS_ID=, which a push never reads.
+
+- Verified: =test/org-canvas-pages-test.el= › "page push-to-api (mocked)" › "uses POST for new pages"
+- Verified: =test/org-canvas-pages-test.el= › "page push-to-api (mocked)" › "uses PUT for existing pages"
+- Verified: =test/org-canvas-pages-test.el= › "page finalize" › "saves CANVAS_URL from response"
+- Verified: =test/org-canvas-pages-test.el= › "page finalize error" › "signals error when no URL in response"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-pull-item detail timeout" › "sets both :CANVAS_URL: and :CANVAS_ID: on a successful pull"
+
+** What a Push Sends
+
+*** PAGE-03 Every push sends the title, body and publish state under wiki_page
+:PROPERTIES:
+:CUSTOM_ID: page-03
+:END:
+
+The body of a page's create or update must be one JSON object under the key =wiki_page=, carrying =title= and =body=, and, unless the heading writes =PUBLISH_AT= (PAGE-09), =published=: =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included. A heading whose title is empty must fail before any request with a validation error.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "wraps page data in wiki_page key"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes title in payload"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes body in payload"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "sets published to t when true"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "sets published to :json-false when false"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-transform-props" › "defaults published to true"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "errors on empty title"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-sync-pages (mocked)" › "sends a wiki_page payload whose body reflects the org input"
+- Source: hard rule 17
+
+*** PAGE-04 EDITING_ROLES and TODO_DATE are sent only when written
+:PROPERTIES:
+:CUSTOM_ID: page-04
+:END:
+
+=EDITING_ROLES= must be sent as =editing_roles= exactly as written, and =TODO_DATE= as =student_todo_at= in ISO 8601, each only when the heading writes it. A property removed from the drawer leaves Canvas's value as it was.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes editing_roles in payload"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "does not include editing_roles when nil"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes student_todo_at in payload"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-transform-props" › "parses TODO_DATE to ISO8601"
+
+*** PAGE-05 An unknown editing role warns and is still sent
+:PROPERTIES:
+:CUSTOM_ID: page-05
+:END:
+
+Each comma-separated part of =EDITING_ROLES= that is not =teachers=, =students=, =members= or =public= must log a warning and show one in the echo area naming it. The push goes on and sends the value as written.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-validate-editing-roles"
+
+*** PAGE-06 FRONT_PAGE and NOTIFY_OF_UPDATE are sent only when true
+:PROPERTIES:
+:CUSTOM_ID: page-06
+:END:
+
+=FRONT_PAGE: true= must send =front_page= =true=, and =NOTIFY_OF_UPDATE: true= must send =notify_of_update= =true=. When either is =false= or absent, the key must be left out.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes front_page when true"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "does not include front_page when false"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload NOTIFY_OF_UPDATE" › "includes notify_of_update when true"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload NOTIFY_OF_UPDATE" › "does not include notify_of_update when nil"
+
+*** PAGE-07 A 404 on update looks for the title before it creates
+:PROPERTIES:
+:CUSTOM_ID: page-07
+:END:
+
+When the PUT to a page's slug answers 404, the push must look for a page carrying the heading's title and update that one, writing its slug to =CANVAS_URL=; only when none carries it may the push create the page with POST ([[file:push-pipeline.org::#push-30][PUSH-30]]).
+
+- Verified: =test/org-canvas-pages-test.el= › "page push-to-api error recovery (mocked)" › "updates the page that carries the title on 404 instead of POSTing (issue #179)"
+- Verified: =test/org-canvas-pages-test.el= › "page push-to-api error recovery (mocked)" › "retries as POST on 404 when no page carries the title"
+- Source: #179; hard rule 20
+
+** The Front Page
+
+*** PAGE-08 The front page is pushed like any page, and never deleted by a delete-all
+:PROPERTIES:
+:CUSTOM_ID: page-08
+:END:
+
+A heading with =FRONT_PAGE: true= must be pushed like any other page; a push of it makes that page the course's front page. =org-canvas-delete-all-pages= must never delete the page Canvas reports as the front page, and must say why ([[file:course-lifecycle.org::#life-32][LIFE-32]]). A push never sends =front_page= =false=, so taking the property off a heading does not take the front page off that page; making another page the front page does. That a push sends the front page's own heading is intended (decided 2026-12-14): the front page is authored in Org like any page, and only delete-all and adoption by title hold it back (hard rule 12).
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes front_page when true"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-delete-all-pages (mocked)" › "skips front page during deletion"
+- Source: #82; hard rule 12
+
+** Scheduled Publication
+
+*** PAGE-09 A scheduled page sends PUBLISH_AT and never its publish state
+:PROPERTIES:
+:CUSTOM_ID: page-09
+:END:
+
+A heading that writes =PUBLISH_AT= must send it as =publish_at= and must never send =published=, whatever =PUBLISHED= says, since Canvas clears a page's schedule on any request that changes its published state. A heading without =PUBLISH_AT= must send =published= and no =publish_at=.
+
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "parses PUBLISH_AT as publish_at"
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "sends publish_at and never published beside it"
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "sends published, and no publish_at, on an unscheduled page"
+- Source: #379
+
+*** PAGE-10 A scheduled page's publish state is not compared
+:PROPERTIES:
+:CUSTOM_ID: page-10
+:END:
+
+The drift report must not compare =PUBLISHED= on a heading that writes =PUBLISH_AT=, so a page still waiting for its time reports no drift.
+
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "leaves PUBLISHED out of the comparison on a scheduled page"
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "reports no drift for a page still waiting for its time"
+- Source: #379
+
+** What a Pull Writes
+
+*** PAGE-11 A pull reads each page's body and writes it
+:PROPERTIES:
+:CUSTOM_ID: page-11
+:END:
+
+A pull must write each page's body as its heading's body, reading the page itself when the list did not carry the body, and must write the registered properties from the fields Canvas sent ([[file:pull.org::#pull-07][PULL-07]]). When a page's own read fails, whatever the error class, the pull must record the failure in the pull summary under the page's slug, keep the heading's =CANVAS_URL=, leave its body as it was, and go on with the other pages.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-pull-item detail timeout"
+- Source: #135, #171
+
+*** PAGE-12 A pull marks the front page, and clears a stale mark
+:PROPERTIES:
+:CUSTOM_ID: page-12
+:END:
+
+A pull must write =FRONT_PAGE: true= on the page Canvas serves as the course's front page, and must remove =FRONT_PAGE= from any page Canvas no longer serves as it, so no two headings claim the front page after a pull ([[file:pull.org::#pull-21][PULL-21]]).
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-pull-item FRONT_PAGE (issue #82)"
+- Source: #82
+
+*** PAGE-13 A pull writes PUBLISH_AT, or PUBLISHED, never both
+:PROPERTIES:
+:CUSTOM_ID: page-13
+:END:
+
+A pull of a page Canvas holds a =publish_at= for must write =PUBLISH_AT= and remove =PUBLISHED=; a pull of one without must write =PUBLISHED= and remove any stale =PUBLISH_AT=.
+
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "pulls a scheduled page's PUBLISH_AT and drops its PUBLISHED"
+- Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "pulls an unscheduled page's PUBLISHED and clears a stale PUBLISH_AT"
+- Source: #379
+
+*** PAGE-14 A refused pages list falls back to the pages the modules link
+:PROPERTIES:
+:CUSTOM_ID: page-14
+:END:
+
+When Canvas refuses the pages list, the pull must read the course's modules, and read each distinct page a module item links, one request apiece, and pull those. It must record in the pull summary, as a skip, that the list came from modules and that a page no module links is not in =pages.org=. A linked page that cannot be read is recorded as its own failure. When the modules cannot be read, or no linked page can be, the original refusal must stand as the pull's result. Any failure of the list other than a refusal must not take the fallback.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-pull-pages with the Pages tab disabled (issue #485)"
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas--pull-list-remote (issue #485)"
+- Source: #485
+
+** Deleting a Page
+
+*** PAGE-15 Delete at point asks, deletes by slug and clears the stamp
+:PROPERTIES:
+:CUSTOM_ID: page-15
+:END:
+
+=org-canvas-delete-page-at-point= must refuse a heading without =CANVAS_URL=, ask before deleting, and on yes send DELETE to =pages/SLUG= and remove the heading's Canvas properties; on no it must send nothing. A failed DELETE must be reported and leave the properties in place.
+
+- Verified: =test/org-canvas-pages-test.el= › "org-canvas-delete-page-at-point (mocked)"
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- Whether a pull reads each page's body one request at a time or asks the list for bodies, as long as PAGE-11's failure handling holds.
+- The order in which the modules fallback reads the linked pages, and whether it reads a module's items from the modules list or from each module.
+- The wording of log lines, warnings and the closing message, beyond what a statement says they must name.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+
+OQ-1 (hard rule 12 said a push skips the front page) was settled on 2026-12-14: a push sends the front page's heading as intended, and the rule, =pull-system.org=, the manual and the module's comment now name delete-all and adoption by title instead.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- PAGE-02: no test pushes a page whose reply carries a different slug than the heading's and checks that =CANVAS_URL= follows it.
+- PAGE-04: no test removes a property and checks that nothing is sent for it.
+- PAGE-05: the warning is tested; no test checks that an unknown role is still sent as written.
+- PAGE-08: no test pushes a =FRONT_PAGE: true= heading through a sync and checks that it is sent; the Canvas behavior that a second page's =front_page= true moves the front page rests on the API documentation, not a live probe.

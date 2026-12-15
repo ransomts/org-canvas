@@ -595,8 +595,9 @@ footer, and the orphan scan and prune tally count protected items. Declare
 =org-canvas-define-pull= and =org-canvas-register-feature=; without one the
 reports fall back to a generic "excluded by this module".
 
-*Only push and delete-all skip the front page.* Pull deliberately does not
-(issue #82). The guard is about destruction — one page per course, and Canvas
+*Only delete-all and adoption by title hold the front page back.* A push of a
+=FRONT_PAGE= heading sends it like any page, and pull deliberately does not skip
+it (issue #82). The guard is about destruction — one page per course, and Canvas
 refuses to unpublish it — while pull writes local files only, so excluding it
 there left the one page students land on as the one page missing from the source
 of truth: absent from a migration, and invisible to =org-canvas-diff=, which has

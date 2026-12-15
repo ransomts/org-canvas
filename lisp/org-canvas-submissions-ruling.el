@@ -128,9 +128,11 @@ the column's points; what it returns below 0 is 0."
   "Return why SCORE cannot stand beside TRIPLES, or nil when it can.
 Only on a column whose grade comes from its rubric, where the push
 refuses a SCORE that is not the rows' total.  An excusal stands
-beside any rows, as the push lets it."
+beside any rows, as the push lets it, and so does any score on a
+heading whose SCORE_REASON says it differs on purpose (issue #706)."
   (let ((total (org-canvas--submissions-rubric-total triples)))
     (when (and score total (not (equal score "EX"))
+               (not (org-canvas--submissions-score-reason))
                (org-canvas--submissions-rubric-for-grading-p)
                (/= (string-to-number score) (string-to-number total)))
       (format "SCORE %s disagrees with the rubric total %s, and the rubric is used for grading"
