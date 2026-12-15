@@ -312,21 +312,26 @@ When the association request fails, the push must log a warning and show one in 
 :CUSTOM_ID: rub-23
 :END:
 
-Adding or changing an assignment's =RUBRIC_LINK=, =RUBRIC_USE_FOR_GRADING= or =RUBRIC_HIDE_SCORE_TOTAL=, or a New Quiz's =RUBRIC_LINK=, must change the heading's payload hash, so the skip in [[file:push-pipeline.org::#push-15][PUSH-15]] does not hide it; a heading carrying none of them must hash as it would without this rule.
+Adding, changing or removing an assignment's =RUBRIC_LINK=, =RUBRIC_USE_FOR_GRADING= or =RUBRIC_HIDE_SCORE_TOTAL=, or a New Quiz's =RUBRIC_LINK=, must change the heading's payload hash, so the skip in [[file:push-pipeline.org::#push-15][PUSH-15]] does not hide it; a heading carrying none of them must hash as it would without this rule.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-rubric-hash-extra" › "is empty for a heading without rubric data, so its hash is unchanged"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-rubric-hash-extra" › "dirties the payload hash when the rubric or a flag changes"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-items-digest" › "changes when the rubric link changes"
-- Source: #120
+- Source: #120, #683 (removing the link alone dirties the hash, since the rubric material it leaves behind is empty)
 
 *** RUB-24 Removing RUBRIC_LINK never takes the rubric off
 :PROPERTIES:
 :CUSTOM_ID: rub-24
 :END:
 
-A push of an item whose =RUBRIC_LINK= was removed must send no request that removes its rubric association; the rubric stays attached on Canvas until it is removed there. This is intended (decided 2026-12-02): an association is never removed unasked, in the spirit of hard rule 16, so a property lost by accident never changes how an assignment is graded.
+A push of an item whose =RUBRIC_LINK= was removed must send no request that removes its rubric association; the rubric stays attached on Canvas until it is removed there. This is intended (decided 2026-12-02): an association is never removed unasked, in the spirit of hard rule 16, so a property lost by accident never changes how an assignment is graded. When an assignment heading writes no =RUBRIC_LINK= and the reply to its write still carries =rubric_settings=, the push must log one warning, also shown through =org-canvas--user-message=, naming the heading, the rubric's title and id, the manual step (remove the rubric in Canvas) and that Canvas then resets the points to the rubric's total; a heading that writes a =RUBRIC_LINK=, resolved or not, must get no such warning. After a detach made on Canvas, the next push of the heading reaches the conflict check ([[file:push-pipeline.org::#push-15][PUSH-15]]), and when it is resolved as push the assignment's PUT must carry the heading's =POINTS= as =points_possible=.
 
-- Untested (gap): no test pushes an assignment whose =RUBRIC_LINK= was removed and checks that no association is deleted.
+- Verified: =test/org-canvas-assignments-test.el= › "a push of a heading whose RUBRIC_LINK was removed (issue #683)" › "sends no request that takes the rubric off, and names the manual step"
+- Verified: =test/org-canvas-assignments-test.el= › "a push of a heading whose RUBRIC_LINK was removed (issue #683)" › "shows the warning in the echo area through the redacting helper"
+- Verified: =test/org-canvas-assignments-test.el= › "a push of a heading whose RUBRIC_LINK was removed (issue #683)" › "stays quiet when the heading still writes a RUBRIC_LINK, resolved or not"
+- Verified: =test/org-canvas-assignments-test.el= › "a push of a heading whose RUBRIC_LINK was removed (issue #683)" › "stays quiet when Canvas attaches no rubric"
+- Verified: =test/org-canvas-assignments-test.el= › "a push of a heading whose RUBRIC_LINK was removed (issue #683)" › "sends the heading's POINTS when a detach reset them and the conflict is pushed"
+- Source: #683; [[file:../architecture/api-interaction.org::*Rubric Association][api-interaction.org, "Rubric Association"]]. The warning is for assignments only; a discussion's or New Quiz's removed link is still silent.
 
 *** RUB-25 The drift report reads the rubric flags where Canvas nests them
 :PROPERTIES:
@@ -478,6 +483,8 @@ Each needs the user's decision. Until then the statement it names says what the 
 
 - *OQ-3. The delete-all dissociation sends the rubric id, not the association id* (RUB-31). It deletes =rubric_associations/ID= with ID from the assignment's =rubric_settings.id=, which the #255/#256 investigation found to be the rubric's id; the update path (RUB-15) uses the association's own id from the rubric's =include[]=associations= read. One reading: the dissociation is wrong and should read each rubric's associations and delete by association id, as the update does. The other: =rubric_settings.id= works on Canvas for this endpoint (the delete-all has run on live courses), and the statement should say so once a live probe confirms it. The decision entry leaves it "for its own issue". To be settled by a live probe on a sandbox course (#689).
 
+- *OQ-7. An asked-for detach, and a drift row for a rubric the heading does not link* (RUB-24, #683). The issue proposes that a push delete the association of an assignment whose =RUBRIC_LINK= was removed and re-send its points; RUB-24's decision of 2026-12-02 rules out a removal unasked, so a push only warns. Two options remain for the user: (a) a command that detaches one assignment's rubric when asked, deleting by the association id read from =rubrics/R?include[]=associations= (the association whose =association_id= is the assignment, as RUB-15 reads it, never =rubric_settings.id=, OQ-3) and re-sending =points_possible= from =POINTS= afterwards; the issue's live workaround did exactly that and Canvas answered 200; (b) a CHANGED =RUBRIC_LINK= row in the drift report for an assignment whose heading writes no link while Canvas attaches a rubric, which DIFF-22 rules out today (only what the heading writes is compared).
+
 OQ-4 (an emptied =RUBRIC_LINK= leaves the rubric attached) was settled as intended on 2026-12-02; RUB-24 now says so.
 
 OQ-1 (a pulled bare outcome id is not pushed back) was built in #689 on 2026-12-14; RUB-04 and RUB-28 now say so.
@@ -495,7 +502,7 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - RUB-05: no test checks that a rubric heading's =HIDE_SCORE_TOTAL= stays out of the payload.
 - RUB-09: no test runs a rubric PUT with conflict detection on; the absence of =updated_at= rests on the OpenAPI file, not a live probe.
 - RUB-14: no test checks that stamping criterion ids leaves the rubric's next payload hash unchanged.
-- RUB-24: no test checks that removing =RUBRIC_LINK= sends no association delete.
+- RUB-24 (not probed): that an assignment PUT's reply carries =rubric_settings= rests on =canvas-openapi3.yaml=, whose =Assignment= schema lists it; a GET read-back was seen to carry it on a live course (#683), a PUT reply was not. If the PUT reply leaves it out, the warning never fires and the push stays silent, as before. Probe on a sandbox course: push an assignment, attach a rubric to it in Canvas, remove =RUBRIC_LINK= and change another property, push the heading, and check the log for the =[Rubric]= warning.
 - RUB-27: no test covers a reply with an empty criteria list, nor that a pull with criteria drops local-only criterion headings.
 - RUB-15: the behavior it guards (Canvas forking a rubric several assignments grade with) is confirmed only on a live course; the tests hold the requests, not Canvas's answer.
 - RUB-31 (OQ-3, not probed): =canvas-openapi3.yaml= lists no =rubric_associations= endpoint at all and gives =RubricSettings.id= no meaning, so whether the delete-all dissociation's id is right rests on a live probe. On a sandbox course, never a live one: (1) push a rubric R and two assignments A and B with =RUBRIC_LINK= naming R; (2) =GET assignments/A= and note =rubric_settings.id=; (3) =GET rubrics/R?include[]=associations= and note the =id= of A's association (=association_type= =Assignment=, =association_id= A) — if it equals =rubric_settings.id=, the question is settled for the read and step 4 confirms it; (4) =DELETE rubric_associations/<rubric_settings.id>= and record the status and the reply body, whose =id=, =rubric_id=, =association_type= and =association_id= say which association went (a 404 means the dissociation is a no-op; a reply naming another rubric or course means it deleted the wrong thing, the dangerous case); (5) =GET rubrics/R?include[]=associations= again and =GET assignments/A= and =B=, to see whether A lost R, whether B kept it, and whether =use_rubric_for_grading= moved. If =rubric_settings.id= is R's id rather than the association's, RUB-31 must change to read each rubric's associations and delete by association id, as RUB-15 does.

@@ -940,7 +940,7 @@ Files sync in three tiers rather than always re-uploading: =PAYLOAD_HASH= stores
 
 * Rubric Association
 
-Spec: [[file:../specs/rubrics.org::#rub-20][RUB-20]], [[file:../specs/rubrics.org::#rub-21][RUB-21]], [[file:../specs/rubrics.org::#rub-22][RUB-22]]
+Spec: [[file:../specs/rubrics.org::#rub-20][RUB-20]], [[file:../specs/rubrics.org::#rub-21][RUB-21]], [[file:../specs/rubrics.org::#rub-22][RUB-22]], [[file:../specs/rubrics.org::#rub-24][RUB-24]]
 
 =org-canvas--associate-rubric= links a rubric to an assignment or
 discussion after both are synced:
@@ -959,6 +959,12 @@ The payload always carries =rubric_id=, =association_id=, =association_type= and
 A New Quiz associates through its backing assignment: both New Quiz finalize paths (=lisp/org-canvas-new-quizzes.el=) call =org-canvas--associate-rubric= with the response's =assignment_id= and type ="Assignment"=.
 
 A failed association is shown in the echo area (=org-canvas--user-message=, "WARNING: Rubric association failed for ...") as well as logged, and the function returns nil; it returns t when the association was written.
+
+** A Removed Link Leaves the Rubric On, and Says So (issue #683)
+
+Nothing in a push takes an association off: removing =RUBRIC_LINK= was decided on 2026-12-02 to leave the rubric attached, so a property lost by accident never changes how an assignment is graded. On a live course that left a 0-point extra-credit column with its old rubric, =use_for_grading= on, and nothing in the log. Assignment finalize now reads the PUT reply: when it still carries =rubric_settings= and the heading writes no =RUBRIC_LINK=, =org-canvas--assignment-warn-kept-rubric= logs a =[Rubric]= warning and shows it through =org-canvas--user-message=, naming the rubric and the manual step. It costs no request. A heading that writes a link it cannot resolve yet is quiet, since that link is a pending association, not a removal.
+
+Removing the rubric in Canvas resets the assignment's =points_possible= to the rubric's total and bumps =updated_at=. The next push of the heading is not skipped as unchanged: the drift-aware skip leaves the skip path and the conflict check shows the points; resolving it as push sends =POINTS= again. The warning says so. Detaching from org-canvas itself is an open question (rubrics.org, OQ-7), since which association =DELETE rubric_associations/<rubric_settings.id>= removes is unprobed (OQ-3).
 
 * Canvas Quiz Questions API
 

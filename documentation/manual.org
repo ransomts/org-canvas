@@ -996,7 +996,7 @@ Course assignments with due dates, submission types, and grading options.
 | =ALLOWED_EXTENSIONS= | string    | Comma-separated file extensions (py, txt)     |
 | =MAX_ATTEMPTS=       | number    | Max submission attempts (-1 = unlimited)      |
 | =GROUP=              | link      | Link to assignment-groups.org heading         |
-| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567) |
+| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567); removing it leaves the rubric on Canvas, with a warning (#683) |
 | =RUBRIC_USE_FOR_GRADING= | boolean | Rubric total becomes the grade; sent with the rubric association on every push |
 | =RUBRIC_HIDE_SCORE_TOTAL= | boolean | Hide the rubric's score total from students |
 | =OMIT_FROM_GRADES=   | boolean   | Exclude from grade calculations               |
