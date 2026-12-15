@@ -88,8 +88,30 @@
 "
      (org-back-to-heading)
      (spy-on 'org-canvas--log-warning)
+     (spy-on 'message)
      (let ((data (org-canvas--group-category-parse-entry)))
-       (expect 'org-canvas--log-warning :to-have-been-called))))
+       (expect 'org-canvas--log-warning :to-have-been-called)
+       (expect 'message :to-have-been-called)
+       ;; Nothing is sent for it, never the first allowed value (issue #732)
+       (expect (plist-get data :self_signup) :to-be nil)
+       (expect (assq 'self_signup
+                     (org-canvas--group-category-build-payload data))
+               :to-be nil))))
+
+  (it "sends nothing for an unknown AUTO_LEADER (issue #732)"
+    (with-temp-org-buffer
+     "* Bad Leader
+:PROPERTIES:
+:AUTO_LEADER: oldest
+:END:
+"
+     (org-back-to-heading)
+     (spy-on 'message)
+     (let ((data (org-canvas--group-category-parse-entry)))
+       (expect (plist-get data :auto_leader) :to-be nil)
+       (expect (assq 'auto_leader
+                     (org-canvas--group-category-build-payload data))
+               :to-be nil))))
 
   (it "parses GROUP_LIMIT as number"
     (with-temp-org-buffer

@@ -79,17 +79,20 @@ Returns the result of `string-to-number'."
 
 (defun org-canvas--validate-property (value allowed property-name &optional default)
   "Validate VALUE is in ALLOWED list for PROPERTY-NAME.
-Returns VALUE if valid, DEFAULT if nil, or DEFAULT with a warning if invalid."
+Returns VALUE if valid and DEFAULT if VALUE is nil.  A VALUE outside
+ALLOWED is warned about and returns nil, so nothing is sent for the
+field and Canvas keeps what it holds: a typo never substitutes another
+value (issues #730, #732)."
   (cond
    ((null value) default)
    ((member value allowed) value)
    (t (when (boundp 'org-canvas--logger)
         (org-canvas--log-warning org-canvas--logger
-          "[Validate] %s: '%s' is not valid (expected: %s). Using '%s'"
-          property-name value (string-join allowed ", ") (or default (car allowed))))
-      (message "Warning: %s '%s' is not valid, using '%s'"
-        property-name value (or default (car allowed)))
-      (or default (car allowed)))))
+          "[Validate] %s: '%s' is not valid (expected: %s); nothing is sent for it"
+          property-name value (string-join allowed ", ")))
+      (message "Warning: %s '%s' is not valid; nothing is sent for it"
+        property-name value)
+      nil)))
 
 (defun org-canvas--require-title (title pom entity-name)
   "Signal an error when TITLE is nil or empty.

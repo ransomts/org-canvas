@@ -1,0 +1,3 @@
+* Changed
+
+- #730 An enum property written with a value Canvas does not allow now sends nothing for that field, with a warning, so Canvas keeps what it has; it used to send the first allowed value in its place. A mistyped =DEFAULT_VIEW= no longer moves the course home page to the activity stream, and the same holds for =LICENSE=, =LATE_SUBMISSION_INTERVAL=, an assignment's =GRADING_TYPE=, a discussion's =DISCUSSION_TYPE=, a classic quiz's =QUIZ_TYPE=, =HIDE_RESULTS= and =SCORING_POLICY=, and a New Quiz's =SCORING_POLICY=. =org-canvas-validate= still reports the value.

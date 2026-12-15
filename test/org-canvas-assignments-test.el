@@ -1216,7 +1216,7 @@ Content.
      (let ((data (org-canvas--assignment-parse-entry)))
        (expect (plist-get data :grading_type) :to-equal "letter_grade"))))
 
-  (it "falls back to default for invalid grading type"
+  (it "sends nothing for an invalid grading type (issue #730)"
     (with-temp-org-buffer
      "* Assignment
 :PROPERTIES:
@@ -1227,8 +1227,15 @@ Content.
 Content.
 "
      (org-back-to-heading)
+     (spy-on 'message)
      (let ((data (org-canvas--assignment-parse-entry)))
-       (expect (plist-get data :grading_type) :to-equal "points")))))
+       (expect (plist-get data :grading_type) :to-be nil)
+       (expect 'message :to-have-been-called)
+       (expect (gethash "grading_type"
+                        (gethash "assignment"
+                                 (org-canvas--assignment-build-payload data))
+                        'absent)
+               :to-equal 'absent)))))
 
 (describe "SUBMISSION validation"
   (it "warns for invalid submission type"

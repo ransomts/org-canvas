@@ -397,7 +397,9 @@ so a setting turned off in the file turns off on Canvas (issues #349,
   ;; key leaves an existing quiz's state untouched, and Canvas creates a
   ;; new quiz unpublished, which is what the deferred publish needs.
   (let ((quiz-obj `((title . ,(plist-get data :title))
-		    (quiz_type . ,(plist-get data :quiz_type)))))
+		    ;; A QUIZ_TYPE not allowed sends nothing (issue #730)
+		    ,@(when-let* ((type (plist-get data :quiz_type)))
+			`((quiz_type . ,type))))))
 
     (when-let* ((desc (plist-get data :description)))
       (push `(description . ,desc) quiz-obj))

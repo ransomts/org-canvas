@@ -837,7 +837,7 @@ Course-level settings such as timezone, homepage view, grading scheme, license, 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-Invalid enum values are replaced with the first valid option and a warning is logged.
+An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
 
 *** Time zone
 

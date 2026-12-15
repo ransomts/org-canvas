@@ -15,20 +15,28 @@
                    '(:title-raw "Data Science 101"))))
       (expect (plist-get result :title) :to-equal "Data Science 101")))
 
-  (it "validates DEFAULT_VIEW against allowed values"
+  (it "sends nothing for a DEFAULT_VIEW not allowed (issue #730)"
+    (spy-on 'message)
     (let ((result (org-canvas--settings-transform-props
                    '(:title-raw "Course" :default-view-raw "invalid_view"))))
-      (expect (plist-get result :default-view) :to-equal "feed")))
+      (expect (plist-get result :default-view) :to-be nil)
+      (expect 'message :to-have-been-called)
+      (expect (gethash "default_view"
+                       (gethash "course"
+                                (org-canvas--settings-build-payload result))
+                       'absent)
+              :to-equal 'absent)))
 
   (it "passes valid DEFAULT_VIEW through"
     (let ((result (org-canvas--settings-transform-props
                    '(:title-raw "Course" :default-view-raw "modules"))))
       (expect (plist-get result :default-view) :to-equal "modules")))
 
-  (it "validates LICENSE against allowed values"
+  (it "sends nothing for a LICENSE not allowed (issue #730)"
+    (spy-on 'message)
     (let ((result (org-canvas--settings-transform-props
                    '(:title-raw "Course" :license-raw "bad_license"))))
-      (expect (plist-get result :license) :to-equal "private")))
+      (expect (plist-get result :license) :to-be nil)))
 
   (it "passes valid LICENSE through"
     (let ((result (org-canvas--settings-transform-props
@@ -109,11 +117,12 @@
       (expect (plist-get result :course-image-file-path) :to-be nil)
       (expect (plist-get result :course-image-url) :to-be nil)))
 
-  (it "validates LATE_SUBMISSION_INTERVAL against allowed values"
+  (it "sends nothing for a LATE_SUBMISSION_INTERVAL not allowed (issue #730)"
+    (spy-on 'message)
     (let ((result (org-canvas--settings-transform-props
                    '(:title-raw "Course"
                      :late-submission-interval-raw "week"))))
-      (expect (plist-get result :late-submission-interval) :to-equal "day")))
+      (expect (plist-get result :late-submission-interval) :to-be nil)))
 
   (it "passes valid LATE_SUBMISSION_INTERVAL through"
     (let ((result (org-canvas--settings-transform-props
@@ -172,8 +181,8 @@ Syllabus text here.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--settings-parse-entry)))
-       ;; Falls back to first allowed value when invalid
-       (expect (plist-get data :default-view) :to-equal "feed"))))
+       ;; A value not allowed sends nothing (issue #730)
+       (expect (plist-get data :default-view) :to-be nil))))
 
   (it "validates LICENSE against allowed values"
     (with-temp-org-buffer
@@ -184,7 +193,7 @@ Syllabus text here.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--settings-parse-entry)))
-       (expect (plist-get data :license) :to-equal "private"))))
+       (expect (plist-get data :license) :to-be nil))))
 
   (it "extracts new boolean settings properties"
     (with-temp-org-buffer
@@ -799,8 +808,8 @@ Old syllabus.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--settings-parse-entry)))
-       ;; Falls back to first valid value
-       (expect (plist-get data :late-submission-interval) :to-equal "day"))))
+       ;; A value not allowed sends nothing (issue #730)
+       (expect (plist-get data :late-submission-interval) :to-be nil))))
 
   (it "returns nil for missing late policy properties"
     (with-temp-org-buffer

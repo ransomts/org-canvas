@@ -75,16 +75,19 @@ The body of a category's create or update must be a flat JSON object carrying =n
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-sync-group-categories (mocked)" › "sends a POST body reflecting the org input"
 - Verified: =test/org-canvas-contract-test.el= › "Canvas request-body contract" › "group-categories build-payload conforms to create_group_category"
 
-*** GROUP-04 An unknown SELF_SIGNUP or AUTO_LEADER warns and sends the first allowed value
+*** GROUP-04 An unknown SELF_SIGNUP or AUTO_LEADER warns and sends nothing for it
 :PROPERTIES:
 :CUSTOM_ID: group-04
 :END:
 
-=SELF_SIGNUP= must be =enabled= or =restricted= and =AUTO_LEADER= =first= or =random=. Any other value must log a warning and show one in the echo area naming the property and the value, and the push must go on and send the first allowed value in its place (=enabled=, =first=) ([[*Open Questions][OQ-1]]).
+=SELF_SIGNUP= must be =enabled= or =restricted= and =AUTO_LEADER= =first= or =random=. Any other value must log a warning and show one in the echo area naming the property and the value, and the push must go on with nothing sent for that field, so Canvas keeps what it holds; no other value is ever sent in its place. Validation still reports the value ([[file:validation.org::#val-24][VAL-24]]).
 
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "validates SELF_SIGNUP with warning for invalid values"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "sends nothing for an unknown AUTO_LEADER (issue #732)"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas--validate-property" › "never substitutes the first allowed value (issues #730, #732)"
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses SELF_SIGNUP=enabled"
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses AUTO_LEADER=random"
+- Source: #732; [[file:../architecture/decisions/push-and-publish.org::*An Enum Value Not Allowed Sends Nothing (issues #730, #732)][push decisions, "An Enum Value Not Allowed Sends Nothing"]]
 
 *** GROUP-05 CREATE_GROUP_COUNT is sent on every write, update included
 :PROPERTIES:
@@ -239,7 +242,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1 (suspected bug): an unknown enum value is replaced by the first allowed one (GROUP-04).* =SELF_SIGNUP: disabled=, a natural thing to write, sends =enabled= and turns self-signup on; a mistyped =AUTO_LEADER= sends =first=. Validation calls the same value an error ([[file:validation.org::#val-24][VAL-24]]), but the push goes ahead with a value the heading never wrote. The substitution is the shared enum reader's, so any registered enum read this way behaves alike. Options: (a) fail the heading's push with a validation error naming the value, as an empty title does; (b) leave the property out of the payload with the warning, so Canvas keeps what it holds; (c) keep it. Recommendation: (a), since the push otherwise changes a setting nobody asked for. /Decided 2026-12-15, to be built in #732:/ an unknown enum value sends nothing for that field and warns (the shared enum reader, as SET OQ-1).
 - *OQ-2 (suspected bug): =CREATE_GROUP_COUNT= is re-sent on updates (GROUP-05).* The OpenAPI file documents =create_group_count= on the category PUT as "Create this number of groups", so each update the push sends for a heading that writes it may add that many groups again, whenever any other property of the heading changes. Not probed on a live course. Options: (a) send =create_group_count= only on a create; (b) keep it, if a probe shows Canvas ignores it on an update. Recommendation: probe a sandbox course first, then (a) unless the probe shows (b) is harmless. /Decided 2026-12-15, to be built in #732:/ =CREATE_GROUP_COUNT= is sent on create only, never on an update.
 - *OQ-3 (suspected bug, minor): the push and the deletes spell the unscoped URL themselves (GROUP-02).* Hard rule 13 says URLs resolve through the feature registry. The registered item URL drops a trailing slash from =org-canvas-base-url=; the PUT, the 404 recovery's twin update, delete at point and delete-all build their own and send =//api/v1/...= when the base URL ends in a slash. Options: (a) build all four from the registry's item URL; (b) keep them. Recommendation: (a). /Decided 2026-12-15, to be built in #732:/ all four resolve their URLs through the registry (hard rule 13).
 - *OQ-4: =groups.org= keeps deleted groups forever but loses everything when Canvas lists no category (GROUP-14, GROUP-15).* A category or group deleted on Canvas stays in =groups.org= with its last members, and an override row's =Group: TITLE= still resolves to its stale id; yet a course whose categories are all gone has its whole file replaced. Content-type pulls do neither ([[file:pull.org::#pull-14][PULL-14]], [[file:pull.org::#pull-15][PULL-15]]). Options: (a) follow PULL-14 and PULL-15: keep a file with headings on an empty list, and mark =CANVAS_DELETED= on a category or group whose own read is a 404, so validation can warn about an override that names it; (b) rewrite =groups.org= whole on every pull, as a derived report; (c) keep it. Recommendation: (a), which keeps the manual's promise that nothing local is deleted and gives the override check something to read. /Decided 2026-12-15, to be built in #732:/ follow PULL-14 and PULL-15: keep the file when the list reads empty, and mark =CANVAS_DELETED= when Canvas confirms a deletion.
@@ -251,7 +253,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - GROUP-01: no test checks that a category heading's body is never sent; the payload test shows only that no body key is added for a heading without one.
 - GROUP-03: no test removes a property and checks that nothing is sent for it.
-- GROUP-04: only the warning is tested; no test checks the value substituted for an unknown =SELF_SIGNUP= or =AUTO_LEADER=, nor the echo-area message.
 - GROUP-05: no test pushes an update of a heading writing =CREATE_GROUP_COUNT=; the Canvas behavior OQ-2 fears rests on the OpenAPI file alone.
 - GROUP-06: the create path's duplicate-title guard ([[file:push-pipeline.org::#push-27][PUSH-27]]) is not tested for group categories on their own.
 - GROUP-07: that Canvas never returns =create_group_count= rests on the OpenAPI file's =GroupCategory= model; no test pulls a category carrying it.

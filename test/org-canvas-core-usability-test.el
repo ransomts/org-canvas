@@ -25,16 +25,23 @@
     (expect (org-canvas--validate-property nil '("points" "percent") "TEST" "points")
             :to-equal "points"))
 
-  (it "warns and returns default for invalid value"
+  (it "warns and returns nil for an invalid value, even with a default (issues #730, #732)"
     (spy-on 'message)
     (let ((result (org-canvas--validate-property "invalid" '("a" "b") "TEST" "a")))
-      (expect result :to-equal "a")
+      (expect result :to-be nil)
       (expect 'message :to-have-been-called)))
 
-  (it "returns first allowed value when no default specified"
+  (it "never substitutes the first allowed value (issues #730, #732)"
     (spy-on 'message)
-    (let ((result (org-canvas--validate-property "bad" '("first" "second") "TEST")))
-      (expect result :to-equal "first"))))
+    (let ((warnings nil))
+      (cl-letf (((symbol-function 'org-canvas--log-warning)
+                 (lambda (_logger fmt &rest args)
+                   (push (apply #'format fmt args) warnings))))
+        (expect (org-canvas--validate-property "bad" '("first" "second") "TEST")
+                :to-be nil))
+      (expect (car warnings) :to-match "TEST")
+      (expect (car warnings) :to-match "bad")
+      (expect (car warnings) :to-match "nothing is sent"))))
 
 ;;; Past Date Warnings
 

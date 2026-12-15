@@ -1,0 +1,3 @@
+* Changed
+
+- #732 A group category's =SELF_SIGNUP= or =AUTO_LEADER= written with a value Canvas does not allow now sends nothing for that field, with a warning, rather than sending =enabled= or =first= in its place: =SELF_SIGNUP: disabled= no longer turns self-signup on.
