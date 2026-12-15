@@ -211,25 +211,28 @@ A level-3 question whose =TYPE: group= heading has no =CANVAS_ID= (its create fa
 :CUSTOM_ID: quiz-14
 :END:
 
-A question group must send its heading as =name=, =PICK_COUNT= as =pick_count= (1 when absent) and =QUESTION_POINTS= as =question_points= (1 when absent). =QUESTION_BANK_ID= must be sent as =assessment_question_bank_id= only on the POST that creates the group, never on a PUT, since Canvas ignores it there. A group is never adopted: an unstamped group heading is always created (OQ-5).
+A question group must send its heading as =name=, =PICK_COUNT= as =pick_count= (1 when absent) and =QUESTION_POINTS= as =question_points= (1 when absent). =QUESTION_BANK_ID= must be sent as =assessment_question_bank_id= only on the POST that creates the group, never on a PUT, since Canvas ignores it there.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-build-payload" › "includes bank ID on POST (no canvas-id)"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-build-payload" › "excludes bank ID on PUT (has canvas-id)"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-parse-entry" › "uses default values for pick_count and question_points"
 - Source: #492
 
-*** QUIZ-15 An unstamped question adopts the question of its name the quiz already holds
+*** QUIZ-15 An unstamped question or group adopts the one of its name the quiz already holds
 :PROPERTIES:
 :CUSTOM_ID: quiz-15
 :END:
 
-When a question heading has no =CANVAS_ID=, the push must list the quiz's questions (once per quiz, and only when some question heading is unstamped) and, unless =org-canvas-duplicate-title-strategy= is =create=, update the earliest question whose =question_name= is the heading and which no sibling heading claims, instead of creating one ([[file:push-pipeline.org::#push-28][PUSH-28]], [[file:push-pipeline.org::#push-30][PUSH-30]]). When the list cannot be read, it must warn once and create.
+When a question heading has no =CANVAS_ID=, the push must list the quiz's questions (once per quiz, and only when some question heading is unstamped) and, unless =org-canvas-duplicate-title-strategy= is =create=, update the earliest question whose =question_name= is the heading and which no sibling heading claims, instead of creating one ([[file:push-pipeline.org::#push-28][PUSH-28]], [[file:push-pipeline.org::#push-30][PUSH-30]]). When the list cannot be read, it must warn once and create. A question group heading with no =CANVAS_ID= must do the same against the quiz's groups list (the list a pull reads, QUIZ-29), matching the group's =name=; an adopted group is updated by a PUT, so it sends no =assessment_question_bank_id= (QUIZ-14).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "adopts the question of its name the quiz already holds: PUT, not POST"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "does not adopt the question a sibling heading claims"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "lists nothing when every question is stamped"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "creates rather than adopts when the list cannot be read"
-- Source: hard rule 20; #179, #667; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "adopts the unclaimed group of its name: PUT, not POST"
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "creates the group when the list cannot be read"
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "lists nothing when every group is stamped"
+- Source: hard rule 20; #179, #667, #692; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
 
 *** QUIZ-16 A failed question or group never stops the others or fails the quiz
 :PROPERTIES:
@@ -751,7 +754,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-5. A question group is never adopted* (QUIZ-14). An unstamped group heading always POSTs, so a lost stamp makes a second group (and, with a bank, a second draw students see). The push decisions say groups are not adopted because Canvas has no list of a quiz's groups, but the pull now reads that list (#492). Reading A: adopt the unclaimed group of the same name from the groups list, as questions do, and create when the list cannot be read. Reading B: keep it; groups are rare and named by hand. /Decided 2026-12-02, to be built in #692:/ (default) An unstamped question group must adopt the unclaimed group of the same name from the quiz's groups list (hard rule 20).
 - *OQ-6. An unresolved accommodation row clears that student's extension* (QUIZ-20). A student renamed in =people.org=, or a typo in the name, makes the row unresolvable; the student then has no row, so their 30 extra minutes on Canvas are cleared to zero, after one warning. Reading A: a table with an unresolved row sends nothing for that quiz and fails it, as a bad number cell does. Reading B: keep it, since the warning names the row. /Decided 2026-12-02, to be built in #692:/ (default) An accommodations table with an unresolved row must send nothing for that quiz and fail it.
 - *OQ-7. Accommodation failures stop the run or vanish from the summary* (QUIZ-21, QUIZ-22). A non-numeric cell in the third quiz's table stops the run, so the fourth and later quizzes are not synced; a failed POST is logged but counted nowhere, so the summary reads as if everything was set. Reading A: a bad table fails its quiz and the run goes on, and each failed request counts as =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]], hard rule 15). Reading B: keep the stop as the safe default for a table that may grant the wrong thing, and count only the failed requests. /Decided 2026-12-02, to be built in #692:/ (default) A bad accommodations table must fail its quiz and the run must go on; each failed request counts as =:fail= (PUSH-38, hard rule 15).
 - *OQ-8. An emptied description is not pulled over a Description child* (QUIZ-26). When the description is cleared in Canvas, a quiz whose file keeps it in a =** Description= child keeps the old text, and the next push sends it back. A quiz kept inline is emptied. Reading A: empty the Description child's body, keeping the heading. Reading B: remove the child. /Decided 2026-12-02, to be built in #692:/ (default) An emptied description must empty a Description child's body, keeping the heading.
@@ -765,6 +767,7 @@ OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in 
 OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
 OQ-3 (a written false is sent for every classic quiz boolean) was built in #692; QUIZ-05 now says so.
 OQ-4 (questions under an unstamped group are skipped, and the quiz is not published) was built in #692; QUIZ-07, QUIZ-13 and QUIZ-16 now say so.
+OQ-5 (an unstamped question group adopts its twin) was built in #692; QUIZ-14 and QUIZ-15 now say so.
 
 * Gaps
 

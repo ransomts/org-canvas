@@ -3322,9 +3322,11 @@ Content.
     (with-org-canvas-test-config
       (let ((call-count 0))
         (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (_method _url &rest _args)
-                     (setq call-count (1+ call-count))
-                     (if (= call-count 1)
+                   (lambda (method _url &rest _args)
+                     ;; The groups list is read before the writes
+                     ;; (issue #692); the first write fails.
+                     (unless (eq method 'GET) (setq call-count (1+ call-count)))
+                     (if (and (not (eq method 'GET)) (= call-count 1))
                          (signal 'error '("First group failed"))
                        '((quiz_groups . [((id . 88))]))))))
           (with-temp-org-buffer
@@ -4149,6 +4151,84 @@ it comes (issue #599)."
         (delete-file temp)))))
 
 ;;;; Question adoption (issue #179)
+
+(describe "question group adoption (issue #692)"
+  (defun test-org-canvas-692-g--sync (remote)
+    "Sync the groups of a quiz whose Pool group lost its stamp.
+The groups list answers REMOTE (a symbol `refuse' signals).  Returns
+the requests as (METHOD URL) and the Pool heading's CANVAS_ID."
+    (let ((requests nil))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (push (list method url) requests)
+                   (cond
+                    ((and (eq method 'GET) (string-match-p "/groups$" url))
+                     (if (eq remote 'refuse)
+                         (signal 'org-canvas-api-error '("refused"))
+                       remote))
+                    ((and (eq method 'PUT) (string-match "/groups/\\([0-9]+\\)$" url))
+                     `((quiz_groups . [((id . ,(string-to-number (match-string 1 url))))])))
+                    (t '((quiz_groups . [((id . 900))])))))))
+        (with-temp-org-buffer "* Quiz
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** Pool
+:PROPERTIES:
+:TYPE: group
+:QUESTION_BANK_ID: 7
+:END:
+** Kept
+:PROPERTIES:
+:TYPE: group
+:CANVAS_ID: 56
+:END:
+"
+          (org-back-to-heading)
+          (org-canvas--sync-quiz-groups (point-marker) "100")
+          (goto-char (point-min))
+          (re-search-forward "^\\*\\* Pool")
+          (list (reverse requests) (org-entry-get (point) "CANVAS_ID"))))))
+
+  (it "adopts the unclaimed group of its name: PUT, not POST"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,requests ,stamp)
+                   (test-org-canvas-692-g--sync
+                    '((quiz_groups . [((id . 56) (name . "Pool"))
+                                      ((id . 55) (name . "Pool"))
+                                      ((id . 57) (name . "Other"))])))))
+        (expect (assoc 'POST requests) :to-be nil)
+        (expect requests :to-contain
+                (list 'PUT (org-canvas-api-course-endpoint "quizzes/100/groups/55")))
+        (expect stamp :to-equal "55"))))
+
+  (it "creates the group when the list cannot be read"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,requests ,stamp) (test-org-canvas-692-g--sync 'refuse)))
+        (expect requests :to-contain
+                (list 'POST (org-canvas-api-course-endpoint "quizzes/100/groups")))
+        (expect stamp :to-equal "900"))))
+
+  (it "lists nothing when every group is stamped"
+    (with-org-canvas-test-config
+      (let ((gets 0))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _)
+                     (when (eq method 'GET) (setq gets (1+ gets)))
+                     '((quiz_groups . [((id . 56))])))))
+          (with-temp-org-buffer "* Quiz
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** Kept
+:PROPERTIES:
+:TYPE: group
+:CANVAS_ID: 56
+:END:
+"
+            (org-back-to-heading)
+            (org-canvas--sync-quiz-groups (point-marker) "100")
+            (expect gets :to-equal 0)))))))
 
 (describe "quiz question adoption (issue #179)"
   (defmacro test-org-canvas-179-q--with-remote (remote &rest body)

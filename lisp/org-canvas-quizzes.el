@@ -916,19 +916,45 @@ A level-2 heading under the quiz carrying TYPE: group."
   (and (= (org-outline-level) 2)
        (equal (org-entry-get (point) "TYPE") "group")))
 
+(defun org-canvas--quiz-remote-groups (quiz-id markers)
+  "Return QUIZ-ID's question groups when a heading at MARKERS has no CANVAS_ID.
+Read through `org-canvas--quiz-pull-fetch-groups', the list the pull
+reads (issue #492); nothing is fetched while every group is stamped,
+and a list that could not be read is `unknown', which adopts nothing
+and is said once (hard rule 16)."
+  (when (cl-some (lambda (m) (not (org-entry-get m "CANVAS_ID"))) markers)
+    (let ((groups (condition-case nil
+                      (org-canvas--quiz-pull-fetch-groups quiz-id)
+                    (error 'unknown))))
+      (when (eq groups 'unknown)
+        (org-canvas--log-warning org-canvas--logger
+          "[Group] Could not list quiz %s's question groups; an unstamped group is created rather than adopted"
+          quiz-id))
+      groups)))
+
 (defun org-canvas--sync-quiz-groups (quiz-marker quiz-canvas-id)
   "Sync all question groups under the quiz at QUIZ-MARKER.
-QUIZ-CANVAS-ID is the Canvas ID of the quiz.
+QUIZ-CANVAS-ID is the Canvas ID of the quiz.  A group heading without
+a CANVAS_ID adopts the unclaimed group of its name the quiz already
+holds instead of creating a second (hard rule 20, issue #692).
 Returns a cons (SUCCESS . FAIL) count."
   (let* ((label "[Group]")
+	 (markers (org-canvas--collect-subtree-markers
+		   quiz-marker #'org-canvas--quiz-group-heading-p))
+	 (claimed (org-canvas--quiz-claimed-ids markers))
+	 (remote (org-canvas--quiz-remote-groups quiz-canvas-id markers))
 	 (counts (org-canvas--sync-children
-		  (org-canvas--collect-subtree-markers
-		   quiz-marker #'org-canvas--quiz-group-heading-p)
-		  label
+		  markers label
 		  (lambda ()
 		    (let* ((data (org-canvas--question-group-parse-entry quiz-canvas-id))
+			   (adopted (org-canvas--adopt-child-twin
+				     data remote
+				     (lambda (item)
+				       (equal (alist-get 'name item) (plist-get data :name)))
+				     claimed label))
 			   (payload (org-canvas--question-group-build-payload data))
 			   (response (org-canvas--question-group-push-to-api data payload)))
+		      (when adopted (push adopted claimed))
 		      (org-canvas--question-group-finalize data response))))))
     (when (> (plist-get counts :total) 0)
       (org-canvas--log-info org-canvas--logger "[Groups] %d/%d synced"
@@ -950,8 +976,8 @@ Returns a cons (SUCCESS . FAIL) count."
 
 (defun org-canvas--quiz-remote-questions (quiz-id markers)
   "Return QUIZ-ID's questions when a heading at MARKERS has no CANVAS_ID.
-See `org-canvas--child-remote-list'.  Question groups have no list
-endpoint on Canvas, so they are not adopted."
+See `org-canvas--child-remote-list'.  Question groups are listed by
+`org-canvas--quiz-remote-groups' instead."
   (org-canvas--child-remote-list
    markers "CANVAS_ID"
    (lambda () (org-canvas-api-course-endpoint "quizzes/%s/questions" quiz-id))
