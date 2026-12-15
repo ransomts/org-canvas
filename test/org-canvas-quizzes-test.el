@@ -2175,6 +2175,36 @@ Content.
                  (expect (org-entry-get (point) "GROUP") :to-match "Homework")))))
         (delete-file groups-file)))))
 
+(describe "a classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS (issue #692)"
+  (it "writes PUBLISHED: false and the attempt count, so the push sends them back"
+    (with-temp-org-buffer
+     "* Test Quiz
+:PROPERTIES:
+:END:
+"
+     (org-back-to-heading)
+     (let ((quiz '((id . 42) (published . :json-false) (allowed_attempts . 3))))
+       (org-canvas--quiz-pull-set-properties (point) quiz "/tmp/quizzes.org")
+       (expect (org-entry-get (point) "PUBLISHED") :to-equal "false")
+       (expect (org-entry-get (point) "ALLOWED_ATTEMPTS") :to-equal "3")
+       (let ((data (org-canvas--quiz-parse-entry)))
+         (expect (plist-get data :published) :to-be nil)
+         (expect (plist-get data :allowed_attempts) :to-equal 3)))))
+
+  (it "leaves a published quiz's default implicit and corrects a stale false"
+    (with-temp-org-buffer
+     "* Test Quiz
+:PROPERTIES:
+:PUBLISHED: false
+:END:
+"
+     (org-back-to-heading)
+     (let ((quiz '((id . 42) (published . t) (allowed_attempts . :null))))
+       (org-canvas--quiz-pull-set-properties (point) quiz "/tmp/quizzes.org")
+       (expect (org-entry-get (point) "PUBLISHED") :not :to-equal "false")
+       (expect (org-entry-get (point) "ALLOWED_ATTEMPTS") :to-be nil)
+       (expect (plist-get (org-canvas--quiz-parse-entry) :published) :to-be t)))))
+
 (describe "org-canvas--quiz-insert-question-body"
   (it "inserts converted question text"
     (with-temp-org-buffer

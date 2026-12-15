@@ -1299,6 +1299,8 @@ cannot be made anonymous after it is submitted, so validation warns on an
 unpushed survey (=QUIZ_TYPE= =survey= or =graded_survey=) that does not set
 =ANONYMOUS_SUBMISSIONS=.
 
+A pull writes =ALLOWED_ATTEMPTS= and =PUBLISHED= with the rest, so a pull followed by a push changes nothing: an unpublished quiz gets =PUBLISHED: false=, and a published one is left without the property, which the push reads as true (#692).
+
 After a quiz is created or updated, every registered property Canvas
 stored otherwise than it was sent -- a =SCORING_POLICY= of =keep_latest=
 kept as =keep_highest= -- is named in a =[Verify]= warning in the log at

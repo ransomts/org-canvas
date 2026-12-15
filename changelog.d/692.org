@@ -1,0 +1,2 @@
+* Fixed
+- #692 A classic quiz pull writes =PUBLISHED= and =ALLOWED_ATTEMPTS=, so a pull followed by a push changes nothing; before, the push read the missing =PUBLISHED= as true and published a quiz Canvas held hidden, and an attempt limit fell back to Canvas's default.

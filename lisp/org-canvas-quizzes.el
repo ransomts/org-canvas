@@ -997,11 +997,17 @@ as issue #26."
 (defconst org-canvas--quiz-pull-property-specs
   '(;; (api-key property-name type)
     ;; Types: string = set if non-nil, format = format as string,
+    ;;        format-nonnull = format, read past a JSON null,
     ;;        boolean = set-boolean, boolean-nonnull = set-boolean if not :null,
     ;;        timestamp = set-timestamp, string-nonnull = set if non-null,
 ;;        boolean-kept = boolean-nonnull, but a drawer that already
 ;;        carries the property is always rewritten (issue #349)
     (quiz_type "QUIZ_TYPE" string)
+    ;; PUBLISHED and ALLOWED_ATTEMPTS are written so that a pull and
+    ;; then a push changes nothing: the push reads a missing PUBLISHED
+    ;; as true and would publish a hidden quiz (issue #692).
+    (published "PUBLISHED" boolean)
+    (allowed_attempts "ALLOWED_ATTEMPTS" format-nonnull)
     (time_limit "TIME_LIMIT" format)
     (shuffle_answers "SHUFFLE_ANSWERS" boolean)
     (due_at "DUE_AT" timestamp)
@@ -1039,7 +1045,8 @@ next push would quietly change it (issue #349)."
   "Set a single quiz property PROP-NAME at POS from VAL using TYPE."
   (pcase type
     ('string (when val (org-canvas-org-set-property pos prop-name val)))
-    ('format (when val (org-canvas-org-set-property pos prop-name (format "%s" val))))
+    ((or 'format 'format-nonnull)
+     (when val (org-canvas-org-set-property pos prop-name (format "%s" val))))
     ('boolean (when val (org-canvas--pull-set-boolean-property
                         pos prop-name val "quizzes")))
     ('boolean-nonnull
@@ -1055,7 +1062,7 @@ next push would quietly change it (issue #349)."
 FILE is the quizzes.org path, used for group link resolution."
   (org-canvas-org-save-sync-state pos (alist-get 'id quiz))
   (dolist (spec org-canvas--quiz-pull-property-specs)
-    (let ((val (if (memq (nth 2 spec) '(string-nonnull))
+    (let ((val (if (memq (nth 2 spec) '(string-nonnull format-nonnull))
                    (org-canvas--alist-get-non-null (nth 0 spec) quiz)
                  (alist-get (nth 0 spec) quiz))))
       (org-canvas--quiz-pull-set-single-property pos (nth 1 spec) val (nth 2 spec))))

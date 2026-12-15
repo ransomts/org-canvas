@@ -333,18 +333,19 @@ A pull of a quiz must write an accommodations table with one row per student hol
 
 ** What a Classic Quiz Pull Writes
 
-*** QUIZ-25 The quiz's properties, most booleans only when true, never PUBLISHED or ALLOWED_ATTEMPTS
+*** QUIZ-25 The quiz's properties, PUBLISHED and ALLOWED_ATTEMPTS among them, most booleans only when true
 :PROPERTIES:
 :CUSTOM_ID: quiz-25
 :END:
 
-A quiz pull must stamp =CANVAS_ID= and write =QUIZ_TYPE=, =TIME_LIMIT=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY= and =IP_FILTER= when Canvas sends them, =GROUP= as a link when the assignment group's heading is found, and the booleans as [[file:pull.org::#pull-07][PULL-07]] and the property registry say (a false that is the default is left out, and a stale =true= removed). =ANONYMOUS_SUBMISSIONS= must be written when true and, when false, left out unless the drawer already has it, which must then be corrected to =false=. =PUBLISHED= and =ALLOWED_ATTEMPTS= must not be written (OQ-1).
+A quiz pull must stamp =CANVAS_ID= and write =QUIZ_TYPE=, =ALLOWED_ATTEMPTS=, =TIME_LIMIT=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY= and =IP_FILTER= when Canvas sends them, =GROUP= as a link when the assignment group's heading is found, and the booleans as [[file:pull.org::#pull-07][PULL-07]] and the property registry say (a false that is the default is left out, and a stale =true= removed). =ANONYMOUS_SUBMISSIONS= must be written when true and, when false, left out unless the drawer already has it, which must then be corrected to =false=. =PUBLISHED= must be written as a boolean whose default is true: =PUBLISHED: false= for an unpublished quiz, and a published one left implicit (a stale =false= removed), so a pull followed by a push sends no publish transition (QUIZ-07). A null =allowed_attempts= must write nothing.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-pull-set-properties"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-pull-set-properties boolean properties" › "omits ONE_TIME_RESULTS when false (matches default)"
 - Verified: =test/org-canvas-quizzes-test.el= › "ANONYMOUS_SUBMISSIONS on a classic quiz" › "corrects a drawer's true when Canvas holds the survey named"
-- Untested (gap): no test checks that a pull writes no =PUBLISHED= or =ALLOWED_ATTEMPTS=.
-- Source: #349
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS (issue #692)" › "writes PUBLISHED: false and the attempt count, so the push sends them back"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS (issue #692)" › "leaves a published quiz's default implicit and corrects a stale false"
+- Source: #349, #692
 
 *** QUIZ-26 A pulled description keeps the layout the file uses
 :PROPERTIES:
@@ -744,7 +745,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. A classic quiz pull writes no PUBLISHED and no ALLOWED_ATTEMPTS* (QUIZ-25, QUIZ-07). The push reads a missing =PUBLISHED= as true, so pulling an unpublished quiz into a file and then syncing publishes it to students; a pulled quiz with three attempts reads as Canvas's default until someone types the count. Reading A: the pull writes both, through the registry as the assignment pull does (=PUBLISHED: false= written when Canvas says so), so a pull then a push changes nothing. Reading B: keep the pull as it is and make the push send no publish transition for a heading with no =PUBLISHED= (the object keeps its state), as a module item does ([[file:push-pipeline.org::#push-43][PUSH-43]]). /Decided 2026-12-02, to be built in #692:/ The classic quiz pull must write =PUBLISHED= and =ALLOWED_ATTEMPTS=, so a pull followed by a push changes nothing.
 - *OQ-2. A classic question with a mistyped TYPE is pushed as multiple choice* (QUIZ-04). =TYPE: mutliple_answers_question= goes out as a multiple-choice question with a warning; a New Quiz item with a typo is refused (QUIZ-49, #340, which called the fallback the bug). Reading A: refuse it the same way, failing that question and syncing the rest. Reading B: keep the fallback for classic quizzes, whose validation already reports the value. /Decided 2026-12-02, to be built in #692:/ (default) A classic question with an unknown =TYPE= must be refused, failing that question, as a New Quiz item is (#340).
 - *OQ-3. A classic boolean written false is never sent* (QUIZ-05). =SHUFFLE_ANSWERS: false= on a quiz Canvas holds shuffled sends nothing, so Canvas stays shuffled and the drift report shows the difference after every push; the same holds for =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK= and three more. =ANONYMOUS_SUBMISSIONS= was changed to send =false= (#349) and New Quiz settings were too (#321). Reading A: send a written =false= for every classic boolean, absence still sending nothing. Reading B: keep it, since these settings default to false on Canvas and only a hand edit in Canvas makes them true. /Decided 2026-12-02, to be built in #692:/ A written =false= must be sent for every classic quiz boolean; an absent property still sends nothing.
 - *OQ-4. A question under an unstamped group is created outside the group* (QUIZ-13). When a group's create fails, its level-3 questions are created as ordinary questions of the quiz, and the quiz is still published (QUIZ-07): students see every question of the pool instead of a random pick. The next push, once the group exists, updates them into it. Reading A: skip the level-3 questions of an unstamped group, counted as failed, and hold back the publish when a group failed. Reading B: keep it; the next push repairs it. /Decided 2026-12-02, to be built in #692:/ The questions under an unstamped group must be skipped and counted as failed, and a quiz whose group failed must not be published.
@@ -758,6 +758,7 @@ Each needs the user's decision. Until then the statement it names says what the 
 - *OQ-13. A New Quiz item pull never writes the answer key* (QUIZ-54). Pulling a New Quiz into an empty file gives every item its prompt and no answer list, and the next push sends each choice item with no choices and no correct answer; what Canvas does with that has not been seen. Reading A: write each type's answer list from =interaction_data= and =scoring_data=, as the classic pull does (QUIZ-27). Reading B: keep the pull prompt-only and make the push refuse an item with no answer list when its type needs one. /Decided 2026-12-02, to be built in #692:/ The New Quiz item pull must write each type's answer list from =interaction_data= and =scoring_data=.
 - *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
+OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
 
 * Gaps
 
@@ -769,7 +770,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
 - QUIZ-20: no test syncs an unresolved row for a student Canvas holds an extension for.
 - QUIZ-21: no test checks that a bad cell stops the later quizzes.
-- QUIZ-25: no test checks that a pull writes no =PUBLISHED= or =ALLOWED_ATTEMPTS=.
 - QUIZ-26: no test pulls an empty description over a Description child.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: nothing pins that a New Quiz push makes no conflict read.
