@@ -43,7 +43,36 @@ No level-2 children here.
                     (list :file (buffer-file-name) :line (line-number-at-pos) :heading "Test Rubric"))))
        (expect (length issues) :to-equal 1)
        (expect (plist-get (car issues) :severity) :to-equal 'error)
-       (expect (plist-get (car issues) :message) :to-match "no criteria")))))
+       (expect (plist-get (car issues) :message) :to-match "no criteria"))))
+
+  (it "warns when the rubric heading sets HIDE_SCORE_TOTAL (issue #689)"
+    (with-temp-org-buffer
+     "* Test Rubric
+:PROPERTIES:
+:HIDE_SCORE_TOTAL: true
+:END:
+** Writing :10pt:
+"
+     (org-back-to-heading t)
+     (let ((issues (org-canvas--validate-rubric-structure
+                    (list :file (buffer-file-name) :line (line-number-at-pos) :heading "Test Rubric"))))
+       (expect (length issues) :to-equal 1)
+       (expect (plist-get (car issues) :severity) :to-equal 'warning)
+       (expect (plist-get (car issues) :property) :to-equal "HIDE_SCORE_TOTAL")
+       (expect (plist-get (car issues) :message) :to-match "RUBRIC_HIDE_SCORE_TOTAL"))))
+
+  (it "says nothing of HIDE_SCORE_TOTAL on a criterion heading"
+    (with-temp-org-buffer
+     "* Test Rubric
+** Writing :10pt:
+:PROPERTIES:
+:HIDE_SCORE_TOTAL: true
+:END:
+"
+     (org-back-to-heading t)
+     (expect (org-canvas--validate-rubric-structure
+              (list :file (buffer-file-name) :line (line-number-at-pos) :heading "Test Rubric"))
+             :to-be nil))))
 
 (describe "org-canvas--validate-file-structure"
   (it "returns nil for a folder heading (no link)"

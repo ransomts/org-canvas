@@ -1118,13 +1118,14 @@ Spec: [[file:../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../specs
 1. Read CANVAS_ID from heading (error if absent), and refuse a heading whose file the write allowlist leaves out (#550)
 2. Under =org-canvas--dry-run=, log what would go and return =dry-run=:
    nothing asked, sent or written (Hard Rule 1, #525)
-3. Confirm through =org-canvas--delete-confirm=: yes without asking when
+3. Ask the feature's =guard-fn=, when it declares one and no prefix argument forced the delete: a reason refuses with a =user-error=, nothing asked or sent (rubrics an assignment grades with, #689)
+4. Confirm through =org-canvas--delete-confirm=: yes without asking when
    =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=; a no
    returns =declined=
-4. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
-5. DELETE from Canvas
-6. Optional =post-delete-fn= callback
-7. Clean local sync properties, the registered id stamps included, on the heading and every heading below it (#331); return =deleted=, or nil when any step from the read on failed
+5. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
+6. DELETE from Canvas
+7. Optional =post-delete-fn= callback
+8. Clean local sync properties, the registered id stamps included, on the heading and every heading below it (#331); return =deleted=, or nil when any step from the read on failed
 
 =org-canvas-define-delete-at-point= also registers the generated command
 in =org-canvas--delete-heading-fns=, which =org-canvas-delete-headings=
