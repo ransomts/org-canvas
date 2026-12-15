@@ -674,6 +674,62 @@
        (expect (plist-get (car drafts) :user-id) :to-equal 5001)
        (expect (plist-get (car drafts) :text) :to-equal "Good.")))))
 
+(describe "reading a draft's attachments (issue #701)"
+  (it "takes a line holding a file link alone as an attachment, and every other line as text"
+    (let ((split (org-canvas--submissions-split-draft
+                  "Here you go.\n  [[file:../returned/R14/123456.pdf][Scan]]  \n\nSee [[file:x.pdf]] too.\n[[file:b.png]]")))
+      (expect (car split) :to-equal "Here you go.\n\nSee [[file:x.pdf]] too.")
+      (expect (cdr split) :to-equal '("../returned/R14/123456.pdf" "b.png"))))
+
+  (it "gives a draft of links alone no text"
+    (expect (org-canvas--submissions-split-draft "[[file:a.pdf]]") :to-equal '(nil "a.pdf")))
+
+  (it "reads a draft without links as its text alone"
+    (expect (org-canvas--submissions-draft-parts "Good.") :to-equal '(:text "Good.")))
+
+  (it "resolves a link against the file's directory and refuses one outside the course or missing"
+    (let* ((course (file-name-as-directory (make-temp-file "org-canvas-course-" t)))
+           (org-canvas-directory course)
+           (org-canvas-submissions-directory (expand-file-name "submissions" course))
+           (outside (make-temp-file "org-canvas-outside-" nil ".pdf")))
+      (unwind-protect
+          (progn
+            (make-directory (expand-file-name "returned" course))
+            (with-temp-file (expand-file-name "returned/5001.pdf" course) (insert "abc"))
+            (let* ((default-directory (file-name-as-directory org-canvas-submissions-directory))
+                   (parts (org-canvas--submissions-draft-parts
+                           (format "Hi.\n[[file:../returned/5001.pdf]]\n[[file:%s]]\n[[file:../returned/no.pdf]]"
+                                   outside))))
+              (expect (plist-get parts :text) :to-equal "Hi.")
+              (expect (plist-get parts :files)
+                      :to-equal (list (list :path (file-truename (expand-file-name "returned/5001.pdf" course))
+                                            :name "5001.pdf" :size 3)))
+              (expect (plist-get parts :refused)
+                      :to-equal (format "attachment %s is outside the course directory; attachment ../returned/no.pdf is missing"
+                                        outside))))
+        (delete-file outside)
+        (delete-directory course t))))
+
+  (it "describes a draft for a dry run, its files with their sizes"
+    (expect (org-canvas--submissions-describe-draft
+             '(:text "Two\n\nlines" :files ((:path "/x/a.pdf" :name "a.pdf" :size 2048))))
+            :to-equal "comment \"Two lines\" with a.pdf (2k)")
+    (expect (org-canvas--submissions-describe-draft '(:text nil :files nil :refused "attachment a is missing"))
+            :to-equal "comment refused: attachment a is missing")
+    (expect (org-canvas--submissions-describe-draft nil) :to-be nil)))
+
+(describe "rendering a sent comment's attachments (issue #701)"
+  (it "names the files after the time, outside the text its digest is taken from"
+    (with-html-to-org-identity
+      (let ((item (org-canvas--submissions-comment-item
+                   '((id . 31) (author_name . "Prof") (created_at . "2026-12-01T15:00:00Z")
+                     (comment . "Your scans.")
+                     (attachments . [((display_name . "5001.pdf")) ((filename . "p2.png"))])))))
+        (expect item :to-match "\\`- \\*Prof\\* <[^>]+> (attached: 5001\\.pdf, p2\\.png) \\[31\\] :: Your scans\\.\\'")
+        (expect (string-match org-canvas--submissions-comment-item-regexp item) :to-equal 0)
+        (expect (match-string 3 item) :to-equal "31")
+        (expect (match-string 4 item) :to-equal "Your scans.")))))
+
 (describe "notes heading and carry-over"
   (it "renders the Notes heading with its template ahead of the draft heading"
     (with-temp-buffer

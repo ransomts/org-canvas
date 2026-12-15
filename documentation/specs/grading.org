@@ -701,15 +701,16 @@ The comment and grade imports must find a row by (user id, criterion id), a draf
 :CUSTOM_ID: grade-51
 :END:
 
-=org-canvas-submissions-verify= must read each column once and count, without writing anything, the scores, Rubric rows, comment counts, sent comment texts, undeleted =DELETE= items, unsent drafts, duplicate comments and posted submissions that differ from the file; posted submissions must count toward =:differences= only with HIDDEN, and its batch form must exit 1 when a column differs. =org-canvas-submissions-check-comments= must write nothing and fail (exit 1 in batch) on errors only: a deducted row without a comment and a match of =org-canvas-submissions-comment-flag-regexps=; shared sentences, =org-canvas-submissions-comment-warn-regexps= and the length bounds are warnings. =org-canvas-submissions-reports= must read every column with a processor and write nothing, except a dated report under the submissions directory with SAVE. =org-canvas-pull-peer-reviews= must write its read-only file under the submissions directory, push nothing, and never run in the course pull's tiers.
+=org-canvas-submissions-verify= must read each column once and count, without writing anything, the scores, Rubric rows, comment counts, sent comment texts, undeleted =DELETE= items, comments naming =(attached: ...)= files that no comment on Canvas carries (that comment by its id, or for a posted draft's record any comment of the submission; GRADE-56), unsent drafts, duplicate comments and posted submissions that differ from the file; posted submissions must count toward =:differences= only with HIDDEN, and its batch form must exit 1 when a column differs. =org-canvas-submissions-check-comments= must write nothing and fail (exit 1 in batch) on errors only: a deducted row without a comment and a match of =org-canvas-submissions-comment-flag-regexps=; shared sentences, =org-canvas-submissions-comment-warn-regexps= and the length bounds are warnings. =org-canvas-submissions-reports= must read every column with a processor and write nothing, except a dated report under the submissions directory with SAVE. =org-canvas-pull-peer-reviews= must write its read-only file under the submissions directory, push nothing, and never run in the course pull's tiers.
 
 - Verified: =test/org-canvas-submissions-verify-test.el= › "org-canvas-submissions-verify (issue #450)"
 - Verified: =test/org-canvas-submissions-verify-test.el= › "scripts/org-canvas verify (issue #450)" › "exits 0 when every column matches and 1 when one differs"
+- Verified: =test/org-canvas-submissions-verify-test.el= › "org-canvas-submissions-verify (issue #450)" › "reads back that each comment naming attachments carries them (issue #701)"
 - Verified: =test/org-canvas-submissions-comments-test.el= › "org-canvas-submissions-check-comments (issue #438)"
 - Verified: =test/org-canvas-submissions-comments-test.el= › "check-comments warnings and length bounds (issue #499)"
 - Verified: =test/org-canvas-submissions-reports-test.el= › "org-canvas-submissions-reports (issue #437)"
 - Verified: =test/org-canvas-peer-reviews-test.el= › "org-canvas-pull-peer-reviews" › "is not in the pull tiers"
-- Source: #437, #438, #450, #499; [[file:../architecture/decisions/grading-and-submissions.org::*Comment Rules Warn as Well as Fail, and Live Beside the Course (issue #499)][grading decisions, "Comment Rules Warn as Well as Fail, and Live Beside the Course"]], [[file:../architecture/decisions/grading-and-submissions.org::*Similarity and AI Writing Are Read Across Columns, Without a Grading File (issue #437)][grading decisions, "Similarity and AI Writing Are Read Across Columns, Without a Grading File"]]
+- Source: #437, #438, #450, #499, #701; [[file:../architecture/decisions/grading-and-submissions.org::*Comment Rules Warn as Well as Fail, and Live Beside the Course (issue #499)][grading decisions, "Comment Rules Warn as Well as Fail, and Live Beside the Course"]], [[file:../architecture/decisions/grading-and-submissions.org::*Similarity and AI Writing Are Read Across Columns, Without a Grading File (issue #437)][grading decisions, "Similarity and AI Writing Are Read Across Columns, Without a Grading File"]]
 
 ** Refused Rows
 
@@ -770,6 +771,23 @@ A pull or re-pull of a column, and every grading command that saves the grading 
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "previews a grade push over the grading files named, or every one (#707)"
 - Source: #707; [[file:../architecture/decisions/grading-and-submissions.org::*A Push Is Previewed From the Files Alone, Across Every Column (issue #707)][grading decisions, "A Push Is Previewed From the Files Alone, Across Every Column"]]
 
+** Drafted Attachments
+
+*** GRADE-56 A draft names its attachments by file links, and a push uploads them before the comment
+:PROPERTIES:
+:CUSTOM_ID: grade-56
+:END:
+
+A line of a draft (GRADE-28) holding an Org file link alone, =[[file:PATH]]= or =[[file:PATH][description]]=, must name an attachment and never reach the comment's text; a link inside a line of text must stay text. PATH must be read against the grading file's directory. A draft naming a file outside =org-canvas-directory= and the submissions directory, or a path that is no file, must be refused whole: nothing uploaded or sent for it, one warning naming the student and the link, and it stays drafted and is named in the closing message as GRADE-28 says of a failed post. Otherwise each file must be uploaded through Canvas's file upload notified at =POST .../assignments/:assignment_id/submissions/:user_id/comments/files=, and only once every upload has answered a file id must the comment be sent, one PUT to the student's submission carrying =comment[text_comment]= (left out for a draft of links alone) and =comment[file_ids]=; an upload that fails, or answers no id, must send no comment and leave the draft drafted. The record under =** Comments= must name the files after the time, =- *You* <time> (attached: NAME, ...) :: text=, and a pulled comment carrying files must name them the same way before its id, outside the text its digest is taken from (GRADE-39). Under a dry run nothing must be uploaded, sent or written, and =:would-send= must name each file with its size, or the refusal with its reason (GRADE-29).
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing a draft with attachments (issue #701)" › "uploads each linked file to the comment files route, posts the comment with their ids and records their names"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing a draft with attachments (issue #701)" › "refuses a link outside the course directory and a missing file, sending and uploading nothing for either"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing a draft with attachments (issue #701)" › "keeps the draft and sends no comment when Canvas answers an upload without a file id"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing a draft with attachments (issue #701)" › "under a dry run names the files and their sizes, and uploads, sends and writes nothing"
+- Verified: =test/org-canvas-submissions-render-test.el= › "reading a draft's attachments (issue #701)"
+- Verified: =test/org-canvas-submissions-render-test.el= › "rendering a sent comment's attachments (issue #701)" › "names the files after the time, outside the text its digest is taken from"
+- Source: hard rule 1; #701; [[file:../architecture/decisions/grading-and-submissions.org::*A Draft Carries Its Attachments as File Links (issue #701)][grading decisions, "A Draft Carries Its Attachments as File Links"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -800,4 +818,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
 - GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714); the read-back of GRADE-27 makes a refusal a change rather than a match.
 - GRADE-53: that Canvas applies its late policy to the override's days, and so stores the deduction the ruled days give, is not probed live; the specs hold only the request and what is recorded from its reply. The issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
+- GRADE-56: the comment-files upload route and =comment[file_ids]= are built from the Canvas API spec and the issue's script, not probed live; the specs mock the upload. The spec's =SubmissionComment= schema lists no =attachments=, so the names a pulled comment shows and verify reads back (=attachments[].display_name=, else =filename=) rest on what Canvas returns in practice. An upload that lands before a later one fails leaves its file on Canvas, on no comment, and the next push uploads it again.
 - GRADE-19: that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points, as a =SCORE_REASON= row sends it, is not probed live (#706); the specs hold only the order of the two requests.

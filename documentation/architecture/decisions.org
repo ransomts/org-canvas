@@ -123,6 +123,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/grading-and-submissions.org::*A Declined Push Changes Nothing, and a Failed Draft Stops Nothing (issue #690)][A Declined Push Changes Nothing, and a Failed Draft Stops Nothing (issue #690)]]
 - [[file:decisions/grading-and-submissions.org::*A Refresh Carries Every Property It Does Not Write (issue #715)][A Refresh Carries Every Property It Does Not Write (issue #715)]]
 - [[file:decisions/grading-and-submissions.org::*A Push Is Previewed From the Files Alone, Across Every Column (issue #707)][A Push Is Previewed From the Files Alone, Across Every Column (issue #707)]]
+- [[file:decisions/grading-and-submissions.org::*A Draft Carries Its Attachments as File Links (issue #701)][A Draft Carries Its Attachments as File Links (issue #701)]]
 
 ** Quizzes
 [[file:decisions/quizzes.org][decisions/quizzes.org]]

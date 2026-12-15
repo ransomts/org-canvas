@@ -307,6 +307,114 @@
         (org-canvas--submissions-goto-user 5001)
         (expect (org-canvas--submissions-comment-draft) :to-equal "A draft.")))))
 
+;;;; Drafted Attachments (issue #701)
+
+(defun test-attach--file (alice bob)
+  "Return a grading file whose Alice drafts ALICE and Bob drafts BOB."
+  (concat test-grading-file-header
+          "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 9\n:CANVAS_SCORE: 9\n:END:\n\n"
+          "** Comment to post\n" org-canvas-submissions-comment-template "\n" alice "\n\n"
+          "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 7\n:CANVAS_SCORE: 7\n:END:\n\n"
+          "** Comment to post\n" org-canvas-submissions-comment-template "\n" bob "\n"))
+
+(defmacro with-attach-push (alice bob &rest body)
+  "Run BODY on the grading file of ALICE's and BOB's drafts, Canvas mocked.
+Two scans lie under returned/ beside the file.  `uploads' collects
+each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
+`messages' what the push said; the course directory is the file's."
+  (declare (indent 2))
+  `(with-test-api
+     (with-grading-file (test-attach--file ,alice ,bob)
+       (make-directory (expand-file-name "returned" dir))
+       (with-temp-file (expand-file-name "returned/5001.pdf" dir) (insert "%PDF-1 Alice"))
+       (with-temp-file (expand-file-name "returned/5002.pdf" dir) (insert "%PDF-1 Bob"))
+       (let ((org-canvas-directory dir)
+             (org-canvas-submissions-check-conflicts nil)
+             (uploads nil) (warnings nil) (messages nil) (next-id 76))
+         (cl-letf (((symbol-function 'org-canvas--upload-file)
+                    (lambda (path url &rest _)
+                      (push (list path url) uploads)
+                      `((id . ,(cl-incf next-id)))))
+                   ((symbol-function 'org-canvas--confirm) (lambda (_) t))
+                   ((symbol-function 'org-canvas--log-warning)
+                    (lambda (_logger fmt &rest args) (push (apply #'format fmt args) warnings)))
+                   ((symbol-function 'message)
+                    (lambda (fmt &rest args) (push (apply #'format fmt args) messages) nil)))
+           ,@body)))))
+
+(defun test-attach--comment-put (user-id)
+  "Return the comment of the last PUT to USER-ID's submission, or nil."
+  (let ((call (seq-find (lambda (c)
+                          (and (eq (car c) 'PUT)
+                               (string-match-p (format "submissions/%s\\'" user-id) (nth 1 c))))
+                        test-org-canvas-api-calls)))
+    (alist-get 'comment (nth 2 call))))
+
+(describe "pushing a draft with attachments (issue #701)"
+  (it "uploads each linked file to the comment files route, posts the comment with their ids and records their names"
+    (with-attach-push
+        "Your worksheets, attached.\n[[file:returned/5001.pdf]]"
+        "[[file:returned/5002.pdf][Bob's scan]]"
+      (org-canvas-submissions-push-grades)
+      (expect (length uploads) :to-equal 2)
+      (let ((alice (cl-find-if (lambda (u) (string-match-p "5001\\.pdf\\'" (car u))) uploads)))
+        (expect (car alice) :to-equal (file-truename (expand-file-name "returned/5001.pdf" dir)))
+        (expect (nth 1 alice) :to-match "/courses/[0-9]+/assignments/1001/submissions/5001/comments/files\\'"))
+      (let ((alice (test-attach--comment-put 5001))
+            (bob (test-attach--comment-put 5002)))
+        (expect (alist-get 'text_comment alice) :to-equal "Your worksheets, attached.")
+        (expect (length (alist-get 'file_ids alice)) :to-equal 1)
+        (expect (assq 'text_comment bob) :to-be nil)
+        (expect (length (alist-get 'file_ids bob)) :to-equal 1))
+      (expect (buffer-string)
+              :to-match "^- \\*You\\* <[^>]+> (attached: 5001\\.pdf) :: Your worksheets, attached\\.$")
+      (expect (buffer-string) :to-match "^- \\*You\\* <[^>]+> (attached: 5002\\.pdf) ::$")
+      (expect (org-canvas--submissions-collect-comment-drafts) :to-be nil)
+      (expect warnings :to-be nil)
+      (expect (buffer-modified-p) :to-be nil)))
+
+  (it "refuses a link outside the course directory and a missing file, sending and uploading nothing for either"
+    (let ((elsewhere (make-temp-file "org-canvas-elsewhere-" nil ".pdf")))
+      (unwind-protect
+          (with-attach-push
+              (format "Here.\n[[file:%s]]" elsewhere)
+              "Yours.\n[[file:returned/gone.pdf]]"
+            (org-canvas-submissions-push-grades)
+            (expect uploads :to-be nil)
+            (expect (test-attach--comment-put 5001) :to-be nil)
+            (expect (test-attach--comment-put 5002) :to-be nil)
+            (expect (length warnings) :to-equal 2)
+            (expect (string-join warnings "\n") :to-match "Adams, Alice not posted: .*outside the course directory")
+            (expect (string-join warnings "\n") :to-match "Beta, Bob not posted: .*returned/gone\\.pdf is missing")
+            (expect (car messages) :to-match "comment not posted for Adams, Alice, Beta, Bob")
+            (expect (length (org-canvas--submissions-collect-comment-drafts)) :to-equal 2)
+            (expect (buffer-string) :not :to-match "\\*You\\*"))
+        (delete-file elsewhere))))
+
+  (it "keeps the draft and sends no comment when Canvas answers an upload without a file id"
+    (with-attach-push "Here.\n[[file:returned/5001.pdf]]" ""
+      (cl-letf (((symbol-function 'org-canvas--upload-file) (lambda (&rest _) '((upload_status . "pending")))))
+        (org-canvas-submissions-push-grades))
+      (expect (test-attach--comment-put 5001) :to-be nil)
+      (expect (car warnings) :to-match "Adams, Alice not posted: .*no file id for 5001\\.pdf")
+      (expect (length (org-canvas--submissions-collect-comment-drafts)) :to-equal 1)))
+
+  (it "under a dry run names the files and their sizes, and uploads, sends and writes nothing"
+    (with-attach-push "Your worksheets.\n[[file:returned/5001.pdf]]" "Yours.\n[[file:returned/gone.pdf]]"
+      (let ((org-canvas--dry-run t) (logged nil) (before (buffer-string)) (result nil))
+        (cl-letf (((symbol-function 'org-canvas--log-info)
+                   (lambda (_logger fmt &rest args) (push (apply #'format fmt args) logged))))
+          (setq result (org-canvas-push-submission-grades file)))
+        (expect uploads :to-be nil)
+        (expect test-org-canvas-api-calls :to-be nil)
+        (expect (buffer-string) :to-equal before)
+        (expect (string-join logged "\n")
+                :to-match "Would post a comment for Adams, Alice with 5001\\.pdf (12)")
+        (let ((lines (mapcar (lambda (r) (plist-get r :line)) (plist-get result :would-send))))
+          (expect lines :to-contain "Adams, Alice: comment \"Your worksheets.\" with 5001.pdf (12)")
+          (expect lines :to-contain "Beta, Bob: comment refused: attachment returned/gone.pdf is missing"))
+        (expect (plist-get result :comments) :to-equal 1)))))
+
 ;;;; Excused, DAYS_LATE, Notes, Completion Rule
 
 (describe "org-canvas-submissions-push-grades guards"
