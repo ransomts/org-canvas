@@ -954,5 +954,171 @@ Any other id or name is unknown."
         (expect counts-only :to-be t)
         (expect posted :to-be nil)))))
 
+;;;; Push Preview (issue #707)
+
+(defun test-spreview--student (name user-id props &optional draft)
+  "Return a student heading NAME with USER-ID, PROPS and DRAFT, as a pull writes it."
+  (concat (format "* %s\n:PROPERTIES:\n:USER_ID: %d\n:SUBMISSION_ID: %d\n%s:END:\n"
+                  name user-id (+ user-id 1000) props)
+          "\n** Comment to post\n# Write a comment.\n"
+          (if draft (concat draft "\n") "") "\n"))
+
+(defun test-spreview--hw ()
+  "Return a grading file with a row of every kind the preview names."
+  (concat
+   "#+TITLE: Submissions: HW\n#+PROPERTY: CANVAS_ASSIGNMENT_ID 1001\n"
+   "#+PROPERTY: CANVAS_ASSIGNMENT_NAME HW\n\n"
+   (test-spreview--student "Adams, Alice" 5001
+                           ":SCORE: 9\n:CANVAS_SCORE: 8\n:POSTED_AT: 2026-12-01T10:00:00Z\n")
+   (test-spreview--student "Baker, Bob" 5002 ":SCORE: abc\n:CANVAS_SCORE: 4\n"
+                           "Still sent.")
+   (test-spreview--student "Cole, Cara" 5003
+                           ":SCORE: 7\n:CANVAS_SCORE: 5\n:CONFLICT: score: Canvas has 6\n"
+                           "Held back.")
+   (test-spreview--student "Dunn, Dan" 5004 ":CANVAS_SCORE: 10\n:POSTED_AT: 2026-12-01T10:00:00Z\n"
+                           "Nice work | a long comment that runs well past the width of its cell.")
+   (test-spreview--student "Ellis, Eve" 5005 ":STATUS: left\n:SCORE: 3\n:CANVAS_SCORE: 1\n")
+   (test-spreview--student "Fox, Fay" 5006 ":SCORE: 8\n:CANVAS_SCORE: 8\n")
+   (test-spreview--student "Gray, Gus" 5007
+                           ":CANVAS_SCORE: 6\n:LATE_STATUS: late\n:CANVAS_LATE_STATUS: none\n")))
+
+(defun test-spreview--quiz ()
+  "Return a grading file with nothing to send."
+  (concat "#+TITLE: Submissions: Quiz 1\n#+PROPERTY: CANVAS_ASSIGNMENT_ID 1002\n"
+          "#+PROPERTY: CANVAS_ASSIGNMENT_NAME Quiz 1\n\n"
+          (test-spreview--student "Adams, Alice" 5001 ":SCORE: 8\n:CANVAS_SCORE: 8\n")))
+
+(defmacro test-spreview--with-files (&rest body)
+  "Run BODY over HW.org, Quiz_1.org and a notes file in a scratch directory.
+`dir' is the submissions directory and `requests' the requests made,
+which fail the spec's request mocks.  Buffers visiting the files are
+killed afterwards."
+  (declare (indent 0))
+  `(let* ((dir (make-temp-file "org-canvas-spreview-" t))
+          (org-canvas-submissions-directory dir)
+          (requests nil)
+          (noninteractive t))
+     (unwind-protect
+         (progn
+           (with-temp-file (expand-file-name "HW.org" dir) (insert (test-spreview--hw)))
+           (with-temp-file (expand-file-name "Quiz_1.org" dir) (insert (test-spreview--quiz)))
+           (with-temp-file (expand-file-name "notes.org" dir) (insert "* Notes\n"))
+           (cl-letf (((symbol-function 'org-canvas-api-request)
+                      (lambda (&rest args) (push args requests) (error "No request")))
+                     ((symbol-function 'org-canvas--graphql-query)
+                      (lambda (&rest args) (push args requests) (error "No request")))
+                     ((symbol-function 'org-canvas--log-warning) #'ignore)
+                     ((symbol-function 'message) #'ignore))
+             ,@body))
+       (dolist (file (directory-files dir t "\\.org\\'"))
+         (when-let* ((buf (find-buffer-visiting file)))
+           (with-current-buffer buf (set-buffer-modified-p nil))
+           (kill-buffer buf)))
+       (delete-directory dir t))))
+
+(defun test-spreview--names (column)
+  "Return the student names of COLUMN's preview rows."
+  (mapcar (lambda (row) (plist-get row :name)) (plist-get column :rows)))
+
+(describe "org-canvas-submissions-push-preview (issue #707)"
+  (it "counts each column's changes, posted rows, refusals, conflicts and drafts"
+    (test-spreview--with-files
+      (let* ((columns nil)
+             (_out (with-output-to-string
+                     (setq columns (org-canvas-submissions-push-preview))))
+             (hw (car columns)))
+        (expect (mapcar (lambda (c) (plist-get c :name)) columns) :to-equal '("HW" "Quiz 1"))
+        (expect (test-spreview--names hw)
+                :to-equal '("Adams, Alice" "Baker, Bob" "Cole, Cara" "Dunn, Dan" "Gray, Gus"))
+        (expect (org-canvas--submissions-preview-counts (plist-get hw :rows))
+                :to-equal '(:changes 2 :posted 2 :refused 1 :conflicts 1 :drafts 1))
+        (expect (plist-get (nth 1 columns) :rows) :to-be nil))))
+
+  (it "prints a dated report with a summary row per column and a table per column"
+    (test-spreview--with-files
+      (let ((out (with-output-to-string (org-canvas-submissions-push-preview))))
+        (expect out :to-match "\\`#\\+TITLE: Push preview, read <[0-9]\\{4\\}-")
+        (expect out :to-match "no request was made to Canvas and nothing was written")
+        (expect out :to-match "| HW +| +2 +| +2 +| +1 +| +1 +| +1 +|")
+        (expect out :to-match "| Quiz 1 +| +0 +| +0 +| +0 +| +0 +| +0 +|")
+        (expect out :to-match "| Adams, Alice +| +8 +| 9 +| score 8 → 9 +| 2026-12-01T10:00:00Z +| +| +|")
+        (expect out :to-match "| Baker, Bob .*| Still sent\\. +| Baker, Bob: SCORE \"abc\" is not a number")
+        (expect out :to-match "| Cole, Cara .*| CONFLICT: score: Canvas has 6 +|")
+        (expect out :to-match "| Dunn, Dan .*| Nice work \\\\vert{} a long comment that r…")
+        (expect out :to-match "| Gray, Gus .*| (late status: none → late) +|")
+        (expect out :to-match "^\\* Quiz 1\n.*Quiz_1\\.org\n\nNothing to send, refuse or hold\\.")
+        (expect out :not :to-match "Ellis\\|Fox, Fay\\|notes"))))
+
+  (it "makes no request, writes nothing and leaves the buffers it visits unmodified"
+    (test-spreview--with-files
+      (let* ((before (mapcar (lambda (f) (cons f (with-temp-buffer
+                                                   (insert-file-contents f)
+                                                   (buffer-string))))
+                             (directory-files dir t "\\.org\\'")))
+             (visited nil))
+        (cl-letf* ((visit (symbol-function 'org-canvas--find-file-noselect))
+                   ((symbol-function 'org-canvas--find-file-noselect)
+                    (lambda (file) (push (file-name-nondirectory file) visited)
+                      (funcall visit file))))
+          (with-output-to-string (org-canvas-submissions-push-preview)))
+        (expect requests :to-be nil)
+        (expect (sort visited #'string<) :to-equal '("HW.org" "Quiz_1.org"))
+        (expect (mapcar (lambda (f) (cons f (with-temp-buffer
+                                              (insert-file-contents f)
+                                              (buffer-string))))
+                        (directory-files dir t "\\.org\\'"))
+                :to-equal before)
+        (dolist (file '("HW.org" "Quiz_1.org"))
+          (expect (buffer-modified-p (find-buffer-visiting (expand-file-name file dir)))
+                  :to-be nil)))))
+
+  (it "reads only the grading files named, by id, name or path"
+    (test-spreview--with-files
+      (cl-flet ((names (files)
+                  (let ((columns nil))
+                    (with-output-to-string
+                      (setq columns (org-canvas-submissions-push-preview files)))
+                    (mapcar (lambda (c) (plist-get c :name)) columns))))
+        (expect (names '("1002")) :to-equal '("Quiz 1"))
+        (expect (names '("HW")) :to-equal '("HW"))
+        (expect (names (list (expand-file-name "HW.org" dir) "1002"))
+                :to-equal '("HW" "Quiz 1")))))
+
+  (it "names a file it cannot read and goes on"
+    (test-spreview--with-files
+      (cl-letf* ((visit (symbol-function 'org-canvas--submissions-visit-grading-file))
+                 ((symbol-function 'org-canvas--submissions-visit-grading-file)
+                  (lambda (file)
+                    (if (string-suffix-p "HW.org" file)
+                        (error "Buffer HW.org was modified and changed on disk")
+                      (funcall visit file)))))
+        (let* ((columns nil)
+               (out (with-output-to-string
+                      (setq columns (org-canvas-submissions-push-preview)))))
+          (expect (plist-get (car columns) :error) :to-match "changed on disk")
+          (expect out :to-match "| HW +| \\? +| \\? +| \\? +| \\? +| \\? +|")
+          (expect out :to-match "Could not be read: Buffer HW.org was modified")
+          (expect (plist-get (nth 1 columns) :name) :to-equal "Quiz 1")))))
+
+  (it "says so when there is no grading file"
+    (let* ((dir (make-temp-file "org-canvas-spreview-" t))
+           (org-canvas-submissions-directory dir)
+           (noninteractive t))
+      (unwind-protect
+          (cl-letf (((symbol-function 'message) #'ignore))
+            (expect (with-output-to-string (org-canvas-submissions-push-preview))
+                    :to-match "No grading file found\\."))
+        (delete-directory dir t))))
+
+  (it "runs interactively over every grading file, saying the tally"
+    (test-spreview--with-files
+      (let ((said nil))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (with-output-to-string
+            (call-interactively #'org-canvas-submissions-push-preview)))
+        (expect said :to-equal
+                "Push preview: 2 column(s): 2 change(s), 2 on posted rows, 1 refused, 1 conflict(s), 1 draft(s)")))))
+
 (provide 'org-canvas-submissions-status-test)
 ;;; org-canvas-submissions-status-test.el ends here

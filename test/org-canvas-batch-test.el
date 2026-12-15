@@ -713,6 +713,14 @@
                                           :rows-refused 0)))
           (expect (test-batch--run '("push-grades" "HW" "--only" "5003")) :to-equal 1)))))
 
+  (it "previews a grade push over the grading files named, or every one (#707)"
+    (let ((calls nil))
+      (cl-letf (((symbol-function 'org-canvas-submissions-push-preview)
+                 (lambda (files) (push files calls) nil)))
+        (expect (test-batch--run '("push-preview")) :to-equal 0)
+        (expect (test-batch--run '("push-preview" "HW" "2573836")) :to-equal 0)
+        (expect (reverse calls) :to-equal '(nil ("HW" "2573836"))))))
+
   (it "refuses a malformed push-grades line"
     (let (messages)
       (cl-letf (((symbol-function 'org-canvas-push-submission-grades)

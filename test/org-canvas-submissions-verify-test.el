@@ -99,7 +99,7 @@ BOB-STATUS his STATUS."
         (expect (plist-get result :name) :to-equal "HW")
         (expect (plist-get result :file) :to-equal file)
         (dolist (key '(:posted :duplicates :scores :rubric-rows :comments
-                       :comment-text :undeleted :drafts))
+                       :comment-text :undeleted :attachments :drafts))
           (expect (plist-get result key) :to-equal 0)))))
 
   (it "reads the column through the all-pages helper with rubrics and comments"
@@ -252,6 +252,40 @@ BOB-STATUS his STATUS."
         (expect text :to-match "comment 12 marked DELETE is still on Canvas")
         (expect text :to-match "Baker, Bob (5002) :: drafted comment never posted"))))
 
+  (it "reads back that each comment naming attachments carries them (issue #701)"
+    (let ((content (replace-regexp-in-string
+                    "  Second\\.\n"
+                    (concat "  Second.\n"
+                            "- *You* <2026-12-14 Mon 10:00> (attached: 5001.pdf, p2.png) :: Here.\n"
+                            "- *Prof* <2026-12-14 Mon 11:00> (attached: old.pdf) [14] :: Old.\n"
+                            "- DELETE *Prof* <2026-12-14 Mon 12:00> (attached: gone.pdf) [15] :: Gone.\n")
+                    (test-sver--file) t t))
+          (held (append (test-sver--comment 13 "Here.")
+                        '((attachments . [((display_name . "5001.pdf")) ((display_name . "p2.png"))]))))
+          (old (append (test-sver--comment 14 "Old.")
+                       '((attachments . [((display_name . "old.pdf"))])))))
+      (with-sver-file content
+          (list (test-sver--alice :comments (list (test-sver--comment 11 "One line.")
+                                                  (test-sver--comment 12 "First.\n\nSecond.")
+                                                  held old))
+                (test-sver--bob))
+        (let ((result (org-canvas-submissions-verify "1001")))
+          (expect (plist-get result :attachments) :to-equal 0)
+          (expect (plist-get result :differences) :to-equal 0)))
+      (with-sver-file content
+          (list (test-sver--alice :comments (list (test-sver--comment 11 "One line.")
+                                                  (test-sver--comment 12 "First.\n\nSecond.")
+                                                  (test-sver--comment 13 "Here.")
+                                                  (test-sver--comment 14 "Old.")))
+                (test-sver--bob))
+        (let ((result (org-canvas-submissions-verify "1001")))
+          (expect (plist-get result :attachments) :to-equal 2)
+          (expect (mapcar #'org-canvas--submissions-verify-detail
+                          (seq-filter (lambda (f) (eq (plist-get f :kind) 'attachments))
+                                      (plist-get result :findings)))
+                  :to-equal '("posted comment: no comment on Canvas carries 5001.pdf, p2.png"
+                              "comment 14: no comment on Canvas carries old.pdf"))))))
+
   (it "words a missing comment, an unmatched heading and an absent score"
     (expect (org-canvas--submissions-verify-detail
              '(:kind comment-text :id "11" :canvas nil))
@@ -260,7 +294,7 @@ BOB-STATUS his STATUS."
             :to-equal "score: file none, Canvas 5")
     (expect (org-canvas--submissions-verify-summary
              '(:name "HW" :differences 0 :posted 0 :duplicates 0 :scores 0 :rubric-rows 0
-               :comments 0 :comment-text 0 :undeleted 0 :drafts 0 :students 3 :unmatched 1))
+               :comments 0 :comment-text 0 :undeleted 0 :attachments 0 :drafts 0 :students 3 :unmatched 1))
             :to-match "3 student(s), 1 with no submission on Canvas\\'"))
 
   (it "takes the grading buffer at hand interactively, a prefix arg for hidden"

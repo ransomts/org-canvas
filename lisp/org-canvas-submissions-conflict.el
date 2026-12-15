@@ -26,8 +26,10 @@
 
 ;; Defined below this file (a sibling split off the same module), so
 ;; declared rather than required: requiring would be a cycle.
+(declare-function org-canvas--submissions-describe-draft-files "org-canvas-submissions-render"
+                  (files))
 (declare-function org-canvas--submissions-append-comment-to-buffer "org-canvas-submissions-entry"
-                  (_user-name text))
+                  (user-name text &optional names))
 (declare-function org-canvas--submissions-assessment "org-canvas-submissions-comment-items"
                   (submission))
 (declare-function org-canvas--submissions-assessment-entry "org-canvas-submissions-comment-items"
@@ -79,7 +81,7 @@
 (declare-function org-canvas--submissions-pending-comment-edits "org-canvas-submissions-comment-items"
                   (assignment-id &optional only))
 (declare-function org-canvas--submissions-post-comment "org-canvas-submissions-entry"
-                  (assignment-id user-id text))
+                  (assignment-id user-id text &optional files))
 (declare-function org-canvas--submissions-push-all "org-canvas-submissions-push"
                   (assignment-id plan))
 (declare-function org-canvas--submissions-push-bulk-grades "org-canvas-submissions-push"
@@ -615,18 +617,26 @@ the late statuses alone when not.  Return the names
 
 (defun org-canvas--submissions-post-draft (assignment-id draft)
   "Post DRAFT to ASSIGNMENT-ID and record it under its student's Comments.
-The draft is reset to the template once its comment is posted.  Under
-`org-canvas--dry-run' nothing is sent and nothing written: the draft
-stays where it is, for the real push to send (issue #442)."
+The draft is reset to the template once its comment is posted.  Its
+:files are uploaded and sent with it, and named in the record; a draft
+:refused for an attachment signals before anything is sent, a dry run
+included (issue #701).  Under `org-canvas--dry-run' nothing is sent,
+uploaded or written: the draft stays where it is, for the real push to
+send (issue #442), and the log names its files and their sizes."
+  (when-let* ((why (plist-get draft :refused)))
+    (org-canvas--signal 'org-canvas-validation-error "%s" why))
   (if org-canvas--dry-run
       (org-canvas--log-info org-canvas--logger
-        "[DRY-RUN] Would post a comment for %s" (plist-get draft :name))
+        "[DRY-RUN] Would post a comment for %s%s" (plist-get draft :name)
+        (org-canvas--submissions-describe-draft-files (plist-get draft :files)))
     (org-canvas--submissions-post-comment
-     assignment-id (plist-get draft :user-id) (plist-get draft :text))
+     assignment-id (plist-get draft :user-id) (plist-get draft :text)
+     (plist-get draft :files))
     (save-excursion
       (when (org-canvas--submissions-goto-user (plist-get draft :user-id))
         (org-canvas--submissions-append-comment-to-buffer
-         (plist-get draft :name) (plist-get draft :text))
+         (plist-get draft :name) (plist-get draft :text)
+         (mapcar (lambda (f) (plist-get f :name)) (plist-get draft :files)))
         (org-canvas--submissions-reset-draft)))))
 
 (defun org-canvas--submissions-post-drafts (assignment-id drafts)
@@ -804,6 +814,13 @@ heading has nothing to send (issue #441)."
              (push id unchanged))))
     (list :missing (nreverse missing) :unchanged (nreverse unchanged))))
 
+(defun org-canvas--submissions-without-refused (refused drafts)
+  "Return DRAFTS without those of the students REFUSED names.
+A refused row sends nothing for its student, its drafted comment
+included (GRADE-52, issue #706)."
+  (let ((ids (mapcar (lambda (r) (plist-get r :user-id)) refused)))
+    (seq-remove (lambda (d) (memq (plist-get d :user-id) ids)) drafts)))
+
 (defun org-canvas--submissions-push-plan (assignment-id only)
   "Return what a push of the grading buffer at hand would send, as a plist.
 ASSIGNMENT-ID is the column's.  ONLY nil plans the whole file; a list
@@ -823,8 +840,10 @@ the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
                (`(,pending ,drafts ,held)
                 (org-canvas--submissions-hold-conflicted
                  collected
-                 (org-canvas--submissions-only-rows
-                  only (org-canvas--submissions-collect-comment-drafts))))
+                 (org-canvas--submissions-without-refused
+                  refused
+                  (org-canvas--submissions-only-rows
+                   only (org-canvas--submissions-collect-comment-drafts)))))
                (`(,changes . ,found)
                 (org-canvas--submissions-partition-conflicts assignment-id pending))
                (conflicts (append held found))

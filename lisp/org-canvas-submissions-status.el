@@ -80,6 +80,7 @@
 (require 'org-canvas-submissions-render)
 (require 'org-canvas-submissions-entry)
 (require 'org-canvas-submissions-push)
+(require 'org-canvas-submissions-conflict)
 
 (defconst org-canvas--submissions-status-buffer-name "*canvas-submissions-status*"
   "Name of the buffer the grading queue is rendered in.")
@@ -722,6 +723,245 @@ column has grades to post."
         (org-canvas-post-grades ids)
       (message "Post queue: no column has grades to post")
       nil)))
+
+;;;; Push Preview (issue #707)
+
+;; Before the term-end push, the largest and least reversible of the
+;; term, the questions are which rows each column would change, which
+;; of those already have POSTED_AT (so the change shows to the student
+;; the moment it lands), which rows would be refused, and which carry
+;; an unread CONFLICT.  The push answers them only per column, and its
+;; dry run has once sent comments for real (issue #442), so a script
+;; walked 72 grading files with the network stubbed out.
+;;
+;; `org-canvas-submissions-push-preview' is that script as a command.
+;; It reads every grading file, or the ones named, as the push reads
+;; them (`org-canvas--submissions-detail-change-at-point', the drafted
+;; comment, the CONFLICT and POSTED_AT the file records) and renders
+;; one dated Org report through `org-canvas--report-display'.  It makes
+;; no request at all: the conflicts are those the files record, and the
+;; push's own check, which reads Canvas, may find more.  Nothing is
+;; written, to disk or to Canvas, and the buffers it visits are left
+;; unmodified.
+
+(defconst org-canvas--submissions-preview-buffer-name "*canvas-push-preview*"
+  "Name of the buffer the push preview is rendered in.")
+
+(defconst org-canvas--submissions-preview-draft-width 40
+  "How many characters of a drafted comment the preview's Draft cell shows.")
+
+(defun org-canvas--submissions-preview-files (files)
+  "Return the grading file paths FILES name, or every grading file.
+FILES are taken as `org-canvas--submissions-grading-file-path' takes
+one: an assignment id, a path or a name.  Nil lists the .org files
+under the submissions directory whose header names a
+CANVAS_ASSIGNMENT_ID, read without visiting them."
+  (if files
+      (mapcar #'org-canvas--submissions-grading-file-path files)
+    (seq-filter #'org-canvas--submissions-file-assignment-id
+                (org-canvas--submissions-header-files))))
+
+(defun org-canvas--submissions-preview-change ()
+  "Return (CHANGE . WHY) for the student heading at point.
+CHANGE is what a push would send for it
+\(`org-canvas--submissions-detail-change-at-point'), nil for nothing;
+WHY is the reason a push would refuse the row (issue #706), nil when
+it would not.  Nothing is logged."
+  (condition-case err
+      (list (org-canvas--submissions-detail-change-at-point))
+    (user-error (cons nil (error-message-string err)))))
+
+(defun org-canvas--submissions-preview-row ()
+  "Return the preview row of the student heading at point, or nil.
+Nil for a heading that is no student, one who left the course (the
+push skips them), and one with nothing to send, refuse or hold."
+  (when-let* ((user-id (org-entry-get (point) "USER_ID"))
+              ((not (org-canvas--submissions-left-p))))
+    (pcase-let ((`(,change . ,why) (org-canvas--submissions-preview-change))
+                (draft (org-canvas--submissions-comment-draft))
+                (conflict (org-entry-get (point) "CONFLICT")))
+      (when (or change why draft conflict)
+        (list :user-id (string-to-number user-id)
+              :name (org-get-heading t t t t)
+              :canvas (org-entry-get (point) "CANVAS_SCORE")
+              :local (org-entry-get (point) "SCORE")
+              :posted (org-entry-get (point) "POSTED_AT")
+              :change change :refused why :draft draft :conflict conflict)))))
+
+(defun org-canvas--submissions-preview-rows ()
+  "Return the preview rows of the grading buffer at hand, in file order."
+  (let ((rows nil))
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward "^\\* " nil t)
+        (org-back-to-heading t)
+        (when-let* ((row (org-canvas--submissions-preview-row)))
+          (push row rows))
+        (forward-line 1)))
+    (nreverse rows)))
+
+(defun org-canvas--submissions-preview-column (file)
+  "Return the preview of the grading FILE, as a plist.
+The keys are :file, :name (the column), :id and :rows; a file that
+cannot be read has :error, its message, in place of the rows.  FILE
+is visited with `org-canvas--find-file-noselect' and read in place."
+  (condition-case err
+      (with-current-buffer (org-canvas--submissions-visit-grading-file file)
+        (list :file file
+              :name org-canvas-submissions--assignment-name
+              :id org-canvas-submissions--assignment-id
+              :rows (org-canvas--submissions-preview-rows)))
+    (error (list :file file :name (file-name-base file)
+                 :error (error-message-string err)))))
+
+(defun org-canvas--submissions-preview-sends-p (row)
+  "Return non-nil when a push would send something for ROW.
+A row marked CONFLICT sends nothing (issue #440), and neither does a
+refused row, its drafted comment included (GRADE-52)."
+  (and (not (plist-get row :conflict))
+       (not (plist-get row :refused))
+       (or (plist-get row :change) (plist-get row :draft))))
+
+(defun org-canvas--submissions-preview-counts (rows)
+  "Return the counts of ROWS as a plist.
+:changes are the rows a push would change the grade, rubric or late
+status of, :posted the rows it would send anything to whose grade is
+posted, :refused the refused rows, :conflicts the rows marked
+CONFLICT and :drafts the drafted comments it would post."
+  (let ((sending (seq-filter #'org-canvas--submissions-preview-sends-p rows)))
+    (list :changes (cl-count-if (lambda (r) (plist-get r :change)) sending)
+          :posted (cl-count-if (lambda (r) (plist-get r :posted)) sending)
+          :refused (cl-count-if (lambda (r) (plist-get r :refused)) rows)
+          :conflicts (cl-count-if (lambda (r) (plist-get r :conflict)) rows)
+          :drafts (cl-count-if (lambda (r) (plist-get r :draft)) sending))))
+
+(defconst org-canvas--submissions-preview-count-keys
+  '(:changes :posted :refused :conflicts :drafts)
+  "The count keys of a preview column, in the order of the summary table.")
+
+(defun org-canvas--submissions-preview-cell (text)
+  "Return TEXT for an Org table cell: one line, its bars spelled out."
+  (replace-regexp-in-string
+   "|" "\\\\vert{}"
+   (replace-regexp-in-string "[ \t\n]+" " " (string-trim (or text "")))))
+
+(defun org-canvas--submissions-preview-describe (change)
+  "Return what CHANGE, a grade change, sends, for its table cell."
+  (string-trim
+   (concat (if (org-canvas--submissions-change-sends-grade-p change)
+               (format "score %s → %s" (or (plist-get change :old-score) "-")
+                       (org-canvas--submissions-describe-new-score change))
+             "")
+           (org-canvas--submissions-describe-rubric change)
+           (org-canvas--submissions-describe-late change))))
+
+(defun org-canvas--submissions-preview-reason (row)
+  "Return the refusal and the CONFLICT of ROW, for its Reason cell."
+  (string-join (delq nil (list (plist-get row :refused)
+                               (when-let* ((c (plist-get row :conflict)))
+                                 (concat "CONFLICT: " c))))
+               "; "))
+
+(defun org-canvas--submissions-preview-row-cells (row)
+  "Return the table cells of the preview ROW."
+  (let ((change (plist-get row :change))
+        (draft (plist-get row :draft)))
+    (list (plist-get row :name)
+          (or (plist-get row :canvas) "-")
+          (or (plist-get row :local) "-")
+          (if change (org-canvas--submissions-preview-describe change) "")
+          (or (plist-get row :posted) "")
+          (if draft
+              (truncate-string-to-width
+               (org-canvas--submissions-preview-cell draft)
+               org-canvas--submissions-preview-draft-width nil nil "…")
+            "")
+          (org-canvas--submissions-preview-reason row))))
+
+(defun org-canvas--submissions-preview-insert-table (header rows)
+  "Insert an aligned Org table of HEADER and ROWS, each a list of cells."
+  (let ((row-text (lambda (cells)
+                    (concat "| " (mapconcat #'org-canvas--submissions-preview-cell
+                                            cells " | ")
+                            " |\n"))))
+    (insert (funcall row-text header) "|-\n" (mapconcat row-text rows ""))
+    (forward-line -1)
+    (org-table-align)
+    (goto-char (point-max))))
+
+(defun org-canvas--submissions-preview-count-cells (column)
+  "Return the summary cells of the preview COLUMN after its name."
+  (if (plist-get column :error)
+      (make-list (length org-canvas--submissions-preview-count-keys) "?")
+    (let ((counts (org-canvas--submissions-preview-counts (plist-get column :rows))))
+      (mapcar (lambda (key) (number-to-string (plist-get counts key)))
+              org-canvas--submissions-preview-count-keys))))
+
+(defun org-canvas--submissions-preview-insert-column (column)
+  "Insert the heading and table of the preview COLUMN, a plist."
+  (insert (format "\n* %s\n" (plist-get column :name))
+          (format "%s\n\n" (abbreviate-file-name (plist-get column :file))))
+  (cond ((plist-get column :error)
+         (insert (format "Could not be read: %s\n" (plist-get column :error))))
+        ((null (plist-get column :rows))
+         (insert "Nothing to send, refuse or hold.\n"))
+        (t
+         (org-canvas--submissions-preview-insert-table
+          '("Student" "Canvas now" "Local" "Changes" "Posted" "Draft" "Reason")
+          (mapcar #'org-canvas--submissions-preview-row-cells
+                  (plist-get column :rows))))))
+
+(defun org-canvas--submissions-preview-render (columns)
+  "Render the push preview of COLUMNS into the current buffer."
+  (org-mode)
+  (insert (format "#+TITLE: Push preview, read %s\n\n"
+                  (format-time-string "<%Y-%m-%d %a %H:%M>"))
+          "Read-only: read from the grading files alone; no request was made"
+          " to Canvas and nothing was written.  Conflicts are those the files"
+          " record; the push's own check reads Canvas and may find more.\n\n")
+  (if columns
+      (progn (org-canvas--submissions-preview-insert-table
+              '("Column" "Changes" "On posted rows" "Refused" "Conflicts" "Drafts")
+              (mapcar (lambda (column)
+                        (cons (plist-get column :name)
+                              (org-canvas--submissions-preview-count-cells column)))
+                      columns))
+             (mapc #'org-canvas--submissions-preview-insert-column columns))
+    (insert "No grading file found.\n")))
+
+(defun org-canvas--submissions-preview-summary (columns)
+  "Return the one-line tally of the preview COLUMNS."
+  (let ((counts (mapcar (lambda (c) (org-canvas--submissions-preview-counts
+                                     (plist-get c :rows)))
+                        columns)))
+    (apply #'format
+           "%d column(s): %d change(s), %d on posted rows, %d refused, %d conflict(s), %d draft(s)"
+           (length columns)
+           (mapcar (lambda (key) (apply #'+ (mapcar (lambda (c) (plist-get c key)) counts)))
+                   org-canvas--submissions-preview-count-keys))))
+
+;;;###autoload
+(defun org-canvas-submissions-push-preview (&optional files)
+  "Report what a grade push would send across the grading files.
+FILES are the grading files to read, each an assignment id, a path or
+a name; nil reads every grading file under the submissions
+directory.  The report holds one summary row per column (changes,
+changes on posted rows, refused rows, conflicts, drafted comments),
+then one table per column naming each student with something to
+send, refuse or hold.  No request is made, nothing is written and the
+visited buffers are left unmodified.  Under `noninteractive' the
+report is printed to standard output.  Return the columns, each a
+plist of :file, :name, :id and :rows, or :error."
+  ;; Bare `(interactive)': a sexp spec blanks undercover's line counts.
+  (interactive)
+  (let* ((columns (mapcar #'org-canvas--submissions-preview-column
+                          (org-canvas--submissions-preview-files files)))
+         (summary (org-canvas--submissions-preview-summary columns)))
+    (org-canvas--report-display
+     org-canvas--submissions-preview-buffer-name
+     (lambda () (org-canvas--submissions-preview-render columns)))
+    (message "Push preview: %s" summary)
+    columns))
 
 (provide 'org-canvas-submissions-status)
 ;;; org-canvas-submissions-status.el ends here

@@ -57,6 +57,8 @@
                   (assignment-id &optional only))
 (declare-function org-canvas--submissions-plan-result "org-canvas-submissions-conflict"
                   (plan))
+(declare-function org-canvas--submissions-describe-draft "org-canvas-submissions-render"
+                  (draft))
 (declare-function org-canvas--submissions-post-drafts "org-canvas-submissions-conflict"
                   (assignment-id drafts))
 (declare-function org-canvas--submissions-drafts-note "org-canvas-submissions-conflict"
@@ -1127,8 +1129,7 @@ LINE is logged as a [DRY-RUN] line (issue #441)."
 (defun org-canvas--submissions-would-send-line (name change draft)
   "Return one line naming what CHANGE and DRAFT would send for NAME."
   (let ((fields (and change (org-canvas--submissions-grade-fields change)))
-        (after (and change (org-canvas--submissions-trailing-grade-fields change)))
-        (text (plist-get draft :text)))
+        (after (and change (org-canvas--submissions-trailing-grade-fields change))))
     (concat name ": "
             (string-join
              (delq nil (list (and fields (json-encode fields))
@@ -1136,8 +1137,7 @@ LINE is logged as a [DRY-RUN] line (issue #441)."
                              (and change (plist-get change :score-reason)
                                   (format "reason %S" (plist-get change :score-reason)))
                              (org-canvas--submissions-describe-late-sent change)
-                             (and text (format "comment %S"
-                                               (replace-regexp-in-string "\n+" " " text)))))
+                             (org-canvas--submissions-describe-draft draft)))
              "; "))))
 
 (defun org-canvas--submissions-push-all (assignment-id plan)

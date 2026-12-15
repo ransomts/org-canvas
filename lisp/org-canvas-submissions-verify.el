@@ -28,6 +28,8 @@
 ;;     other text;
 ;;   - undeleted: an item marked `- DELETE' whose comment Canvas still
 ;;     holds;
+;;   - attachments: an item naming files as (attached: ...) that no
+;;     comment on Canvas carries (issue #701);
 ;;   - drafts: a drafted comment never posted.
 ;;
 ;; Nothing is written, locally or on Canvas.
@@ -63,6 +65,7 @@
     (comments . "comment counts")
     (comment-text . "comment text")
     (undeleted . "undeleted DELETE items")
+    (attachments . "missing attachments")
     (drafts . "unsent drafts"))
   "The checks, in report order, as (KIND . LABEL).
 Each KIND is also the result plist's key, as a keyword.")
@@ -84,14 +87,41 @@ indented under it, so they are not counted."
           count))
     0))
 
+(defconst org-canvas--submissions-verify-attached-regexp
+  (concat "^-[ \t]+\\(?:DELETE[ \t]+\\)?\\(?:[^:\n]\\|:[^:\n]\\)*? (attached: \\([^)\n]+\\))"
+          "\\(?:[ \t]+\\[\\([0-9]+\\)\\]\\)?[ \t]*::")
+  "Match a Comments item naming the files its comment carries (issue #701).
+Group 1 is the names, comma-separated, and group 2 the comment's id,
+absent from a posted draft's record.  The label before them holds no
+`::', so a comment's text cannot be mistaken for one.  An item marked
+DELETE matches too; its first line is checked for the mark.")
+
+(defun org-canvas--submissions-verify-attached ()
+  "Return the Comments items of the entry at point that name attachments.
+Each is (:id ID-OR-NIL :names NAMES); an item marked DELETE is left
+out, since its comment is meant to go."
+  (when-let* ((region (org-canvas--submissions-section-region
+                       org-canvas--submissions-comments-heading)))
+    (save-excursion
+      (goto-char (car region))
+      (let ((items nil))
+        (while (re-search-forward org-canvas--submissions-verify-attached-regexp
+                                  (cdr region) t)
+          (unless (string-match-p "\\`-[ \t]+DELETE[ \t]" (match-string 0))
+            (push (list :id (match-string-no-properties 2)
+                        :names (split-string (match-string-no-properties 1) ", "))
+                  items)))
+        (nreverse items)))))
+
 (defun org-canvas--submissions-verify-student-at-point (user-id)
   "Return the file's record of USER-ID's heading at point, as a plist.
 The keys are those of `org-canvas--submissions-comments-at-point',
-with :canvas-score, the CANVAS_SCORE baseline, and :items, the
-Comments items not marked DELETE."
+with :canvas-score, the CANVAS_SCORE baseline, :items, the Comments
+items not marked DELETE, and :attached, those naming attachments."
   (append (org-canvas--submissions-comments-at-point user-id)
           (list :canvas-score (org-canvas--submissions-comments-prop "CANVAS_SCORE")
-                :items (org-canvas--submissions-verify-item-count))))
+                :items (org-canvas--submissions-verify-item-count)
+                :attached (org-canvas--submissions-verify-attached))))
 
 (defun org-canvas--submissions-verify-students ()
   "Return every student heading of this grading file, in file order."
@@ -238,6 +268,30 @@ names, so a comment posted twice, or one the file never shows, tells."
               (list (org-canvas--submissions-verify-finding
                      'comments student :file (plist-get student :items) :canvas canvas))))))
 
+(defun org-canvas--submissions-verify-attachments (student submission)
+  "Return a finding for each of STUDENT's attached items SUBMISSION lacks.
+An item with an id is checked against that comment alone, and passed
+over when the comment is gone (a `comment-text' finding already); a
+posted draft's record, without one, against every comment.  An item
+is held when one of them carries every file it names (issue #701)."
+  (let ((index (org-canvas--submissions-verify-comment-index submission))
+        (all (org-canvas--submissions-verify-canvas-comments submission))
+        (found nil))
+    (dolist (item (plist-get student :attached))
+      (let* ((id (plist-get item :id))
+             (candidates (if id (delq nil (list (gethash id index))) all)))
+        (unless (or (and id (null candidates))
+                    (seq-some (lambda (c)
+                                (null (cl-set-difference
+                                       (plist-get item :names)
+                                       (org-canvas--submissions-comment-attachment-names c)
+                                       :test #'equal)))
+                              candidates))
+          (push (org-canvas--submissions-verify-finding
+                 'attachments student :id id :names (plist-get item :names))
+                found))))
+    (nreverse found)))
+
 (defun org-canvas--submissions-verify-draft (student)
   "Return the finding on STUDENT's unsent draft, in a list, or nil.
 A student who left is passed over, since a push never sends their
@@ -251,7 +305,8 @@ draft."
   (append (org-canvas--submissions-verify-scores student submission)
           (org-canvas--submissions-verify-rubric-rows student submission)
           (org-canvas--submissions-verify-duplicates student submission)
-          (org-canvas--submissions-verify-comments student submission)))
+          (org-canvas--submissions-verify-comments student submission)
+          (org-canvas--submissions-verify-attachments student submission)))
 
 (defun org-canvas--submissions-verify-posted (submissions students)
   "Return a finding for each of SUBMISSIONS posted to students.
@@ -357,6 +412,11 @@ HIDDEN non-nil counts a posted submission as a difference.  See
                                "gone from Canvas")))
       ('undeleted (format "comment %s marked DELETE is still on Canvas"
                           (plist-get finding :id)))
+      ('attachments (format "%s: no comment on Canvas carries %s"
+                            (if (plist-get finding :id)
+                                (format "comment %s" (plist-get finding :id))
+                              "posted comment")
+                            (string-join (plist-get finding :names) ", ")))
       (_ "drafted comment never posted"))))
 
 (defun org-canvas--submissions-verify-render (results)
@@ -396,6 +456,9 @@ per check:
                  DELETE, are not as many as Canvas's comments;
   :comment-text  a sent comment gone from Canvas or holding other text;
   :undeleted     an item marked DELETE still on Canvas;
+  :attachments   an item naming (attached: ...) files that no comment
+                 on Canvas carries, by its id or, for a posted draft's
+                 record, among them all;
   :drafts        a drafted comment never posted;
 
 :differences, their sum, and :findings, one plist per difference
