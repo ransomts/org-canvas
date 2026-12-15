@@ -158,7 +158,7 @@ The summary view of a pull must be an ephemeral buffer and never a file; the sum
 :CUSTOM_ID: grade-11
 :END:
 
-A re-pull or refresh of a grading file must write back, over the fresh render, every value typed and not yet pushed: a =SCORE= that differs from its =CANVAS_SCORE= (a 0 on a row that never had one, and a typed clear, included), a =LATE_STATUS= that differs from its baseline, Rubric rows that differ from =CANVAS_RUBRIC=, Notes, drafts, the Comment Bank section and sent-comment edits (GRADE-38). A typed value equal to its baseline must not be carried, so the fresh render shows Canvas. It must ask no question.
+A re-pull or refresh of a grading file must write back, over the fresh render, every value typed and not yet pushed: a =SCORE= that differs from its =CANVAS_SCORE= (a 0 on a row that never had one, and a typed clear, included), a =LATE_STATUS= that differs from its baseline, Rubric rows that differ from =CANVAS_RUBRIC=, Notes, drafts, the Comment Bank section and sent-comment edits (GRADE-38), and every other property of a student heading that the refresh does not write itself, as it stood (=SCORE_REASON= among them, kept even once Canvas holds the score it explains). The properties the render writes from Canvas (=FINAL_SCORE= included), =SAME_AS=, =CONFLICT= and =GRADED_ATTEMPT= must not be carried: Canvas's copy, or the refresh's own reading, replaces them. A typed value equal to its baseline must not be carried, so the fresh render shows Canvas. It must ask no question.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a re-pull keeps typed scores (issue #281)"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "rubric rows carry over a re-pull"
@@ -166,7 +166,11 @@ A re-pull or refresh of a grading file must write back, over the fresh render, e
 - Verified: =test/org-canvas-submissions-render-test.el= › "notes heading and carry-over" › "keeps notes and drafts when the file is re-rendered from Canvas"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "the Comment Bank across a refresh"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "keeps a typed clear over a re-pull until Canvas holds no grade"
-- Source: #281, #352, #417; [[file:../architecture/decisions/grading-and-submissions.org::*A Re-Pull Keeps Typed Scores (issue #281)][grading decisions, "A Re-Pull Keeps Typed Scores"]]
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "round-trips a heading holding each typed property when nothing moved on Canvas"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "keeps SCORE_REASON once Canvas holds the score it explains"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "writes FINAL_SCORE from Canvas, never from the file"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "carries no property the render or the refresh writes itself"
+- Source: #281, #352, #417, #715; [[file:../architecture/decisions/grading-and-submissions.org::*A Re-Pull Keeps Typed Scores (issue #281)][grading decisions, "A Re-Pull Keeps Typed Scores"]], [[file:../architecture/decisions/grading-and-submissions.org::*A Refresh Carries Every Property It Does Not Write (issue #715)][grading decisions, "A Refresh Carries Every Property It Does Not Write"]]
 
 *** GRADE-12 A carried value whose baseline moved is marked CONFLICT
 :PROPERTIES:
@@ -207,12 +211,13 @@ A refresh must compare the file's recorded state with the fetched submissions an
 :CUSTOM_ID: grade-15
 :END:
 
-A student no longer in the pull must be reported as leaving once. Their heading must be dropped when it holds nothing typed, and kept, marked =STATUS: left=, when it holds a typed score, excusal, Rubric rows, notes or a draft. Nothing must ever be pushed for a =left= heading: the grade, draft and sent-comment collectors, the completion rule and the conflict holds must pass it over.
+A student no longer in the pull must be reported as leaving once. Their heading must be dropped when it holds nothing typed, and kept, marked =STATUS: left=, when it holds a typed score, excusal, Rubric rows, notes, a draft or a typed property (GRADE-11). Nothing must ever be pushed for a =left= heading: the grade, draft and sent-comment collectors, the completion rule and the conflict holds must pass it over.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)" › "drops a departed student with nothing under their heading, and says so"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)" › "keeps a departed student's heading for the work under it, marked left, and never pushes it"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "reading sent comments (issue #419)" › "passes over a student who left the course"
-- Source: #282
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "keeps a departed student's heading for a typed property alone"
+- Source: #282, #715
 
 ** Typing a Grade
 

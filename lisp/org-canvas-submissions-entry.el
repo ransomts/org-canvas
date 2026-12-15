@@ -113,14 +113,54 @@ SCORE shown is the grader's and not what Canvas holds (issue #281)."
         (org-entry-put (point) "CONFLICT"
                        (format "score: Canvas has %s" (or fresh "no grade")))))))
 
+(defconst org-canvas--submissions-owned-properties
+  '("USER_ID" "SUBMISSION_ID" "STATUS" "DAYS_LATE" "DUE_AT"
+    "LATE_STATUS" "CANVAS_LATE_STATUS" "SCORE" "CANVAS_SCORE"
+    "CANVAS_RUBRIC" "FINAL_SCORE" "ATTEMPT" "SUBMITTED_AT" "POSTED_AT"
+    "SIMILARITY" "AI_WRITING" "CANVAS_COMMENTS"
+    "CONFLICT" "GRADED_ATTEMPT" "SAME_AS")
+  "Student-heading properties a refresh writes itself (issue #715).
+The render writes them from Canvas, the score and late status come
+back through their own carry-over against a baseline, SAME_AS through
+`org-canvas--submissions-same-as-carryover', and CONFLICT and
+GRADED_ATTEMPT are worked out afresh.  Every other property in the
+drawer was typed and is carried over the re-render as it stands, so
+a property added later is not lost the way SCORE_REASON was.  A
+REPORT_ property is the render's too.")
+
+(defun org-canvas--submissions-owned-property-p (name)
+  "Return non-nil when a refresh writes the property NAME itself."
+  (let ((name (upcase name)))
+    (or (member name org-canvas--submissions-owned-properties)
+        (string-prefix-p "REPORT_" name))))
+
+(defun org-canvas--submissions-typed-properties ()
+  "Return the typed properties of the entry at point as (NAME . VALUE).
+Every property in the drawer the refresh does not write itself (see
+`org-canvas--submissions-owned-properties'), in drawer order; nil when
+there is none."
+  (let ((block (org-get-property-block))
+        (props nil))
+    (when block
+      (save-excursion
+        (goto-char (car block))
+        (while (re-search-forward org-property-re (cdr block) t)
+          (let ((name (match-string-no-properties 2))
+                (value (match-string-no-properties 3)))
+            (unless (org-canvas--submissions-owned-property-p name)
+              (push (cons name value) props))))))
+    (nreverse props)))
+
 (defun org-canvas--submissions-collect-carryover ()
-  "Return (user-id . (:notes TEXT :draft TEXT :rubric ROWS :score SCORE :late L)).
-Read from the current buffer before a re-render replaces it, one
-entry per student heading that carries any of them.  ROWS are the
-unpushed Rubric rows, see
-`org-canvas--submissions-rubric-carryover'; SCORE is the typed score
-with its baseline, see `org-canvas--submissions-score-carryover'; L
-the typed late status, see `org-canvas--submissions-late-carryover'."
+  "Return (user-id . (:notes TEXT :draft TEXT :rubric ROWS :score SCORE ...)).
+The plist also holds :late L and :properties PROPS.  Read from the
+current buffer before a re-render replaces it, one entry per student
+heading that carries any of them.  ROWS are the unpushed Rubric rows,
+see `org-canvas--submissions-rubric-carryover'; SCORE is the typed
+score with its baseline, see `org-canvas--submissions-score-carryover';
+L the typed late status, see `org-canvas--submissions-late-carryover';
+PROPS every other typed property, see
+`org-canvas--submissions-typed-properties'."
   (let ((carry nil))
     (save-excursion
       (goto-char (point-min))
@@ -131,26 +171,29 @@ the typed late status, see `org-canvas--submissions-late-carryover'."
               (draft (org-canvas--submissions-section-text org-canvas--submissions-draft-heading))
               (rubric (org-canvas--submissions-rubric-carryover))
               (score (org-canvas--submissions-score-carryover))
-              (late (org-canvas--submissions-late-carryover)))
-          (when (and user-id (or notes draft rubric score late))
+              (late (org-canvas--submissions-late-carryover))
+              (props (org-canvas--submissions-typed-properties)))
+          (when (and user-id (or notes draft rubric score late props))
             (push (cons (string-to-number user-id)
                         (list :notes notes :draft draft :rubric rubric :score score
-                              :late late))
+                              :late late :properties props))
                   carry)))
         (forward-line 1)))
     carry))
 
 (defun org-canvas--submissions-restore-entry (carried)
   "Write CARRIED, one student's carry-over plist, back at point.
-The score goes last, so a heading whose score and rubric both moved on
-Canvas is marked for the score, the way the push's conflict check
-orders them; the late status goes before the rubric, as the check
-compares it after them."
+The typed properties go first, as they were; the score goes last, so a
+heading whose score and rubric both moved on Canvas is marked for the
+score, the way the push's conflict check orders them; the late status
+goes before the rubric, as the check compares it after them."
   (let ((notes (plist-get carried :notes))
         (draft (plist-get carried :draft))
         (rubric (plist-get carried :rubric))
         (score (plist-get carried :score))
         (late (plist-get carried :late)))
+    (dolist (prop (plist-get carried :properties))
+      (org-entry-put (point) (car prop) (cdr prop)))
     (when notes
       (org-canvas--submissions-set-section org-canvas--submissions-notes-heading
                                            org-canvas-submissions-notes-template notes))
@@ -317,10 +360,10 @@ it.  A student already marked left is not reported leaving again."
   "Return stand-in submissions for the students to keep although they left.
 A student in PREVIOUS but not in SUBMISSIONS is kept when CARRY holds
 work under their heading — notes, a draft, Rubric rows, a typed
-score — since dropping the heading would drop that too.  Each stand-in
-renders as a heading with STATUS left and the CANVAS_SCORE it had, so
-the carried score comes back against its own baseline; nothing is
-ever pushed for it (`org-canvas--submissions-left-p')."
+score or property — since dropping the heading would drop that too.
+Each stand-in renders as a heading with STATUS left and the
+CANVAS_SCORE it had, so the carried score comes back against its own
+baseline; nothing is ever pushed for it (`org-canvas--submissions-left-p')."
   (let ((present (mapcar #'org-canvas--submissions-user-id submissions))
         (entries nil))
     (dolist (entry (plist-get previous :students))

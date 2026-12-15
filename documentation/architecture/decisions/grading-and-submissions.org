@@ -478,3 +478,14 @@ On a rubric used for grading a =SCORE= that disagreed with the rows' total was a
 - *A clear beside rows with points is still refused.* No reason makes "no grade" consistent with rows Canvas will derive a grade from.
 - *A ruling and an import honour it.* Both refused a contradicted =SCORE= through =org-canvas--submissions-ruling-disagrees=, which reads the heading's =SCORE_REASON= as the push does, so the three paths cannot disagree about one row.
 - *Every refusal at collection is per row.* The collector catches a =user-error= at each heading (and each summary row) and records =(:user-id :name :refused WHY)=; the plan sets those apart as =:rows-refused=, and the confirmation, the closing message, the log and the result plist name each. Stopping the column protected nothing: the refused row sends nothing either way, and the others were never in question. The batch =push-grades= still exits 1 on a refused row, so a script cannot mistake a partial push for a full one.
+
+* A Refresh Carries Every Property It Does Not Write (issue #715)
+
+Spec: [[file:../../specs/grading.org::#grade-11][GRADE-11]]
+
+The carry-over across a refresh was a list of special cases: notes, the draft, the Rubric rows, =SCORE= with its baseline, the late status, each with its own reader. =SCORE_REASON= (#706) was not on it, so a refresh dropped it from every heading and said "no changes"; the next push then refused each reasoned score for want of a reason, the very rows #706 had made pushable.
+
+Adding =SCORE_REASON= as one more case would have left the next property to be lost the same way. The carry-over is now the other way round: =org-canvas--submissions-owned-properties= names the properties a refresh writes itself (what the render writes from Canvas, =SCORE= and =LATE_STATUS= with their own baseline-aware carry-over, =SAME_AS= with its attempt check, and =CONFLICT= and =GRADED_ATTEMPT=, which the refresh works out afresh), plus every =REPORT_= property; every other property in a student's drawer is the grader's and is written back as it stood. A new property the render or the refresh writes has to join that list, or a refresh will keep a stale copy of it; a new property the grader types needs nothing.
+
+- *=SCORE_REASON= is kept even once Canvas holds the score it explains.* The issue suggested dropping it then. It is not: GRADE-19 reads it on every later change of the rows, and without it a row edit after the push would put the rubric total back over the deliberate score.
+- *=FINAL_SCORE= is Canvas's.* It is the score after the late policy, written by the render when Canvas's =score= differs from =entered_score= and by the read-back after a late-status push. A refresh rewrites it from Canvas and drops it when the policy takes nothing off; carrying a typed one would show a number Canvas does not hold.
