@@ -259,6 +259,8 @@ an item because it is on the list.
 
 ** Watch on First Live Use
 
+Every check below, with the spec Gaps that need a live course, is gathered as one checklist in [[file:../live-checks.org][live-checks.org]]; tick it there and record the result here.
+
 Three write paths added in these rounds have never been sent to a
 live course, because the course at hand had nothing to exercise them:
 the grading scheme create (#213), the checkpoint mutation (#216), and

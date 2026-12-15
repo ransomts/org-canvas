@@ -30,6 +30,8 @@ This directory holds the rules org-canvas follows, one numbered statement at a t
 
 Every content type a push writes now has a spec (#726 added the last six); the pull-only readers (sections, grading periods, people, the gradebook, question banks) are covered by =pull.org=. A new area gets its own file, with its own prefix, in the pull request that adds it. Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
 
+A statement only a live course can check (=Verified: manual, live course=, or a Gaps entry saying it is not probed) has its check in [[file:../live-checks.org][live-checks.org]], the one list to run on a sandbox course.
+
 * The Shape of a Statement
 
 Each spec file has the sections =writing-specs.org= lists (Problem, Reader, Scope and Non-Goals, Statements, Left Open, Open Questions, Gaps). Under Statements, a topic heading holds the statements, and each statement is a heading of its own:
