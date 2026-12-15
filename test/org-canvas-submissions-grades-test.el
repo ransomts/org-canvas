@@ -139,6 +139,14 @@
           (insert-file-contents file)
           (expect (buffer-string) :to-match "^:SCORE: +EX$")))))
 
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-sgr-file nil
+      (with-canvas-requests-recorded
+        (org-canvas-submissions-excuse)
+        (expect test-org-canvas-requests :to-be nil))
+      (expect (test-sgr--prop "5003" "SCORE") :to-equal "EX")
+      (expect (buffer-modified-p) :to-be nil)))
+
   (it "excuses every student with all, and the graded ones too with overwrite"
     (with-sgr-file nil
       (let ((result (org-canvas-submissions-excuse nil 'all)))
@@ -278,6 +286,15 @@
         (with-temp-buffer
           (insert-file-contents file)
           (expect (buffer-string) :to-match "^| _409 +| Thesis +| +5 | +3 |$")))))
+
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-sgr-file nil
+      (with-canvas-requests-recorded
+        (org-canvas-submissions-import-grades
+         nil (list (test-sgr--student-data "5003" :score "EX")))
+        (expect test-org-canvas-requests :to-be nil))
+      (expect (test-sgr--prop "5003" "SCORE") :to-equal "EX")
+      (expect (buffer-modified-p) :to-be nil)))
 
   (it "sets an explicit SCORE or EX, and leaves SCORE when rows are only partly scored"
     (with-sgr-file nil

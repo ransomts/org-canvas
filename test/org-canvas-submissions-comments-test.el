@@ -201,6 +201,15 @@
           (expect (plist-get result :unmatched) :to-be nil)
           (expect (plist-get result :skipped) :to-be nil)))))
 
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-scom-file
+      (let ((edited (test-scom--edited (org-canvas-submissions-export-comments))))
+        (with-canvas-requests-recorded
+          (let ((result (test-scom--quietly (org-canvas-submissions-import-comments nil edited))))
+            (expect (plist-get result :drafts) :to-equal 1))
+          (expect test-org-canvas-requests :to-be nil))
+        (expect (buffer-modified-p) :to-be nil))))
+
   (it "moves only the lines of the row comment, draft and sent text changed"
     (with-scom-file
       (let* ((before (buffer-string))

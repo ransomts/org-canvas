@@ -159,6 +159,15 @@ writes."
         (expect (test-slate--draft-of "5004") :to-be nil)
         (expect (buffer-modified-p) :to-be nil))))
 
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-slate-file
+      (with-canvas-requests-recorded
+        (let ((result (test-slate--quietly (org-canvas-submissions-draft-late-notes))))
+          (expect (length (plist-get result :drafted)) :to-equal 3))
+        (expect test-org-canvas-requests :to-be nil))
+      (expect (test-slate--draft-of "5001") :to-equal test-slate--alice-note)
+      (expect (buffer-modified-p) :to-be nil)))
+
   (it "keeps the template, follows a draft already there, and adds a missing heading"
     (with-slate-file
       (test-slate--quietly (org-canvas-submissions-draft-late-notes file))
