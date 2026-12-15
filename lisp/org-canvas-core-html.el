@@ -17,6 +17,7 @@
 (require 'ox)
 (require 'ox-html)
 (require 'subr-x)
+(require 'parse-time)
 (require 'org-canvas-core-config)
 (require 'org-canvas-core-api)
 (require 'org-canvas-core-org)
@@ -93,8 +94,31 @@ SOURCE-DIR is the directory of the source .org file."
 ;;;; Inline Image Resolution
 
 (defvar org-canvas--image-cache nil
-  "Hash-table mapping local filename to Canvas preview URL.
+  "Hash-table mapping an image's Canvas name to its preview URL.
 Session-scoped; cleared at end of master sync.")
+
+(defvar org-canvas--image-remote nil
+  "Hash-table mapping each Canvas name in the image folder to its file object.
+Filled with `org-canvas--image-cache' from the folder listing, so an
+image whose bytes changed can be told from the copy Canvas holds
+\(issue #691).")
+
+(defvar org-canvas--image-session nil
+  "Hash-table mapping an image's truename to (URL . FILE-NAME).
+An image checked or uploaded this session is not checked again; its
+FILE-NAME is the local name its `<img>' takes as alt.")
+
+(defvar org-canvas--image-name-index nil
+  "Hash-table mapping an image file name to the truenames the course links.
+Built once a session from the course's Org files, so two images of one
+name in different directories are told apart (issue #691).")
+
+(defun org-canvas--image-cache-clear ()
+  "Forget every image table of this session."
+  (setq org-canvas--image-cache nil
+        org-canvas--image-remote nil
+        org-canvas--image-session nil
+        org-canvas--image-name-index nil))
 
 (defun org-canvas--image-preview-url (file-id)
   "Return the preview URL of course file FILE-ID, an `<img>' source.
@@ -125,7 +149,7 @@ down their create-the-folder path (issue #623)."
 (defun org-canvas--image-cache-load-folder ()
   "Fetch image folder contents and populate `org-canvas--image-cache'."
   (let* ((folders-url (org-canvas-api-course-endpoint
-                       (format "folders/by_path/%s" org-canvas-image-folder)))
+                       "folders/by_path/%s" org-canvas-image-folder))
          (folder (org-canvas--image-folder-from-reply
                   (org-canvas-api-request 'GET folders-url)))
          (folder-id (alist-get 'id folder)))
@@ -137,6 +161,7 @@ down their create-the-folder path (issue #623)."
           (let ((name (alist-get 'display_name file))
                 (id (alist-get 'id file)))
             (when (and name id)
+              (puthash name file org-canvas--image-remote)
               (puthash name (org-canvas--image-preview-url id)
                        org-canvas--image-cache))))
         (org-canvas--log-debug org-canvas--logger
@@ -148,7 +173,9 @@ down their create-the-folder path (issue #623)."
   "Initialize the image cache from Canvas folder listing.
 Fetches the image folder contents and builds a filename->URL map."
   (unless org-canvas--image-cache
-    (setq org-canvas--image-cache (make-hash-table :test 'equal))
+    (setq org-canvas--image-cache (make-hash-table :test 'equal)
+          org-canvas--image-remote (make-hash-table :test 'equal)
+          org-canvas--image-session (make-hash-table :test 'equal))
     (condition-case nil
         (org-canvas--image-cache-load-folder)
       (error
@@ -164,7 +191,7 @@ folder after a read that never happened could make a second copy of it
 under a colliding name (issue #624)."
   (condition-case err
       (let* ((url (org-canvas-api-course-endpoint
-                   (format "folders/by_path/%s" org-canvas-image-folder)))
+                   "folders/by_path/%s" org-canvas-image-folder))
              (folder (org-canvas--image-folder-from-reply
                       (org-canvas-api-request 'GET url))))
         (alist-get 'id folder))
@@ -216,13 +243,19 @@ hand-written link to some other Canvas file stays a link."
       org-html-inline-image-rules)))
 
 (defun org-canvas--image-url-name (url)
-  "Return the local file name `org-canvas--image-cache' maps to URL."
-  (when org-canvas--image-cache
-    (catch 'found
+  "Return the local file name of the image this session sends as URL.
+An image told apart from a namesake goes out under a longer Canvas
+name, but its alt is still its own file name (FILE-35)."
+  (catch 'found
+    (when org-canvas--image-session
+      (maphash (lambda (_true entry)
+                 (when (equal (car entry) url) (throw 'found (cdr entry))))
+               org-canvas--image-session))
+    (when org-canvas--image-cache
       (maphash (lambda (name cached)
                  (when (equal cached url) (throw 'found name)))
-               org-canvas--image-cache)
-      nil)))
+               org-canvas--image-cache))
+    nil))
 
 (defun org-canvas--image-paragraph-alt-p (link info)
   "Return non-nil when LINK takes an :alt from its paragraph.
@@ -314,58 +347,196 @@ not quietly grant it."
              (org-canvas--write-scope-refused-p "files.org"))
     (org-canvas--write-scope-signal "files" "an inline image upload")))
 
+(defun org-canvas--image-course-org-files ()
+  "Return the course's Org files that exist: each registered file variable's."
+  (delq nil
+        (mapcar (lambda (entry)
+                  (let ((file (and (boundp (car entry)) (symbol-value (car entry)))))
+                    (and (stringp file) (file-readable-p file)
+                         (expand-file-name file))))
+                org-canvas--file-var-registry)))
+
+(defun org-canvas--image-index-file (file index)
+  "Add each image FILE links to INDEX, by file name, as truenames."
+  (let ((re (format "\\[\\[file:\\([^]]+\\.\\(%s\\)\\)\\]"
+                    (regexp-opt org-canvas--image-extensions)))
+        (dir (file-name-directory file)))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (goto-char (point-min))
+      (while (re-search-forward re nil t)
+        (let ((true (file-truename (expand-file-name (match-string 1) dir))))
+          (cl-pushnew true (gethash (file-name-nondirectory true) index)
+                      :test #'equal))))))
+
+(defun org-canvas--image-name-index ()
+  "Return the session's index of image file names to the truenames linked."
+  (or org-canvas--image-name-index
+      (let ((index (make-hash-table :test 'equal)))
+        (dolist (file (org-canvas--image-course-org-files))
+          (org-canvas--image-index-file file index))
+        (setq org-canvas--image-name-index index))))
+
+(defun org-canvas--image-canvas-name (abs-path)
+  "Return the name the image at ABS-PATH is kept under on Canvas.
+Its file name, unless the course links another image of that file
+name from another directory: then each is told apart by a short hash
+of its directory, relative to `org-canvas-directory' (issue #691)."
+  (let* ((true (file-truename abs-path))
+         (file (file-name-nondirectory true))
+         (paths (cl-adjoin true (gethash file (org-canvas--image-name-index))
+                           :test #'equal)))
+    (if (null (cdr paths))
+        file
+      (format "%s-%s.%s" (file-name-sans-extension file)
+              (substring (md5 (file-relative-name
+                               (file-name-directory true)
+                               (file-truename org-canvas-directory)))
+                         0 8)
+              (file-name-extension file)))))
+
+(defun org-canvas--image-local-bytes (path)
+  "Return the bytes of PATH as a unibyte string."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally path)
+    (buffer-string)))
+
+(defun org-canvas--image-remote-bytes (item)
+  "Return the bytes Canvas serves for the file ITEM, or nil when unreadable."
+  (let ((temp (make-temp-file "org-canvas-image-")))
+    (unwind-protect
+        (condition-case err
+            (progn (url-copy-file (alist-get 'url item) temp t)
+                   (org-canvas--image-local-bytes temp))
+          (error
+           (org-canvas--log-warning org-canvas--logger
+             "[Images] Could not read Canvas's copy of %s (%s); sending the local one"
+             (alist-get 'display_name item) (error-message-string err))
+           nil))
+      (delete-file temp))))
+
+(defun org-canvas--image-same-bytes-p (abs-path item)
+  "Return non-nil when Canvas's file ITEM has the bytes at ABS-PATH.
+A size that differs settles it.  A copy Canvas modified after the local
+file was is taken as uploaded from it; otherwise the copy is read and
+compared byte for byte."
+  (and (equal (alist-get 'size item)
+              (file-attribute-size (file-attributes abs-path)))
+       (or (let ((remote (alist-get 'modified_at item)))
+             (and (stringp remote)
+                  (time-less-p (file-attribute-modification-time
+                                (file-attributes abs-path))
+                               (parse-iso8601-time-string remote))))
+           (equal (org-canvas--image-local-bytes abs-path)
+                  (org-canvas--image-remote-bytes item)))))
+
+(defun org-canvas--image-remember (abs-path url)
+  "Record that the image at ABS-PATH is sent as URL for the rest of the session."
+  (when org-canvas--image-session
+    (puthash (file-truename abs-path)
+             (cons url (file-name-nondirectory abs-path))
+             org-canvas--image-session))
+  url)
+
+(defun org-canvas--image-held-url (abs-path name)
+  "Return the preview URL of Canvas's copy of ABS-PATH under NAME, or nil.
+Nil when the image folder holds nothing under NAME, or holds other
+bytes: the image is then uploaded again, overwriting by name, so an
+edited image is never served stale (issue #691)."
+  (let ((seen (and org-canvas--image-session
+                   (gethash (file-truename abs-path) org-canvas--image-session)))
+        (item (and org-canvas--image-remote
+                   (gethash name org-canvas--image-remote))))
+    (cond
+     (seen (car seen))
+     (item (when (org-canvas--image-same-bytes-p abs-path item)
+             (org-canvas--image-remember
+              abs-path (org-canvas--image-preview-url (alist-get 'id item)))))
+     (t (when-let* ((url (gethash name org-canvas--image-cache)))
+          (org-canvas--image-remember abs-path url))))))
+
+(defun org-canvas--image-replace-with-text (rep)
+  "Replace the image link REP describes with its description or file name.
+A relative `src' only shows a broken image on Canvas, so an image that
+cannot be sent goes out as text, as an unresolved file link does
+\(FILE-42, issue #691)."
+  (goto-char (plist-get rep :start))
+  (delete-region (plist-get rep :start) (plist-get rep :end))
+  (insert (or (plist-get rep :display)
+              (file-name-nondirectory (plist-get rep :path)))))
+
+(defun org-canvas--image-upload (rep abs-path name folder-id-ref)
+  "Upload the image at ABS-PATH under NAME and send REP's link to it.
+FOLDER-ID-REF is a cons cell whose car is the image folder's id,
+found or made on the first upload.  Return non-nil on success; a
+failure is warned about and the link sent as text."
+  (condition-case err
+      (progn
+        (unless (car folder-id-ref)
+          (setcar folder-id-ref (org-canvas--image-ensure-folder)))
+        (let* ((notify-url (format "%s/api/v1/folders/%s/files"
+                                   org-canvas-base-url (car folder-id-ref)))
+               (file-obj (org-canvas--upload-file abs-path notify-url name))
+               (preview-url (org-canvas--image-preview-url
+                             (alist-get 'id file-obj))))
+          (puthash name preview-url org-canvas--image-cache)
+          (when org-canvas--image-remote
+            (remhash name org-canvas--image-remote))
+          (org-canvas--image-remember abs-path preview-url)
+          (org-canvas--image-replace-link rep preview-url)
+          t))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Images] Failed to upload %s: %s; sent as text"
+       (file-name-nondirectory abs-path) (error-message-string err))
+     (message "WARNING: Image upload failed: %s" (file-name-nondirectory abs-path))
+     (org-canvas--image-replace-with-text rep)
+     nil)))
+
 (defun org-canvas--resolve-single-image (rep source-dir folder-id-ref count total)
   "Process a single image link REP in SOURCE-DIR.
 FOLDER-ID-REF is a cons cell whose car is the folder ID (lazily initialized).
 COUNT and TOTAL are for progress logging.
-Checks cache first, then uploads if file exists.
+An image the image folder holds with the same bytes is sent by that
+copy's preview URL; any other is uploaded (`org-canvas--image-upload').
+A missing image the folder holds by name is sent by that copy; any
+other missing image, or one whose upload fails, is warned about and
+sent as its description or file name (issue #691).
 
-Under a dry run (issue #630), an uncached image is named in the log as
-one a real run would upload and the link is left as it is: the parse
-stage must not create the image folder or POST the file."
-  (let* ((rel-path (plist-get rep :path))
-         (abs-path (expand-file-name rel-path source-dir))
-         (filename (file-name-nondirectory rel-path))
-         (cached-url (gethash filename org-canvas--image-cache)))
+Under a dry run (issue #630), an image Canvas does not hold is named
+in the log as one a real run would upload and the link is left as it
+is: the parse stage must not create the image folder or POST the file."
+  (let* ((abs-path (expand-file-name (plist-get rep :path) source-dir))
+         (exists (file-exists-p abs-path))
+         (name (if exists
+                   (org-canvas--image-canvas-name abs-path)
+                 (file-name-nondirectory abs-path)))
+         ;; With no local file there is nothing to compare: a copy the
+         ;; folder holds by that name is sent as it is.
+         (url (if exists
+                  (org-canvas--image-held-url abs-path name)
+                (gethash name org-canvas--image-cache))))
     (cond
-     (cached-url
-      (org-canvas--log-debug org-canvas--logger "[Images] Cache hit: %s" filename)
-      (org-canvas--image-replace-link rep cached-url))
-     ((and (bound-and-true-p org-canvas--dry-run)
-           (file-exists-p abs-path))
-      (org-canvas--log-info org-canvas--logger
-        "[Images] Would upload %s (%d/%d) (dry run)" filename count total)
-      (message "Images (dry run): would upload %s" filename)
-      t)
-     ((file-exists-p abs-path)
-      (org-canvas--check-body-upload-scope)
-      (condition-case err
-          (progn
-            (org-canvas--log-info org-canvas--logger
-              "[Images] Uploading %s (%d/%d)..." filename count total)
-            (unless (car folder-id-ref)
-              (setcar folder-id-ref (org-canvas--image-ensure-folder)))
-            (let* ((notify-url (format "%s/api/v1/folders/%s/files"
-                                       org-canvas-base-url (car folder-id-ref)))
-                   (file-obj (org-canvas--upload-file abs-path notify-url))
-                   (preview-url (format "%s/courses/%s/files/%s/preview"
-                                        org-canvas-base-url
-                                        org-canvas-course-id
-                                        (alist-get 'id file-obj))))
-              (puthash filename preview-url org-canvas--image-cache)
-              (org-canvas--image-replace-link rep preview-url)
-              t))
-        (error
-         (org-canvas--log-warning org-canvas--logger
-           "[Images] Failed to upload %s: %s"
-           filename (error-message-string err))
-         (message "WARNING: Image upload failed: %s" filename)
-         nil)))
-     (t
+     (url
+      (org-canvas--log-debug org-canvas--logger "[Images] Cache hit: %s" name)
+      (org-canvas--image-replace-link rep url))
+     ((not exists)
       (org-canvas--log-warning org-canvas--logger
-        "[Images] File not found: %s" abs-path)
+        "[Images] File not found: %s; sent as text" abs-path)
       (message "WARNING: Image not found: %s" abs-path)
-      nil))))
+      (org-canvas--image-replace-with-text rep)
+      nil)
+     ((bound-and-true-p org-canvas--dry-run)
+      (org-canvas--log-info org-canvas--logger
+        "[Images] Would upload %s (%d/%d) (dry run)" name count total)
+      (message "Images (dry run): would upload %s" name)
+      t)
+     (t
+      (org-canvas--check-body-upload-scope)
+      (org-canvas--log-info org-canvas--logger
+        "[Images] Uploading %s (%d/%d)..." name count total)
+      (org-canvas--image-upload rep abs-path name folder-id-ref)))))
 
 (defun org-canvas--resolve-image-links (source-dir)
   "Resolve inline image links in current buffer to Canvas URLs.

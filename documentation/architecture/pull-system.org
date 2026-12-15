@@ -48,7 +48,7 @@ Located in =lisp/org-canvas-core-pull.el=. Generates an interactive
 
 The generated function executes five steps:
 
-1. *Initialize* — =org-canvas--start-operation= clears the log, displays the log buffer and logs the banner. It runs no =org-canvas--preflight-check=: only =org-canvas-pull-all= does, so a one-type pull with bad credentials fails at its first read (open: specs/pull.org, OQ-3).
+1. *Initialize* — =org-canvas--start-operation= clears the log, displays the log buffer and logs the banner. The rest runs inside =org-canvas--pull-run=, which owns the pull summary, and starts with =org-canvas--pull-preflight=, so a one-type pull with bad credentials stops with one message before it reads (#687).
 2. *Fetch* — call =org-canvas-api-request-all-pages= to get all remote
    items
 3. *Confirm overwrite* — if the file exists and has content, prompt
@@ -270,6 +270,16 @@ Before pulling, =pull-all= asks at most two questions (=org-canvas--pull-all-con
 
 Both go through =org-canvas--confirm=, so batch Emacs and =org-canvas-assume-yes= answer yes. A no to either stops the pull with a =user-error= ("Aborted"); nothing else is suggested.
 
+Run on its own, every whole-file pull of a course file asks the same question before writing into a file that exists and is not empty (=org-canvas--pull-confirm-overwrite=): the generated pulls and those of settings, sections, grading periods, calendar events, classic quizzes, New Quizzes, modules, outcomes and files. Until #687 the last five did not ask. Inside =pull-all= the question has been asked once for the course, so =pull-all= binds =org-canvas--pull-overwrite-asked= and the per-type pulls ask nothing.
+
+** One Pull Command, One Preflight, One Summary (issue #687)
+
+Spec: [[file:../specs/pull.org::#pull-29][PULL-29]], [[file:../specs/pull.org::#pull-30][PULL-30]], [[file:../specs/pull.org::#pull-32][PULL-32]]
+
+Every pull command runs its work through =org-canvas--pull-run= (=lisp/org-canvas-core-pull.el=): the one-type pulls, =org-canvas-pull-at-point=, the pulls by name and =org-canvas-pull-headings=. The outermost one resets the pull summary, binds =org-canvas--preflight-passed=, and prints the summary at the end (=org-canvas--pull-summary-show=, into =*org-canvas-pull-summary*= or to standard output in batch), whether the pull finished or failed. A pull run inside another, as each type inside =pull-all= or each heading inside =pull-headings=, adds its records to the outer summary and prints nothing. Before a one-type pull read only its closing line reached the user, and the records it made (a body link refused, an entry it did not mean to write) waited unseen until the next course pull cleared them.
+
+Before its first read each command calls =org-canvas--pull-preflight=, which runs =org-canvas--preflight-check= unless the run has already passed it, and records that it has. A one-type pull checks once at its start; a pull of one heading checks after it has found the heading and been answered yes, and a dry run, which reads nothing, does not check; =pull-headings= checks once for the whole list; =pull-all= checks once before its first type. The derived report pulls (people, gradebook, results, question banks, discussion and message replies, groups) are outside the pull spec and do neither.
+
 ** Safe Pull Wrapper
 
 Spec: [[file:../specs/pull.org::#pull-22][PULL-22]], [[file:../specs/pull.org::#pull-23][PULL-23]], [[file:../specs/pull.org::#pull-24][PULL-24]]
@@ -461,7 +471,9 @@ for override management. The pull:
 
 1. Fetches sections via GET =/sections=
 2. Matches by CANVAS_ID (allows local heading renames)
-3. Warns about stale local headings (CANVAS_ID not on Canvas)
+3. Marks a stamped heading Canvas no longer lists =CANVAS_DELETED= when its own read (GET =/sections/:id=) is a 404, as every list pull does; it used to warn only (#687)
+
+An empty list writes the empty-file note only into a file with no heading. Grading periods follow the same two rules since #687: an empty list used to replace =grading-periods.org= whatever it held, and a period Canvas deleted was never marked. Neither is in the feature registry, so each hands the unlisted check an entry of its own naming the item endpoint (=org-canvas--sections-gone-feature=, =org-canvas--grading-periods-gone-feature=).
 
 ** Custom Pull: Settings (issue #277)
 
@@ -550,10 +562,16 @@ A whole-file pull (=org-canvas-pull-<feature>=, and each type =org-canvas-pull-a
 |-----------------------+------------------------+---------------------------------------------|
 | =CANVAS_ID=           | From API response      | =org-canvas-org-save-sync-state=            |
 | =CANVAS_DELETED=      | Removed                | =org-canvas-org-save-sync-state=            |
+| =CANVAS_UPDATED_AT=   | Item's =updated_at=    | =org-canvas--pull-stamp-baseline=           |
+| =PAYLOAD_HASH=        | Removed                | =org-canvas--pull-stamp-baseline=           |
 | Module-specific props | From API response      | the module's item function                  |
 | Body                  | HTML converted to Org  | the module's item function                  |
 
-and, once per file, the =#+LAST_SYNCED= header (=org-canvas--pull-write-file-header=). It writes no per-heading =LAST_SYNCED=, writes no =CANVAS_UPDATED_AT=, and leaves =PAYLOAD_HASH= as it was, so a heading keeps whatever baseline its last push stamped (open: specs/pull.org, OQ-1).
+and, once per file, the =#+LAST_SYNCED= header (=org-canvas--pull-write-file-header=). It writes no per-heading =LAST_SYNCED=. An item that carries no =updated_at= leaves =CANVAS_UPDATED_AT= as it was; =PAYLOAD_HASH= goes either way.
+
+The baseline used to be left alone, so a heading Canvas had changed was rewritten with Canvas's text but kept its old =CANVAS_UPDATED_AT=, and the next push found Canvas newer than that stamp and reported a conflict about a change the file already held. Since #687 a whole-file pull stamps every heading it writes as a pull of one heading does: the generated pulls through =org-canvas--pull-process-item=, and the pulls of calendar events, classic quizzes, New Quizzes, modules, outcomes (groups and outcomes), files, sections and settings at the point each stamps the heading's id.
+
+A body is written only from a field the item carries. A body field present and empty, or null, means Canvas holds no body, and the heading's text is emptied (=org-canvas--pull-body-field= reads it as =""=); only an absent field, as a partial object carries, leaves the text as it was (#687). A classic quiz's =** Description= child is emptied the same way, and none is written for a quiz that has none.
 
 A pull of one heading (=org-canvas-pull-at-point=, and the pull choice at a conflict prompt) goes through =org-canvas--conflict-pull-local=, which does more: it stamps =CANVAS_UPDATED_AT= from the item's =updated_at=, deletes =PAYLOAD_HASH=, removes =CANVAS_DELETED= and refreshes the file's =#+LAST_SYNCED=.
 
@@ -574,12 +592,12 @@ Every save org-canvas makes now goes through =org-canvas--save-visited-file=, wh
 | Trigger          | =org-canvas-pull-{feature}=       | User chooses "pull" during push  |
 | Scope            | All items in module               | Single item                      |
 | Direction        | Canvas → Org (import)             | Canvas → Org (conflict resolve)  |
-| Confirmation     | Overwrite prompt for some types (below) | Per-item choice in diff buffer |
-| PAYLOAD_HASH     | Left as it was                    | Deleted (stale after pull)       |
+| Confirmation     | Overwrite prompt (below)          | Per-item choice in diff buffer   |
+| PAYLOAD_HASH     | Deleted (stale after pull)        | Deleted (stale after pull)       |
 | Failure handling | Continues with next item          | Returns ='pulled= to pipeline   |
 | File creation    | Creates file if missing           | File must exist (item exists)    |
 
-Only some full pulls ask before writing into a file that exists and is not empty (=org-canvas--pull-confirm-overwrite=): the macro-generated pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings and grading periods. The pulls of classic quizzes, New Quizzes, modules, outcomes and files do not ask (open: specs/pull.org, OQ-2).
+Every full pull asks before writing into a file that exists and is not empty (=org-canvas--pull-confirm-overwrite=): the macro-generated pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings, grading periods, classic quizzes, New Quizzes, modules, outcomes and files, the last five since #687. Inside =org-canvas-pull-all= it is not asked again, since the course pull asked once.
 
 * Single-Item Pull: Registration Rules
 

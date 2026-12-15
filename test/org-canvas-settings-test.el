@@ -2152,4 +2152,68 @@ It stands in for pandoc where pandoc is not installed.")
       (org-canvas--settings-pull-set-properties (point) nil "")
       (expect (buffer-string) :not :to-match "Old syllabus"))))
 
+;;;; The course card image is uploaded only when it changed (issue #691)
+
+(describe "the course image hash (issue #691)"
+  (it "uploads a changed image and carries its hash for finalize to stamp"
+    (let ((img (make-temp-file "card-" nil ".png")))
+      (unwind-protect
+          (progn
+            (with-temp-file img (insert "card v2"))
+            (with-temp-org-buffer "* Course\n:PROPERTIES:\n:COURSE_IMAGE_HASH: old\n:END:\n"
+              (org-back-to-heading t)
+              (cl-letf (((symbol-function 'org-canvas--upload-file)
+                         (lambda (&rest _) '((id . 77)))))
+                (let ((data (org-canvas--settings-resolve-course-image
+                             (list :course-image-path img :pom (point-marker)))))
+                  (expect (plist-get data :course-image-id) :to-equal 77)
+                  (org-canvas--settings-finalize data nil)
+                  (expect (org-entry-get (point) "COURSE_IMAGE_HASH")
+                          :to-equal (org-canvas--settings-course-image-hash img))))))
+        (delete-file img))))
+
+  (it "sends nothing for an image whose hash the heading already holds"
+    (let ((img (make-temp-file "card-" nil ".png")))
+      (unwind-protect
+          (progn
+            (with-temp-file img (insert "card"))
+            (with-temp-org-buffer "* Course\n"
+              (org-back-to-heading t)
+              (org-entry-put (point) "COURSE_IMAGE_HASH"
+                             (org-canvas--settings-course-image-hash img))
+              (cl-letf (((symbol-function 'org-canvas--upload-file)
+                         (lambda (&rest _) (error "Must not upload"))))
+                (let ((data (org-canvas--settings-resolve-course-image
+                             (list :course-image-path img :pom (point-marker)))))
+                  (expect (plist-get data :course-image-id) :to-be nil)
+                  (expect (gethash "image_id"
+                                   (gethash "course" (org-canvas--settings-build-payload data)))
+                          :to-be nil)))))
+        (delete-file img))))
+
+  (it "says a dry run would upload a changed image, and uploads nothing"
+    (let ((img (make-temp-file "card-" nil ".png")) (said nil))
+      (unwind-protect
+          (progn
+            (with-temp-file img (insert "card"))
+            (with-temp-org-buffer "* Course\n"
+              (org-back-to-heading t)
+              (let ((org-canvas--dry-run t))
+                (cl-letf (((symbol-function 'org-canvas--upload-file)
+                           (lambda (&rest _) (error "Must not upload")))
+                          ((symbol-function 'org-canvas--log-info)
+                           (lambda (_l fmt &rest args) (push (apply #'format fmt args) said))))
+                  (expect (plist-get (org-canvas--settings-resolve-course-image
+                                      (list :course-image-path img :pom (point-marker)))
+                                     :course-image-id)
+                          :to-be nil)
+                  (expect (car said) :to-match "Would upload course image")))))
+        (delete-file img))))
+
+  (it "stamps no hash when nothing was uploaded"
+    (with-temp-org-buffer "* Course\n"
+      (org-back-to-heading t)
+      (org-canvas--settings-finalize (list :pom (point-marker)) nil)
+      (expect (org-entry-get (point) "COURSE_IMAGE_HASH") :to-be nil))))
+
 ;;; org-canvas-settings-test.el ends here

@@ -1024,6 +1024,14 @@ reads anything else. The test suite starts with
 do, so a spec that mocks one feature's endpoints is not asked to answer
 the course read; a spec about the check binds it to nil.
 
+Every pull command runs the same check before its first read, through
+=org-canvas--pull-preflight= (issue #687): a one-type pull, a pull at
+point, by name or by list, once per command; =org-canvas-pull-all=
+checks once before its first type and binds
+=org-canvas--preflight-passed= so its types do not check again.
+pull-system.org, "One Pull Command, One Preflight, One Summary", has
+the details.
+
 * Request Logging
 
 ** What Gets Logged

@@ -20,6 +20,8 @@
 (require 'org-canvas-modules)
 (require 'org-canvas-outcomes)
 (require 'org-canvas-calendar)
+(require 'org-canvas-grading-periods)
+(require 'org-canvas-settings)
 
 (describe "file-level LAST_SYNCED"
   (it "writes #+LAST_SYNCED to the buffer header"
@@ -1791,18 +1793,22 @@ Keep this
      (org-canvas--pull-insert-body nil)
      (expect (buffer-string) :to-match "Keep this")))
 
-  (it "does nothing when body is empty string"
+  (it "empties the heading's text when the body is an empty string (issue #687)"
     (with-temp-org-buffer
      "* Heading
 :PROPERTIES:
 :CANVAS_ID: 1
 :END:
-Keep this too
+Gone from Canvas
 "
      (goto-char (point-min))
      (org-back-to-heading t)
      (org-canvas--pull-insert-body "")
-     (expect (buffer-string) :to-match "Keep this too"))))
+     (expect (buffer-string)
+             :to-equal "* Heading\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n")
+     (org-canvas--pull-insert-body "")
+     (expect (buffer-string)
+             :to-equal "* Heading\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"))))
 
 (describe "org-canvas--pull-upsert-heading"
   (it "creates new heading when no match exists"
@@ -3061,6 +3067,251 @@ single-item URLs read."
                  [((id . 1) (name . "A")) ((id . 2) (name . "B"))])))
       (expect (org-canvas--pull-fetch-section-names)
               :to-equal '((1 . "A") (2 . "B"))))))
+
+;;;; The decided pull rules (issue #687)
+
+(defconst test-pull-687--stamped
+  "* Listed\n:PROPERTIES:\n:CANVAS_ID: 50\n:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z\n:PAYLOAD_HASH: deadbeef\n:END:\nOld text.\n"
+  "An announcements file whose one heading carries a stale push baseline.")
+
+(defmacro test-pull-687--with-events (&rest body)
+  "Run BODY with the preflight check and every list read recorded in `events'.
+The run starts with no preflight passed; `events' lists `preflight' and
+`list' in the order they happened.  The announcements file is a
+fresh temp file, `file'."
+  (declare (indent 0))
+  `(let ((file (make-temp-file "pull-687-" nil ".org"))
+         (events nil))
+     (unwind-protect
+         (with-org-canvas-test-config
+           (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                      (lambda () (push 'preflight events)))
+                     ((symbol-function 'org-canvas-api-request-all-pages)
+                      (lambda (&rest _) (push 'list events) nil))
+                     ((symbol-function 'org-canvas-clear-log) #'ignore)
+                     ((symbol-function 'display-buffer) #'ignore)
+                     ((symbol-function 'message) #'ignore))
+             (let ((org-canvas-announcements-file file)
+                   (org-canvas--preflight-passed nil))
+               ,@body)))
+       (let ((buf (find-buffer-visiting file)))
+         (when buf (with-current-buffer buf (set-buffer-modified-p nil))
+               (kill-buffer buf)))
+       (delete-file file))))
+
+(describe "a whole-file pull resets the push baseline (issue #687)"
+  (it "stamps CANVAS_UPDATED_AT from the item and drops PAYLOAD_HASH"
+    (test-org-canvas-gone--with-pull test-pull-687--stamped
+        '(((id . 50) (title . "Listed") (message . "<p>x</p>")
+           (updated_at . "2026-12-01T10:00:00Z")))
+      (expect text :to-match ":CANVAS_UPDATED_AT: +2026-12-01T10:00:00Z")
+      (expect text :not :to-match "PAYLOAD_HASH")))
+
+  (it "stamps a module heading the modules pull writes"
+    (let* ((dir (make-temp-file "pull-687-mod-" t))
+           (file (expand-file-name "modules.org" dir)))
+      (unwind-protect
+          (progn
+            (with-temp-file file
+              (insert "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 7\n:PAYLOAD_HASH: deadbeef\n:END:\n"))
+            (with-org-canvas-test-config
+              (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (&rest _)
+                           '(((id . 7) (name . "Week 1") (position . 1)
+                              (updated_at . "2026-12-02T08:00:00Z")
+                              (items . nil)))))
+                        ((symbol-function 'org-canvas-clear-log) #'ignore)
+                        ((symbol-function 'display-buffer) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (let ((org-canvas-modules-file file))
+                  (org-canvas-pull-modules))))
+            (let ((text (with-temp-buffer (insert-file-contents file)
+                                          (buffer-string))))
+              (expect text :to-match ":CANVAS_UPDATED_AT: +2026-12-02T08:00:00Z")
+              (expect text :not :to-match "PAYLOAD_HASH")))
+        (let ((buf (find-buffer-visiting file)))
+          (when buf (with-current-buffer buf (set-buffer-modified-p nil))
+                (kill-buffer buf)))
+        (delete-directory dir t))))
+
+  (it "drops PAYLOAD_HASH, and writes no stamp, for an item with no updated_at"
+    (with-temp-org-buffer test-pull-687--stamped
+      (goto-char (point-min))
+      (org-canvas--pull-stamp-baseline (point) '((id . 50) (updated_at . nil)))
+      (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be nil)
+      (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
+              :to-equal "2026-01-01T00:00:00Z"))))
+
+(describe "every whole-file pull asks before overwriting (issue #687)"
+  (it "asks in the quizzes, New Quizzes, modules, outcomes and files pulls"
+    (dolist (case '((org-canvas-quizzes-file . org-canvas-pull-quizzes)
+                    (org-canvas-new-quizzes-file . org-canvas-pull-new-quizzes)
+                    (org-canvas-modules-file . org-canvas-pull-modules)
+                    (org-canvas-outcomes-file . org-canvas-pull-outcomes)
+                    (org-canvas-files-file . org-canvas-pull-files)))
+      (let* ((dir (make-temp-file "pull-687-ask-" t))
+             (file (expand-file-name "course.org" dir))
+             (asked nil))
+        (unwind-protect
+            (progn
+              (with-temp-file file (insert "* Mine\nKeep me.\n"))
+              (with-org-canvas-test-config
+                (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                           (lambda (&rest _) nil))
+                          ((symbol-function 'org-canvas-api-request)
+                           (lambda (&rest _) nil))
+                          ((symbol-function 'org-canvas-clear-log) #'ignore)
+                          ((symbol-function 'display-buffer) #'ignore)
+                          ((symbol-function 'message) #'ignore)
+                          ((symbol-function 'y-or-n-p)
+                           (lambda (prompt) (setq asked prompt) nil)))
+                  (cl-progv (list (car case) 'noninteractive 'org-canvas-assume-yes)
+                      (list file nil nil)
+                    (expect (funcall (cdr case)) :to-throw 'user-error))))
+              (expect asked :to-match "already exists\\.  Pull will overwrite headings")
+              (expect (with-temp-buffer (insert-file-contents file) (buffer-string))
+                      :to-equal "* Mine\nKeep me.\n"))
+          (delete-directory dir t)))))
+
+  (it "asks nothing once the running command has asked"
+    (let ((file (make-temp-file "pull-687-asked-" nil ".org" "* Mine\n"))
+          (noninteractive nil)
+          (org-canvas-assume-yes nil)
+          (org-canvas--pull-overwrite-asked t))
+      (unwind-protect
+          (cl-letf (((symbol-function 'y-or-n-p)
+                     (lambda (&rest _) (error "Asked twice"))))
+            (expect (org-canvas--pull-confirm-overwrite file "pages") :to-be nil))
+        (delete-file file)))))
+
+(describe "every pull command proves the connection first (issue #687)"
+  (it "checks before a one-type pull's first read"
+    (test-pull-687--with-events
+      (org-canvas-pull-announcements)
+      (expect (reverse events) :to-equal '(preflight list))))
+
+  (it "reads nothing when the check fails"
+    (test-pull-687--with-events
+      (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                 (lambda () (signal 'org-canvas-api-error '("Connection failed")))))
+        (expect (org-canvas-pull-announcements) :to-throw 'org-canvas-api-error))
+      (expect events :to-be nil)))
+
+  (it "checks once per command, and the record ends with it"
+    (let ((checks 0)
+          (org-canvas--preflight-passed nil))
+      (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                 (lambda () (cl-incf checks))))
+        (org-canvas--pull-run (lambda ()
+                                (org-canvas--pull-preflight)
+                                (org-canvas--pull-preflight)))
+        (expect checks :to-equal 1)
+        (expect org-canvas--preflight-passed :to-be nil)))))
+
+(describe "every pull command keeps its own pull summary (issue #687)"
+  (it "starts empty and prints at the end, even when the pull fails"
+    (let ((printed nil)
+          (org-canvas--pull-summary nil))
+      (org-canvas--pull-summary-record :file "old.org" :error "stale")
+      (cl-letf (((symbol-function 'org-canvas--pull-summary-print)
+                 (lambda () (setq printed (org-canvas--pull-summary-records)))))
+        (expect (org-canvas--pull-run
+                 (lambda ()
+                   (org-canvas--pull-summary-record :file "new.org" :error "fresh")
+                   (error "Boom")))
+                :to-throw 'error))
+      (expect (length printed) :to-equal 1)
+      (expect (plist-get (car printed) :file) :to-equal "new.org")))
+
+  (it "adds a pull inside another to the outer summary, printing nothing"
+    (let ((printed 0)
+          (org-canvas--pull-summary nil))
+      (cl-letf (((symbol-function 'org-canvas--pull-summary-print)
+                 (lambda () (cl-incf printed))))
+        (org-canvas--pull-run
+         (lambda ()
+           (org-canvas--pull-summary-record :file "outer.org" :error "one")
+           (org-canvas--pull-run
+            (lambda ()
+              (org-canvas--pull-summary-record :file "inner.org" :error "two"))))))
+      (expect printed :to-equal 1)
+      (expect (length (org-canvas--pull-summary-records)) :to-equal 2)))
+
+  (it "prints the heading a one-type pull found deleted"
+    (let ((printed nil))
+      (cl-letf (((symbol-function 'org-canvas--pull-summary-print)
+                 (lambda ()
+                   (setq printed (org-canvas--pull-summary-records-of-kind 'gone)))))
+        (test-org-canvas-gone--with-pull
+            "* Sprint 0\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+            '(((id . 50) (title . "Listed") (message . "<p>x</p>")))
+          (expect (length printed) :to-equal 1)
+          (expect (plist-get (car printed) :item) :to-equal "Sprint 0"))))))
+
+(describe "a body present and empty empties the heading (issue #687)"
+  (it "empties the text of a heading whose item carries an empty body"
+    (test-org-canvas-gone--with-pull test-pull-687--stamped
+        '(((id . 50) (title . "Listed") (message . "")))
+      (expect text :not :to-match "Old text")))
+
+  (it "leaves the text of a heading whose item carries no body field"
+    (test-org-canvas-gone--with-pull test-pull-687--stamped
+        '(((id . 50) (title . "Listed")))
+      (expect text :to-match "Old text\\.")))
+
+  (it "reads a null field as empty and an absent one as nil"
+    (expect (org-canvas--pull-body-field 'message '((message))) :to-equal "")
+    (expect (org-canvas--pull-body-field 'message '((message . :null))) :to-equal "")
+    (expect (org-canvas--pull-body-field 'message '((message . "<p>x</p>")))
+            :to-equal "<p>x</p>")
+    (expect (org-canvas--pull-body-field 'message '((id . 1))) :to-be nil))
+
+  (it "empties a quiz's Description child, and writes none a quiz lacks"
+    (with-temp-org-buffer
+     "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n** Description\nOld words.\n"
+     (cl-letf (((symbol-function 'org-canvas--quiz-pull-emit-questions) #'ignore))
+       (org-canvas--quiz-pull-emit-body (point-min) 1 "" nil))
+     (expect (buffer-string) :to-match "^\\*\\* Description")
+     (expect (buffer-string) :not :to-match "Old words"))
+    (with-temp-org-buffer
+     "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"
+     (cl-letf (((symbol-function 'org-canvas--quiz-pull-emit-questions) #'ignore))
+       (org-canvas--quiz-pull-emit-body (point-min) 1 "" nil))
+     (expect (buffer-string) :not :to-match "Description"))))
+
+(describe "grading periods and sections follow the list-pull rules (issue #687)"
+  (it "keeps a grading-periods file an empty list read, marking a deleted period"
+    (test-org-canvas-gone--with-custom-pull org-canvas-grading-periods-file
+        "* Q1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\nMy notes.\n* Q2\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n"
+        #'org-canvas-pull-grading-periods
+      (expect text :not :to-match "Canvas returned 0 items")
+      (expect text :to-match "My notes\\.")
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect (member (concat test-org-canvas-base-url
+                              "/api/v1/courses/99999/grading_periods/100")
+                      reads)
+              :to-be-truthy)
+      (expect closing :to-match "1 heading no longer on Canvas: Q1")
+      (expect closing :to-match "left unmarked, still on Canvas or unreadable: Q2")))
+
+  (it "marks a section Canvas deleted, keeping its heading and name"
+    (test-org-canvas-gone--with-custom-pull org-canvas-sections-file
+        "* My Lab\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\nRoom 12.\n"
+        #'org-canvas-pull-sections
+      (expect reads :to-equal
+              (list (concat test-org-canvas-base-url
+                            "/api/v1/courses/99999/sections/100")))
+      (expect text :to-match "^\\* My Lab")
+      (expect text :to-match "Room 12\\.")
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect (org-canvas--pull-summary-records-of-kind 'gone) :to-be-truthy)))
+
+  (it "writes the empty-file note into a sections file with no heading"
+    (test-org-canvas-gone--with-custom-pull org-canvas-sections-file
+        ""
+        #'org-canvas-pull-sections
+      (expect text :to-match "Canvas returned 0 items")
+      (expect reads :to-be nil))))
 
 (provide 'org-canvas-core-pull-test)
 ;;; org-canvas-core-pull-test.el ends here

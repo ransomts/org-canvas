@@ -313,14 +313,15 @@ A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when 
 :CUSTOM_ID: grade-22
 :END:
 
-=org-canvas-submissions-push-grades= (=S=) must list the grade changes and sent-comment changes and ask once whether to push them with the drafts and Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. A no must send nothing. =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
+=org-canvas-submissions-push-grades= (=S=) must list the grade changes and sent-comment changes and ask once whether to push them with the drafts and Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. A no must send nothing and change nothing in the file, no =CONFLICT= written (GRADE-33). =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "respects confirmation prompt denial"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "names the skipped conflicts in the confirmation prompt"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing drafted comments" › "posts grades and comments in one confirmation"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "says how to clear a marked conflict when there is nothing else to push"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "handles API error gracefully"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-submissions-push-grades (issue #381)" › "lets a user-error through rather than calling it a push failure"
-- Source: #381; [[file:../architecture/decisions/grading-and-submissions.org::*A Script Pushes Grades by Name, and Posts Only When It Says So (issue #381)][grading decisions, "A Script Pushes Grades by Name, and Posts Only When It Says So"]]
+- Source: #381, #690 (OQ-1); [[file:../architecture/decisions/grading-and-submissions.org::*A Script Pushes Grades by Name, and Posts Only When It Says So (issue #381)][grading decisions, "A Script Pushes Grades by Name, and Posts Only When It Says So"]]
 
 *** GRADE-23 Late statuses go first, then the grades, then the comments
 :PROPERTIES:
@@ -354,12 +355,13 @@ A bulk grade send must read its Progress every =org-canvas-submissions-progress-
 :CUSTOM_ID: grade-25
 :END:
 
-Once the grades land, each pushed heading must carry the score sent as =CANVAS_SCORE= (and as =SCORE= when the rubric derived it), the rows' digest as =CANVAS_RUBRIC= (removed when the rows took the assessment away), cleared rows' Score cells emptied, and no =CONFLICT=; the =Assignment:= line must be rebuilt and the file saved.
+Once the grades land, each pushed heading must carry the score sent as =CANVAS_SCORE= (and as =SCORE= when the rubric derived it), the rows' digest as =CANVAS_RUBRIC= (removed when the rows took the assessment away), cleared rows' Score cells emptied, and no =CONFLICT=; the =Assignment:= line must be rebuilt and the file saved through the package's guarded save (=org-canvas--save-buffer=, whose freshness check keeps a batch Emacs from a "changed since visited" question), as the comment-only push saves (GRADE-43).
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing from a reopened grading file" › "recovers the assignment id, pushes, updates CANVAS_SCORE, and saves"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing from a reopened grading file" › "saves the recorded baselines through the package's guarded save (issue #690)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing rubric rows with none (issue #449)" › "clears the rows, then sends the ruled score, and records both"
 - Verified: =test/org-canvas-submissions-test.el= › "org-canvas--submissions-refresh-links" › "runs after a successful push"
-- Source: #250, #382, #449
+- Source: #250, #382, #449, #690 (OQ-2)
 
 *** GRADE-26 The file records the late status Canvas stored, and one refusal stops nothing
 :PROPERTIES:
@@ -391,13 +393,15 @@ After a push, every row whose late status Canvas stored must be read again from 
 :CUSTOM_ID: grade-28
 :END:
 
-A draft is the text under a student's =** Comment to post= heading, its =#= template lines dropped and its interior paragraph breaks kept; a section holding only the template is no draft. Each draft must be posted as a comment on the student's submission, then recorded under =** Comments= (created when missing) as =- *You* <time> :: text= after the last item, with no id, and the section reset to its template, each draft as its own post lands. A draft whose post fails must stay drafted (but see OQ-4). =org-canvas-submissions-add-comment= must post a typed comment at once after its own confirmation and record it the same way.
+A draft is the text under a student's =** Comment to post= heading, its =#= template lines dropped and its interior paragraph breaks kept; a section holding only the template is no draft. Each draft must be posted as a comment on the student's submission, then recorded under =** Comments= (created when missing) as =- *You* <time> :: text= after the last item, with no id, and the section reset to its template, each draft as its own post lands. A draft whose post fails must be one warning naming the student and stay drafted, and must stop nothing: the other drafts are posted, the baselines recorded and the file saved as usual (GRADE-25), so a re-run never posts a draft twice; the closing message must name it. =org-canvas-submissions-add-comment= must post a typed comment at once after its own confirmation and record it the same way; under a dry run it must post nothing and write nothing, only naming the comment it would post (hard rule 1).
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing drafted comments" › "posts each draft by user id, records it under Comments, and resets the draft"
 - Verified: =test/org-canvas-submissions-render-test.el= › "org-canvas--submissions-comment-draft"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "recording a posted draft after multi-line comments (issue #419)"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing drafted comments" › "warns once for a draft whose post fails, keeps it drafted, and records and saves the rest (issue #690)"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-submissions-add-comment" › "posts comment via interactive flow"
-- Source: #264, #419
+- Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-submissions-add-comment" › "posts nothing and records nothing under a dry run (issue #690)"
+- Source: #264, #419, #690 (OQ-4)
 
 *** GRADE-29 A dry run of the grade push sends nothing and changes nothing
 :PROPERTIES:
@@ -454,14 +458,15 @@ With ONLY, a list of user ids (integers or strings of digits; anything else a =u
 :CUSTOM_ID: grade-33
 :END:
 
-When =org-canvas-submissions-check-conflicts= is non-nil and the buffer visits a saved grading file, a push must re-read the column before its question and skip, and mark =CONFLICT=, each change whose student Canvas moved since the baseline: a score other than =CANVAS_SCORE=, a later attempt than =ATTEMPT=, a rubric assessment other than =CANVAS_RUBRIC= (compared only when the change sends rows), or a late status other than =CANVAS_LATE_STATUS= (compared only when the change sets one). A score-only change must not be held against a moved rubric. The skipped students must be counted in the question and named in the closing message with how to resolve them (=t= or =k=). A buffer that visits no file, or a push with the option off, must check nothing.
+When =org-canvas-submissions-check-conflicts= is non-nil and the buffer visits a saved grading file, a push must re-read the column before its question and skip each change whose student Canvas moved since the baseline, marking it =CONFLICT= only once the push goes ahead (a yes, no question asked, or nothing else to send), never on a no: a score other than =CANVAS_SCORE=, a later attempt than =ATTEMPT=, a rubric assessment other than =CANVAS_RUBRIC= (compared only when the change sends rows), or a late status other than =CANVAS_LATE_STATUS= (compared only when the change sets one). A score-only change must not be held against a moved rubric. The skipped students must be counted in the question and named in the closing message with how to resolve them (=t= or =k=). A buffer that visits no file, or a push with the option off, must check nothing.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "conflict handling on push"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "names the skipped conflicts in the confirmation prompt"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "marks a conflict only once the push goes ahead (issue #690)"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing rubric assessments with S" › "skips and marks a student whose rubric was assessed on Canvas since the pull"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing rubric assessments with S" › "does not hold a score-only change against a rubric that moved"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "skips and marks a row whose status Canvas changed since the pull"
-- Source: #250, #352, #440
+- Source: #250, #352, #440, #690 (OQ-1)
 
 *** GRADE-34 A change Canvas already holds is no conflict
 :PROPERTIES:
@@ -762,9 +767,7 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. A declined push has already marked its conflicts* (GRADE-33, GRADE-22). The push's own conflict check runs, and writes =CONFLICT= on each heading Canvas moved under, before the question is asked, so answering no to "Push 3 grade change(s), skipping 1 conflict(s)?" still leaves that heading marked in the buffer (unsaved), and the next push holds it (GRADE-35) until =t= or =k=; the spec cited under GRADE-33 for the question pins exactly this. A dry run marks nothing (GRADE-29). One reading: marking is the finding and is worth keeping whatever the answer, since Canvas did move. The other: a declined push should change nothing, as a dry run does, and the marks should be written only once the push goes ahead. /Decided 2026-12-02, to be built in #690:/ (default) A declined grade push must change nothing; =CONFLICT= marks are written only once the push goes ahead.
-- *OQ-2. The full push saves without the freshness guard* (GRADE-25). Recording the baselines after a landed push saves the grading file with a plain save, while the comment-only push (GRADE-43), the late-only record and the read-back save through the package's guarded save, which #425 introduced because a plain save met a "changed since visited" question in a batch Emacs and the baseline was never written. A script pushing a file that changed on disk after it was visited may meet that question in the full push. One reading: the full push should save through the guarded save as the others do. The other: the plain save is intended there (the file was just visited), and the guarded save is needed only by the comment-only path. /Decided 2026-12-02, to be built in #690:/ (default) The full push must record its baselines through the guarded save, as the comment-only push does (#425).
-- *OQ-4. A failed draft post ends the push before anything is recorded* (GRADE-28, GRADE-25). Late statuses, sent-comment edits and Comment Bank items each catch their own failure, but a drafted comment's post does not (nor does a grade request Canvas refuses): its error ends the push there, after the late statuses and grades were sent and before any score, rubric or late-status baseline is recorded, the Comment Bank is sent or the file is saved. =S= then shows one error message; =org-canvas-push-submission-grades= signals, and the drafts posted before the failure, recorded only in the unsaved buffer, are still drafts on disk, so a batch script that runs again posts them a second time. The grades themselves are resent harmlessly (GRADE-34). One reading: a draft's failure should be one warning, as a late status's is, leave that draft drafted, and let the push record and save as usual. The other: stopping is intended, and only the save of what was already recorded is missing. /Decided 2026-12-02, to be built in #690:/ (default) A failed draft post must be one warning that leaves the draft drafted, and the push must record and save as usual, so a re-run never posts a draft twice.
+None is open. OQ-1, OQ-2 and OQ-4, decided on 2026-12-02, were built in #690: GRADE-22 and GRADE-33 (a declined push marks no conflict), GRADE-25 (the full push saves through the guarded save) and GRADE-28 (a failed draft is one warning, and the push records and saves) now say what the code does.
 
 OQ-3 (a download sends the token to any host) was built in #690 on 2026-12-02; GRADE-45 now says so.
 
@@ -774,7 +777,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - GRADE-23: only the late statuses' place before the grades is tested; the order of comment edits, drafts and Comment Bank items after them is not.
 - GRADE-30: no test pushes grades or a draft on a course marked read-only; the refusal is held by PUSH-41's transport tests alone.
-- GRADE-28: no test runs =org-canvas-submissions-add-comment= under a dry run; its post is a direct write the dry run does not guard.
 - GRADE-46: that these commands send nothing is held by the test network guard (any unmocked request fails the spec), not by an assertion of their own.
 - GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.

@@ -2962,4 +2962,84 @@ and a heading with no stamp.")
                            (org-canvas--registry-entry "files")))
                   :to-equal '(599)))))))
 
+
+(describe "a pull of one heading proves the connection first (issue #687)"
+  (it "checks once before a pull by name reads its item"
+    (test-pull-346--with-file
+      (let ((checks 0)
+            (org-canvas--preflight-passed nil))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda ()
+                     (expect test-org-canvas-api-calls :to-be nil)
+                     (cl-incf checks))))
+          (org-canvas-pull-announcement "Attendance 01"))
+        (expect checks :to-equal 1)
+        (expect org-canvas--preflight-passed :to-be nil))))
+
+  (it "checks nothing under a dry run, which reads nothing"
+    (test-pull-346--with-file
+      (let ((checks 0)
+            (org-canvas--preflight-passed nil)
+            (org-canvas--dry-run t))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (cl-incf checks))))
+          (org-canvas-pull-announcement "Attendance 01"))
+        (expect checks :to-equal 0))))
+
+  (it "checks once for a whole list of headings"
+    (test-pull-346--with-file
+      (let ((checks 0)
+            (org-canvas--preflight-passed nil))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (cl-incf checks)))
+                  ((symbol-function 'message) #'ignore))
+          (org-canvas-pull-headings '((announcement . "Attendance 01")
+                                      (announcement . "Attendance 01"))))
+        (expect checks :to-equal 1))))
+
+  (it "checks after the question at point, and not when it is declined"
+    (test-pull-346--with-file
+      (let ((checks 0)
+            (answer nil)
+            (org-canvas--preflight-passed nil))
+        (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                   (lambda () (cl-incf checks)))
+                  ((symbol-function 'org-canvas--confirm)
+                   (lambda (&rest _) answer)))
+          (test-pull-346--goto "Attendance 01")
+          (org-canvas-pull-at-point)
+          (expect checks :to-equal 0)
+          (setq answer t)
+          (org-canvas-pull-at-point))
+        (expect checks :to-equal 1)))))
+
+(describe "org-canvas-pull-all checks, asks and reports once (issue #687)"
+  (it "runs one preflight, one question and one summary for every type"
+    (let ((checks 0) (seen nil) (printed 0))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'executable-find) (lambda (_) t))
+                  ((symbol-function 'org-canvas--pull-summary-print)
+                   (lambda () (cl-incf printed))))
+          (with-mocked-pull-fns
+              (:overrides
+               ((settings . (lambda ()
+                              (org-canvas--pull-run
+                               (lambda ()
+                                 (org-canvas--pull-preflight)
+                                 (push org-canvas--pull-overwrite-asked seen)
+                                 (org-canvas--pull-summary-record
+                                  :file "settings.org" :error "kept")))))
+                (modules . (lambda ()
+                             (org-canvas--pull-run
+                              (lambda ()
+                                (org-canvas--pull-preflight)
+                                (push (length (org-canvas--pull-summary-records))
+                                      seen)))))))
+            (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                       (lambda () (cl-incf checks))))
+              (org-canvas-pull-all)))))
+      (expect checks :to-equal 1)
+      (expect seen :to-equal '(1 t))
+      (expect printed :to-equal 1))))
+
 ;;; org-canvas-test.el ends here

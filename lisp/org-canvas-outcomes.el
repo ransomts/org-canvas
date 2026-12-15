@@ -568,12 +568,13 @@ its zero is not read as a group holding no outcomes (issue #623)."
             (let* ((outcome (alist-get 'outcome link))
                    (oid (alist-get 'id outcome))
                    (otitle (or (alist-get 'title outcome) "Untitled"))
-                   (desc (alist-get 'description outcome))
+                   (desc (org-canvas--pull-body-field 'description outcome))
                    (ratings (alist-get 'ratings outcome))
                    (opos (org-canvas--outcome-pull-find-or-create-l2 oid otitle)))
               (goto-char opos)
               (when otitle (org-edit-headline otitle))
               (org-canvas-org-save-sync-state opos oid)
+              (org-canvas--pull-stamp-baseline opos outcome)
               (org-canvas--pull-insert-body desc)
               (org-canvas--outcome-pull-insert-ratings desc ratings)
               (cl-incf count)))
@@ -595,6 +596,11 @@ its zero is not read as a group holding no outcomes (issue #623)."
   "Pull outcome groups and outcomes from Canvas into outcomes.org."
   (interactive)
   (org-canvas--start-operation "PULLING OUTCOMES")
+  (org-canvas--pull-run #'org-canvas--outcomes-pull-run))
+
+(defun org-canvas--outcomes-pull-run ()
+  "Pull the outcome groups and outcomes, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-outcomes-file))
          (groups-endpoint (org-canvas-api-course-endpoint "outcome_groups"))
          (remote-groups (org-canvas-api-request-all-pages 'GET groups-endpoint))
@@ -602,6 +608,7 @@ its zero is not read as a group holding no outcomes (issue #623)."
          (group-count 0) (outcome-count 0)
          (was-fresh (org-canvas--pull-was-fresh-p file))
          (unlisted nil))
+    (org-canvas--pull-confirm-overwrite file "outcomes")
     (org-canvas--pull-confirm-unsaved file "outcomes")
     ;; An empty list never replaces a file holding headings (#399).
     (if (and (zerop total-groups)
@@ -619,6 +626,7 @@ its zero is not read as a group holding no outcomes (issue #623)."
             (goto-char pos)
             (when gtitle (org-edit-headline gtitle))
             (org-canvas-org-save-sync-state pos gid)
+            (org-canvas--pull-stamp-baseline pos group)
             (cl-incf outcome-count
                      (org-canvas--outcome-pull-process-group gid))))
         ;; Groups only: a group's own read answers for it, while an

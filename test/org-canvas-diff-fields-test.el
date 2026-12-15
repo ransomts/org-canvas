@@ -198,7 +198,9 @@
                 specs (point) '((points_possible . 10) (published . t)))
                :to-be nil)))
 
-    (it "skips link properties, whose two sides are not comparable"
+    (it "leaves out a link whose target cannot be resolved to an id"
+      ;; No assignment-groups.org beside this buffer: the push would send
+      ;; no group either, so there is nothing to compare (issue #694).
       (with-temp-org-buffer
        "* Lab 1
 :PROPERTIES:
@@ -209,6 +211,87 @@
        (expect (org-canvas--diff-compare-fields
                 specs (point) '((assignment_group_id . 77)))
                :to-be nil)))))
+
+;;; Link properties are compared by their target's id (issue #694)
+
+(defconst test-org-canvas-694--groups
+  "* Labs\n:PROPERTIES:\n:CANVAS_ID: 77\n:END:\n* Pending\n"
+  "An assignment-groups.org with one stamped group and one not yet created.")
+
+(defconst test-org-canvas-694--rubrics
+  "* Lab Rubric\n:PROPERTIES:\n:CANVAS_ID: 500\n:END:\n"
+  "A rubrics.org with one stamped rubric.")
+
+(defun test-org-canvas-694--compare (dir heading-props item)
+  "Compare an assignment heading of HEADING-PROPS in DIR with Canvas ITEM.
+HEADING-PROPS is the drawer's text.  Uses the registered assignment
+specs; returns the differing fields."
+  (let ((file (expand-file-name "assignments.org" dir)))
+    (when-let* ((buf (find-buffer-visiting file))) (kill-buffer buf))
+    (with-temp-file file
+      (insert "* Lab 1\n:PROPERTIES:\n:CANVAS_ID: 61\n" heading-props ":END:\n"))
+    (with-current-buffer (org-canvas--find-file-noselect file)
+      (goto-char (point-min))
+      (org-canvas--diff-compare-fields
+       (org-canvas-diff-test--specs "assignments") (point-marker) item))))
+
+(describe "org-canvas--diff-compare-fields on link properties (issue #694)"
+  ;; DOCUMENT_PROCESSOR, compared on every assignment, reads course-wide
+  ;; by GraphQL; answered here, so the count below is the links' alone.
+  (before-each (test-org-canvas-stub-processors))
+  (after-each (org-canvas--assignment-processors-forget))
+  (it "compares GROUP by the id of the group heading it links, offline"
+    (with-test-course (dir :files `(("assignment-groups.org" . ,test-org-canvas-694--groups)))
+      (with-mock-api
+        (expect (test-org-canvas-694--compare
+                 dir ":GROUP: [[file:assignment-groups.org::*Labs][Labs]]\n"
+                 '((id . 61) (assignment_group_id . 77)))
+                :to-be nil)
+        (expect (test-org-canvas-694--compare
+                 dir ":GROUP: [[file:assignment-groups.org::*Labs][Labs]]\n"
+                 '((id . 61) (assignment_group_id . 78)))
+                :to-equal '(("GROUP" "Labs (id 77)" "78")))
+        (expect (test-org-canvas-api-call-count) :to-equal 0))))
+
+  (it "compares RUBRIC_LINK with the rubric Canvas nests under rubric_settings"
+    (with-test-course (dir :files `(("rubrics.org" . ,test-org-canvas-694--rubrics)))
+      (expect (test-org-canvas-694--compare
+               dir ":RUBRIC_LINK: [[file:rubrics.org::*Lab Rubric][Lab Rubric]]\n"
+               '((id . 61) (rubric_settings . ((id . 500)))))
+              :to-be nil)
+      (expect (test-org-canvas-694--compare
+               dir ":RUBRIC_LINK: [[file:rubrics.org::*Lab Rubric][Lab Rubric]]\n"
+               '((id . 61) (rubric_settings . ((id . 501)))))
+              :to-equal '(("RUBRIC_LINK" "Lab Rubric (id 500)" "501")))
+      ;; A rubric taken off in the web UI is drift too.
+      (expect (test-org-canvas-694--compare
+               dir ":RUBRIC_LINK: [[file:rubrics.org::*Lab Rubric][Lab Rubric]]\n"
+               '((id . 61)))
+              :to-equal '(("RUBRIC_LINK" "Lab Rubric (id 500)" "(unset)")))))
+
+  (it "leaves out a link to a heading with no id, a raw value, and a field Canvas did not send"
+    (with-test-course (dir :files `(("assignment-groups.org" . ,test-org-canvas-694--groups)))
+      (expect (test-org-canvas-694--compare
+               dir ":GROUP: [[file:assignment-groups.org::*Pending][Pending]]\n"
+               '((id . 61) (assignment_group_id . 78)))
+              :to-be nil)
+      (expect (test-org-canvas-694--compare
+               dir ":GROUP: 77\n" '((id . 61) (assignment_group_id . 78)))
+              :to-be nil)
+      (expect (test-org-canvas-694--compare
+               dir ":GROUP: [[file:assignment-groups.org::*Labs][Labs]]\n"
+               '((id . 61)))
+              :to-be nil)))
+
+  (it "never compares a link declared local-only"
+    (with-temp-org-buffer
+     "* Lab 1\n:PROPERTIES:\n:GROUP: [[file:x.org::*Labs][Labs]]\n:END:\n"
+     (org-back-to-heading)
+     (expect (org-canvas--diff-compare-fields
+              '((:org-prop "GROUP" :data-key :assignment_group_id :type link
+                 :local-only t))
+              (point) '((assignment_group_id . 77)))
+             :to-be nil))))
 
 ;;; The three false positives of issues #61, #62 and #63, each driven
 ;;; through the module's own registered specs rather than a hand-written

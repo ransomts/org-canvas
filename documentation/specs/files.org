@@ -59,11 +59,12 @@ A file heading's folder must be the titles of its ancestor folder headings, oute
 :CUSTOM_ID: file-03
 :END:
 
-The name a file is uploaded and kept under on Canvas must be its heading link's description. A bare =[[file:PATH]]= heading has no description, and today its name is the whole heading text, link markup included (OQ-6).
+The name a file is uploaded and kept under on Canvas must be its heading link's description. A bare =[[file:PATH]]= heading has no description, so its name must be the file name of PATH, never the link markup (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-get-display-name" › "extracts display name from link"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-parse-entry" › "extracts display-name from file link"
-- Untested (gap): no test reads the name of a bare-link heading.
+- Verified: =test/org-canvas-files-test.el= › "a bare file link heading (issue #691)" › "is named by its file name, not its link markup"
+- Verified: =test/org-canvas-files-test.el= › "a bare file link heading (issue #691)" › "parses to the file name"
 
 *** FILE-04 A file that is missing or too large fails its heading before any request
 :PROPERTIES:
@@ -115,9 +116,10 @@ The files push reads the course once before its first file; when that read fails
 :CUSTOM_ID: file-08
 :END:
 
-=org-canvas-sync-file-at-point= (and a push of one file by name) must run the same preparation as a whole files push before it reads its heading: the course access check, every folder =files.org= names (FILE-05), and the count of legacy hashes (FILE-25). On a folder heading it must send no file; today it fails with an error that does not say the heading is a folder (OQ-9).
+=org-canvas-sync-file-at-point= (and a push of one file by name) must run the same preparation as a whole files push before it reads its heading: the course access check, every folder =files.org= names (FILE-05), and the count of legacy hashes (FILE-25). On a folder heading it must be refused with a =user-error= saying the heading is a folder, before that preparation, and send no file (decided 2026-12-02, built in #691). The refusal comes after the connection check every push at point makes (PUSH-15's runtime), which is a read.
 
-- Untested (gap): no test pushes one file heading through the push at point with the preparation in place, or pushes a folder heading at point.
+- Verified: =test/org-canvas-files-test.el= › "a push at point on a folder heading (issue #691)" › "is refused with a user-error before any preparation"
+- Verified: =test/org-canvas-files-test.el= › "a push at point on a folder heading (issue #691)" › "runs the preparation and pushes a file heading"
 
 ** The Upload
 
@@ -233,11 +235,15 @@ Wherever a file's published state is read back from Canvas (the drift report, a 
 :CUSTOM_ID: file-18
 :END:
 
-When a file heading has =USE_JUSTIFICATION=, a push that uploads or updates it must PUT the course's usage rights for that file id with the justification, and =USAGE_LICENSE= and =COPYRIGHT= when present; without =USE_JUSTIFICATION= it must send no usage-rights request. A failed usage-rights write must be a warning that never fails the heading, and today the heading's =PAYLOAD_HASH= is still written, so the rights are not tried again (OQ-11).
+When a file heading has =USE_JUSTIFICATION=, a push that uploads or updates it must PUT the course's usage rights for that file id with the justification, and =USAGE_LICENSE= and =COPYRIGHT= when present; without =USE_JUSTIFICATION= it must send no usage-rights request. A failed usage-rights write must be a warning that never fails the heading, and the heading's new =PAYLOAD_HASH= must be withheld, so the next push sees it changed and tries the rights again, as FILE-15 does for visibility (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-set-usage-rights"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry with usage rights"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-record-metadata-update" › "finalizes, applies usage rights, and stores the hash"
+- Verified: =test/org-canvas-files-test.el= › "a failed usage-rights write withholds the hash (issue #691)" › "keeps the old PAYLOAD_HASH after an upload, without failing the heading"
+- Verified: =test/org-canvas-files-test.el= › "a failed usage-rights write withholds the hash (issue #691)" › "keeps the old PAYLOAD_HASH after a metadata update"
+- Verified: =test/org-canvas-files-test.el= › "a failed usage-rights write withholds the hash (issue #691)" › "stores the hash when the rights landed, or when none are declared"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--file-set-usage-rights answer (issue #691)" › "answers t when the rights were set and nil when the write failed"
 
 ** When a File Is Sent Again
 
@@ -258,22 +264,29 @@ A file heading's =PAYLOAD_HASH= must be written as =BYTES:METADATA=: a hash of t
 :CUSTOM_ID: file-20
 :END:
 
-A heading with a =CANVAS_ID= whose stored hash equals its current one must send no request and count as a skip. Today this skip never reads Canvas, so a file replaced in the Canvas web UI is neither noticed nor reported while the local side is unchanged (OQ-4).
+A heading with a =CANVAS_ID= whose stored hash equals its current one must send no write and count as a skip, unless Canvas changed the file after the heading's baseline: then it must leave the skip and meet the conflict check of FILE-23, and on push it must be uploaded again (PUSH-16). Inside a files push the content time is the =modified_at= of the files list the run already read, with no request per file; a push at point reads the one file. Without conflict detection, or when that list could not be read, the hash alone decides (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry unchanged skip" › "skips an unchanged file without touching the API"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry routing" › "skips when nothing changed"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "skips a matching hash when the snapshot shows Canvas unchanged"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "leaves the skip for the conflict check when the snapshot shows Canvas changed it"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "reads the one file when pushed at point with a matching hash"
+- Source: #48, #94, #691
 
 *** FILE-21 A change that leaves the bytes alone is one PUT, and the id is kept
 :PROPERTIES:
 :CUSTOM_ID: file-21
 :END:
 
-When the bytes half matches and the metadata half does not (a rename, a move to another folder, a visibility, date or usage-rights change), the push must send one PUT to the file with its name, its folder's id, =on_duplicate= =overwrite= and the visibility of FILE-16, then the usage rights of FILE-18, and must never upload or delete. The file must keep its =CANVAS_ID=; =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= must be refreshed. Today a rename or move onto a name the destination folder already holds replaces that other Canvas file (OQ-2).
+When the bytes half matches and the metadata half does not (a rename, a move to another folder, a visibility, date or usage-rights change), the push must send one PUT to the file with its name, its folder's id, =on_duplicate= =overwrite= and the visibility of FILE-16, then the usage rights of FILE-18, and must never upload or delete. The file must keep its =CANVAS_ID=; =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= must be refreshed. When the destination folder already holds another file of the heading's name (a rename or move onto it), the PUT, or the replacement upload of FILE-26, must not be sent: the heading must fail with an error naming that file's id and folder. The folder's files are read from the run's files list, or from the folder's own list without one; a list that cannot be read fails the heading, since unknown is never empty. Validation must report, as an error held back on a read-only course, a file heading pushed under the same name into the same folder as an earlier one (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry routing" › "updates in place when only the metadata changed"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-update-metadata" › "PUTs name, folder and visibility without deleting anything"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-content-hash split" › "treats a rename as metadata, not content"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-metadata-only" › "records the update and stores the hash on success"
+- Verified: =test/org-canvas-files-test.el= › "a rename onto another file's name is refused (issue #691)" › "fails the metadata update, naming the file, and sends nothing"
+- Verified: =test/org-canvas-files-test.el= › "a rename onto another file's name is refused (issue #691)" › "fails the replacement upload of a moved file the same way"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--validate-file-name-collisions (issue #691)" › "reports a second file heading pushed under one name into one folder"
 - Source: #49; [[file:../architecture/api-interaction.org::*When a File Is Re-uploaded: Three Tiers (issues #49, #70, #71, #77)][api-interaction.org, "When a File Is Re-uploaded"]]
 
 *** FILE-22 Only a change of the bytes uploads again
@@ -281,21 +294,36 @@ When the bytes half matches and the metadata half does not (a rename, a move to 
 :CUSTOM_ID: file-22
 :END:
 
-A stamped file must be uploaded again only when its bytes half differs, when it carries a legacy hash that FILE-25 could not settle, or when forced (FILE-28). A heading with no =CANVAS_ID= must be uploaded. Today a new heading is uploaded with no duplicate-title check: a same-named file already in its folder is overwritten and its id taken (OQ-1).
+A stamped file must be uploaded again only when its bytes half differs, when it carries a legacy hash that FILE-25 could not settle, or when forced (FILE-28). A heading with no =CANVAS_ID= must first look for a file of its name in its target folder (in the run's files list, or the folder's own list; a dry run reads the folder by path and creates nothing). With none, it must be uploaded. With exactly one, the heading must adopt it, taking its id and its =modified_at= as =CANVAS_UPDATED_AT=, and compare the bytes with Canvas's copy: when they agree, only the metadata PUT of FILE-21 is sent; when they differ, the copy cannot be read, or a forced re-upload runs, the file is uploaded over it. With several, the heading must be skipped as a duplicate (PUSH-29) with a warning naming their ids, and nothing sent. A dry run adopts nothing and stamps nothing (decided 2026-12-02, built in #691; hard rule 20).
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry routing" › "re-uploads when the bytes changed"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry routing" › "does not prompt for a file Canvas has never seen"
+- Verified: =test/org-canvas-files-test.el= › "a new file heading adopts its twin (issue #691)" › "uploads when its folder holds no file of that name"
+- Verified: =test/org-canvas-files-test.el= › "a new file heading adopts its twin (issue #691)" › "adopts one twin and sends only the metadata when the bytes agree"
+- Verified: =test/org-canvas-files-test.el= › "a new file heading adopts its twin (issue #691)" › "adopts one twin and uploads over it when the bytes differ"
+- Verified: =test/org-canvas-files-test.el= › "a new file heading adopts its twin (issue #691)" › "stamps nothing when a dry run would adopt"
+- Verified: =test/org-canvas-files-test.el= › "a new file heading adopts its twin (issue #691)" › "skips as a duplicate, naming them, when the folder holds several"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "reads the run's snapshot, in the target folder only, leaving out the file itself"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "reads the folder's own list without a snapshot"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "finds the folder by path in a dry run, creating nothing, and none when absent"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "fails on a folder read that is not a 404, since unknown is never empty"
+- Source: hard rule 20; #85, #691
 
 *** FILE-23 A stamped file that changed is checked against Canvas's content time first
 :PROPERTIES:
 :CUSTOM_ID: file-23
 :END:
 
-Before a metadata PUT or a re-upload of a heading with a =CANVAS_ID=, the push must read the file and compare its =modified_at= (never =updated_at=, which moves on a lock or a relink) with the heading's baseline (PUSH-19), and on a newer time ask push, pull or skip as any conflict does (PUSH-23, PUSH-24). Skip must write nothing to Canvas or the heading. A file never uploaded must not be checked. Today a conflict answered with skip or pull counts as a skip, not as =:conflict= or =:pulled=, and a dry run does not check (OQ-4).
+Before a metadata PUT or a re-upload of a heading with a =CANVAS_ID=, the push must read the file and compare its =modified_at= (never =updated_at=, which moves on a lock or a relink) with the heading's baseline (PUSH-19), and on a newer time ask push, pull or skip as any conflict does (PUSH-23, PUSH-24). Skip must write nothing to Canvas or the heading. A file never uploaded must not be checked. A conflict answered with skip must count as =:conflict= and one answered with pull as =:pulled= (PUSH-25). A dry run must ask nothing: when the run's files list shows Canvas's =modified_at= past the baseline, it must count the heading as =:dry-run-conflict= and say what a real run would do (PUSH-12), and a dry run at point must say it would stop at a conflict (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry routing" › "writes nothing when the user resolves the conflict by skipping"
 - Verified: =test/org-canvas-files-test.el= › "file conflict uses modified_at (issue #94)" › "does not raise a conflict for a metadata-only touch"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-check-conflict" › "asks about the course-scoped file and offers a working pull"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "counts a pull at the conflict as pulled and a skip as a conflict"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "counts a dry run that would meet a conflict as one, and sends nothing"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "previews the push when the dry run finds Canvas unchanged"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "maps the new outcomes onto the runner's push results"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "says at point that a dry run would stop at a conflict"
 - Source: #49, #94; [[file:../architecture/api-interaction.org::*When a File Is Re-uploaded: Three Tiers (issues #49, #70, #71, #77)][api-interaction.org, "When a File Is Re-uploaded"]]
 
 *** FILE-24 Pulling at a file conflict overwrites the local copy with Canvas's
@@ -391,9 +419,10 @@ A dry run of a files push must send no request but GETs, create no folder (it na
 :CUSTOM_ID: file-30
 :END:
 
-A files push must count each heading exactly once, as =:success= (uploaded or updated), =:skip= (unchanged, migrated, a folder heading, or a conflict answered with skip or pull), =:fail= or =:dry-run=, and a failure must never stop the headings after it.
+A files push must count each heading exactly once, as =:success= (uploaded or updated), =:skip= (unchanged, migrated, a folder heading, or a duplicate of FILE-22), =:conflict= or =:pulled= (FILE-23), =:fail=, =:dry-run= or =:dry-run-conflict=, and a failure must never stop the headings after it.
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-sync-files reported counts" › "counts each outcome exactly once"
+- Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "reports each in the run's counts"
 - Verified: =test/org-canvas-files-test.el= › "files on the sync macro" › "maps the tiers' outcomes onto the runner's push results"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-sync-files (mocked)" › "continues processing after individual file errors"
 
@@ -427,7 +456,7 @@ A files push must count each heading exactly once, as =:success= (uploaded or up
 :CUSTOM_ID: file-33
 :END:
 
-A files push must never delete or overwrite a Canvas file that no heading of =files.org= names, except a same-named file in the folder an upload or rename targets (OQ-1, OQ-2). There must be no command that deletes only the files no heading claims: a course copy carries many files nobody lists, and deleting them would break links in bodies nothing checks (decided 2026-12-02).
+A files push must never delete or overwrite a Canvas file that no heading of =files.org= names, and a file a new heading adopts (FILE-22), which it then owns. There must be no command that deletes only the files no heading claims: a course copy carries many files nobody lists, and deleting them would break links in bodies nothing checks (decided 2026-12-02).
 
 - Untested (gap): no test runs a files push against a course holding files =files.org= does not name and checks that no DELETE is sent.
 - Source: hard rule 16
@@ -480,9 +509,17 @@ An image the push uploads must go into the folder =org-canvas-image-folder= at t
 :CUSTOM_ID: file-37
 :END:
 
-The image folder must be listed at most once per course sync, on the first body with an image, and an image whose file name it holds, or that this session already uploaded, must be sent by that copy's preview URL with no upload. Today this holds even when the local image's bytes changed or a different image of the same file name sits in another directory (OQ-7).
+The image folder must be listed at most once per course sync, on the first body with an image. An image is kept on Canvas under its file name, unless the course's Org files link another image of that file name from another directory: then each is kept under its file name with a short hash of its directory added, while its =<img>= alt stays its file name (FILE-35). An image the folder holds under that name with the same bytes, or that this session already checked or uploaded, must be sent by that copy's preview URL with no upload; one whose bytes differ must be uploaded again, overwriting the copy by name. A different size settles it; a copy Canvas modified after the local file is taken as the same; otherwise Canvas's copy is read once a session and compared byte for byte. A missing image the folder holds by its file name is sent by that copy (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--image-cache-init"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "uploads again, by its name, when the size differs"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "sends the copy, reading nothing, when Canvas's is newer and the same size"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "compares the bytes when the local file is newer, once a session"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "uploads when the bytes differ though the size agrees"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "names a dry run's upload of a changed image and leaves the link"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "tells apart two images of one name in different directories"
+- Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "keeps the plain file name for an image no other directory shares"
+- Verified: =test/org-canvas-core-html-test.el= › "an image that cannot be sent goes out as text (issue #691)" › "still sends a missing image the folder holds by name"
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-image-links" › "uploads image on cache miss when file exists"
 - Source: [[file:../architecture/design.org::*Image Resolution][design.org, "Image Resolution"]]
 
@@ -491,11 +528,12 @@ The image folder must be listed at most once per course sync, on the first body 
 :CUSTOM_ID: file-38
 :END:
 
-A missing image file, or an upload that fails, must be warned about in the log and the echo area, naming the image, and the push of the body must go on; when any image of a body failed, one more warning must say how many. Today the failed image's link is sent as it was written, a path Canvas cannot serve (OQ-8).
+A missing image file, or an upload that fails, must be warned about in the log and the echo area, naming the image, and the push of the body must go on; when any image of a body failed, one more warning must say how many. The failed image's link must be sent as its description, or its file name when it has none, as FILE-42 sends a file link, never as a path Canvas cannot serve (decided 2026-12-02, built in #691).
 
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-image-links" › "warns on missing local file"
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-single-image" › "handles upload failure gracefully"
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-single-image echo area warnings"
+- Verified: =test/org-canvas-core-html-test.el= › "an image that cannot be sent goes out as text (issue #691)" › "sends a missing image as its description"
 
 *** FILE-39 An image upload needs the files scope
 :PROPERTIES:
@@ -583,15 +621,19 @@ Under a dry run, a link to a local file that exists but has no Canvas URL yet mu
 
 ** The Course Card Image
 
-*** FILE-46 A local COURSE_IMAGE is uploaded on each settings push that is not a dry run
+*** FILE-46 A local COURSE_IMAGE is uploaded only when it changed
 :PROPERTIES:
 :CUSTOM_ID: file-46
 :END:
 
-When =settings.org= gives =COURSE_IMAGE= as a local file, every settings push that is not a dry run must upload it to the course's files and send its new id as the course image; a dry run must upload nothing and say it would. A missing file or a failed upload must be a warning, and the settings push must go on without changing the course image. A =COURSE_IMAGE= given as a URL must be sent as the URL, with no upload.
+When =settings.org= gives =COURSE_IMAGE= as a local file, a settings push that is not a dry run must upload it to the course's files and send its new id as the course image only when the image's bytes hash differs from the =COURSE_IMAGE_HASH= on the settings heading; after such a push lands, that hash must be written there. An unchanged image must be neither uploaded nor sent, and the course keeps the image it has. A dry run must upload nothing and say it would when the image changed (decided 2026-12-02, built in #691). A missing file or a failed upload must be a warning, and the settings push must go on without changing the course image. A =COURSE_IMAGE= given as a URL must be sent as the URL, with no upload.
 
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-resolve-course-image"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-resolve-course-image (upload error)" › "logs warning and returns data unchanged when upload raises error"
+- Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "uploads a changed image and carries its hash for finalize to stamp"
+- Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "sends nothing for an image whose hash the heading already holds"
+- Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "says a dry run would upload a changed image, and uploads nothing"
+- Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "stamps no hash when nothing was uploaded"
 
 * Left Open
 
@@ -602,37 +644,46 @@ An implementer may choose any of these; no statement depends on them.
 - How folder lookups and the image folder's listing are cached and when the caches are cleared, as long as FILE-05 and FILE-37 hold within one run. Today the image cache is cleared only at the end of =org-canvas-sync=, so pushes outside a course sync share one across the Emacs session.
 - The pause after folders are created and before the first upload (one second today), and the waits between confirmation attempts, as long as FILE-11's bound holds.
 - How the map from local files to =files.org= ids is kept, as long as an upload that stamps a =CANVAS_ID= is seen by the next export (FILE-41).
+- The suffix that tells two same-named images apart, as long as it is fixed by the image's directory relative to =org-canvas-directory= (FILE-37), and which Org files are read to find them (today each registered course file's).
 - The order of the three passes over a body (Org links, images, other files), as long as each link is handled by exactly one.
 
 * Open Questions
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. A new file whose name its folder already holds* (FILE-22, FILE-33). Every other create looks for its title on Canvas first and adopts a twin or skips (PUSH-27 to PUSH-30, hard rule 20). A new file heading runs no such check: its upload carries =on_duplicate= =overwrite=, so a same-named file already in the folder (one uploaded in the web UI, or left by a course copy) has its bytes replaced by the local file's and the heading takes the new id. Example: a course copy holds =Syllabus.pdf= in =Week 1=; a new heading =[[file:content/syllabus.pdf][Syllabus.pdf]]= under =* Week 1= silently replaces the copied file's content. Reading A: intended, =files.org= wins and Canvas repoints the old id (#77), so nothing is lost but the old bytes. Reading B: a new file follows PUSH-27 to PUSH-30: adopt the twin's id first, then let FILE-22 decide from the bytes whether anything is sent; two twins are a skip with a note. /Decided 2026-12-02, to be built in #691:/ A new file heading must adopt a same-named file in its folder before uploading, then send only if the bytes differ; several twins are a skip with a note.
-- *OQ-2. A rename or move onto a name the destination already holds* (FILE-21). The metadata PUT also carries =on_duplicate= =overwrite=, so renaming heading A to the name of another Canvas file B in the same folder replaces B. When B is another =files.org= heading, B's heading keeps a stamp for a file Canvas no longer lists by that id. Reading A: intended, as for uploads. Reading B: the push must refuse the PUT, fail the heading, and name the file it would replace; validation reports two file headings with one name in one folder. /Decided 2026-12-02, to be built in #691:/ (default) A rename or move onto a name the destination folder holds must be refused, failing the heading and naming the file; validation reports two file headings with one name in one folder.
-- *OQ-4. Files depart from the pipeline's conflict rules* (FILE-20, FILE-23, FILE-30). Three ways today: the hash-match skip never reads Canvas, so a file replaced in the web UI stays unseen until the local copy changes (PUSH-16 says a matching hash still leaves the skip when Canvas changed); a dry run checks no conflict, so it reports "Would REPLACE" where a real run would ask (PUSH-12); and a conflict answered with pull or skip counts as a skip, not as =:pulled= or =:conflict= (PUSH-25), so the summary hides it. Reading A: intended; files compare bytes, a remote read per file costs a GET each run, and the course list's =updated_at= moves on metadata touches (#94). Reading B: files follow PUSH-12, PUSH-16 and PUSH-25, reading =modified_at= from the files list the runner already fetches. /Decided 2026-12-02, to be built in #691:/ Files must follow PUSH-12, PUSH-16 and PUSH-25, reading =modified_at= from the files list the run already fetches.
-- *OQ-6. The name of a bare-link heading* (FILE-03). The manual's =files.org= table says a bare =[[file:path]]= uses the file name. The code uses the whole heading text, so the file lands on Canvas named =[[file:content/x.pdf]]=. Reading A: the file name, as the manual says. Reading B: a bare link is refused by validation, and a push fails the heading asking for a description. /Decided 2026-12-02, to be built in #691:/ (default) A bare =[[file:path]]= heading must be named by its file name.
-- *OQ-7. An image is known by its file name alone* (FILE-37). The manual says images are cached "to avoid re-uploading unchanged files", but the cache is keyed by file name: an edited =diagram.png= is never uploaded again (the old picture stays on Canvas until the file is renamed or deleted there), and two different =figure.png= files in two directories both go out as the first one uploaded. Reading A: intended; rename an image to change it. Reading B: an image whose bytes differ from the folder's copy is uploaded again (overwriting by name), and images from different directories with one name are told apart. /Decided 2026-12-02, to be built in #691:/ An inline image whose bytes differ from the folder's copy must be uploaded again, and same-named images from different directories must be told apart.
-- *OQ-8. A failed image keeps its local path* (FILE-38). A local file link that cannot be resolved goes out as plain text (FILE-42), since a relative =href= only 404s on Canvas. A failed or missing image is left as written, so Canvas gets an =<img>= whose =src= is a relative path and shows a broken image. Reading A: intended; the broken image shows the author where it is. Reading B: as FILE-42, the image is sent as its description or file name, with the same warning. /Decided 2026-12-02, to be built in #691:/ (default) A failed or missing inline image must be sent as its description or file name, with a warning, as an unresolved file link is (FILE-42).
-- *OQ-9. A push at point on a folder heading* (FILE-08). It runs the whole preparation (course access, every folder, the legacy count) and then fails with an Emacs type error that does not say the heading is a folder. Reading A: refuse with a =user-error= that says it is a folder heading and send nothing, before the preparation. Reading B: push every file under the folder, as a push of the folder. /Decided 2026-12-02, to be built in #691:/ (default) A push at point on a folder heading must be refused with a =user-error= before any preparation.
-- *OQ-11. A failed usage-rights write is never tried again* (FILE-18). A failed visibility write leaves the heading changed so the next push retries (FILE-15), and the upload's docstring says the same of usage rights; but a usage-rights failure is caught as a warning and the hash is written, so the rights stay unset until another property changes. Reading A: intended; usage rights are advisory and must not fail a file. Reading B: as visibility, the hash is withheld so the next push retries them, still without failing the heading. /Decided 2026-12-02, to be built in #691:/ (default) A failed usage-rights write must withhold the hash so the next push retries it, without failing the heading.
-- *OQ-12. The course card image is uploaded on every settings push* (FILE-46). Nothing compares the local image with the one Canvas holds, so each settings push (each =org-canvas-sync=) uploads it again and sets a new file id as the course image. Reading A: acceptable; one small upload per sync. Reading B: the upload happens only when the image changed, by a hash kept on the settings heading as files keep theirs. /Decided 2026-12-02, to be built in #691:/ (default) The course card image must be uploaded only when it changed, by a hash kept on the settings heading.
 
-OQ-5 (a missing or oversized file is a failure) was settled as intended on 2026-12-02; FILE-04 now says so, and the option's docstring and the manual are to be corrected (#691).
+OQ-5 (a missing or oversized file is a failure) was settled as intended on 2026-12-02; FILE-04 now says so, and the option's docstring and the manual say so since #691.
 
 OQ-10 (files have no prune) was settled as intended on 2026-12-02; FILE-33 now says so.
 
 OQ-3 (delete first when the file's folder cannot be read) was built in #691 on 2026-12-02; FILE-26 now says so.
 
+OQ-1 (a new file whose name its folder already holds) was built in #691 on 2026-12-14; FILE-22 now says so.
+
+OQ-2 (a rename or move onto a name the destination holds) was built in #691 on 2026-12-14; FILE-21 now says so.
+
+OQ-4 (files depart from the pipeline's conflict rules) was built in #691 on 2026-12-14; FILE-20, FILE-23 and FILE-30 now say so.
+
+OQ-6 (the name of a bare-link heading) was built in #691 on 2026-12-14; FILE-03 now says so.
+
+OQ-7 (an image is known by its file name alone) was built in #691 on 2026-12-14; FILE-37 now says so.
+
+OQ-8 (a failed image keeps its local path) was built in #691 on 2026-12-14; FILE-38 now says so.
+
+OQ-9 (a push at point on a folder heading) was built in #691 on 2026-12-14; FILE-08 now says so.
+
+OQ-11 (a failed usage-rights write is never tried again) was built in #691 on 2026-12-14; FILE-18 now says so.
+
+OQ-12 (the course card image is uploaded on every settings push) was built in #691 on 2026-12-14; FILE-46 now says so.
+
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- FILE-03: no test reads the name of a bare-link heading.
-- FILE-08: no test pushes one file heading, or a folder heading, at point with the preparation running.
 - FILE-15: no test makes the visibility write fail after an upload and checks the heading keeps its id and loses no hash.
 - FILE-17: the files registry's remote readers (=locked=, the nested usage rights) are not tested directly.
 - FILE-32: the write-scope refusal is tested on the generic delete-all runtime, not on =org-canvas-delete-all-files=, which has its own body.
 - FILE-33: no test checks that a files push sends no DELETE for a Canvas file no heading names.
 - FILE-36: no test runs a body export whose image upload meets a refused read of the image folder end to end.
 - FILE-46: no test checks that a URL =COURSE_IMAGE= reaches the payload unchanged through a whole settings push.
+- FILE-22, FILE-37: built to the OpenAPI file, not probed on a live course: that a course files list and a folder's list carry =folder_id=, =size= and =modified_at=, that =folders/by_path= answers 404 for an absent folder, and that an image upload without =on_duplicate= overwrites a same-named file (the documented default).

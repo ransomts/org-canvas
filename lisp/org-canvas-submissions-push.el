@@ -59,6 +59,8 @@
                   (plan))
 (declare-function org-canvas--submissions-post-drafts "org-canvas-submissions-conflict"
                   (assignment-id drafts))
+(declare-function org-canvas--submissions-drafts-note "org-canvas-submissions-conflict"
+                  (failed))
 (declare-function org-canvas--submissions-push-bank "org-canvas-submissions-comment-items"
                   (assignment-id))
 (declare-function org-canvas--submissions-push-current "org-canvas-submissions-conflict"
@@ -879,11 +881,13 @@ diff is pushable.  A conflicting diff carries a :conflict reason."
 
 (defun org-canvas--submissions-mark-conflicts (conflicts)
   "Write a CONFLICT property on the heading of each of CONFLICTS.
-Under `org-canvas--dry-run' nothing is written: a dry run changes
-nothing in the file (issue #442)."
+A conflict :held, already marked, is left as it is.  Under
+`org-canvas--dry-run' nothing is written: a dry run changes nothing in
+the file (issue #442)."
   (save-excursion
     (dolist (c (unless org-canvas--dry-run conflicts))
-      (when (org-canvas--submissions-goto-user (plist-get c :user-id))
+      (when (and (not (plist-get c :held))
+                 (org-canvas--submissions-goto-user (plist-get c :user-id)))
         (org-entry-put (point) "CONFLICT" (plist-get c :conflict))))))
 
 (defun org-canvas--submissions-conflict-names (conflicts)
@@ -1181,10 +1185,11 @@ to the caller."
          (lowered (org-canvas--submissions-record-all
                    assignment-id changes (car late) applied)))
     (org-canvas--user-message
-     "%s%s and %d comment(s)%s%s%s%s%s%s%s"
+     "%s%s and %d comment(s)%s%s%s%s%s%s%s%s"
      (org-canvas--submissions-grades-note (length grading) outcome)
      (if (car late) (format ", %d late status(es)" (length (car late))) "")
-     posted
+     (car posted)
+     (org-canvas--submissions-drafts-note (cdr posted))
      (org-canvas--submissions-comment-edits-note edited (cdr comments))
      (org-canvas--submissions-late-note (cdr late))
      (org-canvas--submissions-lowered-note lowered)
@@ -1196,7 +1201,7 @@ to the caller."
                   :state (plist-get outcome :state)
                   :message (plist-get outcome :message)
                   :late (length (car late))
-                  :comments posted)
+                  :comments (car posted))
             (org-canvas--submissions-plan-result plan)
             (org-canvas--submissions-comment-edit-result edited comments)
             (and rows (list :would-send rows)))))

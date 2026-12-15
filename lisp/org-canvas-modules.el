@@ -723,6 +723,11 @@ keeps its module-item links resolving (#435)."
   "Pull modules from Canvas into modules.org."
   (interactive)
   (org-canvas--start-operation "PULLING MODULES")
+  (org-canvas--pull-run #'org-canvas--modules-pull-run))
+
+(defun org-canvas--modules-pull-run ()
+  "Pull the modules and their items, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-modules-file))
          (endpoint (org-canvas-api-course-endpoint "modules"))
          (remote (org-canvas-api-request-all-pages
@@ -730,6 +735,7 @@ keeps its module-item links resolving (#435)."
          (mod-count 0) (item-count 0)
          (was-fresh (org-canvas--pull-was-fresh-p file))
          (unlisted nil))
+    (org-canvas--pull-confirm-overwrite file "modules")
     (org-canvas--pull-confirm-unsaved file "modules")
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
@@ -741,6 +747,7 @@ keeps its module-item links resolving (#435)."
           (goto-char pos)
           (when mname (org-edit-headline mname))
           (org-canvas-org-save-sync-state pos mid)
+          (org-canvas--pull-stamp-baseline pos mod)
           ;; The module's own attributes, as the one-module pull writes
           ;; them, so a mirror keeps a module Canvas holds unpublished
           ;; unpublished on the next push (issue #688).

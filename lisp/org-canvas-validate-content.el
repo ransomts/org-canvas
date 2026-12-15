@@ -153,6 +153,47 @@ LOC is a (:file :line :heading) plist."
                     issues)))))))
     (nreverse issues)))
 
+(declare-function org-canvas--file-extract-heading-link "org-canvas-files-upload" ())
+(declare-function org-canvas--file-get-folder-path "org-canvas-files"
+                  (pom files-file-dir))
+
+(defun org-canvas--validate-file-name-key ()
+  "Return the (FOLDER . NAME) a file heading at point is pushed under, or nil.
+Nil for a folder heading."
+  (let ((link (org-canvas--file-extract-heading-link)))
+    (when (plist-get link :link-path)
+      (cons (org-canvas--file-get-folder-path (point) nil)
+            (plist-get link :display-name)))))
+
+(defun org-canvas--validate-file-name-collisions (file)
+  "Report file headings in FILE that one Canvas folder would hold under one name.
+Canvas keeps one file of a name in a folder: the second upload of the
+name overwrites the first, and a rename onto it is refused by the push
+\(issue #691).  Each later heading is an error naming the first, kept
+back on a read-only course, where nothing is pushed."
+  (let ((seen (make-hash-table :test 'equal))
+        (issues nil))
+    (with-current-buffer (org-canvas--find-file-noselect file)
+      (org-with-wide-buffer
+       (org-map-entries
+        (lambda ()
+          (when-let* ((key (org-canvas--validate-file-name-key)))
+            (let ((line (line-number-at-pos))
+                  (first (gethash key seen)))
+              (if (null first)
+                  (puthash key line seen)
+                (push (org-canvas--validate-push-only
+                       (org-canvas--validate-make-issue
+                        'error
+                        (list :file file :line line :heading (cdr key))
+                        nil
+                        (format "Another file heading (line %d) is pushed as '%s' into folder '%s'; Canvas holds one file of a name in a folder, so rename one"
+                                first (cdr key)
+                                (if (string-empty-p (car key)) "root" (car key)))))
+                      issues)))))
+        nil 'file)))
+    (nreverse issues)))
+
 (declare-function org-canvas--section-meets-parse "org-canvas-sections" (text))
 
 (defun org-canvas--validate-section-structure (loc)

@@ -3321,8 +3321,9 @@ TEXT is the file afterwards, CALLS the API calls made."
 ;;; A pull keeps the Accept cells (issue #538)
 
 (describe "org-canvas--assignment-pull-after keeps Accept cells (issue #538)"
-  (defun test-asg538-pull (content overrides)
+  (defun test-asg538-pull (content overrides &optional description)
     "Pull OVERRIDES over CONTENT's first heading.
+DESCRIPTION is the item's, \"\" by default.
 Return (TEXT WARNINGS): the buffer text and the warnings logged."
     (let ((warnings nil))
       (with-org-canvas-test-config
@@ -3339,7 +3340,7 @@ Return (TEXT WARNINGS): the buffer text and the warnings logged."
                      (lambda (_logger fmt &rest args)
                        (push (apply #'format fmt args) warnings))))
             (org-canvas--assignment-pull-after
-             '((id . 456) (name . "Debate") (description . "")
+             `((id . 456) (name . "Debate") (description . ,(or description ""))
                (due_at . "2099-03-10T23:59:00Z"))
              (point-min))
             (list (buffer-string) (nreverse warnings)))))))
@@ -3352,6 +3353,16 @@ Return (TEXT WARNINGS): the buffer text and the warnings logged."
             "| S3 | <2099-03-14 Sat 23:59> | |\n"
             "| S9 | <2099-03-15 Sun 23:59> | lock-window Section merged |\n")
     "An overrides table with Accept cells on three of four rows.")
+
+  (it "keeps the Accept cells when Canvas sends a description (issue #687)"
+    (with-html-to-org-identity
+      (let ((text (car (test-asg538-pull
+                        test-asg538-table
+                        '(((id . 1) (course_section_id . 1)
+                           (due_at . "2099-03-12T23:59:00Z")))
+                        "Argue both sides."))))
+        (expect text :to-match "Argue both sides\\.")
+        (expect text :to-match "| lock-window Longer debate week |$"))))
 
   (it "writes each row's Accept cell back on the override it was for"
     (let* ((result (test-asg538-pull

@@ -214,6 +214,19 @@ Batch output prints the same text, properties and all invisible."
                                     (length (plist-get r :extra))))
                      results)))
 
+(defun org-canvas--diff-unchecked-count (results)
+  "Return how many sections of RESULTS could not be checked.
+A section whose list request failed reads \"could not check\"; it is
+counted once, as the heading check counts a heading it could not
+read, so a report that did not run is never read as clean (#694)."
+  (cl-count-if (lambda (r) (plist-get r :error)) results))
+
+(defun org-canvas--diff-total (results)
+  "Return the drift count of the course report on RESULTS, its exit count.
+The divergences, plus one per section that could not be checked."
+  (+ (org-canvas--diff-count results)
+     (org-canvas--diff-unchecked-count results)))
+
 (defun org-canvas--diff-suppressed-parts (result)
   "Return the \"Not checked\" phrases of one feature RESULT, nils included.
 What its `:skip-fn' held back, and the New Quizzes' assignments taken
@@ -286,6 +299,19 @@ Divergences and extras come first, under a count of them; the notes
       (insert (format "Relocations: %d module item%s the next sync moves into %s heading's module, keeping the id (not counted as drift).\n"
                       n (if (= n 1) "" "s") (if (= n 1) "its" "their"))))))
 
+(defun org-canvas--diff-insert-verdict (results)
+  "Insert the report's closing count of RESULTS at point.
+A section that could not be checked is named in a line of its own,
+and a report with one never says Canvas matches (issue #694)."
+  (let ((total (org-canvas--diff-count results))
+        (unchecked (org-canvas--diff-unchecked-count results)))
+    (insert (cond ((> total 0) (format "%d divergence(s) found.\n" total))
+                  ((> unchecked 0) "No drift in the sections checked.\n")
+                  (t "No drift: Canvas matches the Org files.\n")))
+    (when (> unchecked 0)
+      (insert (format "%d section%s could not be checked (counted as drift: a check that did not run is not clean).\n"
+                      unchecked (if (= unchecked 1) "" "s"))))))
+
 (defun org-canvas--diff-render (results)
   "Render RESULTS into a report string."
   (with-temp-buffer
@@ -308,12 +334,9 @@ Divergences and extras come first, under a count of them; the notes
               (plist-get result :notes) (plist-get result :pending)
               (plist-get result :relocate) (plist-get result :weight-totals))
           (org-canvas--diff-render-section result)))))
-    (let ((total (org-canvas--diff-count results))
-          (pending (org-canvas--diff-pending-count results)))
+    (let ((pending (org-canvas--diff-pending-count results)))
       (insert (make-string 60 ?=) "\n")
-      (insert (if (zerop total)
-                  "No drift: Canvas matches the Org files.\n"
-                (format "%d divergence(s) found.\n" total)))
+      (org-canvas--diff-insert-verdict results)
       (when (> pending 0)
         (insert (format "Pending creates: %d heading%s with no Canvas id, which the next sync creates (not counted as drift).\n"
                         pending (if (= pending 1) "" "s"))))
@@ -594,19 +617,38 @@ open.  Sends nothing to Canvas.  Returns the address opened."
   (interactive)
   (org-canvas-diff-browse t))
 
+(defun org-canvas--diff-acknowledge-dry-run (feature entry)
+  "Name the acknowledgment of ENTRY of FEATURE, held back by a dry run.
+`org-canvas-diff-known-extras' and its saved copy are left as they
+are, and no note is asked for (issue #694)."
+  (let ((id (plist-get entry :id)))
+    (if (eq (plist-get entry :kind) 'stale-ack)
+        (org-canvas--diff-rewrite-row
+         (format "  WOULD DROP acknowledgment of id %s (%s; dry run, nothing written)"
+                 id feature))
+      (org-canvas--diff-rewrite-row
+       (format "  WOULD ACK %s (id %s; dry run, nothing written)"
+               (plist-get entry :title) id)))
+    (message "Dry run: %s %s left as it is; nothing written." feature id)))
+
 (defun org-canvas-diff-acknowledge ()
   "Acknowledge the EXTRA, UNCLAIMED or MOVED row at point as deliberate.
 Adds it to `org-canvas-diff-known-extras', with a note if you give one,
 and persists the list through `org-canvas-diff-acknowledge-function'.
 On a STALE-ACK row, drops the acknowledgment instead.  On a CHANGED
 row with no compared property differing, adopts the Canvas timestamp
-as the heading's baseline (`org-canvas-diff-adopt-stamp', issue #257)."
+as the heading's baseline (`org-canvas-diff-adopt-stamp', issue #257).
+Under a dry run (`org-canvas--dry-run') nothing is written; the row
+says what would be (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
          (entry (plist-get row :entry))
          (feature (plist-get row :feature))
          (id (plist-get entry :id)))
     (pcase (plist-get entry :kind)
+      ((and (or 'stale-ack 'extra 'unclaimed 'moved)
+            (guard org-canvas--dry-run))
+       (org-canvas--diff-acknowledge-dry-run feature entry))
       ('stale-ack
        (setq org-canvas-diff-known-extras
              (cl-remove-if (lambda (k)

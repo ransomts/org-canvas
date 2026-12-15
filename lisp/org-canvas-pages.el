@@ -247,7 +247,7 @@ home page moved in the web UI does not leave two headings claiming it."
   (let* ((url (alist-get 'url item))
          (page-id (alist-get 'page_id item))
          (detail (org-canvas--page-pull-detail item url))
-         (body (when detail (alist-get 'body detail))))
+         (body (when detail (org-canvas--pull-body-field 'body detail))))
     (when page-id
       (org-canvas-org-set-property pos "CANVAS_ID" (format "%s" page-id)))
     ;; PUBLISHED, FRONT_PAGE, EDITING_ROLES and the rest come from the

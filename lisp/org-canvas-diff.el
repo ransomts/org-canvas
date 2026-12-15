@@ -146,7 +146,7 @@
                   (results))
 (declare-function org-canvas--diff-insert-entry "org-canvas-diff-report"
                   (entry))
-(declare-function org-canvas--diff-count "org-canvas-diff-report" (results))
+(declare-function org-canvas--diff-total "org-canvas-diff-report" (results))
 (declare-function org-canvas--diff-pending-count "org-canvas-diff-report"
                   (results))
 (declare-function org-canvas-diff-mode "org-canvas-diff-report" ())
@@ -210,9 +210,10 @@ the drift report only."
 
 (defconst org-canvas--diff-comparable-types
   '(boolean number timestamp enum csv-enum string)
-  "Property types the field comparison understands.
-`link' is excluded: the Org side is a heading link and the Canvas side
-an id, so comparing them would need the same resolution a sync does.")
+  "Property types the field comparison compares as values.
+`link' is not among them: the Org side is a heading link and the
+Canvas side an id, so a link is compared by resolving it to its
+target heading's id offline (`org-canvas--diff-compare-link', #694).")
 
 
 ;;;; Registry Lookup
@@ -787,7 +788,7 @@ rule 19).  The schema is the manual's \"Machine-Readable Output\"
     (list (cons 'command "diff")
           (cons 'course org-canvas-directory)
           (cons 'course_id (org-canvas--diff-json-text org-canvas-course-id))
-          (cons 'drift (org-canvas--diff-count results))
+          (cons 'drift (org-canvas--diff-total results))
           (cons 'counts (org-canvas--diff-json-counts rows))
           (cons 'acknowledged (org-canvas--diff-json-total results :acknowledged))
           (cons 'referenced (org-canvas--diff-json-total results :referenced))
@@ -806,13 +807,14 @@ acknowledged rather than reported (issue #98); with
 `org-canvas-diff-scan-references' on, unclaimed files that course
 content embeds are counted rather than reported too (issue #102).
 Headings with no Canvas id are listed as pending creates, counted
-apart (issue #294).  Returns the number of divergences found, pending
+apart (issue #294).  Returns the number of divergences found, plus
+one for each section that could not be checked (issue #694), pending
 creates not included, so a batch caller can act on it; see
 `org-canvas-diff-batch'."
   (interactive)
   (let ((results (org-canvas--diff-read)))
     (let ((report (org-canvas--diff-render results))
-          (total (org-canvas--diff-count results)))
+          (total (org-canvas--diff-total results)))
       (if noninteractive
           (princ report)
         (with-current-buffer (get-buffer-create org-canvas--diff-buffer-name)
@@ -823,7 +825,7 @@ creates not included, so a batch caller can act on it; see
             (goto-char (point-min)))
           (org-canvas-diff-mode)
           (display-buffer (current-buffer)))
-        (message "Drift: %d divergence(s), %d pending create(s)"
+        (message "Drift: %d divergence(s) or unchecked section(s), %d pending create(s)"
                  total (org-canvas--diff-pending-count results)))
       total)))
 
