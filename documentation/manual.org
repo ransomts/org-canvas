@@ -5789,7 +5789,7 @@ Skipped items are named in the log, and the prune tally counts them
 as =protected=, so nothing is held back silently.
 
 Note that *pull* does not skip the front page.  Deleting or clobbering
-the course home page is destructive, so push and delete-all guard it;
+the course home page is destructive, so delete-all and adoption by title guard it (a push of its own heading still sends it);
 pulling only writes local files, and excluding it there left the one
 page students land on as the one page missing from the Org copy.  A
 pulled front page carries =:FRONT_PAGE: true=, so it round-trips.

@@ -334,9 +334,10 @@ refusal then stands."
        :log-line (org-canvas--pull-summary-current-log-line))
       pages)))
 
-;; No :skip-fn here on purpose (issue #82).  Push and delete-all guard
-;; the front page because clobbering or deleting the course home page is
-;; destructive; pull only writes local files, so skipping it left the one
+;; No :skip-fn here on purpose (issue #82).  Delete-all and adoption by
+;; title guard the front page because deleting or adopting over the
+;; course home page is destructive (a push of its own heading still
+;; sends it); pull only writes local files, so skipping it left the one
 ;; page students land on as the one page missing from the source of truth
 ;; — invisible to `org-canvas-diff' and absent from a migration.
 (org-canvas-define-pull pages
