@@ -497,6 +497,74 @@
                                "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:END:\n")
       (expect (org-canvas--submissions-collect-carryover) :to-be nil))))
 
+(defun test-refresh--drawer ()
+  "Return the drawer of the heading of student 5001, sorted by name."
+  (org-canvas--submissions-goto-user 5001)
+  (sort (seq-remove (lambda (cell) (member (car cell) (cons "CATEGORY" org-special-properties)))
+                    (org-entry-properties (point) 'standard))
+        (lambda (a b) (string< (car a) (car b)))))
+
+(defun test-refresh--drawer-blank-lines ()
+  "Return how many blank lines the drawer of the entry at point holds."
+  (let ((region (org-get-property-block)))
+    (count-matches "^[ \t]*$" (car region) (cdr region))))
+
+(describe "a refresh keeps every property the render does not write (issue #715)"
+  (it "round-trips a heading holding each typed property when nothing moved on Canvas"
+    (with-org-canvas-test-config
+      (with-grading-file (concat test-grading-file-header
+                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n")
+        (let ((canvas '((score . 4) (entered_score . 5) (late_policy_status . "late"))))
+          (test-refresh--from-canvas canvas)
+          (org-canvas--submissions-goto-user 5001)
+          (org-entry-put (point) "SCORE" "4.5")
+          (org-entry-put (point) "SCORE_REASON" "agreed deduction outside the rubric")
+          (org-entry-put (point) "LATE_STATUS" "extended")
+          (org-entry-put (point) "GRADER_TAG" "second read")
+          (save-buffer)
+          (let ((before (test-refresh--drawer)))
+            (expect (assoc "FINAL_SCORE" before) :to-equal '("FINAL_SCORE" . "4"))
+            (test-refresh--from-canvas canvas)
+            (expect (test-refresh--drawer) :to-equal before)
+            (expect (org-entry-get (point) "CONFLICT") :to-be nil)
+            (expect (test-refresh--drawer-blank-lines) :to-equal 0))))))
+  (it "keeps SCORE_REASON once Canvas holds the score it explains"
+    (with-org-canvas-test-config
+      (with-grading-file (concat test-grading-file-header
+                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 95\n:CANVAS_SCORE: 92\n:SCORE_REASON: regrade agreed in office hours\n:END:\n")
+        (test-refresh--from-canvas '((score . 95)))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "SCORE") :to-equal "95")
+        (expect (org-entry-get (point) "SCORE_REASON") :to-equal "regrade agreed in office hours"))))
+  (it "writes FINAL_SCORE from Canvas, never from the file"
+    (with-org-canvas-test-config
+      (with-grading-file (concat test-grading-file-header
+                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 92\n:CANVAS_SCORE: 92\n:FINAL_SCORE: 80\n:END:\n")
+        (test-refresh--from-canvas '((score . 92)))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "FINAL_SCORE") :to-be nil)
+        (expect (org-canvas--submissions-collect-carryover) :to-be nil))))
+  (it "keeps a departed student's heading for a typed property alone"
+    (with-org-canvas-test-config
+      (with-grading-file (concat test-grading-file-header
+                                 (test-refresh--student "Adams, Alice" 5001
+                                                        ":STATUS: submitted\n:SCORE: 92\n:CANVAS_SCORE: 92\n:ATTEMPT: 1\n:SUBMITTED_AT: <2026-02-15 Sun 23:45>\n")
+                                 (test-refresh--student "Beta, Bob" 5002
+                                                        ":STATUS: submitted\n:SCORE: 80\n:CANVAS_SCORE: 80\n:SCORE_REASON: capped re-do\n"))
+        (test-refresh--run (list (test-org-canvas-make-submission '((attempt . 1)))))
+        (expect (test-refresh--summary) :to-equal "Refreshed HW: 1 left the course (1 kept)")
+        (expect (org-canvas--submissions-goto-user 5002) :to-be-truthy)
+        (expect (org-entry-get (point) "STATUS") :to-equal "left")
+        (expect (org-entry-get (point) "SCORE_REASON") :to-equal "capped re-do"))))
+  (it "carries no property the render or the refresh writes itself"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SUBMISSION_ID: 1\n:STATUS: graded\n"
+                               ":DAYS_LATE: 1\n:DUE_AT: x\n:CANVAS_LATE_STATUS: late\n:CANVAS_RUBRIC: d\n"
+                               ":FINAL_SCORE: 1\n:ATTEMPT: 1\n:SUBMITTED_AT: x\n:POSTED_AT: x\n:SIMILARITY: 3%\n"
+                               ":AI_WRITING: 0%\n:REPORT_OTHER: x\n:CANVAS_COMMENTS: x\n:CONFLICT: x\n"
+                               ":GRADED_ATTEMPT: 1\n:SAME_AS: Beta, Bob\n:END:\n")
+      (expect (org-canvas--submissions-collect-carryover) :to-be nil))))
+
 (describe "the summary table still guards unpushed edits"
   (defun test-summary--buffer-with-edit ()
     "Insert a summary table whose one score was edited, with its context."
