@@ -407,7 +407,15 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
           (test-new-semester--run dir "88888")
           ;; The copy's file sets no allowlist, so none survives from
           ;; the course the session was scoped for.
-          (expect org-canvas-write-allowlist :to-be nil))))))
+          (expect org-canvas-write-allowlist :to-be nil)))))
+
+  (it "sends no request to Canvas while it rolls the course over"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (test-org-canvas-recording-requests sent
+          (test-new-semester--run dir "88888")
+          (expect org-canvas-course-id :to-equal "88888")
+          (expect sent :to-be nil))))))
 
 (provide 'org-canvas-new-semester-test)
 ;;; org-canvas-new-semester-test.el ends here

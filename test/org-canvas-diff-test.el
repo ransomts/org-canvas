@@ -989,4 +989,163 @@ Returns the result and whether the file's buffer was left modified."
          (expect (buffer-string) :to-match
                  "is not in this course; a pull marked it CANVAS_DELETED \\[2026-09-28 Mon 10:00\\])"))))))
 
+;;;; The Connection Check Comes First (DIFF-03)
+
+(defconst test-diff-03--commands
+  '(("org-canvas-diff" . (lambda () (org-canvas-diff)))
+    ("org-canvas-diff-json-data" . (lambda () (org-canvas-diff-json-data)))
+    ("org-canvas-diff-headings"
+     . (lambda () (org-canvas-diff-headings '(("assignments" . "Essay 1")))))
+    ("org-canvas-diff-headings-json-data"
+     . (lambda () (org-canvas-diff-headings-json-data '(("assignments" . "Essay 1")))))
+    ("org-canvas-diff-at-point" . (lambda () (org-canvas-diff-at-point)))
+    ("org-canvas-show-headings"
+     . (lambda () (org-canvas-show-headings '(("assignments" . "Essay 1")))))
+    ("org-canvas-diff-adopt-stamps" . (lambda () (org-canvas-diff-adopt-stamps)))
+    ("org-canvas-diff-stamp-moves" . (lambda () (org-canvas-diff-stamp-moves)))
+    ("org-canvas-diff-adopt-drifts" . (lambda () (org-canvas-diff-adopt-drifts 'all)))
+    ("org-canvas-diff-delete-rows"
+     . (lambda () (org-canvas-diff-delete-rows '((:feature "assignments" :all t))))))
+  "Each report command DIFF-03 names, as (NAME . THUNK).")
+
+(describe "the drift report's commands check the connection first (DIFF-03)"
+  (it "runs the check before the first read, and stops with its message"
+    (let ((file (make-temp-file "diff-03-" nil ".org"
+                                "* Essay 1\n:PROPERTIES:\n:CANVAS_ID: 101\n:END:\n"))
+          (events nil))
+      (unwind-protect
+          (with-org-canvas-test-config
+            (let ((org-canvas-assignments-file file))
+              (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                         (lambda () (push 'preflight events)
+                           (user-error "Cannot reach Canvas")))
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (&rest _) (push 'read events) nil))
+                        ((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (&rest _) (push 'read events) nil))
+                        ((symbol-function 'org-canvas--graphql-query)
+                         (lambda (&rest _) (push 'read events) nil))
+                        ((symbol-function 'org-canvas--diff-feature)
+                         (lambda (feature) (push 'read events)
+                           (list :name (plist-get feature :name))))
+                        ((symbol-function 'display-buffer) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (with-current-buffer (find-file-noselect file)
+                  (goto-char (point-max))
+                  (dolist (command test-diff-03--commands)
+                    (setq events nil)
+                    (let ((said (condition-case err
+                                    (progn (funcall (eval (cdr command) t)) nil)
+                                  (user-error (cadr err)))))
+                      (expect (cons (car command) said)
+                              :to-equal (cons (car command) "Cannot reach Canvas"))
+                      (expect (cons (car command) events)
+                              :to-equal (list (car command) 'preflight))))))))
+        (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+        (delete-file file)))))
+
+;;;; A Full Report Leaves the Course As It Was (DIFF-01)
+
+(defconst test-diff-01--demo-dir
+  (let ((rel "demo-course"))
+    (cond ((file-directory-p rel) (expand-file-name rel))
+          ((file-directory-p (expand-file-name rel default-directory))
+           (expand-file-name rel default-directory))
+          (t rel)))
+  "The bundled demo course, copied as this file's fixture.")
+
+(defun test-diff-01--checksums (dir)
+  "Return (RELATIVE-NAME . MD5) for every file under DIR, sorted."
+  (mapcar (lambda (f)
+            (cons (file-relative-name f dir)
+                  (with-temp-buffer
+                    (insert-file-contents-literally f)
+                    (md5 (current-buffer)))))
+          (sort (directory-files-recursively dir "") #'string<)))
+
+(defun test-diff-01--file-vars (dir)
+  "Return (VARIABLE . PATH) for each course file variable, pointed into DIR."
+  (mapcar (lambda (pair) (cons (car pair) (expand-file-name (cdr pair) dir)))
+          '((org-canvas-assignments-file . "assignments.org")
+            (org-canvas-quizzes-file . "quizzes.org")
+            (org-canvas-new-quizzes-file . "new-quizzes.org")
+            (org-canvas-pages-file . "pages.org")
+            (org-canvas-modules-file . "modules.org")
+            (org-canvas-rubrics-file . "rubrics.org")
+            (org-canvas-outcomes-file . "outcomes.org")
+            (org-canvas-discussions-file . "discussions.org")
+            (org-canvas-announcements-file . "announcements.org")
+            (org-canvas-assignment-groups-file . "assignment-groups.org")
+            (org-canvas-files-file . "files.org")
+            (org-canvas-group-categories-file . "group-categories.org")
+            (org-canvas-calendar-events-file . "calendar.org")
+            (org-canvas-sections-file . "sections.org")
+            (org-canvas-settings-file . "settings.org")
+            (org-canvas-grading-schemes-file . "grading-schemes.org")
+            (org-canvas-grading-periods-file . "grading-periods.org")
+            (org-canvas-messages-file . "messages.org"))))
+
+(defun test-diff-01--canvas (method url &rest _)
+  "Answer METHOD to URL as a Canvas whose first lab was edited on the web.
+The assignments list holds the demo's Lab 01 renamed, repointed and
+newer than its stamp, and one assignment no heading claims; every
+other read answers nothing.  Anything but a GET is an error."
+  (unless (eq method 'GET)
+    (error "The report sent %s %s" method url))
+  (when (string-match-p "/assignments\\'" url)
+    (vector '((id . 2391128) (name . "Lab 01: Renamed on Canvas")
+              (points_possible . 25.0) (published . t)
+              (updated_at . "2026-12-01T10:00:00Z"))
+            '((id . 9999) (name . "Made on the web") (published . :json-false)))))
+
+(describe "a full org-canvas-diff leaves every course file byte-identical (DIFF-01)"
+  (it "reports the drift it finds, sends only GETs, and changes no file"
+    (let* ((tmp (make-temp-file "diff-01-" t))
+           (dir (expand-file-name "course" tmp))
+           (sent nil))
+      (unwind-protect
+          (progn
+            (dolist (file (directory-files-recursively test-diff-01--demo-dir ""))
+              (unless (string-prefix-p ".#" (file-name-nondirectory file))
+                (let ((target (expand-file-name
+                               (file-relative-name file test-diff-01--demo-dir) dir)))
+                  (make-directory (file-name-directory target) t)
+                  (copy-file file target t))))
+            (let ((before (test-diff-01--checksums dir))
+                  (vars (test-diff-01--file-vars dir)))
+              (with-org-canvas-test-config
+                (cl-progv (cons 'org-canvas-directory (mapcar #'car vars))
+                    (cons dir (mapcar #'cdr vars))
+                  (cl-letf (((symbol-function 'org-canvas--preflight-check) #'ignore)
+                            ((symbol-function 'org-canvas-api-request)
+                             (lambda (method url &rest args)
+                               (push (cons method url) sent)
+                               (apply #'test-diff-01--canvas method url args)))
+                            ((symbol-function 'org-canvas-api-request-all-pages)
+                             (lambda (method url &rest args)
+                               (push (cons method url) sent)
+                               (apply #'test-diff-01--canvas method url args)))
+                            ((symbol-function 'org-canvas--graphql-query) #'ignore)
+                            ((symbol-function 'org-canvas--log-info) #'ignore)
+                            ((symbol-function 'org-canvas--log-warning) #'ignore)
+                            ((symbol-function 'display-buffer) #'ignore)
+                            ((symbol-function 'message) #'ignore)
+                            ((symbol-function 'princ) #'ignore))
+                    (expect (org-canvas-diff) :to-be-greater-than 0))))
+              ;; No buffer the report opened was left modified, so nothing
+              ;; waits to be saved either.
+              (dolist (buf (buffer-list))
+                (let ((bf (buffer-file-name buf)))
+                  (when (and bf (string-prefix-p tmp bf))
+                    (expect (cons bf (buffer-modified-p buf)) :to-equal (cons bf nil)))))
+              (expect (cl-remove 'GET sent :key #'car) :to-be nil)
+              (expect (test-diff-01--checksums dir) :to-equal before)))
+        (let ((kill-buffer-query-functions nil))
+          (dolist (buf (buffer-list))
+            (let ((bf (buffer-file-name buf)))
+              (when (and bf (string-prefix-p tmp bf))
+                (with-current-buffer buf (set-buffer-modified-p nil))
+                (kill-buffer buf)))))
+        (delete-directory tmp t)))))
+
 ;;; org-canvas-diff-test.el ends here

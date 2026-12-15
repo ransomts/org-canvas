@@ -380,6 +380,25 @@ pushes (issue #163)."
                 #'test-org-canvas-mock-api-request))
        ,@body)))
 
+(defmacro test-org-canvas-recording-requests (var &rest body)
+  "Run BODY with every way to reach Canvas recorded in VAR, answering nil.
+VAR is bound to a list of (METHOD URL), newest first: the REST
+transport and its pager as they are called, a GraphQL query as
+\(QUERY \"graphql\") and a mutation as (MUTATION \"graphql\").  A spec
+asserting that a command sends nothing expects VAR to stay nil, which
+says so directly instead of leaving it to the network guard."
+  (declare (indent 1))
+  `(let ((,var nil))
+     (cl-letf (((symbol-function 'org-canvas-api-request)
+                (lambda (method url &rest _) (push (list method url) ,var) nil))
+               ((symbol-function 'org-canvas-api-request-all-pages)
+                (lambda (method url &rest _) (push (list method url) ,var) nil))
+               ((symbol-function 'org-canvas--graphql-query)
+                (lambda (&rest _) (push (list 'QUERY "graphql") ,var) nil))
+               ((symbol-function 'org-canvas--graphql-mutate)
+                (lambda (&rest _) (push (list 'MUTATION "graphql") ,var) nil)))
+       ,@body)))
+
 (defmacro with-delete-snapshot-dir (&rest body)
   "Run BODY with delete snapshots going to a fresh temporary directory.
 The directory is bound to `snapshot-dir' and removed afterwards, so a

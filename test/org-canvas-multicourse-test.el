@@ -14,6 +14,8 @@
 (defvar test-var-c nil)
 (defvar test-mc-var nil)
 (defvar test-watcher-var nil)
+(defvar test-mc-load-order nil
+  "The course files activation loaded, in the order it loaded them.")
 
 ;;;; File Variable Registry
 
@@ -173,7 +175,39 @@
       (expect 'completing-read :to-have-been-called)
       (let ((candidates (nth 1 (spy-calls-args-for 'completing-read 0))))
         (expect candidates :to-contain "Math")
-        (expect candidates :to-contain "English")))))
+        (expect candidates :to-contain "English"))))
+
+  (it "loads the course's org-canvas-config.el after its credentials"
+    (let* ((dir (make-temp-file "course-" t))
+           (org-canvas-courses `(("Math" . ,dir)))
+           (org-canvas--inhibit-log-clear t)
+           (test-mc-load-order nil))
+      (unwind-protect
+          (with-org-canvas-course-globals
+            (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
+              (insert "(setq org-canvas-course-id \"42\")\n"
+                      "(push 'credentials test-mc-load-order)\n"))
+            (with-temp-file (expand-file-name org-canvas-course-config-file dir)
+              (insert "(push 'config test-mc-load-order)\n"))
+            (org-canvas-activate-course "Math")
+            (expect (reverse test-mc-load-order) :to-equal '(credentials config))
+            (expect org-canvas-course-id :to-equal "42"))
+        (delete-directory dir t))))
+
+  (it "leaves the session read-only after a read-only course, when the new file is silent"
+    (let* ((dir (make-temp-file "course-" t))
+           (org-canvas-courses `(("Writable" . ,dir)))
+           (org-canvas--inhibit-log-clear t))
+      (unwind-protect
+          (with-org-canvas-course-globals
+            ;; The credentials file never mentions org-canvas-read-only.
+            (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
+              (insert "(setq org-canvas-course-id \"43\")\n"))
+            (setq org-canvas-read-only t)
+            (org-canvas-activate-course "Writable")
+            (expect org-canvas-course-id :to-equal "43")
+            (expect org-canvas-read-only :to-be t))
+        (delete-directory dir t)))))
 
 ;;;; Backwards Compatibility
 

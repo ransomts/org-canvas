@@ -119,6 +119,7 @@ When a file has headings with a =LAST_SYNCED= property but no id, a sync of that
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-warn-stale-headings" › "lists all stale headings in single warning when multiple exist"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-warn-stale-headings" › "aborts when user declines stale heading prompt"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-warn-stale-headings" › "warns without asking in batch, and lets the sync go on"
 
 *** PUSH-09 A heading's follow-up runs only when its push went through
 :PROPERTIES:
@@ -332,6 +333,7 @@ Pull must be offered only for a feature that can pull one item. Choosing it must
 When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused. A failed re-read must only warn.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item restamps after a post-fn write (issue #124)"
+- Verified: =test/org-canvas-assignments-test.el= › "an override-only push restamps a drifted heading (issue #410)" › "restamps CANVAS_UPDATED_AT when the skipped assignment agrees with Canvas"
 - Source: #124, #410; [[file:../architecture/decisions/push-and-publish.org::*An Override-Only Push Restamps a Drifted Heading (issue #410)][push decisions, "An Override-Only Push Restamps a Drifted Heading"]]
 
 ** Duplicate Titles
@@ -653,7 +655,8 @@ Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-r
 - Verified: =test/org-canvas-core-sync-test.el= › "the refused count reaches every summary (issue #686)" › "adds a Refused column only when something was refused"
 - Verified: =test/org-canvas-core-sync-test.el= › "the refused count reaches every summary (issue #686)" › "names the refused count in the type's own summary"
 - Verified: =test/org-canvas-test.el= › "org-canvas-sync with preflight" › "names the refused count in its closing line (issue #686)"
-- Untested (gap): no test checks that every counter a push records is in =org-canvas--sync-stat-keys=; a new counter left out is silently dropped (hard rule 15).
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter the pipeline records"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter PUSH-52 names"
 - Source: hard rule 15; #66; [[file:../architecture/design.org::*Global Sync Summary][design.org, "Global Sync Summary"]]
 
 ** The Log
@@ -666,7 +669,7 @@ Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-r
 Each sync command run on its own must clear the log before it starts; the per-type syncs run by =org-canvas-sync= must not clear it, so one course sync leaves one complete log.
 
 - Verified: =test/org-canvas-core-config-test.el= › "org-canvas-clear-log" › "clears the canvas log buffer"
-- Untested (gap): no test runs =org-canvas-sync= and checks that an early type's lines survive the later types.
+- Verified: =test/org-canvas-test.el= › "org-canvas-sync keeps one log (PUSH-53)" › "keeps an early type's lines through the types after it"
 - Source: [[file:../architecture/api-interaction.org::*Log Clearing][api-interaction.org, "Log Clearing"]]
 
 *** PUSH-54 No secret reaches the log or the echo area
@@ -705,7 +708,4 @@ OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) w
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PUSH-52: =org-canvas--sync-stat-keys= is not checked against the counters the pipeline records.
-- PUSH-53: no test checks that a course sync keeps one log across its types.
-- PUSH-26: only the finalize restamp is tested here; the override restamp is tested with assignments (#410) and not cited.
-- PUSH-08: the batch behavior (no prompt, the sync goes on) is not tested.
+None: every statement names the test that holds it.
