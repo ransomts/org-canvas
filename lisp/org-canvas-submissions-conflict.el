@@ -48,7 +48,11 @@
                   (conflicts))
 (declare-function org-canvas--submissions-describe-comment-edits "org-canvas-submissions-comment-items"
                   (edits))
+(declare-function org-canvas--submissions-change-sends-grade-p "org-canvas-submissions-push"
+                  (change))
 (declare-function org-canvas--submissions-describe-late "org-canvas-submissions-push"
+                  (change))
+(declare-function org-canvas--submissions-excusal-change-p "org-canvas-submissions-push"
                   (change))
 (declare-function org-canvas--submissions-final-score "org-canvas-submissions-render"
                   (submission))
@@ -498,24 +502,54 @@ LATE is the alist of late statuses sent, (USER-ID . STORED) each; see
 ;; an ungraded row a grade.  Every row whose late status Canvas stored
 ;; is read again once the push has recorded it, and the file takes what
 ;; Canvas holds.
+;;
+;; So is every row whose grade excused its student or lifted an
+;; excusal (issue #714): `update_grades' once read a `posted_grade' of
+;; EX as no grade, and the push stamped EX all the same.  CANVAS_SCORE
+;; follows what Canvas reads back; the typed SCORE stays, so an
+;; excusal Canvas did not take is still a change for the next push.
+
+(defun org-canvas--submissions-read-back-p (change late applied)
+  "Return non-nil when CHANGE's score is read back after the push.
+LATE is the alist of `org-canvas--submissions-send-late-statuses';
+CHANGE qualifies when Canvas stored its late status.  APPLIED says the
+grades landed; when they did not, only a CHANGE that sends no grade is
+read back, since the others keep their old baseline for the next push.
+A landed CHANGE that excuses or lifts an excusal qualifies too (issue
+#714)."
+  (let ((entry (assoc (plist-get change :user-id) late)))
+    (or (and entry (not (eq (cdr entry) 'dry-run))
+             (or applied (not (org-canvas--submissions-grade-fields change))))
+        (and applied
+             (org-canvas--submissions-change-sends-grade-p change)
+             (org-canvas--submissions-excusal-change-p change)))))
 
 (defun org-canvas--submissions-read-back-changes (diffs late applied)
   "Return those of DIFFS whose score is read back after the push.
-LATE is the alist of `org-canvas--submissions-send-late-statuses'; a
-diff qualifies when Canvas stored its late status.  APPLIED says the
-grades landed; when they did not, only a diff that sends no grade is
-read back, since the others keep their old baseline for the next push."
-  (seq-filter (lambda (ch)
-                (let ((entry (assoc (plist-get ch :user-id) late)))
-                  (and entry (not (eq (cdr entry) 'dry-run))
-                       (or applied (not (org-canvas--submissions-grade-fields ch))))))
+LATE and APPLIED are as `org-canvas--submissions-read-back-p' takes
+them."
+  (seq-filter (lambda (ch) (org-canvas--submissions-read-back-p ch late applied))
               diffs))
+
+(defun org-canvas--submissions-follow-read-back (change shown)
+  "Record SHOWN, Canvas's score after CHANGE, on the entry at point.
+CANVAS_SCORE follows it, and SCORE too unless CHANGE excused or lifted
+an excusal: then the typed SCORE, `none' for a clear, stays, so a
+refusal is a change for the next push (issue #714)."
+  (org-canvas--submissions-put-or-delete "CANVAS_SCORE" shown)
+  (cond ((not (org-canvas--submissions-excusal-change-p change))
+         (org-canvas--submissions-put-or-delete "SCORE" shown))
+        ((plist-get change :clear)
+         (org-entry-put (point) "SCORE" "none")))
+  (setf (alist-get (plist-get change :user-id) org-canvas-submissions--original-scores)
+        shown))
 
 (defun org-canvas--submissions-record-read-back (change submission)
   "Make SUBMISSION, Canvas's copy read back after CHANGE, the entry at point's.
 CANVAS_SCORE follows Canvas's entered score, SCORE too when they
-differ (logged, since Canvas then set a grade the push did not send),
-and FINAL_SCORE what the late policy leaves of it.  Return CHANGE's
+differ (logged, since Canvas then set a grade the push did not send;
+see `org-canvas--submissions-follow-read-back'), and FINAL_SCORE what
+the late policy leaves of it.  Return CHANGE's
 name when the late policy lowered the score, else nil.  A reply that
 is not the student's submission signals `org-canvas-api-error'."
   (let ((user-id (plist-get change :user-id))
@@ -530,9 +564,7 @@ is not the student's submission signals `org-canvas-api-error'."
         (org-canvas--log-warning org-canvas--logger
           "[Submissions] %s: Canvas holds score %s where the file had %s"
           name (or shown "none") (or recorded "no score"))
-        (org-canvas--submissions-put-or-delete "CANVAS_SCORE" shown)
-        (org-canvas--submissions-put-or-delete "SCORE" shown)
-        (setf (alist-get user-id org-canvas-submissions--original-scores) shown))
+        (org-canvas--submissions-follow-read-back change shown))
       (org-canvas--submissions-put-or-delete "FINAL_SCORE" final)
       (and final name))))
 

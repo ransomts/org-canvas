@@ -192,6 +192,18 @@ A grading file could not take a grade away. On 2026-09-30 ten Journal 04 submiss
 
 *The rubric assessment is cleared by its own rows.* The issue suggested a =rubric_assessment= with empty points beside the grade. #417 left clearing an assessment to SpeedGrader, and a =none= in =SCORE= still clears only the grade: an unchanged table beside it sends the grade alone. #449 changed the rows: a Score cell of =none= sends its criterion with empty points, rows all cleared take the assessment away, and a table emptied by hand over an assessment is a =user-error= naming =none= (see "Rubric Assessments Come From the Grading File's Table", above). On a rubric used for grading, =none= in =SCORE= beside changed Rubric rows that carry points is a =user-error= (=org-canvas--submissions-rubric-derived-score=): Canvas would derive a grade from the rows the same request asks it to take away; beside rows without points, cleared ones included, it stands.
 
+* An Excusal Is Sent as excuse, and Read Back (issue #714)
+
+Spec: [[file:../../specs/grading.org::#grade-16][GRADE-16]], [[file:../../specs/grading.org::#grade-27][GRADE-27]]
+
+A =SCORE: EX= pushed through =update_grades= did not excuse anyone. On 2026-12-14 five rows across three columns were pushed as =EX=; the push reported them sent and stamped =CANVAS_SCORE: EX=, while Canvas read them back as not excused and ungraded. The push sent the excusal as =posted_grade= =EX= inside the student's =grade_data= entry, and the bulk endpoint read that as no grade at all. The file then claimed an excusal Canvas did not hold, and since the baseline matched the typed score, no later push sent it again.
+
+*Excusal is its own field.* Canvas documents the excusal as =excuse= (=submission[excuse]= on the single PUT, =grade_data[USER_ID][excuse]= on =update_grades=), a boolean beside the grade, not a grade value. =org-canvas--submissions-score-fields= sends =EX= as =excuse= true and no =posted_grade=, and a number or a clear on a row whose baseline is =EX= as =excuse= false beside its =posted_grade=, so lifting an excusal does not rest on Canvas inferring it from the grade. The single PUT nests every field but the rubric assessment under =submission=, so both paths send the same fields.
+
+*The baseline is what Canvas reads back.* A row whose grade excused or lifted an excusal is read again once the grades land, as a row whose late status changed already was (#665): =CANVAS_SCORE= follows Canvas's copy. Unlike a late-status read-back, the typed =SCORE= stays (=none= again for a clear), since Canvas holding something else there is a refusal rather than Canvas's own arithmetic; the row is then still a change, and the next push sends it again. Every other grade is still recorded as sent: reading back the whole column after each push would double its requests for a refusal seen only on excusals.
+
+*Unprobed.* That =update_grades= takes =excuse= true, and that =excuse= false with a grade lifts an excusal, are built from the API spec, not observed on a live course; the read-back is what makes a wrong guess visible.
+
 * A Column Is Scored by Section Window (issue #383)
 
 Spec: [[file:../../specs/grading.org::#grade-46][GRADE-46]], [[file:../../specs/grading.org::#grade-47][GRADE-47]]
