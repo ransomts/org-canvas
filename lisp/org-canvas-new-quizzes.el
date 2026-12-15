@@ -563,6 +563,25 @@ copy (issue #179)."
         (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
         response))))
 
+(defun org-canvas--new-quiz-conflict-stop (data method ctx)
+  "Return `conflict' or `pulled' when the PATCH of DATA must not go out.
+METHOD is the push's; only a PATCH of a heading, with
+`org-canvas-detect-conflicts' on, reads the quiz first and compares its
+`updated_at' with the heading's baseline, as every other update does
+\(PUSH-20, issue #692).  CTX is the run context.  Nil means push."
+  (when (and (eq method 'PATCH)
+             org-canvas-detect-conflicts
+             (plist-get data :pom))
+    (let ((decision (org-canvas--push-check-and-resolve-conflict
+                     data (plist-get data :canvas-id)
+                     (org-canvas--push-options
+                      :endpoint "quizzes" :ctx ctx
+                      :put-url-fn (lambda (id)
+                                    (org-canvas--new-quiz-api-endpoint
+                                     "quizzes/%s" id))))))
+      (unless (eq decision 'push)
+        (if (eq decision 'pulled) 'pulled 'conflict)))))
+
 (cl-defun org-canvas--new-quiz-push-to-api (data payload &optional ctx)
   "Send New Quiz PAYLOAD (from DATA) to Canvas API.
 Uses POST for new quizzes and PATCH for existing ones; before a POST,
@@ -593,6 +612,9 @@ Returns response with assignment_id, or under a dry run the sentinel
       (cl-return-from org-canvas--new-quiz-push-to-api
         org-canvas--dry-run-response))
 
+    (when-let* ((stop (org-canvas--new-quiz-conflict-stop data method ctx)))
+      (cl-return-from org-canvas--new-quiz-push-to-api stop))
+
     (org-canvas--log-info org-canvas--logger "[New Quiz API] %s '%s'" method title)
 
     (condition-case err
@@ -615,17 +637,39 @@ Returns response with assignment_id, or under a dry run the sentinel
 (defun org-canvas--new-quiz-sync-children (data response &optional _ctx)
   "Sync items and associate rubric for the new quiz in DATA/RESPONSE.
 CTX, the run context, is accepted for the post-fn contract and unused."
-  (let ((quiz-id (or (alist-get 'assignment_id response)
-                     (alist-get 'id response)
-                     (plist-get data :canvas-id)))
-        (marker (point-marker)))
-    (when quiz-id
-      (org-canvas--sync-new-quiz-items marker quiz-id))
+  (let* ((quiz-id (or (alist-get 'assignment_id response)
+                      (alist-get 'id response)
+                      (plist-get data :canvas-id)))
+         (marker (point-marker))
+         (items (and quiz-id (org-canvas--sync-new-quiz-items marker quiz-id)))
+         (rubric-id (plist-get data :rubric-id)))
     ;; Associate rubric if RUBRIC_LINK is set
-    (let ((rubric-id (plist-get data :rubric-id))
-          (assignment-id (alist-get 'assignment_id response)))
-      (when rubric-id
-        (org-canvas--associate-rubric assignment-id rubric-id "Assignment")))))
+    (when rubric-id
+      (org-canvas--associate-rubric
+       (alist-get 'assignment_id response) rubric-id "Assignment"))
+    (when (and quiz-id (or rubric-id (and (consp items) (> (car items) 0))))
+      (org-canvas--new-quiz-restamp data quiz-id))))
+
+(defun org-canvas--new-quiz-restamp (data quiz-id)
+  "Re-read New Quiz QUIZ-ID and stamp its `updated_at' on DATA's heading.
+The items and the rubric association are written after the quiz, and
+may move its timestamp past the one finalize stamped from the PATCH
+reply; the next push's conflict check (issue #692) would then stop at
+the sync's own writes, the #124 problem.  One GET, only after such a
+write; a failed read, or a reply without the field, leaves the stamp."
+  (unless org-canvas--dry-run
+    (condition-case err
+        (let ((updated (alist-get 'updated_at
+                                  (org-canvas-api-request
+                                   'GET (org-canvas--new-quiz-api-endpoint
+                                         "quizzes/%s" quiz-id)))))
+          (when (stringp updated)
+            (org-canvas-org-set-property (plist-get data :pom)
+                                         "CANVAS_UPDATED_AT" updated)))
+      (error
+       (org-canvas--log-warning org-canvas--logger
+         "[Finalize] Could not re-read New Quiz %s after its items (%s); the next push may report a conflict"
+         quiz-id (error-message-string err))))))
 
 (defun org-canvas--new-quiz-finalize (data response &optional ctx)
   "Finalize new quiz DATA with RESPONSE and sync child items.
@@ -827,7 +871,8 @@ either and nothing is stamped (issue #692, hard rule 1)."
 (defun org-canvas-sync-new-quiz-at-point ()
   "Sync the New Quiz at point (level-1 heading only).
 Return `synced', or under a dry run `dry-run', having sent no write
-and changed nothing in the file (issue #692)."
+and changed nothing in the file (issue #692); `conflict' or `pulled'
+when Canvas's copy changed since the last sync."
   (interactive)
   (org-back-to-heading t)
   (unless (= (org-outline-level) 1)
@@ -840,9 +885,14 @@ and changed nothing in the file (issue #692)."
     (when (eq response 'duplicate)
       (user-error "New Quiz '%s' is already on Canvas; stamp CANVAS_ASSIGNMENT_ID or rename the heading"
                   (plist-get data :title)))
-    (if (org-canvas--dry-run-response-p response)
-        (org-canvas--new-quiz-preview-at-point data)
-      (org-canvas--new-quiz-sync-at-point-response data response))))
+    (cond
+     ((org-canvas--dry-run-response-p response)
+      (org-canvas--new-quiz-preview-at-point data))
+     ((memq response '(conflict pulled))
+      (message "New Quiz '%s': %s (changed on Canvas since the last sync)"
+               (plist-get data :title) response)
+      response)
+     (t (org-canvas--new-quiz-sync-at-point-response data response)))))
 
 (defun org-canvas--new-quiz-sync-at-point-response (data response)
   "Finalize the New Quiz DATA at point with RESPONSE; return `synced'.
@@ -871,8 +921,8 @@ TARGET is the heading's exact title in the file
 CANVAS_ASSIGNMENT_ID; an error names a target that matches no heading
 or more than one.  Nil asks for a title (never under `noninteractive').
 The at-point command does the work, so the value is not a run context
-but a plist whose :outcome is `synced', or `dry-run' under a dry run
-\(issue #692) — the command signals for anything else."
+but a plist whose :outcome is `synced', `dry-run' under a dry run
+\(issue #692), or `conflict' or `pulled' after a conflict."
   (interactive)
   (let* ((file (expand-file-name org-canvas-new-quizzes-file))
          (target (or target (org-canvas--sync-heading-ask "new-quiz" file "LEVEL=1")))

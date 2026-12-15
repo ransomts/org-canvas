@@ -626,6 +626,96 @@ Quiz description.
 
 ;;;; Quiz Push to API
 
+(describe "a New Quiz push checks for a conflict (issue #692)"
+  (defun test-org-canvas-692-nq--push (remote-updated &optional detect)
+    "Push a stamped New Quiz whose Canvas copy was updated at REMOTE-UPDATED.
+The heading's baseline is 2026-01-01; DETECT binds
+`org-canvas-detect-conflicts' (t when omitted).  Returns the push's
+value and the requests as (METHOD URL)."
+    (let ((requests nil)
+          (org-canvas-detect-conflicts (if (eq detect 'off) nil t))
+          (org-canvas-conflict-strategy 'skip))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (push (list method url) requests)
+                   (if (eq method 'GET)
+                       `((id . "55") (assignment_id . "55") (title . "Exam")
+                         (updated_at . ,remote-updated))
+                     '((assignment_id . "55"))))))
+        (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+          (org-back-to-heading t)
+          (let ((value (org-canvas--new-quiz-push-to-api
+                        (list :title "Exam" :canvas-id "55" :pom (point-marker))
+                        (make-hash-table :test 'equal))))
+            (list value (reverse requests)))))))
+
+  (it "reads the quiz and stops at a newer remote copy, sending no PATCH"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z")))
+        (expect value :to-be 'conflict)
+        (expect (car requests) :to-equal
+                (list 'GET (org-canvas--new-quiz-api-endpoint "quizzes/55")))
+        (expect (assoc 'PATCH requests) :to-be nil))))
+
+  (it "pushes when Canvas's copy is older than the baseline"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2025-12-01T00:00:00Z")))
+        (expect (alist-get 'assignment_id value) :to-equal "55")
+        (expect (assoc 'PATCH requests) :to-be-truthy))))
+
+  (it "reads nothing when conflict detection is off"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,_value ,requests)
+                   (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z" 'off)))
+        (expect (assoc 'GET requests) :to-be nil)
+        (expect (assoc 'PATCH requests) :to-be-truthy))))
+
+  (it "restamps the baseline after the items' writes, and keeps it when the read fails"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+        (org-back-to-heading t)
+        (let ((data (list :title "Exam" :canvas-id "55" :pom (point-marker))))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) '((updated_at . "2026-02-02T00:00:00Z")))))
+            (org-canvas--new-quiz-restamp data "55"))
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) (error "Refused")))
+                    ((symbol-function 'org-canvas--log-warning) #'ignore))
+            (org-canvas--new-quiz-restamp data "55"))
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")))))
+
+  (it "returns conflict from the push at point without stamping anything"
+    (with-org-canvas-test-config
+      (let ((org-canvas-detect-conflicts t)
+            (org-canvas-conflict-strategy 'skip))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _)
+                     (if (eq method 'GET)
+                         '((assignment_id . "55") (updated_at . "2026-03-01T00:00:00Z"))
+                       (error "No write expected"))))
+                  ((symbol-function 'org-canvas--sync-preflight) #'ignore))
+          (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+            (org-back-to-heading t)
+            (let ((before (buffer-string)))
+              (expect (org-canvas-sync-new-quiz-at-point) :to-be 'conflict)
+              (expect (buffer-string) :to-equal before))))))))
+
 (describe "org-canvas--new-quiz-push-to-api"
   (it "uses POST for new quizzes"
     (with-test-api
