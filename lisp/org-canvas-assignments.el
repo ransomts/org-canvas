@@ -422,9 +422,9 @@ here since they require file I/O."
   "Return t for \"true\", `:json-false' for \"false\", nil when RAW is unset.
 Association flags use this rather than a plain boolean so that a
 property left out of the drawer is not sent as false."
-  (cond ((null raw) nil)
-        ((string-equal "true" raw) t)
-        ((string-equal "false" raw) :json-false)))
+  (pcase (and raw (downcase raw))
+    ("true" t)
+    ("false" :json-false)))
 
 (defun org-canvas--assignment-remote-hide-score-total (item)
   "Return the hide_score_total flag of ITEM's rubric settings.

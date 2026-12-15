@@ -62,7 +62,28 @@
         (expect major-mode :to-equal 'org-canvas-validate-mode)
         ;; Verify compilation-error-regexp-alist has our entries
         (expect (assq 'org-canvas-validate compilation-error-regexp-alist)
-                :not :to-be nil)))))
+                :not :to-be nil))))
+
+  (it "counts distinct files, not content types, checked and skipped (issue #693)"
+    (let* ((dir (make-temp-file "org-val-files-" t))
+           (vars (delete-dups (mapcar (lambda (spec) (plist-get spec :file))
+                                      (org-canvas--validate-specs))))
+           (paths (mapcar (lambda (var)
+                            (expand-file-name
+                             (file-name-nondirectory (symbol-value var)) dir))
+                          vars))
+           (modules (expand-file-name
+                     (file-name-nondirectory org-canvas-modules-file) dir)))
+      (unwind-protect
+          (cl-progv vars paths
+            (with-temp-file modules (insert "* Week 1\n"))
+            (let ((result (org-canvas--validate-run-all-specs)))
+              ;; Modules and module items both read modules.org.
+              (expect (plist-get result :checked) :to-equal 1)
+              (expect (plist-get result :skipped)
+                      :to-equal (1- (length (delete-dups (copy-sequence paths)))))))
+        (let ((buf (find-buffer-visiting modules))) (when buf (kill-buffer buf)))
+        (delete-directory dir t)))))
 
 (describe "org-canvas--validate-spec"
   (it "validates properties from spec"
@@ -979,6 +1000,17 @@ history and not a finding at all.")
                          "* Extra Credit\n:PROPERTIES:\n:NO_MODULE: true\n:END:\n"
                          "* Gone\n:PROPERTIES:\n:CANVAS_ID: 9\n:CANVAS_DELETED: [2026-09-01 Tue]\n:END:\n"))
              ("pages.org" . "* Syllabus\n* Home\n:PROPERTIES:\n:FRONT_PAGE: true\n:END:\n")))
+      (expect (test-validate-413-headings dir) :to-be nil)))
+
+  (it "reads those flags in any letter case, as the push does (issue #693)"
+    (with-validate-test-dir dir
+      (test-validate-413-write
+       dir `(("modules.org" . ,test-validate-413-modules)
+             ("assignments.org"
+              . ,(concat "* Journal 01\n"
+                         "* Journal 14\n:PROPERTIES:\n:PUBLISHED: FALSE\n:END:\n"
+                         "* Extra Credit\n:PROPERTIES:\n:NO_MODULE: True\n:END:\n"))
+             ("pages.org" . "* Syllabus\n* Home\n:PROPERTIES:\n:FRONT_PAGE: TRUE\n:END:\n")))
       (expect (test-validate-413-headings dir) :to-be nil)))
 
   (it "checks classic quizzes and discussions, not announcements"

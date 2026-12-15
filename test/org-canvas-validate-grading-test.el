@@ -429,7 +429,7 @@ Other findings (date order, targets) are left out."
        (expect (plist-get (car issues) :property) :to-equal "EXTERNAL_TOOL_URL")))))
 
 (describe "org-canvas--validate-override-section-ids"
-  (it "reports warning when override section link target has no CANVAS_ID"
+  (it "reports a push-only warning pending first sync when override section link target has no CANVAS_ID (issue #693)"
     (let ((sections-file (make-temp-file "test-sections" nil ".org")))
       (unwind-protect
           (progn
@@ -443,7 +443,9 @@ Other findings (date order, targets) are left out."
                (expect issues :not :to-be nil)
                (expect (length issues) :to-equal 1)
                (expect (plist-get (car issues) :severity) :to-equal 'warning)
-               (expect (plist-get (car issues) :message) :to-match "no CANVAS_ID"))))
+               (expect (plist-get (car issues) :message) :to-match "no CANVAS_ID")
+               (expect (plist-get (car issues) :pending-sync) :to-be t)
+               (expect (plist-get (car issues) :push-only) :to-be t))))
         (let ((buf (find-buffer-visiting sections-file)))
           (when buf (kill-buffer buf)))
         (delete-file sections-file))))
@@ -506,6 +508,20 @@ Other findings (date order, targets) are left out."
                       "* A2\n:PROPERTIES:\n:GROUP: [[file:x::*Homework][Homework]]\n:END:\n"
                       "* A3\n:PROPERTIES:\n:GROUP: [[file:x::*Exams][Exams]]\n:END:\n"))
             (expect (org-canvas--count-assignments-in-group "Homework" assign-file)
+                    :to-equal 2))
+        (delete-directory temp-dir t))))
+
+  (it "counts only the assignments whose GROUP names the group exactly (issue #693)"
+    (let ((temp-dir (make-temp-file "count-test-" t)))
+      (unwind-protect
+          (let ((assign-file (expand-file-name "assignments.org" temp-dir)))
+            (with-temp-file assign-file
+              (insert "* Q1\n:PROPERTIES:\n:GROUP: [[file:ag.org::*Quiz][Quiz]]\n:END:\n"
+                      "* Q2\n:PROPERTIES:\n:GROUP: [[file:ag.org::*Quizzes][Quiz]]\n:END:\n"
+                      "* Q3\n:PROPERTIES:\n:GROUP: Quizzes\n:END:\n"
+                      "* Q4\n:PROPERTIES:\n:GROUP: quiz\n:END:\n"
+                      "* Q5\n:PROPERTIES:\n:GROUP: Quiz\n:END:\n"))
+            (expect (org-canvas--count-assignments-in-group "Quiz" assign-file)
                     :to-equal 2))
         (delete-directory temp-dir t))))
 

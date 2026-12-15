@@ -52,13 +52,15 @@ SEVERITY is `error', `warning' or `note'.  LOC is a plist
 \(:file F :line N :heading H).
 PROPERTY and MESSAGE describe the problem.  PENDING-SYNC marks the
 issue as expected pre-first-sync state (a link target that simply has
-no CANVAS_ID yet); the report collapses these into a summary line."
+no CANVAS_ID yet); the report collapses these into a summary line.
+Pending is push-only too: only a push gives the target its id, so a
+read-only course never hears of one (issue #693)."
   (append (list :severity severity
                 :file (plist-get loc :file)
                 :line (plist-get loc :line)
                 :heading (plist-get loc :heading)
                 :property property :message message)
-          (when pending-sync '(:pending-sync t))))
+          (when pending-sync '(:pending-sync t :push-only t))))
 
 (defun org-canvas--validate-push-only (issue)
   "Mark ISSUE as advice that exists only to protect a push, and return it.
@@ -68,8 +70,11 @@ of somebody else's course — every historical due date reported as
 being in the past, faithfully and uselessly (issue #168).  A finding
 that describes the course itself is never marked: a title collision, a
 broken link or a malformed drawer is true whatever you intend to do
-next.  Nil ISSUE passes through, so a check can wrap its result."
-  (and issue (append issue (list :push-only t))))
+next.  Nil ISSUE passes through, so a check can wrap its result, and
+so does one already marked."
+  (if (or (null issue) (plist-get issue :push-only))
+      issue
+    (append issue (list :push-only t))))
 
 ;;;; 2. Check Ids and Accepts (issue #538)
 ;;
@@ -315,10 +320,19 @@ and SOURCE-FILE the file the link sits in, for resolving a relative
 target.  LOC is the (:file :line :heading) plist the issue is reported
 at, PROPERTY the property name, or nil.  NOT-LINK-MSG and
 UNRESOLVED-MSG say what to report, and NOT-LINK-SEVERITY how badly
-when VALUE is no link at all, default `error'.  They are one check's
-whole definition, so they come in one argument."
+when VALUE is no link at all, default `error'.  MISSING-MSG, when
+set, reports a target file or heading that does not exist as a broken
+link, an error on its own rather than a link pending first sync
+\(issue #693).  They are one check's whole definition, so they come
+in one argument."
   id-property source-file loc property not-link-msg unresolved-msg
-  not-link-severity)
+  not-link-severity missing-msg)
+
+(defun org-canvas--validate-link-target-exists-p (value source-file)
+  "Return non-nil when file link VALUE names a heading that exists.
+SOURCE-FILE resolves a relative target."
+  (when-let* ((target (org-canvas--link-file-and-heading value source-file)))
+    (org-canvas--find-heading-in-file (car target) (cdr target))))
 
 (defun org-canvas--validate-resolve-file-link (value check)
   "Check VALUE as a file link, verifying CHECK's ID-PROPERTY resolves.
@@ -331,14 +345,18 @@ an issue plist."
       (org-canvas--validate-make-issue
        (or (org-canvas--validate-link-check-not-link-severity check) 'error)
        loc property (org-canvas--validate-link-check-not-link-msg check)))
+     ((and (org-canvas--validate-link-check-missing-msg check)
+           (not (org-canvas--validate-link-target-exists-p
+                 value (org-canvas--validate-link-check-source-file check))))
+      (org-canvas--validate-make-issue
+       'error loc property (org-canvas--validate-link-check-missing-msg check)))
      ((not (org-canvas--resolve-link-property
             value
             (org-canvas--validate-link-check-id-property check)
             (org-canvas--validate-link-check-source-file check)))
-      (org-canvas--validate-push-only
-       (org-canvas--validate-make-issue
-        'warning loc property
-        (org-canvas--validate-link-check-unresolved-msg check) t))))))
+      (org-canvas--validate-make-issue
+       'warning loc property
+       (org-canvas--validate-link-check-unresolved-msg check) t)))))
 
 (defun org-canvas--validate-check-link (value property _target-file-var id-property loc)
   "Check that VALUE is a valid Org file link and resolves.
@@ -359,7 +377,10 @@ LOC is a (:file :line :heading) plist."
               property value)
       :unresolved-msg
       (format "%s: link target has no %s (sync target first)"
-              property id-property)))))
+              property id-property)
+      :missing-msg
+      (format "%s: link target not found (no such file or heading): %s"
+              property value)))))
 
 ;;;; 4. Date Ordering Check
 

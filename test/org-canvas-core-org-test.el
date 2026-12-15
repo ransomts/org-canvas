@@ -13,6 +13,9 @@
 (require 'org-canvas-assignments)
 (require 'org-canvas-sections)
 (require 'org-canvas-files)
+(require 'org-canvas-settings)
+(require 'org-canvas-new-quizzes)
+(require 'org-canvas-diff-fields)
 
 ;;;; 4. Org Interaction Layer
 
@@ -1841,6 +1844,42 @@ Page content.
   (it "keeps a line whose checkbox is not at its start as a distractor"
     (expect (org-canvas--parse-matching-line "tick [X] here")
             :to-equal '("tick [X] here"))))
+
+(describe "boolean properties in any letter case (issue #693)"
+  (it "reads FALSE as false and TRUE as true, defaulted or not"
+    (expect (org-canvas--interpret-boolean "FALSE" t) :to-be nil)
+    (expect (org-canvas--interpret-boolean "False" t) :to-be nil)
+    (expect (org-canvas--interpret-boolean "TRUE") :to-be t)
+    (expect (org-canvas--interpret-boolean nil t) :to-be t)
+    (expect (org-canvas--interpret-boolean nil) :to-be nil))
+
+  (it "sends a hash-table payload's boolean in any letter case"
+    (let ((hash (make-hash-table :test #'equal)))
+      (org-canvas--puthash-when hash '(:a "TRUE" :b "False") :a "a" t)
+      (org-canvas--puthash-when hash '(:a "TRUE" :b "False") :b "b" t)
+      (expect (gethash "a" hash) :to-be t)
+      (expect (gethash "b" hash) :to-be :json-false)))
+
+  (it "sends a settings boolean in any letter case"
+    (expect (org-canvas--settings-convert-field-value "True" "IS_PUBLIC" 'boolean)
+            :to-be t)
+    (expect (org-canvas--settings-convert-field-value "FALSE" "IS_PUBLIC" 'boolean)
+            :to-be :json-false))
+
+  (it "reads an assignment's tri-state flag in any letter case"
+    (expect (org-canvas--assignment-tristate "TRUE") :to-be t)
+    (expect (org-canvas--assignment-tristate "False") :to-be :json-false)
+    (expect (org-canvas--assignment-tristate nil) :to-be nil))
+
+  (it "reads a New Quiz setting in any letter case"
+    (expect (org-canvas--new-quiz-setting-boolean "TRUE") :to-be t)
+    (expect (org-canvas--new-quiz-setting-boolean "False") :to-be :json-false)
+    (expect (org-canvas--new-quiz-setting-boolean nil) :to-be nil))
+
+  (it "finds no drift between TRUE and a true Canvas value"
+    (expect (org-canvas--diff-values-equal-p 'boolean "TRUE" t) :to-be-truthy)
+    (expect (org-canvas--diff-values-equal-p 'boolean "False" :json-false)
+            :to-be-truthy)))
 
 (provide 'org-canvas-core-org-test)
 ;;; org-canvas-core-org-test.el ends here

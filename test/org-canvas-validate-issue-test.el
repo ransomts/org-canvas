@@ -153,7 +153,35 @@
                 (expect issue :not :to-be nil)
                 (expect (plist-get issue :severity) :to-equal 'warning)
                 (expect (plist-get issue :message) :to-match "no CANVAS_ID"))))
-        (delete-directory temp-dir t)))))
+        (delete-directory temp-dir t))))
+
+  (it "reports a link to a missing heading as broken, never pending or push-only (issue #693)"
+    (let* ((temp-dir (make-temp-file "org-val-test-" t))
+           (ag-file (expand-file-name "assignment-groups.org" temp-dir))
+           (src-file (expand-file-name "assignments.org" temp-dir)))
+      (unwind-protect
+          (progn
+            (with-temp-file ag-file
+              (insert "* Labs\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n"))
+            (let ((issue (org-canvas--validate-check-link
+                          "[[file:assignment-groups.org::*Labz][Labs]]" "GROUP"
+                          'org-canvas-assignment-groups-file
+                          "CANVAS_ID" (list :file src-file :line 1 :heading "A"))))
+              (expect (plist-get issue :severity) :to-equal 'error)
+              (expect (plist-get issue :message) :to-match "link target not found")
+              (expect (plist-get issue :pending-sync) :to-be nil)
+              (expect (plist-get issue :push-only) :to-be nil)))
+        (delete-directory temp-dir t))))
+
+  (it "reports a link to a missing file as broken (issue #693)"
+    (let ((issue (org-canvas--validate-check-link
+                  "[[file:/nonexistent/groups.org::*Labs][Labs]]" "GROUP"
+                  'org-canvas-assignment-groups-file
+                  "CANVAS_ID" (list :file "/tmp/a.org" :line 1 :heading "A"))))
+      (expect (plist-get issue :severity) :to-equal 'error)
+      (expect (plist-get issue :message) :to-match "link target not found")
+      (expect (plist-get issue :pending-sync) :to-be nil)
+      (expect (plist-get issue :push-only) :to-be nil))))
 
 (describe "org-canvas--validate-check-date-order"
   (it "returns no issues for correct order"

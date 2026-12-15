@@ -1,0 +1,8 @@
+* Fixed
+- #693 A boolean property is read in any letter case by the push, as validation already accepted it: =PUBLISHED: FALSE= no longer validates clean and then publishes. The settings, assignment, New Quiz, module release, late-policy and announcement-verify readers, the drift report's boolean comparison and validation's module coverage and reach checks all read it the same way.
+- #693 =org-canvas-validate= reports a =GROUP=, =RUBRIC_LINK= or New Quiz =OUTCOME= link whose target file or heading does not exist as an error of its own, instead of folding it into the links pending first sync, where a typo stayed hidden and a read-only course never heard of it.
+- #693 A drop rule is measured against the assignments whose =GROUP= names that group exactly, so a group =Quiz= no longer counts the assignments of =Quizzes= and a drop rule that leaves =Quiz= nothing is reported.
+
+* Changed
+- #693 Every link pending first sync is push-only: a module item's target and an override section link with no Canvas id yet are held back on a read-only course, as the other pending links already were.
+- #693 The closing line of =org-canvas-validate=, and =files_checked= and =files_skipped= in =validate --json=, count distinct files: a course holding only =modules.org= reports one file checked, not two.

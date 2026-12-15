@@ -118,7 +118,8 @@ than leaving scheduled content live behind an unpublished module."
         (when (with-current-buffer
                   (org-canvas--find-file-noselect (expand-file-name org-canvas-modules-file))
                 (and (org-canvas--module-due-for-release-p pom)
-                     (not (equal (org-entry-get pom "PUBLISHED") "true"))))
+                     (not (org-canvas--interpret-boolean
+                           (org-entry-get pom "PUBLISHED")))))
           (org-canvas--publish-module-1 title t)
           (push title released))))
     (nreverse released)))

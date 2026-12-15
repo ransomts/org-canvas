@@ -421,11 +421,13 @@ one under a module it deleted, holds nothing (issue #402)."
 (defun org-canvas--validate-module-exempt-p ()
   "Return non-nil when the heading at point needs no module.
 It is unpublished, the front page, a hidden file, marked NO_MODULE,
-or deleted on Canvas."
-  (or (equal (org-entry-get (point) "PUBLISHED") "false")
-      (equal (org-entry-get (point) "FRONT_PAGE") "true")
-      (equal (org-entry-get (point) "HIDDEN") "true")
-      (equal (org-entry-get (point) "NO_MODULE") "true")
+or deleted on Canvas.  Each flag is read as the push reads it, in any
+letter case (issue #693)."
+  (or (not (org-canvas--interpret-boolean
+            (org-entry-get (point) "PUBLISHED") t))
+      (cl-some (lambda (prop)
+                 (org-canvas--interpret-boolean (org-entry-get (point) prop)))
+               '("FRONT_PAGE" "HIDDEN" "NO_MODULE"))
       (org-canvas--sync-deleted-stamp)))
 
 (defun org-canvas--validate-module-entry-key (file files-p)
@@ -588,12 +590,6 @@ else on every call."
         (when cache (setcar cache holders))
         holders))))
 
-(defun org-canvas--validate-group-name (group)
-  "Return the assignment group GROUP names, a link or plain text."
-  (if (string-match "::\\*\\(.+\\)\\]\\[" group)
-      (org-canvas--unescape-org-brackets (match-string 1 group))
-    (string-trim group)))
-
 (defun org-canvas--validate-reach-scope-p ()
   "Return non-nil when the column at point is under the minimum reach rule."
   (and org-canvas-validate-min-reach-days
@@ -685,7 +681,8 @@ are check `module-reach' and describe the course, so never push-only
   (when-let* ((due (org-entry-get (point) "DUE_AT"))
               (due-iso (org-canvas--validate-safe-parse-timestamp due))
               ((string< (org-canvas-current-iso8601-timestamp) due-iso))
-              ((not (equal (org-entry-get (point) "PUBLISHED") "false")))
+              ((org-canvas--interpret-boolean
+                (org-entry-get (point) "PUBLISHED") t))
               (holders (org-canvas--validate-module-holders))
               (modules (gethash (org-canvas--validate-heading-key
                                  (plist-get loc :file) (point))
@@ -776,10 +773,10 @@ duplicate-level-id scans.
 The module check reads the modules file against the content files
 once, after the specs (issue #413), and the assignments' reach check
 reads it once for the run (issue #675).
-Returns a plist (:issues ISSUES :checked N :skipped N)."
+Returns a plist (:issues ISSUES :checked N :skipped N), where N counts
+distinct files, not content types (issue #693)."
   (let ((all-issues nil)
-        (files-checked 0)
-        (files-skipped 0)
+        (missing nil)
         (scanned nil)
         (org-canvas--validate-module-holders (list 'unread)))
     (dolist (spec (org-canvas--validate-specs))
@@ -788,9 +785,8 @@ Returns a plist (:issues ISSUES :checked N :skipped N)."
                         (expand-file-name (symbol-value file-var)))))
         (if (and file (file-exists-p file))
             (progn
-              (setq files-checked (1+ files-checked))
-              (let ((issues (org-canvas--validate-spec spec)))
-                (setq all-issues (nconc all-issues issues)))
+              (setq all-issues (nconc all-issues
+                                      (org-canvas--validate-spec spec)))
               (unless (member file scanned)
                 (push file scanned)
                 (setq all-issues
@@ -799,9 +795,10 @@ Returns a plist (:issues ISSUES :checked N :skipped N)."
                              (org-canvas--validate-body-fragments file)
                              (org-canvas--validate-local-file-links file)
                              (org-canvas--validate-duplicate-level-ids file)))))
-          (setq files-skipped (1+ files-skipped)))))
+          (cl-pushnew file missing :test #'equal))))
     (setq all-issues (nconc all-issues (org-canvas--validate-module-coverage)))
-    (list :issues all-issues :checked files-checked :skipped files-skipped)))
+    (list :issues all-issues :checked (length scanned)
+          :skipped (length missing))))
 
 (defun org-canvas--validate-format-notes (note-count)
   "Return \", N note(s)\" for a positive NOTE-COUNT, else the empty string."

@@ -51,10 +51,12 @@ A validation run must leave every course file byte-identical: it must write no p
 :CUSTOM_ID: val-03
 :END:
 
-A content type whose file does not exist must be passed over without an error, and the closing line must say how many were skipped (=(N file(s) not found, skipped)=); the count of files checked must count only those that exist. Both counts are taken per registered content type, not per distinct file (OQ-5).
+A content type whose file does not exist must be passed over without an error, and the closing line must say how many were skipped (=(N file(s) not found, skipped)=); the count of files checked must count only those that exist. Both counts must count distinct files, not content types: a file several content types share (modules and module items both read =modules.org=) counts once.
 
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "skips missing files without error"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "counts distinct files, not content types, checked and skipped (issue #693)"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-spec" › "returns empty list when file does not exist"
+- Source: #693
 
 ** Severities and the Report
 
@@ -189,13 +191,16 @@ When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every p
 :CUSTOM_ID: val-15
 :END:
 
-These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); a link property, or a rubric criterion's =OUTCOME= link, whose target does not resolve (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]]); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values), must never be marked push-only. A module item or an override section link whose target has no id yet is pending first sync but not push-only (OQ-4).
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
 
 - Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-override-section-ids" › "reports a push-only warning pending first sync when override section link target has no CANVAS_ID (issue #693)"
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-link" › "reports a link to a missing heading as broken, never pending or push-only (issue #693)"
 - Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "survives a read-only course, being course state and not push advice"
 - Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--validate-body-fragments" › "warns on each fragment, at its line, and changes nothing"
 - Verified: =test/org-canvas-validate-test.el= › "a column a module holds locked (issue #675)" › "can be accepted with a reason, and a read-only course still hears it"
-- Source: #168; [[file:../architecture/decisions/validation-and-verify.org::*Validation Is Read-Only Aware (issue #168)][validation decisions, "Validation Is Read-Only Aware"]]
+- Source: #168, #693; [[file:../architecture/decisions/validation-and-verify.org::*Validation Is Read-Only Aware (issue #168)][validation decisions, "Validation Is Read-Only Aware"]]
 
 ** Accepting a Finding With a Reason
 
@@ -271,10 +276,13 @@ An accepted finding must leave the listed findings and the severity totals. =org
 :CUSTOM_ID: val-22
 :END:
 
-A property registered as a boolean must be =true= or =false=, in any letter case, or absent; any other value must be an error naming the property and the value (OQ-2).
+A property registered as a boolean must be =true= or =false=, in any letter case, or absent; any other value must be an error naming the property and the value. The push, and every check that reads a boolean flag (module coverage and reach among them), must read it the same way, letter case ignored: =PUBLISHED: FALSE= is false.
 
 - Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-boolean"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate" › "reports errors in compilation-compatible format"
+- Verified: =test/org-canvas-core-org-test.el= › "boolean properties in any letter case (issue #693)"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "reads those flags in any letter case, as the push does (issue #693)"
+- Source: #693
 
 *** VAL-23 A number property is a number
 :PROPERTIES:
@@ -368,9 +376,11 @@ A property declaring the intent of a Canvas-owned one (=WANT_DOCUMENT_PROCESSOR=
 :CUSTOM_ID: val-31
 :END:
 
-A property registered as a link (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) that is not an Org file link must be an error. A file link whose target does not yield the id property the link needs must be a push-only warning pending first sync, whether the target heading lacks the id or the target file or heading does not exist (OQ-1). A rubric criterion's =OUTCOME= follows [[file:rubrics.org::#rub-04][RUB-04]] instead.
+A property registered as a link (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) that is not an Org file link must be an error. A file link whose target file or heading does not exist must be an error, listed on its own, never pending first sync and never push-only. A file link whose target heading exists but lacks the id property the link needs must be a push-only warning pending first sync. A rubric criterion's =OUTCOME= follows [[file:rubrics.org::#rub-04][RUB-04]] instead.
 
 - Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-link"
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-link" › "reports a link to a missing heading as broken, never pending or push-only (issue #693)"
+- Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-check-link" › "reports a link to a missing file as broken (issue #693)"
 - Verified: =test/org-canvas-validate-issue-test.el= › "org-canvas--validate-resolve-file-link pending-sync tagging"
 - Verified: =test/org-canvas-validate-issue-test.el= › "new quiz item OUTCOME validation"
 
@@ -464,9 +474,10 @@ When there are foreign links, the report must add, after the findings, one line 
 :CUSTOM_ID: val-38
 :END:
 
-A module item linking an Org heading must be an error when the linked file does not exist or holds no such heading (Org's bracket escapes undone), and a warning pending first sync, not push-only, when the heading carries neither =CANVAS_ID= nor =CANVAS_URL=. A module item linking a bare path must be an error when the path is neither on disk relative to =modules.org=, nor found by its name there, nor linked by a =files.org= heading. An item with =EXTERNAL_URL=, and a plain-text SubHeader, must not be checked. What the push does with such an item is [[file:modules.org::#mod-12][MOD-12]]'s.
+A module item linking an Org heading must be an error when the linked file does not exist or holds no such heading (Org's bracket escapes undone), and a push-only warning pending first sync when the heading carries neither =CANVAS_ID= nor =CANVAS_URL=. A module item linking a bare path must be an error when the path is neither on disk relative to =modules.org=, nor found by its name there, nor linked by a =files.org= heading. An item with =EXTERNAL_URL=, and a plain-text SubHeader, must not be checked. What the push does with such an item is [[file:modules.org::#mod-12][MOD-12]]'s.
 
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
 - Verified: =test/org-canvas-validate-content-test.el= › "module item links to a bare file path (issue #535)"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link with escaped brackets"
 - Source: #535; [[file:modules.org::#mod-07][MOD-07]], [[file:modules.org::#mod-08][MOD-08]]
@@ -476,10 +487,11 @@ A module item linking an Org heading must be an error when the linked file does 
 :CUSTOM_ID: val-39
 :END:
 
-The first cell of each row of an assignment's =#+NAME: overrides= table must be a section link, =Group: TITLE= or =Students: NAME; NAME=; anything else must be a warning. A section link whose target has no =CANVAS_ID= must be a warning pending first sync, not push-only. A group groups.org does not hold, or a student people.org does not hold, must be a push-only warning unless written as =#id=; when every student resolves, a student people.org marks as having left must be a push-only warning.
+The first cell of each row of an assignment's =#+NAME: overrides= table must be a section link, =Group: TITLE= or =Students: NAME; NAME=; anything else must be a warning. A section link whose target has no =CANVAS_ID= must be a push-only warning pending first sync. A group groups.org does not hold, or a student people.org does not hold, must be a push-only warning unless written as =#id=; when every student resolves, a student people.org marks as having left must be a push-only warning.
 
 - Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-override-section-ids"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-override-section-ids" › "reports a push-only warning pending first sync when override section link target has no CANVAS_ID (issue #693)"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-assignment-structure" › "returns warning for override row without file link"
 - Source: #224, #290
 
@@ -688,13 +700,14 @@ A scheme heading with no =#+NAME: scheme= table or no grade rows, a cutoff that 
 :CUSTOM_ID: val-59
 :END:
 
-When at least one assignment group carries =WEIGHT=, weights summing to more than 0.01 away from 100 must be one warning, at the first weighted group, naming the total and whether every grade is inflated or deflated. A weighted group whose =DROP_LOWEST= plus =DROP_HIGHEST= is positive and not less than the number of assignments whose =GROUP= contains the group's title must be a warning (OQ-6). Only level-2 group headings carrying =WEIGHT= are checked.
+When at least one assignment group carries =WEIGHT=, weights summing to more than 0.01 away from 100 must be one warning, at the first weighted group, naming the total and whether every grade is inflated or deflated. A weighted group whose =DROP_LOWEST= plus =DROP_HIGHEST= is positive and not less than the number of assignments whose =GROUP= names that group exactly (the link's heading, or the plain text, equal to the group's title, letter case included) must be a warning; a group =Quiz= must not count the assignments of =Quizzes=. Only level-2 group headings carrying =WEIGHT= are checked.
 
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-weight-sum"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-drop-rules"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--count-assignments-in-group" › "counts only the assignments whose GROUP names the group exactly (issue #693)"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate drop-rules integration"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate weight-sum integration"
-- Source: #37, #402
+- Source: #37, #402, #693
 
 ** Reading a Pushed Heading Back
 
@@ -829,11 +842,7 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. A link property to a heading that does not exist* (VAL-31). A =GROUP=, =RUBRIC_LINK= or New Quiz =OUTCOME= link whose target file or heading is missing is reported exactly as one whose target is merely unsynced: "link target has no CANVAS_ID (sync target first)", folded into the pending-first-sync line, and held back on a read-only course. So =GROUP: [[file:assignment-groups.org::*Labz][Labs]]= (a typo) never shows by default and never shows at all on an adopted course. One reading: keep it, since the push treats both the same. The other: a missing file or heading is a broken link, true of the course, so it must be listed on its own, never pending and never push-only, as a module item's missing heading already is (an error, VAL-38). =design.org= ("Why Offline Validation?") and the manual's adoption section both describe the second. /Decided 2026-12-02, to be built in #693:/ (default) A link property whose target file or heading is missing must be reported as a broken link on its own, never as pending and never push-only.
-- *OQ-2. Boolean letter case* (VAL-22, VAL-44). Validation accepts =TRUE= and =False=, but the push reads only the exact strings =true= and =false=: =PUBLISHED: FALSE= validates clean and the push publishes the page, since anything but =false= is true for a property that defaults to true. One reading: validation must reject any case but lower case, as an error. The other: the push must read booleans without regard to case, and validation stays as it is. /Decided 2026-12-02, to be built in #693:/ The push must read boolean properties without regard to letter case; validation stays as it is.
-- *OQ-4. Pending links that are not push-only* (VAL-15, VAL-38, VAL-39). A link property's or a body link's pending-first-sync warning is push-only, held back on a read-only course; a module item's or an override section link's is pending but not push-only, so a read-only course still counts it, folded into "N link(s) pending first sync". The decision for #168 says every pending-sync link warning is marked. One reading: mark the two remaining pending warnings push-only, so the rule is "pending is push-only". The other: keep them, since a module item pointing at nothing on Canvas is the course's state. /Decided 2026-12-02, to be built in #693:/ (default) Every pending-first-sync warning must be push-only, the module item and override section ones included.
-- *OQ-5. Files counted per content type* (VAL-03, VAL-06). The closing line's "across F file(s)" and "N file(s) not found, skipped" count each registered content type, and several share a file (modules and module items, quizzes and their questions, New Quizzes and their items, outcomes and outcome groups, messages and replies), while pull-only types whose files a course rarely keeps add to the skipped count. A course holding only =modules.org= reports "across 2 file(s)". One reading: count distinct files. The other: keep counting types and say "content type(s)". /Decided 2026-12-02, to be built in #693:/ (default) The closing line must count distinct files.
-- *OQ-6. A drop rule counts assignments by substring* (VAL-59). The assignments counted for a group are those whose =GROUP= property contains the group's title anywhere, letter case included, so a group =Quiz= also counts the assignments of =Quizzes=, and a drop rule that exceeds =Quiz='s own assignments passes. One reading: match the =GROUP= link's heading (or plain text) exactly, as the push resolves it. The other: keep the substring as deliberately loose. /Decided 2026-12-02, to be built in #693:/ (default) A drop rule must count the assignments whose =GROUP= resolves to that group exactly.
+None is open. OQ-1, OQ-2 and OQ-4 to OQ-6, decided on 2026-12-02, were built in #693: VAL-31 (a missing link target is broken), VAL-22 (booleans in any letter case, the push included), VAL-15, VAL-38 and VAL-39 (pending is push-only), VAL-03 (distinct files) and VAL-59 (exact group match) now say what the code does.
 
 OQ-3 (scheduled twins are an error, even on a read-only course) was settled as intended on 2026-12-02; VAL-04's severity rule now includes it.
 

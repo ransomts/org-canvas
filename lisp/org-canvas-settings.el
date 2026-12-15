@@ -286,7 +286,7 @@ Returns a hash-table suitable for `json-encode'."
 TYPE is one of: number, boolean, or anything else (the string as-is)."
   (pcase type
     ('number (org-canvas--safe-string-to-number val org-prop))
-    ('boolean (if (equal val "true") t :json-false))
+    ('boolean (org-canvas--to-json-boolean (org-canvas--interpret-boolean val)))
     (_ val)))
 
 (defun org-canvas--settings-build-late-policy-payload (data)
