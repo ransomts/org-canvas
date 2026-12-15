@@ -92,9 +92,18 @@ the parent rubric.  Returns a list of issues (typically zero or one)."
           (when issue (push issue issues)))))
     (nreverse issues)))
 
+(defun org-canvas--validate-rubric-hide-total-issue (loc)
+  "Return the warning for a rubric heading at LOC setting HIDE_SCORE_TOTAL.
+No push reads it: whether students see the total is set per
+assignment, by RUBRIC_HIDE_SCORE_TOTAL (issue #689)."
+  (org-canvas--validate-make-issue
+   'warning loc "HIDE_SCORE_TOTAL"
+   "HIDE_SCORE_TOTAL on a rubric is never sent; set RUBRIC_HIDE_SCORE_TOTAL on each assignment that grades with it"))
+
 (defun org-canvas--validate-rubric-structure (loc)
   "Check that the rubric heading at point has level-2 criterion children.
-Also validates :OUTCOME: properties on each criterion heading.
+Also validates :OUTCOME: properties on each criterion heading, and
+warns about a HIDE_SCORE_TOTAL on the rubric heading.
 LOC is a (:file :line :heading) plist."
   (let* ((rubric-pom (point))
          (end (save-excursion (org-end-of-subtree t) (point)))
@@ -120,6 +129,8 @@ LOC is a (:file :line :heading) plist."
              'error loc nil
              "Rubric has no criteria (expected level-2 child headings)")
             issues))
+    (when (org-entry-get rubric-pom "HIDE_SCORE_TOTAL")
+      (push (org-canvas--validate-rubric-hide-total-issue loc) issues))
     issues))
 
 (defun org-canvas--validate-file-structure (loc)

@@ -2211,4 +2211,165 @@ Keep this body
           (let ((buf (find-buffer-visiting f))) (when buf (kill-buffer buf))))
         (delete-directory dir t)))))
 
+;;;; Decided spec changes (issue #689)
+
+(describe "a criterion's long description without a ratings table (issue #689)"
+  (it "reads the text under a criterion with no table as its long description"
+    (with-temp-org-buffer
+     "* Rubric
+:PROPERTIES:
+:END:
+** Thesis :5pt:
+:PROPERTIES:
+:CANVAS_CRITERION_ID: _1
+:END:
+States a clear, arguable thesis.
+** Clarity :3pt:
+Reads easily.
+| Rating | Points | Description |
+|--------+--------+-------------|
+| Full Marks | 3 | |
+"
+     (org-back-to-heading)
+     (let* ((data (org-canvas--rubric-parse-entry))
+            (criteria (plist-get data :criteria)))
+       (expect (mapcar (lambda (c) (plist-get c :long-description)) criteria)
+               :to-equal '("States a clear, arguable thesis." "Reads easily.")))))
+
+  (it "sends that text with the default ratings"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer
+       "* Rubric
+** Thesis :5pt:
+States a clear, arguable thesis.
+"
+       (org-back-to-heading)
+       (let* ((payload (org-canvas--rubric-build-payload
+                        (org-canvas--rubric-parse-entry)))
+              (crit (gethash "0" (gethash "criteria" (gethash "rubric" payload)))))
+         (expect (gethash "long_description" crit)
+                 :to-equal "States a clear, arguable thesis.")
+         (expect (gethash "description" (gethash "0" (gethash "ratings" crit)))
+                 :to-equal "Full Marks")))))
+
+  (it "stops at a heading under the criterion"
+    (with-temp-org-buffer
+     "* Rubric
+** Thesis :5pt:
+Arguable.
+*** Notes to self
+Not part of it.
+"
+     (org-back-to-heading)
+     (let ((c0 (car (plist-get (org-canvas--rubric-parse-entry) :criteria))))
+       (expect (plist-get c0 :long-description) :to-equal "Arguable."))))
+
+  (it "is empty for a criterion with no text"
+    (with-temp-org-buffer
+     "* Rubric
+** Thesis :5pt:
+** Clarity :3pt:
+"
+     (org-back-to-heading)
+     (expect (mapcar (lambda (c) (plist-get c :long-description))
+                     (plist-get (org-canvas--rubric-parse-entry) :criteria))
+             :to-equal '("" "")))))
+
+(describe "org-canvas--rubric-outcome-id (issue #689)"
+  (it "sends a bare numeric OUTCOME as learning_outcome_id"
+    (let* ((crit (org-canvas--rubric-build-criterion
+                  (test-rubric--criterion "Quality" 10 :outcome-link " 51479 ") 0))
+           (obj (plist-get crit :obj)))
+      (expect (gethash "learning_outcome_id" obj) :to-equal "51479")))
+
+  (it "sends no learning_outcome_id for text that is neither a link nor an id"
+    (let* ((crit (org-canvas--rubric-build-criterion
+                  (test-rubric--criterion "Quality" 10 :outcome-link "Python 3") 0))
+           (obj (plist-get crit :obj)))
+      (expect (gethash "learning_outcome_id" obj) :to-be nil)))
+
+  (it "names no outcome for an empty or absent value"
+    (expect (org-canvas--rubric-outcome-id nil) :to-be nil)
+    (expect (org-canvas--rubric-outcome-id "  ") :to-be nil)))
+
+(defvar test-rubric--689-calls nil
+  "The (METHOD . URL) of each request a #689 delete spec sent, newest first.")
+
+(defun test-rubric--689-handler (associations)
+  "Answer a rubric read with ASSOCIATIONS, recording each request."
+  (lambda (method url &rest _)
+    (push (cons method url) test-rubric--689-calls)
+    (when (eq method 'GET)
+      `((id . 42) (title . "Essay Rubric") (associations . ,associations)))))
+
+(defun test-rubric--689-at-rubric (thunk)
+  "Run THUNK at a stamped rubric heading in a temp Org buffer."
+  (with-temp-org-buffer
+   "* Essay Rubric
+:PROPERTIES:
+:CANVAS_ID: 42
+:END:
+** Thesis :5pt:
+:PROPERTIES:
+:CANVAS_CRITERION_ID: _1
+:END:
+"
+   (goto-char (point-min))
+   (funcall thunk)))
+
+(describe "org-canvas-delete-rubric-at-point and assignments (issue #689)"
+  (before-each (setq test-rubric--689-calls nil))
+
+  (it "refuses a rubric an assignment grades with, naming the assignments"
+    (with-test-api-handler
+        (test-rubric--689-handler
+         [((association_type . "Course") (association_id . 1))
+          ((association_type . "Assignment") (association_id . 501))
+          ((association_type . "Assignment") (association_id . 502))])
+      (test-rubric--689-at-rubric
+       (lambda ()
+         (let ((asked nil) (err nil))
+           (cl-letf (((symbol-function 'y-or-n-p)
+                      (lambda (_) (setq asked t) t)))
+             (condition-case e
+                 (org-canvas-delete-rubric-at-point)
+               (user-error (setq err (error-message-string e)))))
+           (expect err :to-match "assignment 501, assignment 502")
+           (expect err :to-match "prefix argument")
+           (expect asked :to-be nil)
+           (expect (assq 'DELETE test-rubric--689-calls) :to-be nil)
+           (expect (cdr (assq 'GET test-rubric--689-calls)) :to-match "rubrics/42")
+           (expect (org-entry-get (point) "CANVAS_ID") :to-equal "42"))))))
+
+  (it "deletes it under a prefix argument"
+    (with-test-api-handler
+        (test-rubric--689-handler
+         [((association_type . "Assignment") (association_id . 501))])
+      (test-rubric--689-at-rubric
+       (lambda ()
+         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+           (expect (org-canvas-delete-rubric-at-point t) :to-equal 'deleted))
+         (expect (cdr (assq 'DELETE test-rubric--689-calls)) :to-match "rubrics/42")
+         (expect (org-entry-get (point) "CANVAS_ID") :to-be nil)))))
+
+  (it "deletes a rubric only its course association holds"
+    (with-test-api-handler
+        (test-rubric--689-handler
+         [((association_type . "Course") (association_id . 1))])
+      (test-rubric--689-at-rubric
+       (lambda ()
+         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+           (expect (org-canvas-delete-rubric-at-point) :to-equal 'deleted))
+         (expect (cdr (assq 'DELETE test-rubric--689-calls)) :to-match "rubrics/42")))))
+
+  (it "reads nothing under a dry run"
+    (with-test-api-handler
+        (test-rubric--689-handler
+         [((association_type . "Assignment") (association_id . 501))])
+      (test-rubric--689-at-rubric
+       (lambda ()
+         (let ((org-canvas--dry-run t))
+           (expect (org-canvas-delete-rubric-at-point) :to-equal 'dry-run))
+         (expect test-rubric--689-calls :to-be nil))))))
+
 ;;; org-canvas-rubrics-test.el ends here

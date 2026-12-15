@@ -65,8 +65,11 @@ ID-PROPERTY the Org property the id is read from (\"CANVAS_ID\"
 unless the feature stores it elsewhere).  DELETE-URL-FN, when non-nil,
 builds the URL itself and overrides ENDPOINT.  DELETE-DATA is sent
 with the DELETE, and POST-DELETE-FN runs on the heading once Canvas
-has deleted the item."
-  endpoint id-property delete-url-fn delete-data post-delete-fn)
+has deleted the item.  GUARD-FN, when non-nil, is a function of the
+item's id returning why it must not be deleted, or nil; it is asked
+before the confirmation unless FORCE is non-nil (issue #689)."
+  endpoint id-property delete-url-fn delete-data post-delete-fn
+  guard-fn force)
 
 (cl-defstruct (org-canvas--delete-request
                (:copier nil)
@@ -383,6 +386,15 @@ the failure."
        (message "Failed to delete %s. Check logs." feature-name)
        nil))))
 
+(defun org-canvas--delete-item-refusal (options canvas-id)
+  "Return why the item CANVAS-ID must stay, or nil.
+OPTIONS is the `org-canvas--delete-at-point-options' of the delete;
+its GUARD-FN is asked unless FORCE is set (issue #689)."
+  (let ((guard-fn (org-canvas--delete-at-point-options-guard-fn options)))
+    (and guard-fn
+         (not (org-canvas--delete-at-point-options-force options))
+         (funcall guard-fn canvas-id))))
+
 (defun org-canvas--delete-item-at-point (feature-name options)
   "Generic implementation for deleting the item at the current Org heading.
 
@@ -391,8 +403,10 @@ OPTIONS is an `org-canvas--delete-at-point-options' saying where the
 DELETE goes, which Org property holds the id, what data it carries and
 what cleanup follows.
 
-The delete is confirmed first (`org-canvas--delete-confirm').  A dry
-run (`org-canvas--dry-run') asks nothing, sends nothing and writes
+The delete is confirmed first (`org-canvas--delete-confirm'), after
+the feature's guard, whose reason refuses the delete with a
+`user-error' (`org-canvas--delete-item-refusal').  A dry run
+\(`org-canvas--dry-run') asks nothing, sends nothing and writes
 nothing.  Return `deleted', `dry-run' or `declined', or nil when the
 delete failed (issue #525)."
   (org-back-to-heading t)
@@ -422,6 +436,10 @@ delete failed (issue #525)."
         feature-name title id-property canvas-id)
       (message "Would delete %s '%s' (dry run); nothing sent." feature-name title)
       'dry-run)
+     ((let ((reason (org-canvas--delete-item-refusal options canvas-id)))
+        (when reason
+          (user-error "Not deleted: %s '%s' stays because %s; a prefix argument deletes it anyway"
+                      feature-name title reason))))
      ((not (org-canvas--delete-confirm title)) 'declined)
      (t (org-canvas--delete-item-send
          (org-canvas--delete-request
@@ -638,6 +656,9 @@ ARGS is a plist with the following keys:
   :delete-url-fn - Lambda (id) returning full URL (overrides :endpoint)
   :delete-data   - Alist data to include in DELETE request
   :post-delete-fn - Function (pom) for post-delete cleanup
+  :guard-fn      - Function (id) returning why the item must stay, or
+                   nil; the command then takes a prefix argument that
+                   skips it (issue #689)
 
 Example:
   (org-canvas-define-delete-at-point assignment
@@ -650,21 +671,27 @@ Example:
          (id-property (or (plist-get args :id-property) "CANVAS_ID"))
          (delete-url-fn (plist-get args :delete-url-fn))
          (delete-data (plist-get args :delete-data))
-         (post-delete-fn (plist-get args :post-delete-fn)))
+         (post-delete-fn (plist-get args :post-delete-fn))
+         (guard-fn (plist-get args :guard-fn)))
     (unless (or endpoint delete-url-fn)
       (error "org-canvas-define-delete-at-point: :endpoint or :delete-url-fn required"))
     `(progn
        ;;;###autoload
-       (defun ,fn-name ()
-         ,(format "Delete the Canvas %s associated with the current Org heading." feature-name)
-         (interactive)
+       (defun ,fn-name ,(if guard-fn '(&optional force) '())
+         ,(if guard-fn
+              (format "Delete the Canvas %s associated with the current Org heading.
+A %s the guard holds back is refused unless FORCE, the prefix
+argument, is non-nil." feature-name feature-name)
+            (format "Delete the Canvas %s associated with the current Org heading." feature-name))
+         ,(if guard-fn '(interactive "P") '(interactive))
          (org-canvas--delete-item-at-point ,feature-name
            (org-canvas--delete-at-point-options
             :endpoint ,endpoint
             :id-property ,id-property
             :delete-url-fn ,delete-url-fn
             :delete-data ',delete-data
-            :post-delete-fn ,post-delete-fn)))
+            :post-delete-fn ,post-delete-fn
+            ,@(when guard-fn `(:guard-fn ,guard-fn :force force)))))
        (org-canvas--delete-register-heading-fn ,feature-name #',fn-name))))
 
 (provide 'org-canvas-core-delete)

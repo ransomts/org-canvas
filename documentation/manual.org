@@ -2074,7 +2074,7 @@ A rubric with no level-2 heading under it is never sent: the push fails with "No
 |------------------------------+---------+---------------------------------|
 | =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments; sent on every push, false when absent |
 
-Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property.
+Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property, and validation warns about a =HIDE_SCORE_TOTAL= on one, since no push sends it.
 
 *** Criterion Headings
 
@@ -2082,8 +2082,8 @@ Each criterion heading carries:
 
 - *Description*: the heading text.
 - *Points*: a trailing =:Npt:= tag, such as =:10pt:=.  Org tags hold no dot, so a fraction is written with an underscore: =:3_5pt:= is 3.5 points.  A criterion with no such tag is worth 0.
-- *Long description*: the body text between the heading's drawer and its first table.  It is read only when the criterion has a table; a criterion without one sends an empty long description, whatever its body says.
-- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.  A pull writes a bare outcome id here when =outcomes.org= has no heading for it, and a push does not send that id back (open: specs/rubrics.org, OQ-1).
+- *Long description*: the body text between the heading's drawer and its first table, or the next heading when the criterion has no table.
+- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  A bare number is an outcome id and is sent as it is: a pull writes one here when =outcomes.org= has no heading for the outcome, so a pulled rubric pushed back keeps its alignment.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.
 - *=CANVAS_CRITERION_ID=*: written by the first push or a pull; leave it in place (see below).
 
 *** Ratings Table
@@ -2159,6 +2159,10 @@ Code produces correct output
 #+end_src
 
 Correctness has four ratings and an outcome.  Style, Documentation and Efficiency have no table, so each gets Full Marks and No Marks.
+
+*** Deleting a Rubric
+
+=org-canvas-delete-rubric-at-point= reads the rubric with its associations first and refuses one that assignments grade with, naming them, since their assessments would go with it and Canvas has answered such a delete with a 500; give it a prefix argument (=C-u=) to delete it anyway.  A rubric only its course holds is deleted after the usual confirmation.  =org-canvas-delete-all-rubrics= takes the rubrics off the course's assignments first and then deletes every one.
 
 ** outcomes.org
 
@@ -6136,7 +6140,7 @@ These commands delete the item at the current cursor position:
 | =org-canvas-delete-announcement-at-point=    | Delete announcement at point     |
 | =org-canvas-delete-file-at-point=            | Delete file at point             |
 | =org-canvas-delete-module-at-point=          | Delete module at point           |
-| =org-canvas-delete-rubric-at-point=          | Delete rubric at point           |
+| =org-canvas-delete-rubric-at-point=          | Delete rubric at point; refuses one an assignment grades with unless given a prefix argument |
 | =org-canvas-delete-assignment-group-at-point= | Delete assignment group at point |
 | =org-canvas-delete-group-category-at-point=  | Delete group category at point   |
 | =org-canvas-delete-calendar-event-at-point=  | Delete calendar event at point   |
