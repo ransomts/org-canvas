@@ -1160,4 +1160,100 @@ Notes.
       (expect (org-canvas--pull-list-remote "u" nil (lambda (_err) '(x)))
               :to-throw 'org-canvas-api-error))))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-apd--page-sync (content reply &optional edit)
+  "Push CONTENT as pages.org through `org-canvas-sync-pages'.
+REPLY is the `url' Canvas answers every POST and PUT with.  EDIT, when
+non-nil, is called in the file's buffer after the first push, at its
+first heading, and the file is pushed again.  Return a plist: :writes,
+the POST and PUT requests oldest first, and :text, the file after the
+last push."
+  (let* ((dir (make-temp-file "pages-725-" t))
+         (file (expand-file-name "pages.org" dir))
+         (result nil))
+    (unwind-protect
+        (let ((org-canvas-pages-file file)
+              (org-canvas-detect-conflicts nil))
+          (with-temp-file file (insert content))
+          (with-org-canvas-test-config
+            (with-sync-test-env
+              (with-mock-api
+                (setq test-org-canvas-api-handler
+                      (lambda (method _url &rest _)
+                        (if (memq method '(POST PUT))
+                            `((url . ,reply) (title . "Page"))
+                          [])))
+                (cl-letf (((symbol-function 'message) #'ignore))
+                  (org-canvas-sync-pages)
+                  (when edit
+                    (with-current-buffer (org-canvas--find-file-noselect file)
+                      (goto-char (point-min))
+                      (re-search-forward "^\\* ")
+                      (org-back-to-heading t)
+                      (funcall edit)
+                      (save-buffer))
+                    (org-canvas-sync-pages)))
+                (setq result
+                      (list :writes (seq-filter (lambda (c) (memq (car c) '(POST PUT)))
+                                                (reverse test-org-canvas-api-calls))
+                            :text (with-temp-buffer
+                                    (insert-file-contents file)
+                                    (buffer-string))))))))
+      (let ((buf (find-buffer-visiting file)))
+        (when buf
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf)))
+      (delete-directory dir t))
+    result))
+
+(defun test-725-apd--wiki-page (call)
+  "Return the `wiki_page' table a recorded POST or PUT CALL sent."
+  (gethash "wiki_page" (nth 2 call)))
+
+(describe "a page push through a sync (issue #725)"
+  (it "follows the slug Canvas replied with into CANVAS_URL"
+    (let* ((run (test-725-apd--page-sync
+                 "* Syllabus 2027\n:PROPERTIES:\n:CANVAS_URL: syllabus\n:END:\n\nRead me.\n"
+                 "syllabus-2027"))
+           (writes (plist-get run :writes)))
+      (expect (length writes) :to-equal 1)
+      (expect (car (car writes)) :to-be 'PUT)
+      (expect (nth 1 (car writes)) :to-match "/pages/syllabus\\'")
+      (expect (plist-get run :text) :to-match ":CANVAS_URL: +syllabus-2027$")))
+
+  (it "sends nothing for EDITING_ROLES or TODO_DATE once they are removed"
+    (let* ((run (test-725-apd--page-sync
+                 (concat "* Notes\n:PROPERTIES:\n:CANVAS_URL: notes\n"
+                         ":EDITING_ROLES: teachers,students\n"
+                         ":TODO_DATE: <2027-03-01 Mon 12:00>\n:END:\n\nNotes.\n")
+                 "notes"
+                 (lambda ()
+                   (org-entry-delete (point) "EDITING_ROLES")
+                   (org-entry-delete (point) "TODO_DATE"))))
+           (writes (plist-get run :writes))
+           (first (test-725-apd--wiki-page (nth 0 writes)))
+           (second (test-725-apd--wiki-page (nth 1 writes))))
+      (expect (length writes) :to-equal 2)
+      (expect (gethash "editing_roles" first) :to-equal "teachers,students")
+      (expect (gethash "student_todo_at" first) :to-be-truthy)
+      (expect (gethash "editing_roles" second 'absent) :to-be 'absent)
+      (expect (gethash "student_todo_at" second 'absent) :to-be 'absent)))
+
+  (it "sends an unknown editing role as written"
+    (let* ((run (test-725-apd--page-sync
+                 "* Wiki\n:PROPERTIES:\n:CANVAS_URL: wiki\n:EDITING_ROLES: teachers,wizards\n:END:\n\nEdit me.\n"
+                 "wiki"))
+           (page (test-725-apd--wiki-page (car (plist-get run :writes)))))
+      (expect (gethash "editing_roles" page) :to-equal "teachers,wizards")))
+
+  (it "sends a FRONT_PAGE heading with front_page true"
+    (let* ((run (test-725-apd--page-sync
+                 "* Home\n:PROPERTIES:\n:CANVAS_URL: home\n:FRONT_PAGE: true\n:END:\n\nWelcome.\n"
+                 "home"))
+           (writes (plist-get run :writes)))
+      (expect (length writes) :to-equal 1)
+      (expect (nth 1 (car writes)) :to-match "/pages/home\\'")
+      (expect (gethash "front_page" (test-725-apd--wiki-page (car writes))) :to-be t))))
+
 ;;; org-canvas-pages-test.el ends here

@@ -3625,4 +3625,157 @@ Return (TEXT WARNINGS): the buffer text and the warnings logged."
                        ":PEER_REVIEWS: false\n:AUTOMATIC_PEER_REVIEWS: false\n")))
       (expect (gethash "automatic_peer_reviews" assignment 'absent) :to-be 'absent))))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-apd--asgn-sync (content &optional files)
+  "Push CONTENT as assignments.org through `org-canvas-sync-assignments'.
+FILES is an alist of (NAME . TEXT) written beside it first; a NAME
+\"assignment-groups.org\" becomes `org-canvas-assignment-groups-file'.
+Return a plist: :calls, the requests recorded oldest first, and
+:entry, the feature's line of the global sync summary."
+  (let* ((dir (make-temp-file "asgn-725-" t))
+         (file (expand-file-name "assignments.org" dir))
+         (groups (expand-file-name "assignment-groups.org" dir))
+         (result nil))
+    (unwind-protect
+        (progn
+          (dolist (f files)
+            (with-temp-file (expand-file-name (car f) dir) (insert (cdr f))))
+          (with-temp-file file (insert content))
+          (let ((org-canvas-assignments-file file)
+                (org-canvas-assignment-groups-file groups)
+                (org-canvas--sync-global-counters
+                 (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
+                (org-canvas--sync-global-feature-stats nil))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (with-mock-api
+                  (cl-letf (((symbol-function 'message) #'ignore))
+                    (org-canvas-sync-assignments))
+                  (setq result
+                        (list :calls (reverse test-org-canvas-api-calls)
+                              :entry (car org-canvas--sync-global-feature-stats))))))))
+      (dolist (f (cons "assignments.org" (mapcar #'car files)))
+        (let ((buf (find-buffer-visiting (expand-file-name f dir))))
+          (when buf
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf))))
+      (delete-directory dir t))
+    result))
+
+(defun test-725-apd--writes (calls)
+  "Return the POST and PUT requests among the recorded CALLS."
+  (seq-filter (lambda (c) (memq (car c) '(POST PUT))) calls))
+
+(defun test-725-apd--asgn-posted (calls)
+  "Return the `assignment' table of the POST to assignments among CALLS."
+  (let ((post (cl-find-if (lambda (c) (and (eq (car c) 'POST)
+                                           (string-match-p "/assignments\\'" (nth 1 c))))
+                          calls)))
+    (and post (gethash "assignment" (nth 2 post)))))
+
+(describe "an assignment push through a sync (issue #725)"
+  (before-each (test-org-canvas-stub-processors))
+  (after-each (org-canvas--assignment-processors-forget)
+              (org-canvas--assignment-schedules-forget))
+
+  (it "sends an unknown submission type as written, beside the known one"
+    (let* ((run (test-725-apd--asgn-sync
+                 "* Essay\n:PROPERTIES:\n:SUBMISSION: online_upload carrier_pigeon\n:END:\n\nWrite.\n"))
+           (assignment (test-725-apd--asgn-posted (plist-get run :calls))))
+      (expect (gethash "submission_types" assignment)
+              :to-equal '("online_upload" "carrier_pigeon"))))
+
+  (it "sends no assignment_group_id when the GROUP link does not resolve"
+    (let* ((run (test-725-apd--asgn-sync
+                 (concat "* Essay\n:PROPERTIES:\n"
+                         ":GROUP: [[file:assignment-groups.org::*Missing]]\n"
+                         ":SUBMISSION: online_upload\n:END:\n\nWrite.\n"
+                         "* Lab\n:PROPERTIES:\n"
+                         ":GROUP: [[file:assignment-groups.org::*Unstamped]]\n"
+                         ":SUBMISSION: online_upload\n:END:\n\nBuild.\n")
+                 '(("assignment-groups.org" . "* Unstamped\n* Labs\n:PROPERTIES:\n:CANVAS_ID: 77\n:END:\n"))))
+           (posts (seq-filter (lambda (c) (and (eq (car c) 'POST)
+                                               (string-match-p "/assignments\\'" (nth 1 c))))
+                              (plist-get run :calls))))
+      (expect (length posts) :to-equal 2)
+      (dolist (post posts)
+        (expect (gethash "assignment_group_id" (gethash "assignment" (nth 2 post)) 'absent)
+                :to-be 'absent))))
+
+  (it "counts a quiz-backed create as a failure of the heading, and sends nothing"
+    (let* ((run (test-725-apd--asgn-sync
+                 "* Quiz 1\n:PROPERTIES:\n:SUBMISSION: online_quiz\n:END:\n\nTake it.\n"))
+           (entry (plist-get run :entry)))
+      (expect (test-725-apd--writes (plist-get run :calls)) :to-be nil)
+      (expect (plist-get entry :fail) :to-equal 1)
+      (expect (plist-get entry :success) :to-equal 0)
+      (expect (plist-get entry :failed-titles) :to-equal '("Quiz 1"))))
+
+  (it "counts a posting schedule Canvas cannot keep as a failure, and sends nothing"
+    (let* ((run (test-725-apd--asgn-sync
+                 (concat "* One Time\n:PROPERTIES:\n:SUBMISSION: online_upload\n"
+                         ":POST_GRADES_AT: <2027-03-01 Mon 12:00>\n:END:\n\nA.\n"
+                         "* Backwards\n:PROPERTIES:\n:SUBMISSION: online_upload\n"
+                         ":POST_GRADES_AT: <2027-03-01 Mon 12:00>\n"
+                         ":POST_COMMENTS_AT: <2027-03-02 Tue 12:00>\n:END:\n\nB.\n"
+                         "* Automatic\n:PROPERTIES:\n:SUBMISSION: online_upload\n"
+                         ":POST_POLICY: automatic\n"
+                         ":POST_GRADES_AT: <2027-03-02 Tue 12:00>\n"
+                         ":POST_COMMENTS_AT: <2027-03-01 Mon 12:00>\n:END:\n\nC.\n")))
+           (entry (plist-get run :entry)))
+      (expect (test-725-apd--writes (plist-get run :calls)) :to-be nil)
+      (expect (plist-get entry :fail) :to-equal 3)
+      (expect (plist-get entry :failed-titles)
+              :to-equal '("One Time" "Backwards" "Automatic")))))
+
+(defun test-725-apd--asgn-pull-order ()
+  "Pull four assignments out of order; return the headings, file order."
+  (let* ((dir (make-temp-file "asgn-725-pull-" t))
+         (file (expand-file-name "assignments.org" dir)))
+    (unwind-protect
+        (let ((org-canvas-assignments-file file)
+              (org-canvas-assignment-groups-file (expand-file-name "none.org" dir)))
+          (with-temp-file file (insert ""))
+          (with-org-canvas-test-config
+            (with-sync-test-env
+              (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (_method url &optional _params)
+                           (if (string-match-p "/overrides" url)
+                               nil
+                             '(((id . 1) (name . "A") (assignment_group_id . 2)
+                                (position . 1) (due_at . "2026-03-01T00:00:00Z"))
+                               ((id . 2) (name . "D") (assignment_group_id . 1)
+                                (position . 3))
+                               ((id . 3) (name . "B") (assignment_group_id . 1)
+                                (position . 2) (due_at . "2026-02-01T00:00:00Z"))
+                               ((id . 4) (name . "C") (assignment_group_id . 1)
+                                (position . 1) (due_at . "2026-04-01T00:00:00Z"))))))
+                        ((symbol-function 'message) #'ignore))
+                (org-canvas-pull-assignments))))
+          (with-temp-buffer
+            (insert-file-contents file)
+            (let ((titles nil))
+              (while (re-search-forward "^\\* \\(.+\\)$" nil t)
+                (push (match-string 1) titles))
+              (nreverse titles))))
+      (let ((buf (find-buffer-visiting file)))
+        (when buf
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf)))
+      (delete-directory dir t))))
+
+(describe "the assignments pull's order (issue #725)"
+  (before-each (test-org-canvas-stub-processors))
+  (after-each (org-canvas--assignment-processors-forget)
+              (org-canvas--assignment-schedules-forget))
+
+  (it "groups by assignment_group_id, then takes Canvas's position"
+    (let ((org-canvas-assignment-sort 'position))
+      (expect (test-725-apd--asgn-pull-order) :to-equal '("C" "B" "D" "A"))))
+
+  (it "groups by assignment_group_id, then by due date under due-at, undated last"
+    (let ((org-canvas-assignment-sort 'due-at))
+      (expect (test-725-apd--asgn-pull-order) :to-equal '("B" "C" "D" "A")))))
+
 ;;; org-canvas-assignments-test.el ends here

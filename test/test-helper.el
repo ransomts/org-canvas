@@ -709,6 +709,67 @@ spec, and forgetting here means no earlier spec's answer is reused
   (spy-on 'org-canvas--assignment-schedules-fetch
           :and-return-value (or schedules 'refused)))
 
+;; Direct tests for the discussions and announcements spec gaps (issue #725)
+(defun test-725-apd--run (files handler fn)
+  "Call FN in a temporary course directory holding FILES; return what it did.
+FILES is an alist of (NAME . TEXT).  The discussions, announcements,
+sections and assignment-groups files are bound to NAME in that
+directory whether FILES writes them or not.  HANDLER answers every
+`org-canvas-api-request', recorded as `with-mock-api' does; every
+question is answered yes, and delete snapshots go to a scratch
+directory.  Return a plist: :calls, the requests oldest first;
+:warnings, each log warning and echo-area message as formatted; and
+:texts, an alist of (NAME . TEXT) as the files read afterwards."
+  (let* ((dir (make-temp-file "gaps-725-" t))
+         (path (lambda (name) (expand-file-name name dir)))
+         (warnings nil)
+         (result nil))
+    (unwind-protect
+        (let ((org-canvas-discussions-file (funcall path "discussions.org"))
+              (org-canvas-announcements-file (funcall path "announcements.org"))
+              (org-canvas-sections-file (funcall path "sections.org"))
+              (org-canvas-assignment-groups-file (funcall path "assignment-groups.org"))
+              (org-canvas-detect-conflicts nil))
+          (dolist (f files)
+            (with-temp-file (funcall path (car f)) (insert (cdr f))))
+          (with-org-canvas-test-config
+            (with-sync-test-env
+              (with-delete-snapshot-dir
+                (with-mock-api
+                  (setq test-org-canvas-api-handler handler)
+                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                            ((symbol-function 'message)
+                             (lambda (fmt &rest args)
+                               (when fmt (push (apply #'format fmt args) warnings))))
+                            ((symbol-function 'org-canvas--log-warning)
+                             (lambda (_logger fmt &rest args)
+                               (push (apply #'format fmt args) warnings))))
+                    (funcall fn))
+                  (setq result
+                        (list :calls (reverse test-org-canvas-api-calls)
+                              :warnings (nreverse warnings)
+                              :texts (mapcar (lambda (f)
+                                               (cons (car f)
+                                                     (with-temp-buffer
+                                                       (insert-file-contents
+                                                        (funcall path (car f)))
+                                                       (buffer-string))))
+                                             files))))))))
+      (dolist (f files)
+        (let ((buf (find-buffer-visiting (funcall path (car f)))))
+          (when buf
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf))))
+      (delete-directory dir t))
+    result))
+
+(defun test-725-apd--calls (run method &optional url-regexp)
+  "Return RUN's requests of METHOD whose URL matches URL-REGEXP, in order."
+  (seq-filter (lambda (c) (and (eq (car c) method)
+                               (or (null url-regexp)
+                                   (string-match-p url-regexp (nth 1 c)))))
+              (plist-get run :calls)))
+
 ;;;; Assertion Helpers
 
 (defun expect-api-called (method endpoint)

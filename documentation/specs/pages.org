@@ -57,6 +57,7 @@ A page heading must be matched to its Canvas page by =CANVAS_URL=, the page's sl
 - Verified: =test/org-canvas-pages-test.el= › "page finalize" › "saves CANVAS_URL from response"
 - Verified: =test/org-canvas-pages-test.el= › "page finalize error" › "signals error when no URL in response"
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-pull-item detail timeout" › "sets both :CANVAS_URL: and :CANVAS_ID: on a successful pull"
+- Verified: =test/org-canvas-pages-test.el= › "a page push through a sync (issue #725)" › "follows the slug Canvas replied with into CANVAS_URL"
 
 ** What a Push Sends
 
@@ -88,6 +89,7 @@ The body of a page's create or update must be one JSON object under the key =wik
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "does not include editing_roles when nil"
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes student_todo_at in payload"
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-transform-props" › "parses TODO_DATE to ISO8601"
+- Verified: =test/org-canvas-pages-test.el= › "a page push through a sync (issue #725)" › "sends nothing for EDITING_ROLES or TODO_DATE once they are removed"
 
 *** PAGE-05 An unknown editing role warns and is still sent
 :PROPERTIES:
@@ -97,6 +99,7 @@ The body of a page's create or update must be one JSON object under the key =wik
 Each comma-separated part of =EDITING_ROLES= that is not =teachers=, =students=, =members= or =public= must log a warning and show one in the echo area naming it. The push goes on and sends the value as written.
 
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-validate-editing-roles"
+- Verified: =test/org-canvas-pages-test.el= › "a page push through a sync (issue #725)" › "sends an unknown editing role as written"
 
 *** PAGE-06 FRONT_PAGE and NOTIFY_OF_UPDATE are sent only when true
 :PROPERTIES:
@@ -132,6 +135,7 @@ A heading with =FRONT_PAGE: true= must be pushed like any other page; a push of 
 
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes front_page when true"
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas-delete-all-pages (mocked)" › "skips front page during deletion"
+- Verified: =test/org-canvas-pages-test.el= › "a page push through a sync (issue #725)" › "sends a FRONT_PAGE heading with front_page true"
 - Source: #82; hard rule 12
 
 ** Scheduled Publication
@@ -233,7 +237,4 @@ OQ-1 (hard rule 12 said a push skips the front page) was settled on 2026-12-14: 
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PAGE-02: no test pushes a page whose reply carries a different slug than the heading's and checks that =CANVAS_URL= follows it.
-- PAGE-04: no test removes a property and checks that nothing is sent for it.
-- PAGE-05: the warning is tested; no test checks that an unknown role is still sent as written.
-- PAGE-08: no test pushes a =FRONT_PAGE: true= heading through a sync and checks that it is sent; the Canvas behavior that a second page's =front_page= true moves the front page rests on the API documentation, not a live probe.
+- PAGE-08: the Canvas behavior that a second page's =front_page= true moves the front page rests on the API documentation, not a live probe.

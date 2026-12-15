@@ -83,6 +83,7 @@ A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning na
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-submission-types"
 - Verified: =test/org-canvas-assignments-test.el= › "SUBMISSION validation" › "warns for invalid submission type"
 - Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "still warns about a value Canvas has never heard of"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends an unknown submission type as written, beside the known one"
 - Source: #167
 
 *** ASGN-05 An optional value is sent only when the heading writes it
@@ -168,6 +169,7 @@ When the heading writes =EXTERNAL_TOOL_URL= or =EXTERNAL_TOOL_ID=, the push must
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "resolves GROUP link to assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "returns number for assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-resolve-link-id"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment_group_id when the GROUP link does not resolve"
 
 *** ASGN-11 Dates out of order or in the past warn and never stop the push
 :PROPERTIES:
@@ -191,6 +193,7 @@ A heading with no =CANVAS_ID= whose =SUBMISSION= names =online_quiz= or =discuss
 - Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "names discussions.org for a discussion-backed create"
 - Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "builds an update of a quiz-backed assignment unchanged"
 - Verified: =test/org-canvas-assignments-test.el= › "Canvas-owned submission types (issue #167)" › "leaves an ordinary create alone"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "counts a quiz-backed create as a failure of the heading, and sends nothing"
 - Source: #167
 
 *** ASGN-13 A document processor is never sent
@@ -242,6 +245,7 @@ A heading that writes only one of =POST_GRADES_AT= and =POST_COMMENTS_AT=, whose
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "refuses grades posted before comments"
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "refuses a schedule beside an automatic POST_POLICY"
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: parse, build and hash (issue #352)" › "accepts both times at the same moment under manual posting"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "counts a posting schedule Canvas cannot keep as a failure, and sends nothing"
 - Source: #352
 
 *** ASGN-17 A schedule is sent with manual posting, and one Canvas did not keep is warned about
@@ -354,6 +358,8 @@ A full pull must take assignments grouped by =assignment_group_id=, and within a
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "uses tertiary key (string) between secondary and position"
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "items missing tertiary key sort after those with one"
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-sort-items" › "tertiary tier still respects secondary grouping"
+- Verified: =test/org-canvas-assignments-test.el= › "the assignments pull's order (issue #725)" › "groups by assignment_group_id, then takes Canvas's position"
+- Verified: =test/org-canvas-assignments-test.el= › "the assignments pull's order (issue #725)" › "groups by assignment_group_id, then by due date under due-at, undated last"
 
 ** The Overrides Table
 
@@ -549,8 +555,3 @@ OQ-2 (removing a date or value from the drawer never clears it on Canvas) was se
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- ASGN-04: no test checks that an unknown submission type is still sent as written, only that it warns.
-- ASGN-10: no test pushes a heading whose =GROUP= link does not resolve and checks that no =assignment_group_id= is sent.
-- ASGN-12: no test runs the refusal through a sync and checks that it counts as a failure of the heading.
-- ASGN-16: likewise, the refusals are tested on the payload builder, not through a sync's summary.
-- ASGN-25: the sort is tested on the shared sorter; no test checks that the assignments pull passes =assignment_group_id= and, under =due-at=, =due_at=.
