@@ -445,7 +445,7 @@ Returns an alist for the `assignment' key."
         (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Adding graded assignment: %s pts"
           (plist-get data :points_possible))
         (push `(assignment . ,(org-canvas--discussion-build-graded-assignment data)) base)
-        (org-canvas--validate-date-ordering data))
+        (org-canvas--validate-date-ordering data :delayed_post_at))
 
       (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Payload complete")
       base)))

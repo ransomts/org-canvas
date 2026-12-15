@@ -114,6 +114,7 @@ A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-0
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry GROUP link" › "resolves GROUP link to assignment_group_id"
 - Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends neither DUE_AT nor GROUP on an ungraded discussion"
 - Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's DUE_AT is after its LOCK_AT"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
 
 *** DISC-06 SPECIFIC_SECTIONS names sections that are sent by id
 :PROPERTIES:
@@ -318,4 +319,3 @@ None at present.
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - DISC-15: that =lock_at= =null= reopens replies on a locked announcement is not confirmed by a live probe; it rests on the OpenAPI file, whose discussion-topic PUT documents =lock_at= ("If the timestamp is in the past, the topic will be locked") and no =locked= parameter. #711 decided to probe a sandbox course before building, and the change was built without one. A probe should push an announcement locked by an earlier push with =ALLOW_COMMENTS: true= and read =locked= back; if it stays =true=, the push must send =locked= =false= as well, and this statement changes with it.
-- DISC-05: a graded discussion's =AVAILABLE_FROM= after its =DUE_AT= is not warned about, though an assignment's =UNLOCK_AT= after =DUE_AT= is: the discussion parse keeps =AVAILABLE_FROM= as =:delayed_post_at=, and =org-canvas--validate-date-ordering= reads only =:unlock_at=. The test is =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT", marked =xit= until it is fixed.

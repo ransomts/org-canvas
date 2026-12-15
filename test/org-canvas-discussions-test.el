@@ -1259,16 +1259,13 @@ A POST or PUT answers as topic 900; anything else as an empty list."
                           (plist-get run :warnings))
               :to-be-truthy)))
 
-  ;; DISC-05: AVAILABLE_FROM is the graded discussion's unlock_at, yet
-  ;; the date check reads :unlock_at, which a discussion never sets, so
-  ;; AVAILABLE_FROM after DUE_AT is not warned about.
-  (xit "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
+  (it "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
     (let* ((run (test-725-apd--run
                  '(("discussions.org"
                     . "* Graded\n:PROPERTIES:\n:POINTS: 10\n:AVAILABLE_FROM: <2027-03-05 Fri 08:00>\n:DUE_AT: <2027-03-01 Mon 23:59>\n:END:\n\nArgue.\n"))
                  (test-725-apd--disc-handler [])
                  #'org-canvas-sync-discussions)))
-      (expect (seq-filter (lambda (w) (string-match-p "'Graded'.*after DUE_AT" w))
+      (expect (seq-filter (lambda (w) (string-match-p "'Graded': AVAILABLE_FROM .*after DUE_AT" w))
                           (plist-get run :warnings))
               :to-be-truthy)))
 
