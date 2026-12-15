@@ -279,7 +279,8 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
      ((org-canvas--sync-refuse-fragment-p canvas-id title)
       (org-canvas--sync-count-fragment title ctx progress))
      ((and org-canvas--dry-run (not (org-canvas--ctx-get ctx :dry-run-in-push)))
-      (org-canvas--sync-dry-run-entry canvas-id title ctx))
+      (org-canvas--sync-dry-run-entry canvas-id title ctx)
+      (org-canvas--sync-dry-run-preview data ctx))
      (t
       (org-canvas--sync-handle-push-response
        (funcall push-fn data payload ctx) data payload-hash ctx progress)))))
@@ -420,6 +421,16 @@ already hold this title (issue #85)?  Either way the entry counts as
       verb title detail)
     (message "%s [DRY-RUN] Would %s '%s'%s" cap-feature (downcase verb) title detail)
     (plist-put counters key (1+ (or (plist-get counters key) 0)))))
+
+(defun org-canvas--sync-dry-run-preview (data ctx)
+  "Run CTX's dry-run preview on the entry DATA describes, if it has one.
+The spec's :dry-run-preview is called with DATA and CTX, point on the
+entry's heading, after a dry run has said what it would do with the
+entry itself: the place for a feature to preview the writes its push
+makes past the entry's own request, reading what it must and sending
+nothing (a module's items, issue #688)."
+  (when-let* ((fn (org-canvas--ctx-get ctx :dry-run-preview-fn)))
+    (funcall fn data ctx)))
 
 (defun org-canvas--sync-deleted-stamp ()
   "Return the deletion mark ruling the heading at point, or nil.
@@ -773,7 +784,7 @@ the baseline re-read from it (issue #124)."
 (defconst org-canvas--sync-spec-keys
   '(:feature :file :query :parse :build :push :finalize
     :pull-item-fn :title-key :hash-extra :hash :dry-run :prepare :after-sync
-    :id-property :after-heading :dry-run-uncompared)
+    :id-property :after-heading :dry-run-uncompared :dry-run-preview)
   "Keys a sync spec may carry.
 A sync spec is the plist `org-canvas-define-sync' builds from its
 options and hands to `org-canvas--sync-run-pipeline' and
@@ -799,7 +810,8 @@ runs after it (see `org-canvas--push-at-point-after-heading'), and
 :dry-run-uncompared a short phrase naming the parts of the payload the
 drift report does not compare (module items, quiz questions), which the
 dry run appends when Canvas matches every compared property
-\(issue #636).")
+\(issue #636), and :dry-run-preview the function of DATA and the context
+a dry run calls on an entry it would push (issue #688).")
 
 (defun org-canvas--sync-entry-hash (payload data ctx)
   "Return the change-detection hash for PAYLOAD and DATA under CTX, or nil.
@@ -913,6 +925,7 @@ collects the module items left pending — without a global."
                  :hash-fn hash-fn
                  :dry-run-in-push dry-run-in-push
                  :dry-run-uncompared (plist-get spec :dry-run-uncompared)
+                 :dry-run-preview-fn (plist-get spec :dry-run-preview)
                  :pull-item-fn pull-item-fn)))
       (when prepare-fn
         (plist-put ctx :prepared (funcall prepare-fn ctx)))
@@ -1031,6 +1044,11 @@ ARGS is a plist with the following keys:
              the drift report does not compare (e.g. \"module items\"), which
              the dry run appends when Canvas matches every compared property
              (issue #636)
+  :dry-run-preview - Optional function of (DATA CTX), called with point on
+             the heading after a dry run reports an entry it would push,
+             whole-file or at point, to preview the writes the push makes
+             past the entry's own request; it may read, never write
+             (module items, issue #688)
   :prepare - Optional function of the run context, run once after the
              snapshot and before the first entry (and before the parse of a
              push at point); its result is kept in the context as :prepared
@@ -1124,6 +1142,7 @@ ARGS, so the macro itself only destructures and splices."
           :hash-extra-fn hash-extra-fn :hash-fn hash-fn
           :dry-run-mode (plist-get args :dry-run)
           :dry-run-uncompared dry-run-uncompared
+          :dry-run-preview-fn (plist-get args :dry-run-preview)
           :prepare-fn prepare-fn
           :after-sync-fn (plist-get args :after-sync)
           :after-heading-fn after-heading-fn
@@ -1138,6 +1157,7 @@ ARGS, so the macro itself only destructures and splices."
                              :pull-item-fn ,pull-item-fn
                              :hash-extra ,hash-extra-fn :hash ,hash-fn
                              :prepare ,prepare-fn
+                             :dry-run-preview ,(plist-get args :dry-run-preview)
                              :after-heading ,after-heading-fn))))
 
 (defun org-canvas--sync-gen-check (spec)
@@ -1183,6 +1203,7 @@ spec declares a :first command to run ahead of it (outcomes)."
                      :hash ,(plist-get spec :hash-fn)
                      :dry-run ,(plist-get spec :dry-run-mode)
                      :dry-run-uncompared ,(plist-get spec :dry-run-uncompared)
+                     :dry-run-preview ,(plist-get spec :dry-run-preview-fn)
                      :prepare ,(plist-get spec :prepare-fn)
                      :after-sync ,(plist-get spec :after-sync-fn))))
         (first-fn (plist-get spec :first-fn)))

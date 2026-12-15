@@ -288,7 +288,7 @@
     (let* ((data '(:title "Test" :published t :prerequisite-module-ids ("100" "101")))
            (payload (org-canvas--module-build-payload data))
            (module (gethash "module" payload)))
-      (expect (gethash "prerequisite_module_ids" module) :to-equal '("100" "101"))))
+      (expect (gethash "prerequisite_module_ids" module) :to-equal ["100" "101"])))
 
   (it "includes unlock_at when specified"
     (let* ((data '(:title "Test" :published t :unlock-at "2024-02-01T08:00:00Z"))
@@ -302,11 +302,22 @@
            (module (gethash "module" payload)))
       (expect (gethash "require_sequential_progress" module) :to-be t)))
 
-  (it "excludes require_sequential_progress when nil"
-    (let* ((data '(:title "Test" :published t :require-sequential-progress nil))
+  (it "sends every attribute the heading no longer sets, so Canvas clears it (issue #688)"
+    ;; Sent only when set, a property set false or removed left Canvas's
+    ;; old value standing.
+    (let* ((data '(:title "Test" :published t :require-sequential-progress nil
+                   :publish-final-grade nil :unlock-at nil
+                   :prerequisite-module-ids nil))
            (payload (org-canvas--module-build-payload data))
            (module (gethash "module" payload)))
-      (expect (gethash "require_sequential_progress" module) :to-be nil)))
+      (expect (gethash "require_sequential_progress" module 'absent) :to-be :json-false)
+      (expect (gethash "publish_final_grade" module 'absent) :to-be :json-false)
+      (expect (gethash "unlock_at" module 'absent) :to-be nil)
+      (expect (gethash "prerequisite_module_ids" module 'absent) :to-equal [])
+      (expect (json-encode payload)
+              :to-match "\"unlock_at\":null")
+      (expect (json-encode payload)
+              :to-match "\"prerequisite_module_ids\":\\[\\]")))
 
   (it "includes publish_final_grade when true"
     (let* ((data '(:title "Test" :published t :publish-final-grade t))
@@ -1075,6 +1086,9 @@
                                           ((and (eq method 'PUT) (string-match "modules/500$" url))
                                             (setq module-writes (1+ module-writes))
                                             '((id . 500) (name . "Week 1")))
+                                          ((and (eq method 'GET)
+                                                (string-match "modules/500/items" url))
+                                            nil)
                                           ((and (memq method '(POST PUT))
                                              (string-match "modules/500/items" url))
                                             (setq item-writes (1+ item-writes))
@@ -1148,38 +1162,23 @@
                "[[file:assignments.org::*Nonexistent][Nonexistent]]" dir)
               :to-be nil))))
 
-(describe "org-canvas--module-heading-search-regexp"
-  (it "matches a heading with extra spaces after the stars"
-    (expect (string-match-p (org-canvas--module-heading-search-regexp "Lab 1")
-                            "**  Lab 1")
-            :to-be 0))
-
-  (it "unescapes the brackets Org puts inside link components"
-    ;; A files.org heading reached through the legacy nested form arrives
-    ;; with its brackets escaped.
-    (expect (string-match-p
-             (org-canvas--module-heading-search-regexp
-              "\\[\\[file:content/foo.pdf\\]\\[foo.pdf\\]\\]")
-             "* [[file:content/foo.pdf][foo.pdf]]")
-            :to-be 0))
-
-  (it "quotes regexp metacharacters in the heading"
-    (expect (string-match-p (org-canvas--module-heading-search-regexp "Week 1 (a+b)")
-                            "* Week 1 (a+b)")
-            :to-be 0)))
-
 (describe "org-canvas--module-heading-position"
-  (it "falls back to the display title when the heading text does not match"
-    ;; A files.org heading *is* a link, so the exact-text search misses it —
-    ;; and `org-get-heading' strips link syntax on Org 9.7 but not on 9.6.
+  (it "finds a files.org heading that is a link by its whole text (issue #688)"
+    ;; The older form links the files.org heading itself, a link: its
+    ;; text, escapes undone, is what names it.  No fallback to the
+    ;; description: a heading part that misses is unresolved.
     (with-test-course (dir :files test-publish-52--files)
       (let ((pos (org-canvas--module-heading-position
                   (expand-file-name "files.org" dir)
-                  "content/lecture.pdf" "lecture.pdf")))
+                  "\\[\\[file:content/lecture.pdf\\]\\[lecture.pdf\\]\\]" "lecture.pdf")))
         (expect pos :to-be-truthy)
         (with-current-buffer (find-file-noselect
                               (expand-file-name "files.org" dir))
-          (expect (org-entry-get pos "CANVAS_ID") :to-equal "42")))))
+          (expect (org-entry-get pos "CANVAS_ID") :to-equal "42")))
+      (expect (org-canvas--module-heading-position
+               (expand-file-name "files.org" dir)
+               "content/lecture.pdf" "lecture.pdf")
+              :to-be nil)))
 
   (it "matches on the title alone for a link with no heading component"
     (with-test-course (dir :files test-publish-52--files)
@@ -1518,5 +1517,169 @@ Lab 1 has none, Lab 2's is in the future, Lab 3's has passed.")
   (it "returns nil when modules.org does not exist"
     (let ((org-canvas-modules-file "/tmp/nonexistent-modules.org"))
       (expect (org-canvas--module-positions) :to-be nil))))
+
+;;;; The Decided Module Changes (issue #688)
+
+(defconst test-688--remote-modules
+  '(((id . 10) (name . "Week 1") (published . :json-false) (position . 1)
+     (unlock_at . "2026-09-01T12:00:00Z") (require_sequential_progress . t)
+     (prerequisite_module_ids . [7]) (items . []))
+    ((id . 11) (name . "Week 2") (published . t) (position . 2)
+     (require_sequential_progress . :json-false) (items . []))
+    ((id . 12) (name . "Week 3") (published . t) (position . 3) (items . [])))
+  "Three modules as Canvas lists them, the first unpublished.")
+
+(describe "org-canvas-pull-modules writes each module's own properties (issue #688)"
+  (it "writes what the one-module pull writes, and keeps PUBLISH_AT"
+    (with-test-course (dir :files '(("modules.org" . "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 10
+:PUBLISH_AT: <2026-08-30 Sun 08:00>
+:END:
+")))
+      (with-org-canvas-test-config
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                     (lambda (&rest _) test-688--remote-modules)))
+            (org-canvas-pull-modules))))
+      (let ((prop (lambda (module property)
+                    (test-org-canvas-course-prop dir "modules.org" module property))))
+        (expect (funcall prop "Week 1" "PUBLISHED") :to-equal "false")
+        (expect (funcall prop "Week 1" "REQUIRE_SEQUENTIAL_PROGRESSION") :to-equal "true")
+        (expect (funcall prop "Week 1" "PREREQUISITE_MODULE_IDS") :to-equal "7")
+        (expect (funcall prop "Week 1" "UNLOCK_AT") :to-be-truthy)
+        (expect (funcall prop "Week 1" "PUBLISH_AT") :to-equal "<2026-08-30 Sun 08:00>")
+        (expect (funcall prop "Week 3" "POSITION") :to-equal "3")))))
+
+(defconst test-688--dry-run-file
+  "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** Readings
+:PROPERTIES:
+:CANVAS_ID: 55
+:ITEM_TYPE: SubHeader
+:END:
+** Labs
+** Syllabus
+:PROPERTIES:
+:CANVAS_ID: 58
+:EXTERNAL_URL: https://example.edu
+:COMPLETION_REQUIREMENT: must_view
+:END:
+** New Header
+* Week 2
+"
+  "A synced module with a stamped item, an unstamped twin, a requirement
+and a new item, then a module not on Canvas yet.")
+
+(defun test-688--dry-run-handler (requests)
+  "Return an API stand-in for the dry-run specs, recording into REQUESTS."
+  (lambda (method url &rest _)
+    (push (cons method url) (car requests))
+    (cond ((string-match-p "modules/100/items\\'" url)
+           '(((id . 55) (type . "SubHeader") (title . "Readings") (position . 1))
+             ((id . 56) (type . "SubHeader") (title . "Labs") (position . 2))
+             ((id . 58) (type . "ExternalUrl") (title . "Syllabus") (position . 3))
+             ((id . 57) (type . "SubHeader") (title . "Orphan") (position . 4))))
+          ((string-match-p "modules\\'" url)
+           '(((id . 100) (name . "Week 1"))))
+          (t '((id . 100) (name . "Week 1"))))))
+
+(defmacro test-688--with-dry-run (&rest body)
+  "Run BODY in a course holding `test-688--dry-run-file', under a dry run.
+`requests' collects (METHOD . URL), `lines' every info and warning line."
+  (declare (indent 0))
+  `(let ((requests (list nil)) (lines nil))
+     (with-test-course (dir :files `(("modules.org" . ,test-688--dry-run-file)))
+       (with-test-sync-handler (test-688--dry-run-handler requests)
+         (cl-letf (((symbol-function 'org-canvas--log-info)
+                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines)))
+                   ((symbol-function 'org-canvas--log-warning)
+                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines))))
+           (let ((org-canvas--dry-run t)
+                 (before (with-temp-buffer
+                           (insert-file-contents org-canvas-modules-file)
+                           (buffer-string))))
+             ,@body
+             (expect (cl-remove-if (lambda (r) (eq (car r) 'GET)) (car requests))
+                     :to-be nil)
+             (with-current-buffer (find-file-noselect org-canvas-modules-file)
+               (expect (buffer-string) :to-equal before))))))))
+
+(defun test-688--line (lines pattern)
+  "Return the first of LINES matching PATTERN, or nil."
+  (cl-find-if (lambda (l) (string-match-p pattern l)) lines))
+
+(describe "a dry run of a changed module previews its items (issue #688)"
+  (it "reads the module's items and names every decision, sending nothing"
+    (test-688--with-dry-run
+      (org-canvas-sync-modules)
+      (expect (test-688--line lines "Would PUT item 'Readings'") :to-be-truthy)
+      (expect (test-688--line lines "'Labs' has no CANVAS_ID.*item 56.*adopting")
+              :to-be-truthy)
+      (expect (test-688--line lines "Would PUT item 'Syllabus'.*completion requirement must_view")
+              :to-be-truthy)
+      (expect (test-688--line lines "Would POST item 'New Header'") :to-be-truthy)
+      (expect (test-688--line lines "holds 'Orphan' (item 57)") :to-be-truthy)
+      (expect (test-688--line lines "Module 'Week 2' is new: its items would be created")
+              :to-be-truthy)))
+
+  (it "previews them from a push at point too"
+    (test-688--with-dry-run
+      (with-current-buffer (find-file-noselect org-canvas-modules-file)
+        (goto-char (point-min))
+        (org-canvas-sync-module-at-point))
+      (expect (test-688--line lines "Would POST item 'New Header'") :to-be-truthy))))
+
+(describe "org-canvas-sync-module-at-point on an item heading (issue #688)"
+  (it "pushes the module that holds the item, items included"
+    (let ((requests (list nil)))
+      (with-test-course (dir :files '(("modules.org" . "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+** First
+:PROPERTIES:
+:CANVAS_ID: 55
+:ITEM_TYPE: SubHeader
+:END:
+** Second
+:PROPERTIES:
+:CANVAS_ID: 56
+:ITEM_TYPE: SubHeader
+:END:
+** Third
+:PROPERTIES:
+:CANVAS_ID: 57
+:ITEM_TYPE: SubHeader
+:END:
+")))
+        (with-test-sync-handler
+            (lambda (method url &rest _)
+              (push (cons method url) (car requests))
+              (cond ((string-match-p "items\\'" url)
+                     '(((id . 55)) ((id . 56)) ((id . 57))))
+                    ((string-match "/\\([0-9]+\\)\\'" url)
+                     `((id . ,(string-to-number (match-string 1 url)))
+                       (name . "Week 1")))
+                    (t '((id . 1)))))
+          (let ((org-canvas-detect-conflicts nil))
+            (with-current-buffer (find-file-noselect org-canvas-modules-file)
+              (goto-char (point-min))
+              (search-forward "** Second")
+              (org-canvas-sync-module-at-point)
+              (goto-char (point-min))
+              (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be-truthy)))))
+      (let ((puts (mapcar #'cdr (cl-remove-if-not (lambda (r) (eq (car r) 'PUT))
+                                                  (car requests)))))
+        (expect (cl-find-if (lambda (u) (string-match-p "modules/100\\'" u)) puts)
+                :to-be-truthy)
+        (expect (cl-count-if (lambda (u) (string-match-p "modules/100/items/5[567]\\'" u))
+                             puts)
+                :to-equal 3)
+        (expect (cl-find-if (lambda (u) (string-match-p "modules/5[567]\\'" u)) puts)
+                :to-be nil)))))
 
 ;;; org-canvas-modules-test.el ends here

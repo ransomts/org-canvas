@@ -1110,7 +1110,7 @@ the sync had already written (issue #97)."
     :module-items-moved :module-items-pending :module-items-adopted
     :module-items-relocated
     :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
-    :dry-run-uncompared
+    :dry-run-uncompared :dry-run-preview-fn
     :outcome :heading-report :heading-payload :file-links-unsynced)
   "Every key a sync run context may carry, present from creation.
 Static: :feature-name, :feature-upper, :title-key, the pipeline
@@ -1133,7 +1133,9 @@ function returned before the first entry; the root outcome group id
 for outcomes), :hash-fn and :dry-run-in-push (the spec's :hash and
 whether its :dry-run is `push'), :dry-run-uncompared (the parts of the
 payload the drift report does not compare, which the dry run names when
-Canvas matches every compared property, issue #636), :outcome (what a
+Canvas matches every compared property, issue #636),
+:dry-run-preview-fn (the spec's :dry-run-preview, which a dry run
+calls on an entry it would push, issue #688), :outcome (what a
 single-entry push ended as — `synced', `unchanged', `conflict',
 `pulled', `duplicate', `fragment' or `dry-run' — for a caller that
 syncs headings by name, issue #287),

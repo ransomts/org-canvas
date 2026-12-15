@@ -242,16 +242,15 @@ RANK is the item's 1-based place in REMOTE."
 
 (defun org-canvas--heading-verify-item-pushed-p (data)
   "Return non-nil when item DATA would go out with the module sync.
-An item linking content that has no CANVAS_ID yet is skipped."
-  (or (member (plist-get data :type) org-canvas--module-item-self-owned-types)
-      (plist-get data :content-id)
-      (plist-get data :page-url)))
+An item linking content that has no CANVAS_ID yet is skipped
+\(`org-canvas--module-item-unresolved-p')."
+  (not (org-canvas--module-item-unresolved-p data)))
 
 (defun org-canvas--heading-verify-item-wanted (data)
   "Return the publish state item DATA's push would send, or nil.
-Nil when the push sends no state: the item keeps its content's own."
-  (when (or (plist-get data :published-specified)
-            (member (plist-get data :type) org-canvas--module-item-self-owned-types))
+Nil when the push sends no state, as for every item that links
+content: the item keeps its content's own (issue #688)."
+  (when (member (plist-get data :type) org-canvas--module-item-self-owned-types)
     (if (plist-get data :published) "published" "unpublished")))
 
 (defun org-canvas--heading-verify-canvas-item (rank item)

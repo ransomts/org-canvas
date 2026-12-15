@@ -2,7 +2,11 @@
   "module": {
     "name": "Week 1: Introduction",
     "position": 1,
+    "prerequisite_module_ids": [],
+    "publish_final_grade": false,
     "published": true,
-    "skip_content_tags": true
+    "require_sequential_progress": false,
+    "skip_content_tags": true,
+    "unlock_at": null
   }
 }
