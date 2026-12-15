@@ -325,9 +325,10 @@ A push of an item whose =RUBRIC_LINK= was removed must send no request that remo
 :CUSTOM_ID: rub-25
 :END:
 
-The drift report must compare an assignment's =RUBRIC_USE_FOR_GRADING= with its =use_rubric_for_grading= and =RUBRIC_HIDE_SCORE_TOTAL= with =rubric_settings.hide_score_total=, so an assignment whose flags match its heading reports no drift. =RUBRIC_LINK= is a link property and is never compared today: an assignment given another rubric on Canvas shows no changed field (open in [[file:drift-report.org::*Open Questions][drift-report.org]], OQ-3). A pull reads the rubric's id from =rubric_settings=.
+The drift report must compare an assignment's =RUBRIC_USE_FOR_GRADING= with its =use_rubric_for_grading= and =RUBRIC_HIDE_SCORE_TOTAL= with =rubric_settings.hide_score_total=, so an assignment whose flags match its heading reports no drift. =RUBRIC_LINK= must be compared by resolving its link offline to the rubric heading's =CANVAS_ID= and comparing that with =rubric_settings.id=, so an assignment given another rubric, or none, on Canvas is a changed field ([[file:drift-report.org::#diff-22][DIFF-22]]). A pull reads the rubric's id from =rubric_settings=.
 
 - Verified: =test/org-canvas-assignments-test.el= › "drift report on the rubric flags" › "compares RUBRIC_USE_FOR_GRADING with the assignment's use_rubric_for_grading"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields on link properties (issue #694)" › "compares RUBRIC_LINK with the rubric Canvas nests under rubric_settings"
 - Verified: =test/org-canvas-assignments-test.el= › "assignment pull reads the registry (issues #134, #135)" › "reads the rubric id from rubric_settings"
 - Source: hard rule 18; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
 

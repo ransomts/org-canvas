@@ -92,13 +92,14 @@
 
 (defun org-canvas--drift-field-kind (props name)
   "Return how the field NAME of a CHANGED row is adopted, given PROPS.
-`title', `body', `property', `intent' (a declaration, never adopted)
-or `unknown'."
+`title', `body', `property', `intent' (a declaration, never adopted),
+`link' (a link to another heading, never adopted) or `unknown'."
   (let ((spec (org-canvas--drift-spec props name)))
     (cond ((equal name org-canvas--diff-title-label) 'title)
           ((equal name (org-canvas--drift-body-label props)) 'body)
           ((null spec) 'unknown)
           ((plist-get spec :intent-of) 'intent)
+          ((eq (plist-get spec :type) 'link) 'link)
           (t 'property))))
 
 (defun org-canvas--drift-adopt-property (spec item)
@@ -209,6 +210,7 @@ body may be replaced.  Returns nil when written, else why it was not."
                nil)
     ('body (org-canvas--drift-adopt-body props item body))
     ('intent "a declaration of what Canvas should hold, never adopted from it")
+    ('link "a link to another heading, never adopted; relink it by hand")
     (_ "not a property this module registers")))
 
 (defun org-canvas--drift-adopt-fields (feature entry body)
@@ -779,9 +781,14 @@ DIFFERS marks the pair with a star."
 (defun org-canvas--drift-show-comparable-p (spec pom item)
   "Return non-nil when the report compares SPEC at POM against ITEM.
 Its type is one the comparison understands, it is not org-canvas's
-own bookkeeping, and its `:compare-p', when it has one, agrees."
-  (let ((compare-p (plist-get spec :compare-p)))
-    (and (memq (plist-get spec :type) org-canvas--diff-comparable-types)
+own bookkeeping, and its `:compare-p', when it has one, agrees.  A
+link is compared by its target's id (issue #694); RUBRIC_LINK is left
+to the rubric block, which shows both rubrics whole."
+  (let ((compare-p (plist-get spec :compare-p))
+        (type (plist-get spec :type)))
+    (and (or (memq type org-canvas--diff-comparable-types)
+             (and (eq type 'link)
+                  (not (equal (plist-get spec :org-prop) "RUBRIC_LINK"))))
          (not (plist-get spec :local-only))
          (or (null compare-p) (funcall compare-p pom item)))))
 

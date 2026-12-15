@@ -453,8 +453,9 @@ under =--all= and is =[]= otherwise (#538).
 =diff --json= holds the rows the drift report prints, writing nothing,
 in the report's order: per feature, the rows that are drift, then the
 notes, pending creates and relocations, which are not.  =drift= is the
-count of rows that are drift, the number =diff= exits 1 on; =counts=
-names every status, zero or not.
+count of rows that are drift plus one for each feature whose =state= is
+=error= (a section that could not be checked, #694), the number =diff=
+exits 1 on; =counts= names every status, zero or not.
 
 #+begin_src js
 {"command": "diff",
@@ -3933,8 +3934,8 @@ Per feature:
   names each differing property with both values, and says so when Canvas's
   =updated_at= is newer than the last sync.  When Canvas is newer but no
   compared field differs, a line says so, so the row is not a puzzle: the
-  change is in something the report does not compare (overrides, a rubric
-  association).  Such a row has nothing to push or pull; =a= on it adopts
+  change is in something the report does not compare (overrides, a
+  discussion's rubric association).  Such a row has nothing to push or pull; =a= on it adopts
   the Canvas timestamp as the heading's baseline instead (see
   [[*Adopting a Stamp][Adopting a Stamp]]).  For assignments, pages,
   quizzes, discussions and announcements, whose push sends the heading
@@ -4128,8 +4129,7 @@ never uploads anything.  Two deliberate exclusions:
   means the file expresses no opinion, and each module applies its own default
   at parse time, so treating absence as a value would report differences that
   no sync would act on.
-- Link-typed properties (=GROUP=, =RUBRIC_LINK=) are skipped: the Org side is a
-  heading link and the Canvas side an id.
+- Link-typed properties (=GROUP=, =RUBRIC_LINK=, a New Quiz item's =OUTCOME=) are compared by the id of the heading they link: the link is resolved offline, as a push resolves it, to the target heading's =CANVAS_ID=, and that is compared with the id Canvas holds (an assignment's rubric with =rubric_settings=), so an assignment moved to another group in the web UI is a CHANGED =GROUP= field naming the Org group and its id (#694).  A link whose target has no id yet, a raw value, and a field Canvas does not send (a discussion's group, a New Quiz item's outcome) are not compared.  =A= never writes a link: the row reads =PARTIAL= and the field is held, to be relinked by hand.
 
 ** Reading Zero on a Synced Course
 
@@ -4252,7 +4252,13 @@ The detail, key by key:
 
 An action rewrites its row in place (=ACK=, =DELETED=, =PULLED=, =DROPPED=,
 =ADOPTED=, =PARTIAL=, =STAMPED=) rather than re-running every list request; =g= refreshes when you
-want the totals recounted.  Acknowledgments are persisted through
+want the totals recounted.  With =org-canvas--dry-run= bound, every key
+that writes (=a=, =k=, =p=, =A=, =s=, =S=) writes nothing and sends
+nothing but reads: the row says what it would have done (=WOULD ACK=,
+=WOULD ADOPT=, =WOULD DELETE=, =WOULD STAMP=), =k= reads and checks the
+object without asking, and =org-canvas-diff-adopt-stamps= and
+=org-canvas-diff-stamp-moves= ask nothing and report what they would
+write (#694).  Acknowledgments are persisted through
 =org-canvas-diff-acknowledge-function=, which receives the whole new list.
 The default saves with =customize-save-variable=; a course that keeps its
 configuration in a file of its own can name a function that writes the list
@@ -4304,8 +4310,8 @@ nothing else:
   body, and a heading whose sub-headings are part of its body are held
   back: use ~=~ to read the text and copy what you want by hand.
 
-A declared intent (=WANT_DOCUMENT_PROCESSOR=) is never adopted from
-Canvas.  When every field was written, =CANVAS_UPDATED_AT= takes
+A declared intent (=WANT_DOCUMENT_PROCESSOR=) and a link (=GROUP=,
+=RUBRIC_LINK=) are never adopted from Canvas.  When every field was written, =CANVAS_UPDATED_AT= takes
 Canvas's stamp; =PAYLOAD_HASH= is hashed again if the heading was what
 its last push sent, and otherwise kept, so local edits of its own are
 still pushed.  When a field was held back the row reads =PARTIAL= and
@@ -4590,7 +4596,9 @@ prune and delete-all used to see an empty course (#87).
 =org-canvas-diff-batch= exits non-zero when it finds drift, so a course can be
 checked routinely rather than only when something feels wrong.  Pending creates
 are printed but are not drift: a course with unpushed headings and nothing else
-exits zero (#294).
+exits zero (#294).  A section whose list could not be read (a timeout, a
+refusal) counts once, and the closing line says how many sections could not be
+checked, so a check that did not run never reads as clean (#694).
 
 #+begin_src sh
 emacs --batch -l /path/to/org-canvas.el -f org-canvas-diff-batch

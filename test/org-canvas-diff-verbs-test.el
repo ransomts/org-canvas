@@ -1012,4 +1012,133 @@ ANSWER `no' declines the confirmation.  Returns (PROMPT REPORT COUNT)."
         (expect count :to-equal 1))
       (expect (cadr (nth 1 (test-org-canvas-342--ids file))) :to-equal "5707155"))))
 
+;;;; Every writing verb honours a dry run (issue #694)
+
+(describe "the drift report's writing verbs under a dry run (issue #694)"
+  (it "a names the stamp it would adopt and writes nothing"
+    (test-org-canvas-257--with-assignments-file test-org-canvas-257--file
+      (with-current-buffer (test-org-canvas--diff-report-buffer
+                            '((:name "Assignments"
+                               :divergences ((:kind modified :title "Lab 2" :id "61"
+                                              :remote-newer t :fields nil
+                                              :updated "2026-09-11T20:00:00Z")))))
+        (test-org-canvas--diff-goto-row 'modified)
+        (let ((org-canvas--dry-run t))
+          (org-canvas-diff-acknowledge))
+        (expect (thing-at-point 'line t)
+                :to-match "WOULD ADOPT Lab 2 (CANVAS_UPDATED_AT would be 2026-09-11T20:00:00Z"))
+      (expect (test-org-canvas-257--property file "Lab 2" "CANVAS_UPDATED_AT")
+              :to-equal "2026-09-01T00:00:00Z")))
+
+  (it "org-canvas-diff-adopt-stamps asks nothing, writes nothing, and counts what it would adopt"
+    (test-org-canvas-257--with-assignments-file test-org-canvas-257--file
+      (let ((out (let ((org-canvas--dry-run t))
+                   (test-org-canvas-257--run
+                    '((:name "Assignments"
+                       :divergences ((:kind modified :title "Lab 1" :id "60"
+                                      :remote-newer t :fields nil
+                                      :updated "2026-09-11T20:00:00Z"))))))))
+        (expect (car out) :to-be nil)
+        (expect (cdr out) :to-match "WOULD ADOPT Lab 1 (Assignments; CANVAS_UPDATED_AT would be")
+        (expect (cdr out) :to-match "1 stamp(s) would be adopted (dry run: nothing written)"))
+      (expect (test-org-canvas-257--property file "Lab 1" "CANVAS_UPDATED_AT")
+              :to-equal "2026-09-01T00:00:00Z")))
+
+  (it "s names the id it would stamp and writes nothing"
+    (test-org-canvas-342--with-modules-file file
+      (with-current-buffer (test-org-canvas-342--row-buffer
+                            (test-org-canvas-342--moved file))
+        (test-org-canvas--diff-goto-row 'moved)
+        (let ((org-canvas--dry-run t))
+          (org-canvas-diff-stamp-move))
+        (expect (thing-at-point 'line t)
+                :to-match "WOULD STAMP R6: Arguing Both Sides (CANVAS_ID 5707155"))
+      (expect (mapcar #'cadr (test-org-canvas-342--ids file)) :to-equal '(nil nil nil))))
+
+  (it "org-canvas-diff-stamp-moves asks nothing, writes nothing, and counts what it would stamp"
+    (test-org-canvas-342--with-modules-file file
+      (let ((out (let ((org-canvas--dry-run t))
+                   (test-org-canvas-342--run
+                    `((:name "Modules"
+                       :children (:name "Module Items"
+                                  :extra (,(test-org-canvas-342--moved file)))))))))
+        (expect (nth 0 out) :to-be nil)
+        (expect (nth 1 out) :to-match "WOULD STAMP R6: Arguing Both Sides (CANVAS_ID 5707155 on 'R7: Arguing Both Sides' in 'Week 6'; dry run)")
+        (expect (nth 1 out) :to-match "1 item id(s) would be stamped (dry run: nothing written)")
+        (expect (nth 2 out) :to-equal 1))
+      (expect (mapcar #'cadr (test-org-canvas-342--ids file)) :to-equal '(nil nil nil))))
+
+  (it "k reads and checks, then names the delete without asking, a snapshot or a DELETE"
+    (test-org-canvas--with-snapshot-dir
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked")))
+                ((symbol-function 'org-canvas-api-request)
+                 #'test-org-canvas--diff-delete-stub))
+        (with-current-buffer (test-org-canvas--diff-report-buffer
+                              '((:name "Files" :extra ((:kind extra :title "dup.png" :id "31505574")))))
+          (test-org-canvas--diff-goto-row 'extra)
+          (let ((org-canvas--dry-run t))
+            (org-canvas-diff-delete))
+          (expect (thing-at-point 'line t)
+                  :to-match "WOULD DELETE dup.png (id 31505574; dry run, nothing sent)")))
+      (expect (length test-org-canvas--diff-delete-requests) :to-equal 1)
+      (expect (car (car test-org-canvas--diff-delete-requests)) :to-be 'GET)
+      (expect (test-org-canvas--diff-deletes) :to-be nil)
+      (expect (directory-files snapshot-dir nil "\\.json\\'") :to-be nil)))
+
+  (it "k names what the safety check found, still asking nothing and deleting nothing"
+    (test-org-canvas--with-snapshot-dir
+      (let ((said nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked")))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest _)
+                     (push (list method url) test-org-canvas--diff-delete-requests)
+                     (if (string-match-p "submissions" url)
+                         [((submitted_at . "2026-09-01T10:00:00Z"))]
+                       '((id . 701))))))
+          (with-current-buffer (test-org-canvas--diff-report-buffer
+                                '((:name "Assignments" :extra ((:kind extra :title "Session 87" :id "701")))))
+            (test-org-canvas--diff-goto-row 'extra)
+            (let ((org-canvas--dry-run t))
+              (org-canvas-diff-delete))))
+        (expect said :to-match "would delete Assignments 'Session 87' (id 701), although the assignment has 1 submission")
+        (expect (test-org-canvas--diff-deletes) :to-be nil)
+        (expect (directory-files snapshot-dir nil "\\.json\\'") :to-be nil))))
+
+  (it "p names the pull and pulls nothing"
+    (let ((pulled nil))
+      (cl-letf (((symbol-function 'org-canvas-pull-at-point)
+                 (lambda (&rest _) (setq pulled t)))
+                ((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Asked"))))
+        (with-current-buffer (test-org-canvas--diff-report-buffer
+                              '((:name "Quizzes" :extra ((:kind extra :title "Survey" :id "7")))))
+          (test-org-canvas--diff-goto-row 'extra)
+          (let ((org-canvas--dry-run t))
+            (org-canvas-diff-pull))
+          (expect (thing-at-point 'line t) :to-match "EXTRA     Survey")))
+      (expect pulled :to-be nil)))
+
+  (it "a on an extra or a stale acknowledgment names it and leaves the list alone"
+    (let ((org-canvas-diff-known-extras '(("Files" "1" "old")))
+          (saved 'untouched))
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (error "Asked")))
+                ((symbol-function 'org-canvas--diff-acknowledge-save)
+                 (lambda (extras) (setq saved extras))))
+        (with-current-buffer (test-org-canvas--diff-report-buffer
+                              '((:name "Files"
+                                 :divergences ((:kind stale-ack :id "1" :note "old"))
+                                 :extra ((:kind extra :title "a.png" :id "2")))))
+          (let ((org-canvas--dry-run t))
+            (test-org-canvas--diff-goto-row 'extra)
+            (org-canvas-diff-acknowledge)
+            (expect (thing-at-point 'line t)
+                    :to-match "WOULD ACK a.png (id 2; dry run, nothing written)")
+            (test-org-canvas--diff-goto-row 'stale-ack)
+            (org-canvas-diff-acknowledge)
+            (expect (thing-at-point 'line t)
+                    :to-match "WOULD DROP acknowledgment of id 1 (Files; dry run, nothing written)"))))
+      (expect org-canvas-diff-known-extras :to-equal '(("Files" "1" "old")))
+      (expect saved :to-be 'untouched))))
+
 ;;; org-canvas-diff-verbs-test.el ends here

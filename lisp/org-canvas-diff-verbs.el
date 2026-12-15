@@ -268,6 +268,19 @@ REASON, when non-nil, is what the safety check found."
           name (plist-get entry :title) (plist-get entry :id)
           (if reason (format ", although %s" reason) "")))
 
+(defun org-canvas--diff-delete-dry-run (name entry reason)
+  "Name the delete of ENTRY of feature NAME, held back by a dry run.
+REASON, when non-nil, is what the safety check found.  Nothing is
+asked, no snapshot is written and nothing is sent (issue #694)."
+  (let ((what (format "would delete %s '%s' (id %s)%s"
+                      name (plist-get entry :title) (plist-get entry :id)
+                      (if reason (format ", although %s" reason) ""))))
+    (org-canvas--log-info org-canvas--logger "[DRY-RUN] %s" what)
+    (org-canvas--diff-rewrite-row
+     (format "  WOULD DELETE %s (id %s; dry run, nothing sent)"
+             (plist-get entry :title) (plist-get entry :id)))
+    (message "Dry run: %s; nothing sent." what)))
+
 (defun org-canvas-diff-delete ()
   "Delete the EXTRA, UNCLAIMED or MOVED row's Canvas object, after confirming.
 Uses the feature's item URL and delete body, as orphan cleanup does;
@@ -276,7 +289,8 @@ for a MOVED row, the copy left in the old module (issue #294).  The
 object is read first: the question names an assignment's submissions
 and scores or a rubric's assignments, and the object's JSON is saved
 under `org-canvas-diff-delete-snapshot-directory' before the DELETE
-\(issue #345)."
+\(issue #345).  Under a dry run (`org-canvas--dry-run') it reads and
+checks, then names the delete without asking or sending (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
          (entry (plist-get row :entry))
@@ -285,12 +299,15 @@ under `org-canvas-diff-delete-snapshot-directory' before the DELETE
     (unless (memq (plist-get entry :kind) '(extra unclaimed moved))
       (user-error "Only an EXTRA, UNCLAIMED or MOVED row names a remote object to delete"))
     (let ((inspect (org-canvas--diff-delete-inspect row entry)))
-      (when (y-or-n-p (org-canvas--diff-delete-question
-                       name entry (cdr inspect)))
+      (cond
+       (org-canvas--dry-run
+        (org-canvas--diff-delete-dry-run name entry (cdr inspect)))
+       ((y-or-n-p (org-canvas--diff-delete-question
+                   name entry (cdr inspect)))
         (let ((file (org-canvas--diff-delete-execute row entry (car inspect))))
           (org-canvas--diff-rewrite-row
            (format "  DELETED   %s (id %s)" (plist-get entry :title) id))
-          (message "Deleted %s %s; its JSON is in %s." name id file))))))
+          (message "Deleted %s %s; its JSON is in %s." name id file)))))))
 
 ;;;;; Deleting Rows Without Asking (issue #345)
 
@@ -505,13 +522,18 @@ an EXTRA row of a feature that pulls whole entries (classic and New
 Quizzes), writes the item as a new heading at the end of its file
 \(issues #295, #313).  On a New Quiz item's CHANGED or EXTRA row,
 pulls the quiz it sits in (issue #322); on an override row, the
-assignment heading whose table it is (issue #411).  Each asks first."
+assignment heading whose table it is (issue #411).  Each asks first.
+Under a dry run nothing is pulled; the row is named (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
          (entry (plist-get row :entry))
          (kind (plist-get entry :kind))
          (pulled
           (cond
+           ((and org-canvas--dry-run (memq kind '(override modified extra)))
+            (message "Dry run: would pull %s '%s'; nothing written."
+                     (plist-get row :feature) (plist-get entry :title))
+            nil)
            ((eq kind 'override) (org-canvas--diff-pull-heading-of entry))
            ((not (memq kind '(modified extra)))
             (user-error "Only a CHANGED or EXTRA row has a Canvas version to pull"))
@@ -542,6 +564,10 @@ assignment heading whose table it is (issue #411).  Each asks first."
 ;; survive), and nothing is sent.  It is a separate key and command,
 ;; never something the report does by itself (issue #83).
 
+(defun org-canvas--diff-done-label (done would)
+  "Return DONE, or WOULD under a dry run, which writes nothing (#694)."
+  (if org-canvas--dry-run would done))
+
 (defun org-canvas--diff-adoptable-p (entry)
   "Return non-nil when ENTRY is a CHANGED row whose stamp can be adopted.
 That is one Canvas holds newer than the baseline with no compared
@@ -557,19 +583,24 @@ compare, so the heading has nothing to push or pull."
 FEATURE is the registry entry that says which file to look in.  Writes
 CANVAS_UPDATED_AT only: PAYLOAD_HASH is left as it is, since the local
 content did not change.  Returns the timestamp written, or nil when
-the heading could not be found."
+the heading could not be found.  Under a dry run the heading is found
+and nothing is written (issue #694)."
   (let ((where (org-canvas--diff-heading-position feature entry))
         (updated (plist-get entry :updated)))
     (when where
-      (with-current-buffer (org-canvas--find-file-noselect (car where))
-        (save-excursion
-          (goto-char (cdr where))
-          (org-back-to-heading t)
-          (org-canvas-org-set-property (point) "CANVAS_UPDATED_AT" updated)
-          (org-canvas--save-buffer)))
-      (org-canvas--log-info org-canvas--logger
-        "[Diff] Adopted the stamp of %s '%s': CANVAS_UPDATED_AT is now %s, PAYLOAD_HASH kept, nothing sent"
-        (plist-get feature :name) (plist-get entry :title) updated)
+      (if org-canvas--dry-run
+          (org-canvas--log-info org-canvas--logger
+            "[DRY-RUN] Would adopt the stamp of %s '%s': CANVAS_UPDATED_AT %s"
+            (plist-get feature :name) (plist-get entry :title) updated)
+        (with-current-buffer (org-canvas--find-file-noselect (car where))
+          (save-excursion
+            (goto-char (cdr where))
+            (org-back-to-heading t)
+            (org-canvas-org-set-property (point) "CANVAS_UPDATED_AT" updated)
+            (org-canvas--save-buffer)))
+        (org-canvas--log-info org-canvas--logger
+          "[Diff] Adopted the stamp of %s '%s': CANVAS_UPDATED_AT is now %s, PAYLOAD_HASH kept, nothing sent"
+          (plist-get feature :name) (plist-get entry :title) updated))
       updated)))
 
 (defun org-canvas-diff-adopt-stamp ()
@@ -579,7 +610,8 @@ newer, but the change is in a field the report does not compare, so
 there is nothing to push or pull.  Writes CANVAS_UPDATED_AT on the
 heading, keeps PAYLOAD_HASH and sends nothing (issue #257).  A row
 where a property differs is refused; push or pull that one instead.
-`org-canvas-diff-adopt-stamps' does the same for every such row."
+`org-canvas-diff-adopt-stamps' does the same for every such row.
+Under a dry run it names the stamp and writes nothing (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
          (entry (plist-get row :entry))
@@ -597,9 +629,12 @@ where a property differs is refused; push or pull that one instead.
         (user-error "Cannot find the heading for '%s' in %s"
                     title (plist-get feature :name)))
       (org-canvas--diff-rewrite-row
-       (format "  ADOPTED   %s (CANVAS_UPDATED_AT set to %s, nothing sent)"
-               title updated))
-      (message "Adopted the stamp of %s '%s'." (plist-get feature :name) title))))
+       (format "  %s %s (CANVAS_UPDATED_AT %s %s, nothing sent)"
+               (org-canvas--diff-done-label "ADOPTED  " "WOULD ADOPT")
+               title (if org-canvas--dry-run "would be" "set to") updated))
+      (message "%s the stamp of %s '%s'."
+               (if org-canvas--dry-run "Dry run: would adopt" "Adopted")
+               (plist-get feature :name) title))))
 
 (defconst org-canvas--diff-adopt-buffer-name "*canvas-diff-adopt*"
   "Name of the buffer holding the stamp adoption report.")
@@ -643,15 +678,19 @@ property differs."
   (insert (format "Course: %s | %s\n" org-canvas-course-id org-canvas-base-url))
   (insert (make-string 60 ?=) "\n\n")
   (dolist (a adopted)
-    (insert (format "  ADOPTED   %s (%s; CANVAS_UPDATED_AT set to %s)\n"
-                    (nth 1 a) (nth 0 a) (nth 2 a))))
+    (insert (format "  %s %s (%s; CANVAS_UPDATED_AT %s %s)\n"
+                    (org-canvas--diff-done-label "ADOPTED  " "WOULD ADOPT")
+                    (nth 1 a) (nth 0 a)
+                    (if org-canvas--dry-run "would be" "set to") (nth 2 a))))
   (dolist (m missed)
     (insert (format "  NOT FOUND %s (%s; no heading carries its id)\n" (cdr m) (car m))))
   (when (or adopted missed) (insert "\n"))
   (insert (make-string 60 ?=) "\n")
   (insert (if adopted
-              (format "%d stamp(s) adopted; PAYLOAD_HASH kept, nothing sent to Canvas.\n"
-                      (length adopted))
+              (format "%d stamp(s) %s; PAYLOAD_HASH kept, nothing sent to Canvas.\n"
+                      (length adopted)
+                      (org-canvas--diff-done-label
+                       "adopted" "would be adopted (dry run: nothing written)"))
             "No stamp to adopt: no CHANGED row has every compared property matching.\n"))
   (when (> held 0)
     (insert (format "%d CHANGED row(s) left alone: a compared property differs — push or pull those.\n"
@@ -660,8 +699,8 @@ property differs."
 (defun org-canvas--diff-adopt-confirm (count)
   "Ask whether to adopt COUNT stamps, or signal a `user-error'.
 Under `noninteractive' there is nobody to ask, and running the command
-was the answer."
-  (unless (or noninteractive
+was the answer; a dry run writes nothing, so there is nothing to ask."
+  (unless (or noninteractive org-canvas--dry-run
               (y-or-n-p (format "Adopt the Canvas timestamp of %d CHANGED entr%s with every compared property matching? "
                                 count (if (= count 1) "y" "ies"))))
     (user-error "Aborted; no stamp adopted")))
@@ -676,7 +715,9 @@ properties all match — the rows the report says have their change in a
 field it does not compare.  PAYLOAD_HASH is kept and nothing is sent.
 A row where a property differs is left alone and counted (issue #257).
 The course-wide case is a post policy change, which rewrites every
-assignment.  Returns the number of stamps adopted."
+assignment.  Returns the number of stamps adopted.  Under a dry run
+\(`org-canvas--dry-run') it asks nothing, writes nothing, and returns
+the number it would adopt (issue #694)."
   (interactive)
   (org-canvas--preflight-check)
   (run-hooks 'org-canvas--operation-start-hook)
@@ -690,8 +731,10 @@ assignment.  Returns the number of stamps adopted."
     (org-canvas--report-display
      org-canvas--diff-adopt-buffer-name
      (lambda () (org-canvas--diff-adopt-render (car outcome) (cdr outcome) held)))
-    (message "Drift: %d stamp(s) adopted, %d CHANGED row(s) left alone"
-             (length (car outcome)) held)
+    (message "Drift: %d stamp(s) %s, %d CHANGED row(s) left alone"
+             (length (car outcome))
+             (org-canvas--diff-done-label "adopted" "would be adopted")
+             held)
     (length (car outcome))))
 
 ;;;; Stamping a Moved Item (issue #342)
@@ -769,18 +812,24 @@ WHERE is (FILE . POSITION).  Saves the file and sends nothing."
 
 (defun org-canvas--diff-stamp-entry (entry)
   "Stamp MOVED ENTRY's item id on the heading it was paired with, and save.
-Writes CANVAS_ID only and sends nothing.  Returns `stamped'; `claimed'
-when a heading of the file already carries the id, so a second stamp
-would make two headings claim one item; or `not-found' when the paired
-heading cannot be found unstamped."
+Writes CANVAS_ID only and sends nothing.  Returns `stamped'; `dry-run'
+under `org-canvas--dry-run', the heading found and nothing written
+\(issue #694); `claimed' when a heading of the file already carries
+the id, so a second stamp would make two headings claim one item; or
+`not-found' when the paired heading cannot be found unstamped."
   (if (org-canvas--diff-find-heading-by-id
        (plist-get entry :file) "CANVAS_ID" (plist-get entry :id))
       'claimed
     (let ((where (org-canvas--diff-moved-position entry)))
-      (if (null where)
-          'not-found
-        (org-canvas--diff-stamp-at where entry)
-        'stamped))))
+      (cond ((null where) 'not-found)
+            (org-canvas--dry-run
+             (org-canvas--log-info org-canvas--logger
+               "[DRY-RUN] Would stamp item id %s on '%s' in '%s'"
+               (plist-get entry :id) (plist-get entry :partner-title)
+               (plist-get entry :to))
+             'dry-run)
+            (t (org-canvas--diff-stamp-at where entry)
+               'stamped)))))
 
 (defun org-canvas--diff-stamp-refusal (entry outcome)
   "Signal a `user-error' naming why MOVED ENTRY's OUTCOME is no stamp."
@@ -800,7 +849,8 @@ module, keeping its id (issue #352), which the report shows as a
 RELOCATE row until it does (issue #343).  A row
 paired by title only asks first, since the heading's link target has
 no Canvas id to prove the pair.  `org-canvas-diff-stamp-moves' does
-the same for every MOVED row."
+the same for every MOVED row.  Under a dry run it names the stamp and
+writes nothing (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
          (entry (plist-get row :entry)))
@@ -812,14 +862,16 @@ the same for every MOVED row."
                              (plist-get entry :title) (plist-get entry :id)))))
       (user-error "Aborted; nothing stamped"))
     (let ((outcome (org-canvas--diff-stamp-entry entry)))
-      (unless (eq outcome 'stamped)
+      (unless (memq outcome '(stamped dry-run))
         (org-canvas--diff-stamp-refusal entry outcome))
       (org-canvas--diff-rewrite-row
-       (format "  STAMPED   %s (CANVAS_ID %s on '%s' in '%s', nothing sent; the next sync moves it there from '%s', keeping its id)"
+       (format "  %s %s (CANVAS_ID %s on '%s' in '%s', nothing sent; the next sync moves it there from '%s', keeping its id)"
+               (org-canvas--diff-done-label "STAMPED  " "WOULD STAMP")
                (plist-get entry :title) (plist-get entry :id)
                (plist-get entry :partner-title) (plist-get entry :to)
                (plist-get entry :where)))
-      (message "Stamped item id %s; the next sync moves it into '%s'."
+      (message "%s item id %s; the next sync moves it into '%s'."
+               (org-canvas--diff-done-label "Stamped" "Dry run: would stamp")
                (plist-get entry :id) (plist-get entry :to)))))
 
 (defconst org-canvas--diff-stamp-buffer-name "*canvas-diff-stamp*"
@@ -845,6 +897,9 @@ stamps, after asking."
     ('stamped (format "  STAMPED   %s (CANVAS_ID %s on '%s' in '%s')\n"
                       (plist-get entry :title) (plist-get entry :id)
                       (plist-get entry :partner-title) (plist-get entry :to)))
+    ('dry-run (format "  WOULD STAMP %s (CANVAS_ID %s on '%s' in '%s'; dry run)\n"
+                      (plist-get entry :title) (plist-get entry :id)
+                      (plist-get entry :partner-title) (plist-get entry :to)))
     ('claimed (format "  CLAIMED   %s (item id %s is already on a heading)\n"
                       (plist-get entry :title) (plist-get entry :id)))
     (_ (format "  NOT FOUND %s (no unstamped heading '%s' under '%s')\n"
@@ -866,16 +921,19 @@ HELD the rows left alone because only their title paired them."
                     org-canvas--diff-by-title-note)))
   (when (or outcomes held) (insert "\n"))
   (insert (make-string 60 ?=) "\n")
-  (let ((n (cl-count 'stamped outcomes :key #'cdr)))
-    (insert (if (> n 0)
-                (format "%d item id(s) stamped, nothing sent to Canvas; the next sync moves each into its heading's module, keeping its id.\n" n)
-              "No item id stamped.\n"))))
+  (let ((n (cl-count 'stamped outcomes :key #'cdr))
+        (would (cl-count 'dry-run outcomes :key #'cdr)))
+    (insert (cond ((> n 0)
+                   (format "%d item id(s) stamped, nothing sent to Canvas; the next sync moves each into its heading's module, keeping its id.\n" n))
+                  ((> would 0)
+                   (format "%d item id(s) would be stamped (dry run: nothing written).\n" would))
+                  (t "No item id stamped.\n")))))
 
 (defun org-canvas--diff-stamp-confirm (count)
   "Ask whether to stamp COUNT MOVED rows, or signal a `user-error'.
 Under `noninteractive' there is nobody to ask, and running the command
-was the answer."
-  (unless (or noninteractive
+was the answer; a dry run writes nothing, so there is nothing to ask."
+  (unless (or noninteractive org-canvas--dry-run
               (let ((s (if (= count 1) "" "s")))
                 (y-or-n-p
                  (format "Stamp the item id of %d MOVED row%s on the heading%s it was paired with? "
@@ -892,7 +950,8 @@ CANVAS_ID on the heading the report paired it with by content (issue
 heading's module, keeping its id (issues #343, #352).
 A row paired by title only is held back and listed; `s' on its row
 stamps it after asking.  Works from a batch Emacs, without asking.
-Returns the number of ids stamped."
+Returns the number of ids stamped.  Under a dry run it asks nothing,
+writes nothing, and returns the number it would stamp (issue #694)."
   (interactive)
   (org-canvas--preflight-check)
   (run-hooks 'org-canvas--operation-start-hook)
@@ -907,9 +966,11 @@ Returns the number of ids stamped."
     (org-canvas--report-display
      org-canvas--diff-stamp-buffer-name
      (lambda () (org-canvas--diff-stamp-render outcomes (cdr candidates))))
-    (let ((n (cl-count 'stamped outcomes :key #'cdr)))
-      (message "Drift: %d item id(s) stamped, %d MOVED row(s) held back"
-               n (length (cdr candidates)))
+    (let ((n (cl-count-if (lambda (o) (memq (cdr o) '(stamped dry-run)))
+                          outcomes)))
+      (message "Drift: %d item id(s) %s, %d MOVED row(s) held back"
+               n (org-canvas--diff-done-label "stamped" "would be stamped")
+               (length (cdr candidates)))
       n)))
 
 

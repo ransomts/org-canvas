@@ -1244,7 +1244,9 @@ Fail unless stdout held exactly one line."
       (expect (alist-get 'command data) :to-equal "diff")
       (expect (alist-get 'course data) :to-equal "/c/")
       (expect (alist-get 'course_id data) :to-equal "42")
-      (expect (alist-get 'drift data) :to-equal 5)
+      ;; Five rows that are drift, and one section that could not be
+      ;; checked, which counts once (issue #694).
+      (expect (alist-get 'drift data) :to-equal 6)
       (expect (alist-get 'counts data)
               :to-equal '((changed . 1) (missing . 2) (extra . 1)
                           (stale_ack . 0) (unclaimed . 0) (moved . 1)
