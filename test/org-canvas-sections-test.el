@@ -900,20 +900,75 @@ Just a description, no override table.
         (setq org-canvas-assignments-file old-val)))))
 
 (describe "org-canvas--override-sync-for-assignment error handling"
-  (it "warns (treats remote as empty) when the override fetch fails"
+  (it "stops with an error naming the assignment when the override read fails"
     (with-org-canvas-test-config
-      (spy-on 'org-canvas--log-warning)
-      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
-                 (lambda (&rest _) (signal 'error '("HTTP 500")))))
-        ;; Empty local overrides: after the failed fetch there is nothing to
-        ;; create/delete, so the only observable effect is the warning.
-        (org-canvas--override-sync-for-assignment "7" nil)
-        (let ((warned nil))
-          (dolist (call (spy-calls-all-args 'org-canvas--log-warning))
-            (when (and (>= (length call) 2) (stringp (nth 1 call))
-                       (string-match-p "treating remote as empty" (nth 1 call)))
-              (setq warned t)))
-          (expect warned :to-be t))))))
+      (let ((writes nil) (caught nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest _)
+                     (if (eq method 'GET)
+                         (signal 'error '("HTTP 500"))
+                       (push (cons method url) writes)
+                       '((id . 1))))))
+          (condition-case err
+              (org-canvas--override-sync-for-assignment
+               "7" (list (list :section-id "100" :due-at "2026-02-15T00:00:00Z")))
+            (org-canvas-api-error (setq caught (error-message-string err)))))
+        ;; A misread remote list is unknown, never empty (hard rule 16):
+        ;; no row is POSTed on silence (issue #704).
+        (expect writes :to-equal nil)
+        (expect caught :to-match "assignment 7")
+        (expect caught :to-match "HTTP 500")))))
+
+(describe "org-canvas-sync-overrides when one heading's read fails (issue #704)"
+  (it "reports that heading and goes on to the next"
+    (let* ((dir (make-temp-file "ovr-704-" t))
+           (assignments-file (expand-file-name "assignments.org" dir))
+           (errors nil) (writes nil) (stats nil))
+      (unwind-protect
+          (progn
+            (with-temp-file assignments-file
+              (insert "* First\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n\n"
+                      "#+NAME: overrides\n| Section | Due At |\n|---------+--------|\n"
+                      "| S1      | <2026-10-19 Mon 23:59> |\n\n"
+                      "* Second\n:PROPERTIES:\n:CANVAS_ID: 2\n:END:\n\n"
+                      "#+NAME: overrides\n| Section | Due At |\n|---------+--------|\n"
+                      "| S1      | <2026-10-20 Tue 23:59> |\n"))
+            (let ((org-canvas-assignments-file assignments-file))
+              (with-org-canvas-test-config
+                (with-sync-test-env
+                  (cl-letf (((symbol-function 'org-canvas-api-request)
+                             (lambda (method url &rest _)
+                               (cond
+                                ((not (eq method 'GET))
+                                 (push (cons method url) writes) '((id . 1)))
+                                ;; The course-wide read fails, so each
+                                ;; heading reads its own; the first fails.
+                                ((string-match-p "assignments/1/overrides" url)
+                                 (signal 'error '("HTTP 500")))
+                                ((string-match-p "/overrides" url) [])
+                                (t (signal 'error '("list read refused"))))))
+                            ((symbol-function 'org-canvas--override-parse-table)
+                             (lambda (&rest _)
+                               (list (list :section-id "100"
+                                           :due-at "2026-10-19T23:59:00Z"))))
+                            ((symbol-function 'org-canvas--log-error)
+                             (lambda (_logger fmt &rest args)
+                               (push (apply #'format fmt args) errors)))
+                            ((symbol-function 'org-canvas--sync-record-feature-stats)
+                             (lambda (_label counters) (setq stats counters)))
+                            ((symbol-function 'org-canvas--user-message) #'ignore)
+                            ((symbol-function 'message) #'ignore))
+                    (org-canvas-sync-overrides))))))
+        (let ((buf (find-buffer-visiting assignments-file)))
+          (when buf
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf)))
+        (delete-directory dir t))
+      (expect (length errors) :to-equal 1)
+      (expect (car errors) :to-match "First")
+      (expect (mapcar #'car writes) :to-equal '(POST))
+      (expect (cdr (car writes)) :to-match "assignments/2/overrides")
+      (expect (plist-get stats :fail) :to-equal 1))))
 
 ;;;; Override dry run (issue #34)
 ;;

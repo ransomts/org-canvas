@@ -420,8 +420,9 @@ here since they require file I/O."
 
 (defun org-canvas--assignment-tristate (raw)
   "Return t for \"true\", `:json-false' for \"false\", nil when RAW is unset.
-Association flags use this rather than a plain boolean so that a
-property left out of the drawer is not sent as false."
+Association flags and the optional flags use this rather than a plain
+boolean so that a property left out of the drawer is not sent as
+false, while one written false is (issue #704)."
   (cond ((null raw) nil)
         ((string-equal "true" raw) t)
         ((string-equal "false" raw) :json-false)))
@@ -478,25 +479,25 @@ Pure function — no buffer access."
                                (org-canvas--safe-string-to-number peer-count "PEER_REVIEW_COUNT"))
           :peer_reviews_due_at (org-canvas-org-parse-timestamp
                                 (plist-get raw :peer-review-due-at-raw))
-          :automatic_peer_reviews (org-canvas--interpret-boolean
+          :automatic_peer_reviews (org-canvas--assignment-tristate
                                    (plist-get raw :automatic-peer-reviews-raw))
-          :omit_from_final_grade (org-canvas--interpret-boolean
+          :omit_from_final_grade (org-canvas--assignment-tristate
                                   (plist-get raw :omit-from-grades-raw))
-          :anonymous_grading (org-canvas--interpret-boolean
+          :anonymous_grading (org-canvas--assignment-tristate
                               (plist-get raw :anonymous-grading-raw))
-          :notify_of_update (org-canvas--interpret-boolean
+          :notify_of_update (org-canvas--assignment-tristate
                              (plist-get raw :notify-of-update-raw))
           :group_category_id (when gcid
                                (org-canvas--safe-string-to-number gcid "GROUP_CATEGORY_ID"))
-          :grade_group_students_individually (org-canvas--interpret-boolean
+          :grade_group_students_individually (org-canvas--assignment-tristate
                                               (plist-get raw :grade-individually-raw))
-          :only_visible_to_overrides (org-canvas--interpret-boolean
+          :only_visible_to_overrides (org-canvas--assignment-tristate
                                       (plist-get raw :only-visible-to-overrides-raw))
-          :moderated_grading (org-canvas--interpret-boolean
+          :moderated_grading (org-canvas--assignment-tristate
                               (plist-get raw :moderated-grading-raw))
           :grader_count (when grader-count
                           (org-canvas--safe-string-to-number grader-count "GRADER_COUNT"))
-          :muted (org-canvas--interpret-boolean (plist-get raw :muted-raw))
+          :muted (org-canvas--assignment-tristate (plist-get raw :muted-raw))
           :grading_standard_id (when gsid
                                  (org-canvas--safe-string-to-number gsid "GRADING_STANDARD_ID"))
           :position (when position
@@ -554,17 +555,18 @@ Pure function — no buffer access."
   (when (plist-get data :peer_reviews)
     (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Peer reviews enabled")
     (puthash "peer_reviews" t assignment)
-    ;; Default automatic_peer_reviews to t when PEER_REVIEWS is set,
-    ;; but allow explicit override via AUTOMATIC_PEER_REVIEWS property
-    (let ((auto (plist-get data :automatic_peer_reviews)))
-      (puthash "automatic_peer_reviews"
-               (if (eq auto nil) t (org-canvas--to-json-boolean auto))
-               assignment))
+    ;; Default automatic_peer_reviews to t when PEER_REVIEWS is set; a
+    ;; written AUTOMATIC_PEER_REVIEWS, false included, is sent as
+    ;; written (issue #704).
+    (puthash "automatic_peer_reviews"
+             (or (plist-get data :automatic_peer_reviews) t)
+             assignment)
     (org-canvas--puthash-when assignment data :peer_review_count "peer_review_count")
     (org-canvas--puthash-when assignment data :peer_reviews_due_at "peer_reviews_due_at")))
 
 (defconst org-canvas--assignment-optional-field-specs
-  '(;; (:data-key "hash-key" type)  type: bool = always t, value = use raw value
+  '(;; (:data-key "hash-key" type)
+    ;; type: bool = t or `:json-false' as written (issue #704), value = raw
     (:omit_from_final_grade "omit_from_final_grade" bool)
     (:anonymous_grading "anonymous_grading" bool)
     (:notify_of_update "notify_of_update" bool)
@@ -1016,11 +1018,10 @@ the run."
   "Add optional fields from DATA to ASSIGNMENT hash-table."
   (dolist (spec org-canvas--assignment-optional-field-specs)
     (when-let* ((val (plist-get data (nth 0 spec))))
-      (puthash (nth 1 spec)
-               (if (eq (nth 2 spec) 'bool) t val)
-               assignment)))
+      (puthash (nth 1 spec) val assignment)))
   ;; grader_count only applies when moderated_grading is enabled
-  (when (and (plist-get data :moderated_grading) (plist-get data :grader_count))
+  (when (and (eq (plist-get data :moderated_grading) t)
+             (plist-get data :grader_count))
     (puthash "grader_count" (plist-get data :grader_count) assignment))
   ;; Never `asset_processors': Canvas cannot attach one by API but does
   ;; honour an empty array as "remove them all", so a heading that is
