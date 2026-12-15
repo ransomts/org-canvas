@@ -835,7 +835,15 @@ Just a description, no override table.
             (org-canvas--override-fetch-existing
              (org-canvas-api-course-endpoint "assignments/%s/overrides" "42")
              "42")
-            (expect read :to-match "/assignments/42/overrides")))))))
+            (expect read :to-match "/assignments/42/overrides"))))))
+
+  (it "signals a refused read as itself, so it stays a skip (issue #704)"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _) (signal 'org-canvas-permission-error '("403")))))
+        (let ((org-canvas--override-course-cache nil))
+          (expect (org-canvas--override-fetch-existing "endpoint" "42")
+                  :to-throw 'org-canvas-permission-error))))))
 
 (describe "org-canvas-sync-overrides reads the course once (issue #635)"
   (it "makes one list request and no per-assignment override request"

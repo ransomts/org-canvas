@@ -890,16 +890,20 @@ issue #635 asks.  Elsewhere — a push of one heading — ASSIGNMENT-ID's
 overrides are read from ENDPOINT.  A failed read signals
 `org-canvas-api-error' naming the assignment: overrides Canvas holds
 but could not be read are unknown, never none, so the heading's
-reconcile stops rather than create every row again (issue #704)."
+reconcile stops rather than create every row again (issue #704).  A
+refusal (`org-canvas--api-skip-error-p') is signalled as itself, so
+it stays a skip."
   (let ((cache (org-canvas--override-course-cache-get)))
     (if cache
         (gethash (format "%s" assignment-id) cache)
       (condition-case err
           (append (org-canvas-api-request-all-pages 'GET endpoint) nil)
         (error
-         (org-canvas--signal 'org-canvas-api-error
-           "Could not read the overrides Canvas holds for assignment %s (%s); its table was not reconciled"
-           assignment-id (error-message-string err)))))))
+         (if (org-canvas--api-skip-error-p err)
+             (signal (car err) (cdr err))
+           (org-canvas--signal 'org-canvas-api-error
+             "Could not read the overrides Canvas holds for assignment %s (%s); its table was not reconciled"
+             assignment-id (error-message-string err))))))))
 
 (defun org-canvas--override-sync-for-assignment (assignment-id overrides
                                                               &optional confirm)
