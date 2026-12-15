@@ -158,6 +158,23 @@ or items, a rubric's criteria, a module's items) with it (issue #331)."
 
 ;;;; Course Files in Batch: Freshness and Saving
 
+;; A pull rewrites its files from Canvas, and a push stamps them; Emacs
+;; would back the old copy up to FILE~ on the first save of each visit.
+;; A batch run never reads the init file, so a `backup-directory-alist'
+;; sending backups elsewhere does not apply, and FILE~ lands in the
+;; course directory, past a .gitignore that names people.org,
+;; gradebook.org and the grading files (issue #684).
+
+(defun org-canvas--save-visited-file ()
+  "Save the current buffer to its file, leaving no FILE~ backup behind.
+Every course file org-canvas writes is saved through here, so no pull
+or push copies the previous version beside the new one (issue #684):
+the file is regenerated from Canvas or kept in git, and a backup of a
+roster or a grading file slips past the .gitignore naming the file.
+The user's own saves of the same buffer keep Emacs's usual backups."
+  (let ((make-backup-files nil))
+    (save-buffer)))
+
 (defun org-canvas--save-buffer ()
   "Save the current buffer when modified and log the file path written.
 Use in place of `save-buffer' so the sync log records each modified
@@ -168,7 +185,7 @@ has no associated file (e.g., a scratch buffer used for HTML export)
 the save still happens but no log line is emitted."
   (org-canvas--ensure-buffer-fresh)
   (when (buffer-modified-p)
-    (save-buffer)
+    (org-canvas--save-visited-file)
     (org-canvas--note-saved-content)
     (when buffer-file-name
       (org-canvas--log-info org-canvas--logger "[Saved] %s" buffer-file-name))))
@@ -285,7 +302,7 @@ visited\" question, and the write is forced even for an unmodified
 buffer, since its last save is exactly what the client undid."
   (set-visited-file-modtime)
   (set-buffer-modified-p t)
-  (save-buffer)
+  (org-canvas--save-visited-file)
   (org-canvas--note-saved-content)
   (org-canvas--log-info org-canvas--logger "[Saved] %s" buffer-file-name))
 
@@ -356,17 +373,12 @@ sessions keep Emacs's own prompt."
 
 (defun org-canvas--create-file (file &optional contents)
   "Write FILE with CONTENTS (default empty) unless it exists.
-Return non-nil when FILE was created.  The buffer visiting the new
-file counts as backed up already: a pull writes a stub, visits it and
-saves its own content over it, and Emacs backs a file up on the first
-save that finds it on disk, so every pull into a fresh course directory
-left a FILE~ copy of the stub, most of them empty (issue #458).  The
-stub holds nothing worth keeping; a file that already existed is left
-alone and keeps Emacs's usual backup."
+Return non-nil when FILE was created.  A pull writes the stub, visits
+it and saves its own content over it; that save goes through
+`org-canvas--save-visited-file', so the stub is never backed up to
+FILE~ (issues #458 and #684)."
   (unless (file-exists-p file)
     (with-temp-file file (insert (or contents "")))
-    (with-current-buffer (org-canvas--find-file-noselect file)
-      (setq buffer-backed-up t))
     t))
 
 (defun org-canvas-org-set-property (pom property value)

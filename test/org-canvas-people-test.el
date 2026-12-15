@@ -172,6 +172,15 @@ The course's people.org and sections.org are empty files in
         (expect text :not :to-match "LOGIN_ID")
         (expect text :to-match "^#\\+LAST_SYNCED:"))))
 
+  (it "leaves no people.org~ behind when it pulls over the roster again (issue #684)"
+    (test-people--with-course
+        (list (test-people--enrollment 1 "Adams, Alice" "StudentEnrollment" 10))
+        nil
+      (with-emacs-backups
+        (org-canvas-pull-people)
+        (org-canvas-pull-people))
+      (expect (test-backup-files dir) :to-be nil)))
+
   (it "keeps people.org out of git when the course directory is a work tree (issue #549)"
     (test-people--with-course
         (list (test-people--enrollment 1 "Adams, Alice" "StudentEnrollment" 10))

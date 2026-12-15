@@ -1182,6 +1182,23 @@ and `test-refresh--log'; a prompt fails."
            '((id . 50002) (user_id . 5002)
              (user . ((id . 5002) (name . "Bob Beta") (sortable_name . "Beta, Bob")))))))
 
+;;;; Backups (issue #684)
+
+(defmacro with-emacs-backups (&rest body)
+  "Run BODY with Emacs making FILE~ backups beside every file it saves.
+This is an unconfigured batch Emacs: backups on, no directory to send
+them to, and no exemption for a temporary directory, where specs run."
+  (declare (indent 0))
+  `(let ((make-backup-files t)
+         (backup-inhibited nil)
+         (backup-directory-alist nil)
+         (backup-enable-predicate (lambda (_) t)))
+     ,@body))
+
+(defun test-backup-files (dir)
+  "Return the FILE~ backups anywhere under DIR."
+  (directory-files-recursively dir "~\\'"))
+
 (defmacro with-submissions-dir (&rest body)
   "Run BODY with `org-canvas-submissions-directory' bound to a fresh DIR.
 Every buffer visiting a file under it is killed afterwards, and no
