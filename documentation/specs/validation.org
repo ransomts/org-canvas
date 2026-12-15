@@ -191,7 +191,7 @@ When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every p
 :CUSTOM_ID: val-15
 :END:
 
-These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
 
 - Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
@@ -474,13 +474,14 @@ When there are foreign links, the report must add, after the findings, one line 
 :CUSTOM_ID: val-38
 :END:
 
-A module item linking an Org heading must be an error when the linked file does not exist or holds no such heading (Org's bracket escapes undone), and a push-only warning pending first sync when the heading carries neither =CANVAS_ID= nor =CANVAS_URL=. A module item linking a bare path must be an error when the path is neither on disk relative to =modules.org=, nor found by its name there, nor linked by a =files.org= heading. An item with =EXTERNAL_URL=, and a plain-text SubHeader, must not be checked. What the push does with such an item is [[file:modules.org::#mod-12][MOD-12]]'s.
+A module item linking an Org heading must be an error when the linked file does not exist or holds no level-1 heading whose text is exactly the link's heading part (Org's bracket escapes undone; in =files.org=, a heading at any depth), found as the push finds it ([[file:modules.org::#mod-07][MOD-07]]), and a push-only warning pending first sync when the heading carries neither =CANVAS_ID= nor =CANVAS_URL=. A module item linking a bare path must be an error when the path is neither on disk relative to =modules.org=, nor found by its name there, nor linked by a =files.org= heading. An item with =EXTERNAL_URL=, and a plain-text SubHeader, must not be checked. What the push does with such an item is [[file:modules.org::#mod-12][MOD-12]]'s.
 
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
 - Verified: =test/org-canvas-validate-content-test.el= › "module item links to a bare file path (issue #535)"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link with escaped brackets"
-- Source: #535; [[file:modules.org::#mod-07][MOD-07]], [[file:modules.org::#mod-08][MOD-08]]
+- Verified: =test/org-canvas-module-items-test.el= › "a module item link names its heading exactly (issue #688)" › "is named by validation, which finds the heading as the push does"
+- Source: #535, #688; [[file:modules.org::#mod-07][MOD-07]], [[file:modules.org::#mod-08][MOD-08]]
 
 *** VAL-39 An override row must name a section, a group or students that resolve
 :PROPERTIES:
@@ -826,6 +827,18 @@ A module must be compared on its title and =PUBLISHED=, then its items: Canvas's
 - Verified: =test/org-canvas-announcements-verify-test.el= › "scripts/org-canvas verify announcements:TITLE (issue #502)"
 - Verified: =test/org-canvas-heading-verify-test.el= › "scripts/org-canvas verify FEATURE:TITLE (issue #524)"
 - Source: #450, #502, #524
+
+** Publish State on Module Items
+
+*** VAL-70 A module item that links content and declares PUBLISHED is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-70
+:END:
+
+A module item heading that declares =PUBLISHED= and is neither a SubHeader nor an external URL must be a push-only warning on =PUBLISHED=, saying the push ignores it and to set the state on the content's own heading or with =org-canvas-publish-module=. A SubHeader's or an external URL's =PUBLISHED= must not be flagged.
+
+- Verified: =test/org-canvas-module-items-test.el= › "a module item that links content carries no publish state (issue #688)" › "is flagged by validation when its heading declares PUBLISHED"
+- Source: hard rule 17; #688; [[file:modules.org::#mod-15][MOD-15]]
 
 * Left Open
 

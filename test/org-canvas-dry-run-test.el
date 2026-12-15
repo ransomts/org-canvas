@@ -12,7 +12,9 @@
 ;; over a throwaway copy of the bundled demo course, which ships CANVAS_IDs so
 ;; the update/replace paths are the ones exercised, and assert:
 ;;
-;;   1. no request other than GET reaches the API layer, and
+;;   1. no request other than GET reaches the API layer -- a GraphQL
+;;      query counts as one, being a read that travels as a POST, which
+;;      the read-only guard lets through for the same reason -- and
 ;;   2. the .org files come back byte-for-byte identical, because a preview
 ;;      must not record CANVAS_ID, LAST_SYNCED or PAYLOAD_HASH either.
 ;;
@@ -67,12 +69,28 @@ and the two message senders, which write to Canvas outside any tier.")
 (defvar org-canvas-dry-run--log nil
   "Log lines emitted during the sync under test.")
 
-(defun org-canvas-dry-run--record (method url &rest _args)
+(defun org-canvas-dry-run--graphql-query-p (method url args)
+  "Return non-nil when METHOD to URL with ARGS is a GraphQL query.
+A query is a read though it travels as a POST
+\(`org-canvas--graphql-query'); a module's dry run asks one where an
+item it would move sits (issue #688).  A mutation is a write."
+  (and (eq method 'POST)
+       (string-match-p "/api/graphql\\'" url)
+       (let ((document (alist-get 'query (plist-get args :data))))
+         (and (stringp document)
+              (not (org-canvas--graphql-mutation-p document))))))
+
+(defun org-canvas-dry-run--record (method url &rest args)
   "Record METHOD and URL; return nil as the response body.
-Returning nil rather than a canned object keeps every caller on a
-well-defined path (an empty result list) instead of tripping over a
-stub shaped wrong for that endpoint."
-  (push (cons method url) org-canvas-dry-run--calls)
+A GraphQL query, a read, is recorded as GET.  Returning nil rather than
+a canned object keeps every caller on a well-defined path (an empty
+result list) instead of tripping over a stub shaped wrong for that
+endpoint."
+  (push (cons (if (org-canvas-dry-run--graphql-query-p method url args)
+                  'GET
+                method)
+              url)
+        org-canvas-dry-run--calls)
   nil)
 
 (defun org-canvas-dry-run--capture-log (_logger format-string &rest args)

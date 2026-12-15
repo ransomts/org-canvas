@@ -1846,22 +1846,28 @@ Course navigation structure with ordered content.
 | =REQUIRE_SEQUENTIAL_PROGRESSION= | boolean   | Force items to be completed in order |
 | =PREREQUISITE_MODULE_IDS=        | string    | Comma-separated module IDs required  |
 
+A push sends every one of these on each module it pushes, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list); left unsent, Canvas kept the old value. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
+
+=org-canvas-sync-module-at-point= with point on an item heading pushes the module that holds it, items included.
+
 *** Module Item Properties
 
 | Property               | Type    | Description                                                                    |
 |------------------------+---------+--------------------------------------------------------------------------------|
-| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool (open: specs/modules.org, OQ-2) |
+| =ITEM_TYPE=              | string  | Assignment, Quiz, Page, Discussion, File, SubHeader, ExternalUrl, ExternalTool; a declared type is never sent as a SubHeader |
 | =INDENT=                 | number  | Indentation level (0-5)                                                        |
 | =COMPLETION_REQUIREMENT= | string  | must_view, must_submit, must_contribute, min_score                             |
 | =MIN_SCORE=              | number  | Required score for min_score completion                                        |
 | =EXTERNAL_URL=           | string  | URL for ExternalUrl items                                                      |
 | =NEW_TAB=                | boolean | Open external URL in new tab                                                   |
-| =PUBLISHED=              | boolean | Publish state; SubHeader and ExternalUrl items default to true, content items omit it unless set |
+| =PUBLISHED=              | boolean | Publish state of a SubHeader or ExternalUrl item (default true); never sent for a content item |
 | =PUBLISH_AT=             | timestamp | Release date for this item; overrides the module's own =PUBLISH_AT=          |
 
 A SubHeader or ExternalUrl item has no content behind it, so its publish state is its own: the push always sends =published=, true unless the heading says =PUBLISHED: false=.
 
-An item that points at content (Assignment, Quiz, Page, Discussion, File) sends =published= only when its heading sets =PUBLISHED=.  Left unset, org-canvas omits the field and Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  When the item heading does set =PUBLISHED=, the push sends it and Canvas applies it to the content behind the item, overriding the content's own heading.  A pull writes =PUBLISHED= on every item as Canvas reports it, content items included, so after a pull the item's value is what a push sends (open: specs/modules.org, OQ-3).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
+An item that points at content (Assignment, Quiz, Page, Discussion, File, ExternalTool) never sends =published=, even when its heading sets =PUBLISHED=: Canvas gives the item the publish state of the content it links to, so =PUBLISHED: false= in =files.org= or =pages.org= is respected.  The content's own heading owns that state; set it there, or publish a whole week with =org-canvas-publish-module=.  A pull writes =PUBLISHED= only on SubHeader and ExternalUrl items, and =org-canvas-validate= warns about a content item heading that still carries one, which an older pull wrote (#688).  =PUBLISHED= on the module itself controls only the module and never cascades to the items it lists.
+
+A pull rewrites a module's items from Canvas, but keeps what Canvas cannot hold: an item's =PUBLISH_AT= goes back on the pulled item with the same =CANVAS_ID=, and an item heading with no =CANVAS_ID= (one not pushed yet) is kept whole, after the pulled items (#688).
 
 *** Item Type Resolution
 
@@ -1878,6 +1884,10 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 | File        | files.org (or direct file path) |
 | SubHeader   | (no link - text only) |
 | ExternalUrl | (uses EXTERNAL_URL)   |
+
+A link's heading part must be the exact text of a level-1 heading in the linked file, as =org-canvas-sync-assignment= and its siblings match a title: =[[file:assignments.org::*R1][R1]]= never resolves to =R10=, and a heading at level 2 or below, or one the link's description happens to name, does not answer.  In =files.org=, where files nest under folder headings, a heading at any depth answers.  A link whose heading part matches no such heading is skipped as unresolved, and =org-canvas-validate= reports it as a missing heading (#688).
+
+A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved.
 
 *** Moving Items Between Modules
 
@@ -1927,7 +1937,9 @@ and falls back to delete-and-create when that fails (#105):
 Dropping the =:CANVAS_ID:= drawer by hand before the move still works -- it is
 what the reconcile does for you -- and a same-module reorder keeps the id and
 goes out as an update, as before.  If the item list cannot be fetched, the
-run says so and falls back to updating by id, reconciling nothing.
+run says so and falls back to updating by id, reconciling nothing; an item heading with no =CANVAS_ID= is then not created but left pending, with a warning, for the retry at the end of =org-canvas-sync= or the next sync, since creating it blind could duplicate an item a lost stamp left behind (#688).
+
+A dry run (=org-canvas-sync-dry-run=, or a push at point under it) of a module it would push reads that module's items and walks them as a push would, sending nothing: the log names each item it would create or update, with the completion requirement it would send, each twin it would adopt, each move and delete, and each item left in place or pending.  A module not on Canvas yet has no items to read, and the log says they would be created with it (#688).
 
 =org-canvas-validate= warns when two item headings claim the same
 =CANVAS_ID=: a block that was copied rather than cut.  The sync copes (the
@@ -6906,7 +6918,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =COMPLETION_REQUIREMENT= | enum | must_view, must_submit, must_contribute, min_score |  | must_view, must_submit, must_contribute, min_score |
 | =MIN_SCORE= | number |  |  | Required score for min_score completion |
 | =NEW_TAB= | boolean | true, false |  | Open external URL in new tab |
-| =PUBLISHED= | boolean | true, false |  | Publish state for this item; omit to keep the linked content's own state |
+| =PUBLISHED= | boolean | true, false |  | Publish state of a SubHeader or external URL item; content items take their object's |
 | =PUBLISH_AT= | timestamp |  |  | Release date for this item; overrides the module's own PUBLISH_AT |
 
 ** Modules

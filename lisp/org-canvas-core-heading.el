@@ -111,7 +111,9 @@ to every later push at point (issue #141)."
                                            :finalize-fn finalize-fn
                                            :pull-item-fn pull-item-fn
                                            :hash-extra-fn hash-extra-fn
-                                           :hash-fn (plist-get spec :hash))))
+                                           :hash-fn (plist-get spec :hash)
+                                           :dry-run-preview-fn
+                                           (plist-get spec :dry-run-preview))))
          (data (progn
                  (when prepare-fn
                    (plist-put ctx :prepared (funcall prepare-fn ctx)))
@@ -155,6 +157,7 @@ to every later push at point (issue #141)."
          ((org-canvas--dry-run-response-p response)
           (plist-put ctx :outcome 'dry-run)
           (org-canvas--log-info org-canvas--logger "[DRY-RUN] '%s' not stamped" title)
+          (org-canvas--sync-dry-run-preview data ctx)
           (message "%s '%s' would be pushed (dry run)." (capitalize feature-name) title))
          (t
           (org-canvas--push-at-point-finalize
