@@ -623,7 +623,8 @@ CANVAS_RUBRIC is the same baseline for the Rubric table, a digest of
 the assessment as pulled, present only when Canvas holds one.
 FINAL_SCORE appears only when Canvas's late policy made the recorded
 score differ from the one entered.  DAYS_LATE, rounded up, appears on
-a late submission, and DUE_AT, the due time it missed, beside it.
+a late submission with its baseline CANVAS_DAYS_LATE (issue #716), and
+DUE_AT, the due time it missed, beside them.
 LATE_STATUS and its baseline CANVAS_LATE_STATUS appear when Canvas
 holds a late policy status for the submission (see
 `org-canvas--submissions-insert-late-status').  ATTEMPT lets a push
@@ -656,6 +657,8 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
       (insert (format ":DAYS_LATE: %s\n" days-late)))
     (when-let* ((due (org-canvas--submissions-due-at submission)))
       (insert (format ":DUE_AT: %s\n" due)))
+    (when days-late
+      (insert (format ":CANVAS_DAYS_LATE: %s\n" days-late)))
     (org-canvas--submissions-insert-late-status submission)
     (when shown
       (insert (format ":SCORE: %s\n" shown))

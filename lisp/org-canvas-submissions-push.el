@@ -65,6 +65,8 @@
                   (ask &optional only))
 (declare-function org-canvas--submissions-record-all "org-canvas-submissions-conflict"
                   (assignment-id diffs late applied))
+(declare-function org-canvas--submissions-put-or-delete "org-canvas-submissions-conflict"
+                  (property value))
 (declare-function org-canvas--submissions-refused-note "org-canvas-submissions-comment-items"
                   (refused))
 (declare-function org-canvas--submissions-rubric-change-at-point "org-canvas-submissions-comment-items"
@@ -105,6 +107,17 @@
 ;; both.  What the policy leaves of the grade is Canvas's to compute,
 ;; so each row whose status was stored is read back afterwards
 ;; (`org-canvas--submissions-read-back-scores').
+;;
+;; How late a row is can be ruled too (issue #716).  The pull writes
+;; DAYS_LATE with a CANVAS_DAYS_LATE baseline, Canvas's measured
+;; lateness rounded up; a DAYS_LATE typed over it is sent as the
+;; submission's `seconds_late_override', which Canvas applies only
+;; under the late status late, so such a row must hold or set late.
+;; GraphQL's `updateSubmissionGradeStatus' takes no lateness, so that
+;; row's status and lateness go together as one REST PUT, in the
+;; mutation's place and before the grades.  A file pulled before the
+;; baseline existed holds DAYS_LATE alone; it is Canvas's, never a
+;; change, and so is a DAYS_LATE on a row Canvas measured on time.
 
 (defconst org-canvas--submissions-late-statuses
   '("late" "missing" "extended" "none")
@@ -175,9 +188,80 @@ payload carries signal `org-canvas-api-error' naming them."
       (list :status (org-canvas--alist-get-non-null 'latePolicyStatus submission)
             :seconds (org-canvas--alist-get-non-null 'secondsLate submission)))))
 
-(defun org-canvas--submissions-push-late-status (change)
-  "Send CHANGE's late status; return what Canvas stored, or `dry-run'.
-The stored value is that of `org-canvas--submissions-late-status-stored'."
+(defun org-canvas--submissions-typed-days-late ()
+  "Return the DAYS_LATE of the entry at point, trimmed, or nil when blank."
+  (let ((typed (org-entry-get (point) "DAYS_LATE")))
+    (and typed (not (string-empty-p (string-trim typed))) (string-trim typed))))
+
+(defun org-canvas--submissions-days-late-edit ()
+  "Return the typed DAYS_LATE at point and its baseline when they differ.
+The value is (TYPED . BASELINE), BASELINE the CANVAS_DAYS_LATE the
+pull or the last push wrote; nil when DAYS_LATE is blank, matches it,
+or has no baseline to differ from (a file pulled before issue #716)."
+  (let ((typed (org-canvas--submissions-typed-days-late))
+        (baseline (org-entry-get (point) "CANVAS_DAYS_LATE")))
+    (when (and typed baseline (not (equal typed baseline)))
+      (cons typed baseline))))
+
+(defun org-canvas--submissions-days-late-change-at-point (name late)
+  "Return LATE, the late status change at point, with the ruled lateness.
+NAME is the student's, for messages.  A DAYS_LATE that differs from
+its CANVAS_DAYS_LATE adds :days-late (an integer) and :old-days-late;
+without a late status change, LATE is then built as one setting late.
+The days must be a whole number, and the status sent or held must be
+late, since Canvas counts an override only under it; otherwise a
+`user-error' refuses the row (issue #716)."
+  (let ((edit (org-canvas--submissions-days-late-edit)))
+    (if (null edit)
+        late
+      (unless (string-match-p "\\`[0-9]+\\'" (car edit))
+        (user-error "%s: DAYS_LATE %s is not a whole number of days" name (car edit)))
+      (unless (equal (or (plist-get late :late-status)
+                         (org-entry-get (point) "CANVAS_LATE_STATUS"))
+                     "late")
+        (user-error "%s: DAYS_LATE is sent only under LATE_STATUS late; type late, or put DAYS_LATE back to %s"
+                    name (cdr edit)))
+      (append (or late
+                  (list :late-status "late"
+                        :old-late-status (org-entry-get (point) "CANVAS_LATE_STATUS")
+                        :submission-id (org-entry-get (point) "SUBMISSION_ID")))
+              (list :days-late (string-to-number (car edit))
+                    :old-days-late (cdr edit))))))
+
+(defun org-canvas--submissions-push-days-late (assignment-id change)
+  "Send CHANGE's ruled lateness on ASSIGNMENT-ID; return what Canvas stored.
+One PUT to the student's submission carries the late status and
+`seconds_late_override', the days as seconds; the value returned is
+\(:status STATUS :seconds SECONDS) from the submission Canvas
+answers, or `dry-run', when nothing is sent (Hard Rule 1)."
+  (if org-canvas--dry-run
+      (progn
+        (org-canvas--log-info org-canvas--logger
+          "[DRY-RUN] Would set %s %d day(s) late"
+          (plist-get change :name) (plist-get change :days-late))
+        'dry-run)
+    (let ((reply (org-canvas-api-request
+                  'PUT (org-canvas-api-course-endpoint
+                        "assignments/%s/submissions/%s"
+                        assignment-id (plist-get change :user-id))
+                  :data `((submission
+                           . ((late_policy_status . ,(plist-get change :late-status))
+                              (seconds_late_override
+                               . ,(* 86400 (plist-get change :days-late)))))))))
+      (list :status (org-canvas--submissions-late-status reply)
+            :seconds (alist-get 'seconds_late reply)))))
+
+(defun org-canvas--submissions-push-late-status (assignment-id change)
+  "Send CHANGE's late status on ASSIGNMENT-ID; return what Canvas stored.
+The stored value is that of `org-canvas--submissions-late-status-stored',
+or `dry-run'.  A change ruling the lateness goes through
+`org-canvas--submissions-push-days-late' instead (issue #716)."
+  (if (plist-get change :days-late)
+      (org-canvas--submissions-push-days-late assignment-id change)
+    (org-canvas--submissions-push-graphql-late-status change)))
+
+(defun org-canvas--submissions-push-graphql-late-status (change)
+  "Send CHANGE's late status through GraphQL; return what Canvas stored."
   (let ((data (org-canvas--graphql-mutate
                (format "set the late status of %s to %s"
                        (plist-get change :name) (plist-get change :late-status))
@@ -188,8 +272,8 @@ The stored value is that of `org-canvas--submissions-late-status-stored'."
         'dry-run
       (org-canvas--submissions-late-status-stored data))))
 
-(defun org-canvas--submissions-send-late-statuses (diffs)
-  "Send the late status of each of DIFFS that changed one.
+(defun org-canvas--submissions-send-late-statuses (assignment-id diffs)
+  "Send the late status of each of DIFFS on ASSIGNMENT-ID that changed one.
 Return (SENT . FAILED): SENT an alist of (USER-ID . STORED), STORED
 what Canvas answered it stored (see
 `org-canvas--submissions-push-late-status'); FAILED the names of the
@@ -200,7 +284,7 @@ refusal leaves the others sent and its heading still a change."
       (when (plist-get change :late-status)
         (condition-case err
             (push (cons (plist-get change :user-id)
-                        (org-canvas--submissions-push-late-status change))
+                        (org-canvas--submissions-push-late-status assignment-id change))
                   sent)
           (error
            (org-canvas--log-warning org-canvas--logger
@@ -211,12 +295,13 @@ refusal leaves the others sent and its heading still a change."
 
 (defun org-canvas--submissions-record-days-late (seconds)
   "Rewrite DAYS_LATE of the entry at point from SECONDS, Canvas's lateness.
+CANVAS_DAYS_LATE, its baseline, follows it.
 Only a submitted row records lateness, as the pull does
 \(`org-canvas--submissions-days-late'); a non-number leaves it alone."
   (when (and (numberp seconds) (org-entry-get (point) "SUBMITTED_AT"))
-    (if (> seconds 0)
-        (org-entry-put (point) "DAYS_LATE" (format "%d" (ceiling seconds 86400)))
-      (org-entry-delete (point) "DAYS_LATE"))))
+    (let ((days (and (> seconds 0) (format "%d" (ceiling seconds 86400)))))
+      (org-canvas--submissions-put-or-delete "DAYS_LATE" days)
+      (org-canvas--submissions-put-or-delete "CANVAS_DAYS_LATE" days))))
 
 (defun org-canvas--submissions-record-late-status (change stored)
   "Make the late status of CHANGE, as Canvas STORED it, the entry's baseline.
@@ -236,16 +321,33 @@ rule)."
       (org-canvas--log-warning org-canvas--logger
         "[Submissions] %s: Canvas stored late status %s, not the %s sent"
         (plist-get change :name) (or status "no status") sent))
-    (org-canvas--submissions-record-days-late (plist-get stored :seconds))))
+    (org-canvas--submissions-record-days-late (plist-get stored :seconds))
+    (org-canvas--submissions-check-days-late change)))
+
+(defun org-canvas--submissions-check-days-late (change)
+  "Warn when Canvas counted other days late at point than CHANGE ruled.
+Run once Canvas's lateness is recorded: an override Canvas did not
+apply leaves DAYS_LATE at what it measured (issue #716)."
+  (let ((sent (plist-get change :days-late))
+        (stored (org-entry-get (point) "CANVAS_DAYS_LATE")))
+    (when (and sent (not (equal stored (format "%d" sent))))
+      (org-canvas--log-warning org-canvas--logger
+        "[Submissions] %s: Canvas counts %s day(s) late, not the %d sent"
+        (plist-get change :name) (or stored "no") sent))))
 
 (defun org-canvas--submissions-late-carryover ()
-  "Return the typed LATE_STATUS of the entry at point with its baseline, or nil.
-The value is (:typed STATUS :baseline CANVAS-LATE-STATUS), when the
-two differ; nil when LATE_STATUS is blank or what Canvas holds."
+  "Return the typed LATE_STATUS and DAYS_LATE of the entry at point, or nil.
+The value is (:typed STATUS :baseline CANVAS-LATE-STATUS) when the
+two differ, with :days DAYS when a DAYS_LATE differs from its
+CANVAS_DAYS_LATE (issue #716); nil when neither was typed over what
+Canvas holds."
   (let ((typed (org-canvas--submissions-typed-late-status))
-        (baseline (org-entry-get (point) "CANVAS_LATE_STATUS")))
-    (when (and typed (not (equal typed baseline)))
-      (list :typed typed :baseline baseline))))
+        (baseline (org-entry-get (point) "CANVAS_LATE_STATUS"))
+        (days (car (org-canvas--submissions-days-late-edit))))
+    (when (or days (and typed (not (equal typed baseline))))
+      (append (and typed (not (equal typed baseline))
+                   (list :typed typed :baseline baseline))
+              (and days (list :days days))))))
 
 (defun org-canvas--submissions-restore-late-status (carry)
   "Put CARRY, a `org-canvas--submissions-late-carryover' value, back at point.
@@ -254,19 +356,39 @@ Canvas's status is no longer the baseline it was typed against, the
 heading is marked CONFLICT, as a typed score is (issue #281)."
   (let ((fresh (org-entry-get (point) "CANVAS_LATE_STATUS"))
         (typed (plist-get carry :typed)))
-    (unless (equal fresh typed)
+    (org-canvas--submissions-restore-days-late (plist-get carry :days))
+    (unless (or (null typed) (equal fresh typed))
       (org-entry-put (point) "LATE_STATUS" typed)
       (unless (equal fresh (plist-get carry :baseline))
         (org-entry-put (point) "CONFLICT"
                        (format "late status: Canvas has %s" (or fresh "no status")))))))
 
+(defun org-canvas--submissions-restore-days-late (days)
+  "Put DAYS, a typed DAYS_LATE, back at point unless Canvas now counts it.
+Nil DAYS writes nothing.  No CONFLICT is marked: Canvas's lateness
+moves only with a new attempt, which ATTEMPT already catches."
+  (when (and days (not (equal days (org-entry-get (point) "CANVAS_DAYS_LATE"))))
+    (org-entry-put (point) "DAYS_LATE" days)))
+
 (defun org-canvas--submissions-describe-late (change)
-  "Return the late status note for the line of CHANGE, or an empty string."
+  "Return the late status note for the line of CHANGE, or an empty string.
+A ruled lateness is named with the days Canvas had (issue #716)."
   (if (plist-get change :late-status)
-      (format " (late status: %s → %s)"
+      (format " (late status: %s → %s%s)"
               (or (plist-get change :old-late-status) "no status")
-              (plist-get change :late-status))
+              (plist-get change :late-status)
+              (if (plist-get change :days-late)
+                  (format ", %s → %d day(s) late"
+                          (plist-get change :old-days-late) (plist-get change :days-late))
+                ""))
     ""))
+
+(defun org-canvas--submissions-describe-late-sent (change)
+  "Return what CHANGE sends of lateness, for a dry run's line, or nil."
+  (when-let* ((late (plist-get change :late-status)))
+    (let ((days (plist-get change :days-late)))
+      (concat (format "late status %s" late)
+              (and days (format ", %d day%s" days (if (= days 1) "" "s")))))))
 
 ;;;; Grade Writing
 
@@ -414,7 +536,8 @@ one sent after the assessment (`org-canvas--submissions-grade-after')."
                      (org-entry-get (point) "SCORE") old-score name))
          (attempt (org-entry-get (point) "ATTEMPT"))
          (rubric (and user-id (org-canvas--submissions-rubric-change-at-point name)))
-         (late (and user-id (org-canvas--submissions-late-status-change-at-point name)))
+         (late (and user-id (org-canvas--submissions-days-late-change-at-point
+                             name (org-canvas--submissions-late-status-change-at-point name))))
          (derived (org-canvas--submissions-rubric-derived-score
                    rubric old-score new-score name))
          (score (or (plist-get derived :new-score) new-score)))
@@ -1001,7 +1124,6 @@ LINE is logged as a [DRY-RUN] line (issue #441)."
   "Return one line naming what CHANGE and DRAFT would send for NAME."
   (let ((fields (and change (org-canvas--submissions-grade-fields change)))
         (after (and change (org-canvas--submissions-trailing-grade-fields change)))
-        (late (plist-get change :late-status))
         (text (plist-get draft :text)))
     (concat name ": "
             (string-join
@@ -1009,7 +1131,7 @@ LINE is logged as a [DRY-RUN] line (issue #441)."
                              (and after (concat "then " (json-encode after)))
                              (and change (plist-get change :score-reason)
                                   (format "reason %S" (plist-get change :score-reason)))
-                             (and late (format "late status %s" late))
+                             (org-canvas--submissions-describe-late-sent change)
                              (and text (format "comment %S"
                                                (replace-regexp-in-string "\n+" " " text)))))
              "; "))))
@@ -1050,7 +1172,7 @@ to the caller."
          (rows (and org-canvas--dry-run
                     (org-canvas--submissions-would-send changes drafts)))
          (grading (seq-filter #'org-canvas--submissions-grade-fields changes))
-         (late (org-canvas--submissions-send-late-statuses changes))
+         (late (org-canvas--submissions-send-late-statuses assignment-id changes))
          (outcome (org-canvas--submissions-send-grades assignment-id changes))
          (edited (org-canvas--submissions-apply-comment-edits assignment-id (car comments)))
          (posted (org-canvas--submissions-post-drafts assignment-id drafts))

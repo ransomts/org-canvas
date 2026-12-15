@@ -1379,12 +1379,143 @@ Return the closing message; the warnings land in `test-late--warnings'."
       (org-canvas--submissions-goto-user 5001)
       (org-canvas--submissions-record-days-late 200000)
       (expect (org-entry-get (point) "DAYS_LATE") :to-equal "3")
+      (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-equal "3")
       (org-canvas--submissions-record-days-late nil)
-      (expect (org-entry-get (point) "DAYS_LATE") :to-equal "3"))
+      (expect (org-entry-get (point) "DAYS_LATE") :to-equal "3")
+      (org-canvas--submissions-record-days-late 0)
+      (expect (org-entry-get (point) "DAYS_LATE") :to-be nil)
+      (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-be nil))
     (with-grading-file (test-late--heading ":DAYS_LATE: 1\n")
       (org-canvas--submissions-goto-user 5001)
       (org-canvas--submissions-record-days-late 0)
       (expect (org-entry-get (point) "DAYS_LATE") :to-equal "1"))))
+
+;;;; A ruled lateness (issue #716)
+
+(defvar test-ruled--seconds nil
+  "The seconds late the override reply says Canvas counts, nil for what was sent.")
+
+(defun test-ruled--handler (method url &rest args)
+  "Answer METHOD on URL as Canvas would; ARGS carry the request's :data.
+The override PUT answers the status and lateness it set (or
+`test-ruled--seconds'); every other request is a read-back."
+  (let ((sub (alist-get 'submission (plist-get args :data))))
+    (if (and (eq method 'PUT) (assq 'seconds_late_override sub))
+        `((id . 50001) (user_id . 5001)
+          (late_policy_status . ,(alist-get 'late_policy_status sub))
+          (seconds_late . ,(or test-ruled--seconds
+                               (alist-get 'seconds_late_override sub))))
+      (apply #'test-late--read-back method url args))))
+
+(defun test-ruled--push ()
+  "Push the current grading file under `test-ruled--handler'.
+Any GraphQL late status mutation fails the spec: a ruled lateness
+goes over REST."
+  (setq test-late--warnings nil)
+  (let ((org-canvas-submissions-check-conflicts nil)
+        (test-org-canvas-api-handler #'test-ruled--handler))
+    (cl-letf (((symbol-function 'org-canvas--confirm) #'always)
+              ((symbol-function 'org-canvas--graphql-mutate)
+               (lambda (&rest _) (error "No late status mutation expected")))
+              ((symbol-function 'org-canvas--log-warning)
+               (lambda (_logger fmt &rest args)
+                 (push (apply #'format fmt args) test-late--warnings))))
+      (org-canvas-submissions-push-grades))))
+
+(defconst test-ruled--row
+  '(":SUBMITTED_AT: <2026-02-15 Sun 23:45>\n:DAYS_LATE: 1\n:CANVAS_DAYS_LATE: 5\n"
+    ":DUE_AT: <2026-02-10 Tue 23:59>\n")
+  "Alice's lateness: Canvas measures five days, the grader rules one.")
+
+(describe "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)"
+  (it "sends the typed days as the seconds-late override before the grade"
+    (with-test-api
+      (with-grading-file (apply #'test-late--heading
+                                (append test-ruled--row
+                                        '(":SCORE: 10\n:CANVAS_SCORE: 8\n:LATE_STATUS: late\n")))
+        (let ((test-ruled--seconds nil))
+          (test-ruled--push))
+        (let ((calls (reverse test-org-canvas-api-calls)))
+          (expect (nth 0 (car calls)) :to-be 'PUT)
+          (expect (nth 1 (car calls)) :to-match "assignments/1001/submissions/5001\\'")
+          (expect (nth 2 (car calls))
+                  :to-equal '((submission . ((late_policy_status . "late")
+                                             (seconds_late_override . 86400)))))
+          (expect (alist-get 'submission (nth 2 (cadr calls)))
+                  :to-equal '((posted_grade . "10"))))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "DAYS_LATE") :to-equal "1")
+        (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-equal "1")
+        (expect (org-entry-get (point) "CANVAS_LATE_STATUS") :to-equal "late")
+        (expect test-late--warnings :to-be nil)
+        (expect (org-canvas--submissions-collect-grade-changes) :to-be nil))))
+  (it "sends it under a status Canvas already holds, with no grade"
+    (with-test-api
+      (with-grading-file (apply #'test-late--heading
+                                (append test-ruled--row
+                                        '(":LATE_STATUS: late\n:CANVAS_LATE_STATUS: late\n")))
+        (let ((test-ruled--seconds nil))
+          (test-ruled--push))
+        (expect (test-org-canvas-api-call-data 'PUT "submissions/5001")
+                :to-equal '((submission . ((late_policy_status . "late")
+                                           (seconds_late_override . 86400)))))
+        (expect (test-org-canvas-api-called-p 'POST "update_grades") :to-be nil)
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-equal "1"))))
+  (it "warns when Canvas counts other days than were sent"
+    (with-test-api
+      (with-grading-file (apply #'test-late--heading
+                                (append test-ruled--row '(":LATE_STATUS: late\n")))
+        (let ((test-ruled--seconds 432000))
+          (test-ruled--push))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "DAYS_LATE") :to-equal "5")
+        (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-equal "5")
+        (expect test-late--warnings
+                :to-contain "[Submissions] Adams, Alice: Canvas counts 5 day(s) late, not the 1 sent"))))
+  (it "is no change when it matches its baseline, or the file holds none"
+    (with-grading-file (test-late--heading ":SUBMITTED_AT: <2026-02-15 Sun 23:45>\n"
+                                           ":DAYS_LATE: 3\n:CANVAS_DAYS_LATE: 3\n:LATE_STATUS: late\n"
+                                           ":CANVAS_LATE_STATUS: late\n")
+      (org-canvas--submissions-goto-user 5001)
+      (expect (org-canvas--submissions-detail-change-at-point) :to-be nil))
+    (with-grading-file (test-late--heading ":SUBMITTED_AT: <2026-02-15 Sun 23:45>\n"
+                                           ":DAYS_LATE: 1\n:LATE_STATUS: late\n")
+      (org-canvas--submissions-goto-user 5001)
+      (let ((change (org-canvas--submissions-detail-change-at-point)))
+        (expect (plist-get change :late-status) :to-equal "late")
+        (expect (plist-get change :days-late) :to-be nil))))
+  (it "refuses its row without LATE_STATUS late, or with days that are no whole number"
+    (with-grading-file (apply #'test-late--heading test-ruled--row)
+      (org-canvas--submissions-goto-user 5001)
+      (expect (plist-get (org-canvas--submissions-detail-change-or-refusal) :refused)
+              :to-equal "Adams, Alice: DAYS_LATE is sent only under LATE_STATUS late; type late, or put DAYS_LATE back to 5"))
+    (with-grading-file (test-late--heading ":DAYS_LATE: 1.5\n:CANVAS_DAYS_LATE: 5\n:LATE_STATUS: late\n")
+      (org-canvas--submissions-goto-user 5001)
+      (expect (plist-get (org-canvas--submissions-detail-change-or-refusal) :refused)
+              :to-equal "Adams, Alice: DAYS_LATE 1.5 is not a whole number of days")))
+  (it "is shown in the confirmation and the dry run, and sent nowhere under one"
+    (with-test-api
+      (with-grading-file (apply #'test-late--heading
+                                (append test-ruled--row '(":LATE_STATUS: late\n")))
+        (org-canvas--submissions-goto-user 5001)
+        (let ((change (org-canvas--submissions-detail-change-at-point)))
+          (expect (org-canvas--submissions-describe-late change)
+                  :to-equal " (late status: no status → late, 5 → 1 day(s) late)")
+          (expect (org-canvas--submissions-would-send-line "Adams, Alice" change nil)
+                  :to-equal "Adams, Alice: late status late, 1 day")
+          (let ((org-canvas--dry-run t))
+            (expect (org-canvas--submissions-push-late-status 1001 change) :to-be 'dry-run))
+          (expect test-org-canvas-api-calls :to-be nil)))))
+  (it "is kept by a re-pull, against Canvas's fresh lateness"
+    (with-org-canvas-test-config
+      (with-grading-file (apply #'test-late--heading
+                                (append test-ruled--row '(":LATE_STATUS: late\n:CANVAS_LATE_STATUS: late\n")))
+        (test-refresh--from-canvas '((late_policy_status . "late") (seconds_late . 432000)))
+        (org-canvas--submissions-goto-user 5001)
+        (expect (org-entry-get (point) "DAYS_LATE") :to-equal "1")
+        (expect (org-entry-get (point) "CANVAS_DAYS_LATE") :to-equal "5")
+        (expect (org-entry-get (point) "CONFLICT") :to-be nil)))))
 
 ;;;; Attempt history (issue #352)
 
