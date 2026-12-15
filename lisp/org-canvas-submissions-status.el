@@ -816,9 +816,10 @@ is visited with `org-canvas--find-file-noselect' and read in place."
 
 (defun org-canvas--submissions-preview-sends-p (row)
   "Return non-nil when a push would send something for ROW.
-A row marked CONFLICT sends nothing (issue #440); a refused row sends
-no grade, but its drafted comment still goes, as the push sends it."
+A row marked CONFLICT sends nothing (issue #440), and neither does a
+refused row, its drafted comment included (GRADE-52)."
   (and (not (plist-get row :conflict))
+       (not (plist-get row :refused))
        (or (plist-get row :change) (plist-get row :draft))))
 
 (defun org-canvas--submissions-preview-counts (rows)

@@ -1031,7 +1031,7 @@ killed afterwards."
         (expect (test-spreview--names hw)
                 :to-equal '("Adams, Alice" "Baker, Bob" "Cole, Cara" "Dunn, Dan" "Gray, Gus"))
         (expect (org-canvas--submissions-preview-counts (plist-get hw :rows))
-                :to-equal '(:changes 2 :posted 2 :refused 1 :conflicts 1 :drafts 2))
+                :to-equal '(:changes 2 :posted 2 :refused 1 :conflicts 1 :drafts 1))
         (expect (plist-get (nth 1 columns) :rows) :to-be nil))))
 
   (it "prints a dated report with a summary row per column and a table per column"
@@ -1039,7 +1039,7 @@ killed afterwards."
       (let ((out (with-output-to-string (org-canvas-submissions-push-preview))))
         (expect out :to-match "\\`#\\+TITLE: Push preview, read <[0-9]\\{4\\}-")
         (expect out :to-match "no request was made to Canvas and nothing was written")
-        (expect out :to-match "| HW +| +2 +| +2 +| +1 +| +1 +| +2 +|")
+        (expect out :to-match "| HW +| +2 +| +2 +| +1 +| +1 +| +1 +|")
         (expect out :to-match "| Quiz 1 +| +0 +| +0 +| +0 +| +0 +| +0 +|")
         (expect out :to-match "| Adams, Alice +| +8 +| 9 +| score 8 → 9 +| 2026-12-01T10:00:00Z +| +| +|")
         (expect out :to-match "| Baker, Bob .*| Still sent\\. +| Baker, Bob: SCORE \"abc\" is not a number")
@@ -1118,7 +1118,7 @@ killed afterwards."
           (with-output-to-string
             (call-interactively #'org-canvas-submissions-push-preview)))
         (expect said :to-equal
-                "Push preview: 2 column(s): 2 change(s), 2 on posted rows, 1 refused, 1 conflict(s), 2 draft(s)")))))
+                "Push preview: 2 column(s): 2 change(s), 2 on posted rows, 1 refused, 1 conflict(s), 1 draft(s)")))))
 
 (provide 'org-canvas-submissions-status-test)
 ;;; org-canvas-submissions-status-test.el ends here

@@ -5,3 +5,4 @@
 * Fixed
 
 - #706 One row the push cannot send (a =SCORE= that disagrees with the rubric total, an unreadable score or Rubric cell, an unknown =LATE_STATUS=) no longer stops the whole column: that row is skipped and named, with its reason, in the confirmation, the closing message and the log, and the other rows are sent. The batch =push-grades= exits 1 when a row was skipped.
+- #706 A refused row no longer posts its drafted comment either: it sends nothing for that student.

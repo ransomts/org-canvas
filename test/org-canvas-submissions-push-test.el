@@ -2152,6 +2152,12 @@ Progress by default).  No prompt may be asked.  Return a plist:
               :to-match "disagrees with the rubric total 2"))))
 
 (describe "a refused row holds back only itself (issue #706)"
+  (it "drops a refused student's drafted comment from the push"
+    (expect (org-canvas--submissions-without-refused
+             '((:user-id 5001 :name "Adams, Alice" :refused "why"))
+             '((:user-id 5001 :text "a") (:user-id 5002 :text "b")))
+            :to-equal '((:user-id 5002 :text "b"))))
+
   (it "collects the other rows beside a refused one"
     (with-rubric-file (concat test-rubric-file-header
                               (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 4\n:CANVAS_SCORE: 0\n"

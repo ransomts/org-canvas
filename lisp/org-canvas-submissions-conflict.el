@@ -804,6 +804,13 @@ heading has nothing to send (issue #441)."
              (push id unchanged))))
     (list :missing (nreverse missing) :unchanged (nreverse unchanged))))
 
+(defun org-canvas--submissions-without-refused (refused drafts)
+  "Return DRAFTS without those of the students REFUSED names.
+A refused row sends nothing for its student, its drafted comment
+included (GRADE-52, issue #706)."
+  (let ((ids (mapcar (lambda (r) (plist-get r :user-id)) refused)))
+    (seq-remove (lambda (d) (memq (plist-get d :user-id) ids)) drafts)))
+
 (defun org-canvas--submissions-push-plan (assignment-id only)
   "Return what a push of the grading buffer at hand would send, as a plist.
 ASSIGNMENT-ID is the column's.  ONLY nil plans the whole file; a list
@@ -823,8 +830,10 @@ the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
                (`(,pending ,drafts ,held)
                 (org-canvas--submissions-hold-conflicted
                  collected
-                 (org-canvas--submissions-only-rows
-                  only (org-canvas--submissions-collect-comment-drafts))))
+                 (org-canvas--submissions-without-refused
+                  refused
+                  (org-canvas--submissions-only-rows
+                   only (org-canvas--submissions-collect-comment-drafts)))))
                (`(,changes . ,found)
                 (org-canvas--submissions-partition-conflicts assignment-id pending))
                (conflicts (append held found))
