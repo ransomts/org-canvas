@@ -766,7 +766,13 @@ Hello world.
                  '("active" "inactive"))))
       ;; Should produce a validate-property call with the default
       (expect form :to-contain 'org-canvas--validate-property)
-      (expect (nth 4 form) :to-equal "active"))))
+      (expect (nth 4 form) :to-equal "active")))
+
+  (it "reads a tristate through org-canvas--interpret-tristate (issue #731)"
+    (let ((form (org-canvas--parse-gen-transform-form
+                 "ALL_DAY" :all_day 'tristate nil nil)))
+      (expect (car form) :to-be 'org-canvas--interpret-tristate)
+      (expect (eval form '((raw . (:all-day-raw "false")))) :to-be :json-false))))
 
 (describe "org-canvas-define-parse :after-read hook"
   (it "generates read-fn that calls after-read"

@@ -3501,7 +3501,7 @@ Non-assignment calendar events such as office hours, holidays, and review sessio
 |------------------+-----------+---------------------------------------|
 | =START_AT=         | timestamp | Event start time (required)           |
 | =END_AT=           | timestamp | Event end time                        |
-| =ALL_DAY=          | boolean   | All-day event (default: false)        |
+| =ALL_DAY=          | boolean   | All-day event; =false= is sent too, an absent property leaves Canvas's flag alone |
 | =LOCATION_NAME=    | string    | Location name                         |
 | =LOCATION_ADDRESS= | string    | Location address                      |
 
@@ -3548,6 +3548,10 @@ therefore treats a span's =ALL_DAY= as expressing no comparable opinion:
 =org-canvas-validate= warns about =ALL_DAY: true= on a span, and the drift
 report does not compare the flag for spans -- it used to report such events
 as changed on every run, forever (#93).
+
+=ALL_DAY: false= is sent as false, so a heading changed from =true= to =false= turns the event back into a timed one on Canvas; a heading without =ALL_DAY= sends nothing, and leaves the flag as Canvas holds it (#731).
+
+=org-canvas-validate= reports an event heading without =START_AT= as an error, since its push fails until one is written (#731).
 
 * Link Resolution
 
@@ -6856,7 +6860,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 |----------+------+----------------+---------+-------------|
 | =START_AT= | timestamp |  |  | Event start time (required) |
 | =END_AT= | timestamp |  |  | Event end time |
-| =ALL_DAY= | boolean | true, false |  | All-day event (default: false; single-day events only — Canvas drops the flag on a multi-day span) |
+| =ALL_DAY= | boolean | true, false |  | All-day event: true or false is sent as written, nothing when absent (single-day events only — Canvas drops the flag on a multi-day span) |
 | =LOCATION_NAME= | string |  |  | Location name |
 | =LOCATION_ADDRESS= | string |  |  | Location address |
 

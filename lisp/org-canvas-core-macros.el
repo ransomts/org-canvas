@@ -193,10 +193,13 @@ E.g., \"PUBLISHED\" → :published-raw, \"DELAYED_POST_AT\" → :delayed-post-at
 (defun org-canvas--parse-gen-transform-form (prop-name _data-key type default values)
   "Generate the transform expression for a single property.
 PROP-NAME is the Org property name.  DATA-KEY is the output plist key.
-TYPE is one of: string, boolean, timestamp, number, enum.
+TYPE is one of: string, boolean, tristate, timestamp, number, enum.
+A tristate is t, `:json-false' or nil (`org-canvas--interpret-tristate').
 DEFAULT is the default value for booleans.  VALUES is the enum list."
   (let ((raw-key (org-canvas--parse-gen-raw-key prop-name)))
     (pcase type
+      ('tristate
+       `(org-canvas--interpret-tristate (plist-get raw ,raw-key)))
       ('boolean
        (if default
            `(org-canvas--interpret-boolean (plist-get raw ,raw-key) ,default)
@@ -359,8 +362,9 @@ FEATURE is an unquoted symbol like \\='announcement.
 ARGS is a plist with the following keys:
   :properties - List of (ORG-PROP DATA-KEY &rest OPTS) specs.
     Each spec defines one Org property to read and transform.
-    OPTS plist: :type (string|boolean|timestamp|number|enum),
-    :default (for booleans/enums), :values (for enums).
+    OPTS plist: :type (string|boolean|tristate|timestamp|number|enum),
+    :default (for booleans/enums), :values (for enums).  A tristate
+    is sent as written: true, false, or left out when absent.
   :body - Output plist key for exported HTML body (nil = none).
   :title-key - Output plist key for the title (default :title).
   :id-key - Output plist key for canvas ID (default :canvas-id).
