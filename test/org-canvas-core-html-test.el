@@ -1023,6 +1023,14 @@ Bind `html' to the pushed HTML in BODY."
         (expect (hash-table-count org-canvas--image-cache) :to-equal 1)))))
 
 (describe "org-canvas--image-ensure-folder"
+  (it "keeps a percent sign in the folder name (issue #691)"
+    (with-org-canvas-test-config
+      (let ((org-canvas-image-folder "imgs 100%") (url nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (_method u &rest _) (setq url u) [((id . 5))])))
+          (expect (org-canvas--image-ensure-folder) :to-equal 5)
+          (expect url :to-match "folders/by_path/imgs 100%\\'")))))
+
   (it "returns the existing folder's id from the vector Canvas sends (issue #623)"
     (with-org-canvas-test-config
       (let ((requests nil))

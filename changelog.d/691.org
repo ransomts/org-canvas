@@ -6,6 +6,7 @@
 - #691 A failed usage-rights write keeps the file heading's old =PAYLOAD_HASH=, so the next push tries the rights again; the heading still does not fail.
 - #691 An inline image that is missing or fails to upload is sent as its description or file name, with the warning, instead of a broken image with a local path.
 - #691 =org-canvas-max-file-size-mb= and the manual say an oversized file fails its heading, as it always did, rather than being skipped.
+- #691 An image folder name with a =%= in it (=org-canvas-image-folder=) no longer breaks the image upload.
 
 * Changed
 

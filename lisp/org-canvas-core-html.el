@@ -149,7 +149,7 @@ down their create-the-folder path (issue #623)."
 (defun org-canvas--image-cache-load-folder ()
   "Fetch image folder contents and populate `org-canvas--image-cache'."
   (let* ((folders-url (org-canvas-api-course-endpoint
-                       (format "folders/by_path/%s" org-canvas-image-folder)))
+                       "folders/by_path/%s" org-canvas-image-folder))
          (folder (org-canvas--image-folder-from-reply
                   (org-canvas-api-request 'GET folders-url)))
          (folder-id (alist-get 'id folder)))
@@ -191,7 +191,7 @@ folder after a read that never happened could make a second copy of it
 under a colliding name (issue #624)."
   (condition-case err
       (let* ((url (org-canvas-api-course-endpoint
-                   (format "folders/by_path/%s" org-canvas-image-folder)))
+                   "folders/by_path/%s" org-canvas-image-folder))
              (folder (org-canvas--image-folder-from-reply
                       (org-canvas-api-request 'GET url))))
         (alist-get 'id folder))
