@@ -126,6 +126,15 @@
           (insert-file-contents file)
           (expect (buffer-string) :to-match "^| _1 | Thesis +| +5 +| +0 +|$")))))
 
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-rul-file nil
+      (with-canvas-requests-recorded
+        (org-canvas-submissions-apply-ruling
+         nil '(5001) (org-canvas-submissions-ruling :score 0 :note "Open-link rule."))
+        (expect test-org-canvas-requests :to-be nil))
+      (expect (test-rul--prop "5001" "SCORE") :to-equal "0")
+      (expect (buffer-modified-p) :to-be nil)))
+
   (it "derives SCORE from a function of the total and the column's points"
     (with-rul-file "#+PROPERTY: POINTS_POSSIBLE 20\n"
       (let* ((result (org-canvas-submissions-apply-ruling

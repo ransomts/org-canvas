@@ -1719,6 +1719,103 @@ Intro text.
               (expect (alist-get 'description quiz)
                       :to-match "Intro text\\."))))))))
 
+;;;; What a Classic Quiz Push Never Does (issue #725)
+
+(defconst test-quiz-stamped--file
+  "#+LAST_SYNCED: [2026-01-01 Thu 10:00]
+* Quiz
+:PROPERTIES:
+:CANVAS_ID: 555
+:END:
+
+** Q1
+:PROPERTIES:
+:CANVAS_ID: 700
+:END:
+
+- [X] A
+- [ ] B
+"
+  "A quizzes.org whose quiz and question Canvas already holds.")
+
+(defun test-quiz-stamped--sync (answer)
+  "Push the course's quizzes.org; ANSWER answers every request.
+ANSWER is called with METHOD and URL.  Return the requests sent, oldest
+first, as (METHOD URL)."
+  (let ((sent nil)
+        (org-canvas-base-url "https://test.canvas.example.com")
+        (org-canvas-api-token "test-token")
+        (org-canvas-course-id "99999"))
+    (with-sync-test-env
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (push (list method url) sent)
+                   (funcall answer method url))))
+        (org-canvas-sync-quizzes)))
+    (reverse sent)))
+
+(defun test-quiz-stamped--question (dir)
+  "Return Q1's CANVAS_ID in the quizzes.org of DIR, as saved."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name "quizzes.org" dir))
+    (org-mode)
+    (goto-char (point-min))
+    (re-search-forward "^\\*\\* Q1")
+    (org-entry-get (point) "CANVAS_ID")))
+
+(describe "a classic quiz push and what Canvas holds (issue #725)"
+  (it "offers no pull on a conflict, and a pull chosen anyway sends nothing"
+    (with-test-course (dir :files `(("quizzes.org" . ,test-quiz-stamped--file)))
+      (let ((noninteractive nil)
+            (org-canvas-conflict-strategy nil)
+            (org-canvas-detect-conflicts t)
+            (offered nil))
+        (cl-letf (((symbol-function 'org-canvas--conflict-format-diff) #'ignore)
+                  ((symbol-function 'org-canvas--conflict-prompt)
+                   (lambda (has-pull-fn) (push has-pull-fn offered) 'pull)))
+          (let ((sent (test-quiz-stamped--sync
+                       (lambda (method url)
+                         (when (and (eq method 'GET) (string-match-p "quizzes/555\\'" url))
+                           '((id . 555) (title . "Quiz")
+                             (updated_at . "2026-02-01T10:00:00Z")))))))
+            (expect offered :to-equal '(nil))
+            (expect (cl-remove 'GET sent :key #'car) :to-be nil))))))
+
+  (it "deletes no question Canvas holds that no heading names"
+    (with-test-course (dir :files `(("quizzes.org" . ,test-quiz-stamped--file)))
+      (let ((sent (test-quiz-stamped--sync
+                   (lambda (method url)
+                     (cond ((string-match-p "/questions\\'" url)
+                            [((id . 700) (question_name . "Q1"))
+                             ((id . 999) (question_name . "Kept on Canvas"))])
+                           ((string-match-p "/groups\\'" url) [])
+                           ((memq method '(PUT POST))
+                            (if (string-match-p "/questions/" url) '((id . 700)) '((id . 555))))
+                           ((eq method 'GET) '((id . 555) (title . "Quiz"))))))))
+        (expect (assoc 'PUT sent) :to-be-truthy)
+        (expect (cl-find-if (lambda (c) (string-match-p "/questions/700\\'" (cadr c))) sent)
+                :to-be-truthy)
+        (expect (assoc 'DELETE sent) :to-be nil))))
+
+  (it "fails a question whose PUT 404s, creating nothing in its place"
+    (with-test-course (dir :files `(("quizzes.org" . ,test-quiz-stamped--file)))
+      (let ((sent (test-quiz-stamped--sync
+                   (lambda (method url)
+                     (cond ((and (eq method 'PUT) (string-match-p "/questions/700\\'" url))
+                            (signal 'org-canvas-api-error
+                                    '("Canvas API error: Not Found (HTTP 404)")))
+                           ((string-match-p "/questions\\'" url) [])
+                           ((string-match-p "/groups\\'" url) [])
+                           ((memq method '(PUT POST)) '((id . 555)))
+                           ((eq method 'GET) '((id . 555) (title . "Quiz"))))))))
+        ;; The one request about a question is the PUT that 404ed: no
+        ;; list read for a twin, no POST, no DELETE after it.
+        (expect (mapcar #'car (cl-remove-if-not
+                               (lambda (c) (string-match-p "/questions" (cadr c))) sent))
+                :to-equal '(PUT))
+        (expect (assoc 'DELETE sent) :to-be nil)
+        (expect (test-quiz-stamped--question dir) :to-equal "700")))))
+
 ;;;; Delete All Quizzes
 
 (describe "org-canvas-delete-all-quizzes (mocked)"

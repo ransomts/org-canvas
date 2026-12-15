@@ -178,7 +178,7 @@ A quiz's payload hash must cover everything below its heading (questions, groups
 
 When a classic quiz push meets a conflict ([[file:push-pipeline.org::#push-20][PUSH-20]]), choosing pull must fall back to a conflict as [[file:push-pipeline.org::#push-25][PUSH-25]] says for a feature without a pull, so a pull can never rewrite the questions in the middle of the push that is about to send them. =org-canvas-pull-at-point= and =org-canvas-pull-quiz= still pull a quiz.
 
-- Untested (gap): no test drives a classic quiz conflict and checks that pull is not offered.
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz push and what Canvas holds (issue #725)" › "offers no pull on a conflict, and a pull chosen anyway sends nothing"
 - Source: #295; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
 
 ** Questions and Groups
@@ -253,7 +253,8 @@ When one group or question fails, the push must log one error line for it and go
 A quiz push must never delete a question or group Canvas holds, whether or not a heading names it. A question or group whose PUT returns 404 must fail that child: no twin is looked for and nothing is created in its place.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-push-to-api (mocked)" › "re-signals errors"
-- Untested (gap): no test checks that a quiz push sends no DELETE, or that a 404 on a question's PUT creates nothing.
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz push and what Canvas holds (issue #725)" › "deletes no question Canvas holds that no heading names"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz push and what Canvas holds (issue #725)" › "fails a question whose PUT 404s, creating nothing in its place"
 - Source: hard rule 16; #105
 
 ** Accommodations
@@ -700,7 +701,7 @@ When an item's PATCH returns 404, the push must read the quiz's items and PATCH 
 When one item fails, the push must log one error line for it and go on; the quiz heading must still count as pushed. A push must never delete an item Canvas holds, whether or not a heading names it.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--sync-new-quiz-items" › "handles item sync failures gracefully"
-- Untested (gap): no test checks that a New Quiz push sends no DELETE.
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quizzes" › "deletes no item Canvas holds that no heading names (issue #725)"
 - Source: hard rule 16
 
 ** New Quizzes: What a Pull Writes
@@ -794,8 +795,6 @@ OQ-14 (a refused accommodations read keeps the table) was built in #692; QUIZ-24
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- QUIZ-11: no test checks that a classic quiz conflict offers no pull.
-- QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
 - QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).

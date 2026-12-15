@@ -1239,6 +1239,14 @@ the header.  Return the path."
                             '(1 2 3 4 5 6))))
         (expect scores :to-equal '("5" "5" "0" "0" "3" "EX")))
       (expect (length (org-canvas--submissions-collect-grade-changes)) :to-equal 4)))
+  (it "sends no request to Canvas, and writes the grading file alone (issue #725)"
+    (with-grading-file (concat test-grading-file-header
+                               "* A\n:PROPERTIES:\n:USER_ID: 1\n:STATUS: submitted\n:END:\n")
+      (with-canvas-requests-recorded
+        (org-canvas-submissions-apply-completion-rule 5)
+        (expect test-org-canvas-requests :to-be nil))
+      (org-canvas--submissions-goto-user 1)
+      (expect (org-entry-get (point) "SCORE") :to-equal "5")))
   (it "overwrites hand grades only with the prefix argument"
     (with-grading-file (concat test-grading-file-header
                                "* E\n:PROPERTIES:\n:USER_ID: 5\n:STATUS: submitted\n:SCORE: 3\n:CANVAS_SCORE: 3\n:END:\n")

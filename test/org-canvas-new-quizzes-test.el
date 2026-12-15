@@ -2236,6 +2236,42 @@ Click the heart.
                 (expect (gethash "score_to_keep" attempts)
                         :to-equal "latest"))))))))
 
+  (it "deletes no item Canvas holds that no heading names (issue #725)"
+    (with-test-course (dir :files
+                           '(("new-quizzes.org" . "* Stamped Quiz
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 42
+:END:
+
+** Q1
+:PROPERTIES:
+:TYPE: choice
+:CANVAS_ITEM_ID: item-1
+:END:
+
+- [X] Yes
+- [ ] No
+")))
+      (let ((sent nil))
+        (with-org-canvas-test-config
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _)
+                       (push (list method url) sent)
+                       ;; Were the quiz's items listed, Canvas would
+                       ;; answer item-9 beside the one the heading names.
+                       (cond ((string-match-p "/items\\'" url)
+                              (if (eq method 'GET)
+                                  [((id . "item-1") (entry . ((title . "Q1"))))
+                                   ((id . "item-9") (entry . ((title . "Kept on Canvas"))))]
+                                '((id . "item-1"))))
+                             ((string-match-p "/items/" url) '((id . "item-1")))
+                             (t '((assignment_id . 42) (id . 42) (title . "Stamped Quiz")))))))
+            (with-sync-test-env
+              (org-canvas-sync-new-quizzes))))
+        (expect (cl-find-if (lambda (c) (string-match-p "/items/item-1\\'" (cadr c))) sent)
+                :to-be-truthy)
+        (expect (assoc 'DELETE sent) :to-be nil))))
+
   (it "errors when file not found"
     (let ((org-canvas-new-quizzes-file "/tmp/nonexistent/new-quizzes.org"))
       (with-sync-test-env
