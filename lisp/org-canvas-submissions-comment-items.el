@@ -1286,6 +1286,14 @@ many rows are cleared)."
               :of (length triples)
               :cleared cleared)))))
 
+(defun org-canvas--submissions-score-reason ()
+  "Return the SCORE_REASON of the student heading at point, or nil.
+A reason says the SCORE beside it differs from the rubric total on
+purpose: a re-do capped below what the rows earned, a deduction agreed
+outside the rubric (issue #706).  Blank is no reason."
+  (let ((reason (org-entry-get (point) "SCORE_REASON")))
+    (and reason (not (string-blank-p reason)) (string-trim reason))))
+
 (defun org-canvas--submissions-rubric-derived-score (rubric old-score new-score name)
   "Return the score plist due to a changed RUBRIC for NAME, or nil.
 Only when the rubric is used for grading: Canvas then derives the grade
@@ -1299,18 +1307,22 @@ right, and so is a cleared one (NEW-SCORE nil) beside rows that carry
 points, since Canvas would derive a grade from the rows the clear
 takes away (issue #417); beside rows without points, cleared ones
 included (issue #449), it stands.  One that agrees, or an excusal, is
-left as typed."
+left as typed.  A heading with a SCORE_REASON keeps its score, edited
+or not, whatever the total: the plist then carries :score-reason, and
+the score follows the assessment on its own (issue #706)."
   (when (and rubric (org-canvas--submissions-rubric-for-grading-p))
     (let ((total (plist-get rubric :total))
+          (reason (org-canvas--submissions-score-reason))
           (edited (not (equal new-score old-score))))
-      (cond ((not edited)
+      (cond ((and reason new-score) (list :score-reason reason))
+            ((not edited)
              (and total (list :new-score total :score-derived t)))
             ((and (null new-score) total)
              (user-error "%s: SCORE clears the grade but the Rubric rows changed; undo one of them"
                          name))
             ((and new-score total (not (equal new-score "EX"))
                   (/= (string-to-number new-score) (string-to-number total)))
-             (user-error "%s: SCORE %s disagrees with the rubric total %s; clear one of them"
+             (user-error "%s: SCORE %s disagrees with the rubric total %s; give the reason in SCORE_REASON, or clear one of them"
                          name new-score total))))))
 
 (defun org-canvas--submissions-grade-after (rubric score)
@@ -1319,11 +1331,14 @@ RUBRIC is the change of `org-canvas--submissions-rubric-change-at-point'
 and SCORE the grade the change leaves the student with.  On a rubric
 used for grading, an assessment none of whose rows carries points
 leaves Canvas with no grade, whatever grade the same request sends
-\(see `org-canvas--submissions-rubric-payload'); the grade then goes
-after it, alone.  Nil without such an assessment, or without a grade
-to keep."
+\(see `org-canvas--submissions-rubric-payload'), and one whose rows
+do sets the grade to their total; the grade then goes after it, alone,
+when the rows carry no points or the heading's SCORE_REASON says the
+score is not their total (issue #706).  Nil otherwise, or without a
+grade to keep."
   (and rubric score
-       (null (plist-get rubric :total))
+       (or (null (plist-get rubric :total))
+           (org-canvas--submissions-score-reason))
        (org-canvas--submissions-rubric-for-grading-p)
        (list :grade-after t)))
 
