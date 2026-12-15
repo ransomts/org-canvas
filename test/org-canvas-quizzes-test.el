@@ -415,6 +415,54 @@ What would happen if X occurred?
            (result (org-canvas--question-transform-props props)))
       (expect (plist-get result :text) :to-equal "What is 2+2?"))))
 
+(describe "a classic question with an unknown TYPE (issue #692)"
+  (it "is refused with a validation error naming the valid types"
+    (let ((props '(:title-raw "Q1" :canvas-id nil
+                   :type-raw "mutliple_answers_question" :points-raw nil
+                   :quiz-canvas-id "100" :text "prompt")))
+      (expect (org-canvas--question-transform-props props)
+              :to-throw 'org-canvas-validation-error)
+      (expect (condition-case err
+                  (org-canvas--question-transform-props props)
+                (org-canvas-validation-error (error-message-string err)))
+              :to-match "mutliple_answers_question.*essay_question")))
+
+  (it "fails only that question, sends nothing for it, and syncs the rest"
+    (with-org-canvas-test-config
+      (let ((writes nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest args)
+                     (if (eq method 'GET)
+                         []
+                       (push (list method url (plist-get args :data)) writes)
+                       '((id . 222))))))
+          (with-temp-org-buffer
+           "* Quiz
+:PROPERTIES:
+:CANVAS_ID: 100
+:END:
+
+** Typo
+:PROPERTIES:
+:TYPE: mutliple_answers_question
+:END:
+
+- [X] A
+
+** Good
+:PROPERTIES:
+:END:
+
+- [X] B
+"
+           (org-back-to-heading)
+           (let ((results (org-canvas--sync-quiz-questions (point-marker) "100")))
+             (expect results :to-equal '(1 . 1))
+             (expect (length writes) :to-equal 1)
+             (expect (alist-get 'question_name
+                                (alist-get 'question (nth 2 (car writes))))
+                     :to-equal "Good"))))))))
+
 ;;;; Stage 1: Parse Quiz Entry
 
 (describe "org-canvas--quiz-parse-entry"

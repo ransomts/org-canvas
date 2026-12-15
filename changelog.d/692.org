@@ -1,2 +1,3 @@
 * Fixed
 - #692 A classic quiz pull writes =PUBLISHED= and =ALLOWED_ATTEMPTS=, so a pull followed by a push changes nothing; before, the push read the missing =PUBLISHED= as true and published a quiz Canvas held hidden, and an attempt limit fell back to Canvas's default.
+- #692 A classic quiz question whose =TYPE= is not a question type (a typo such as =mutliple_answers_question=) is refused, failing that question with an error naming the valid types while the rest of the quiz syncs, as a New Quiz item is; before, it was pushed as a multiple-choice question.

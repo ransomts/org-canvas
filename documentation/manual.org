@@ -1329,6 +1329,8 @@ push time, rather than first seen in the next drift report.
 | =file_upload_question=             | No answers (file submission)             |
 | =text_only_question=               | Body text only (instructions/headers)    |
 
+A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).
+
 A pull writes each type in the same format, so a quiz pulled from one
 course re-pushes into another with its answer keys: a matching
 question's pairs as =- Left = Right= followed by its distractors as bare

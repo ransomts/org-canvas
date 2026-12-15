@@ -77,17 +77,19 @@ A question's name must be its heading, its text the body above its first list li
 - Verified: =test/org-canvas-quizzes-test.el= › "question type fallback (issue #239)" › "reads QUESTION_TYPE when a file pulled before the fix carries no TYPE"
 - Source: #239, #407; [[file:../architecture/decisions/quizzes.org::*A Question Pulls in the Format Its Push Reads (issue #407)][quiz decisions, "A Question Pulls in the Format Its Push Reads"]]
 
-*** QUIZ-04 A value outside a classic quiz's lists is replaced with a warning, not refused
+*** QUIZ-04 A quiz setting outside its list is replaced with a warning; a question TYPE outside its list is refused
 :PROPERTIES:
 :CUSTOM_ID: quiz-04
 :END:
 
-A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey= must be sent as =assignment=; a =HIDE_RESULTS= or =SCORING_POLICY= outside its list must be sent as the first value of that list; a question =TYPE= outside the types of QUIZ-03 must be sent as =multiple_choice_question=. Each replacement must log one warning naming the property and the value used, and the push must go on. A New Quiz item refuses instead (QUIZ-49); OQ-2 asks whether a classic question should too.
+A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey= must be sent as =assignment=; a =HIDE_RESULTS= or =SCORING_POLICY= outside its list must be sent as the first value of that list. Each replacement must log one warning naming the property and the value used, and the push must go on. A question =TYPE= outside the types of QUIZ-03 must send nothing for that question and fail it with an =org-canvas-validation-error= naming the valid types, as a New Quiz item does (QUIZ-49); the quiz's other questions must still be sent (QUIZ-16).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "QUIZ_TYPE validation" › "falls back to default for invalid quiz type"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid HIDE_RESULTS"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid SCORING_POLICY"
-- Untested (gap): no test pushes a question with a mistyped =TYPE= and checks that it goes out as =multiple_choice_question=.
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "is refused with a validation error naming the valid types"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "fails only that question, sends nothing for it, and syncs the rest"
+- Source: #340, #692
 
 ** What a Classic Quiz Push Sends
 
@@ -745,7 +747,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-2. A classic question with a mistyped TYPE is pushed as multiple choice* (QUIZ-04). =TYPE: mutliple_answers_question= goes out as a multiple-choice question with a warning; a New Quiz item with a typo is refused (QUIZ-49, #340, which called the fallback the bug). Reading A: refuse it the same way, failing that question and syncing the rest. Reading B: keep the fallback for classic quizzes, whose validation already reports the value. /Decided 2026-12-02, to be built in #692:/ (default) A classic question with an unknown =TYPE= must be refused, failing that question, as a New Quiz item is (#340).
 - *OQ-3. A classic boolean written false is never sent* (QUIZ-05). =SHUFFLE_ANSWERS: false= on a quiz Canvas holds shuffled sends nothing, so Canvas stays shuffled and the drift report shows the difference after every push; the same holds for =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK= and three more. =ANONYMOUS_SUBMISSIONS= was changed to send =false= (#349) and New Quiz settings were too (#321). Reading A: send a written =false= for every classic boolean, absence still sending nothing. Reading B: keep it, since these settings default to false on Canvas and only a hand edit in Canvas makes them true. /Decided 2026-12-02, to be built in #692:/ A written =false= must be sent for every classic quiz boolean; an absent property still sends nothing.
 - *OQ-4. A question under an unstamped group is created outside the group* (QUIZ-13). When a group's create fails, its level-3 questions are created as ordinary questions of the quiz, and the quiz is still published (QUIZ-07): students see every question of the pool instead of a random pick. The next push, once the group exists, updates them into it. Reading A: skip the level-3 questions of an unstamped group, counted as failed, and hold back the publish when a group failed. Reading B: keep it; the next push repairs it. /Decided 2026-12-02, to be built in #692:/ The questions under an unstamped group must be skipped and counted as failed, and a quiz whose group failed must not be published.
 - *OQ-5. A question group is never adopted* (QUIZ-14). An unstamped group heading always POSTs, so a lost stamp makes a second group (and, with a bank, a second draw students see). The push decisions say groups are not adopted because Canvas has no list of a quiz's groups, but the pull now reads that list (#492). Reading A: adopt the unclaimed group of the same name from the groups list, as questions do, and create when the list cannot be read. Reading B: keep it; groups are rare and named by hand. /Decided 2026-12-02, to be built in #692:/ (default) An unstamped question group must adopt the unclaimed group of the same name from the quiz's groups list (hard rule 20).
@@ -759,12 +760,12 @@ Each needs the user's decision. Until then the statement it names says what the 
 - *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
 OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
+OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- QUIZ-04: no test pushes a classic question with a mistyped =TYPE=.
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
 - QUIZ-13: no test pushes a level-3 question under an unstamped group.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.

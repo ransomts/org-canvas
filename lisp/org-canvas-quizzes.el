@@ -636,23 +636,33 @@ has not stamped yet (issue #243)."
     (and (org-up-heading-safe)
          (equal (org-entry-get (point) "TYPE") "group"))))
 
+(defconst org-canvas--question-push-types
+  (remove "group" org-canvas--valid-question-types)
+  "The question types a classic question push builds.")
+
+(defun org-canvas--question-check-type (type-raw)
+  "Return the question type TYPE-RAW names, or signal when it names none.
+Nil TYPE-RAW is the default, multiple_choice_question.  Any other value
+outside `org-canvas--question-push-types' (a typo such as
+mutliple_answers_question) signals an `org-canvas-validation-error'
+naming the valid ones, so that question fails and the rest of the quiz
+still syncs, as a New Quiz item does (issues #340, #692): falling back
+to multiple choice pushed another question than the one written."
+  (cond
+   ((null type-raw) "multiple_choice_question")
+   ((member type-raw org-canvas--question-push-types) type-raw)
+   (t (org-canvas--signal 'org-canvas-validation-error
+        "TYPE %s is not a classic quiz question type (expected: %s)"
+        type-raw (string-join org-canvas--question-push-types ", ")))))
+
 (defun org-canvas--question-transform-props (props)
   "Transform raw PROPS plist into final question data (pure, no buffer access)."
   (list :name (org-canvas--strip-statistics-cookie (plist-get props :title-raw))
         :text (plist-get props :text)
         :canvas-id (plist-get props :canvas-id)
         :quiz-canvas-id (plist-get props :quiz-canvas-id)
-        :question_type (org-canvas--validate-property
-                        (plist-get props :type-raw)
-                        '("multiple_choice_question" "true_false_question"
-                          "short_answer_question"
-                          "fill_in_multiple_blanks_question"
-                          "multiple_dropdowns_question"
-                          "multiple_answers_question"
-                          "matching_question" "numerical_question"
-                          "essay_question" "file_upload_question"
-                          "text_only_question")
-                        "TYPE" "multiple_choice_question")
+        :question_type (org-canvas--question-check-type
+                        (plist-get props :type-raw))
         :points_possible (org-canvas--interpret-number
                           (plist-get props :points-raw) 1)
         :quiz_group_id (and (plist-get props :group-id-raw)
