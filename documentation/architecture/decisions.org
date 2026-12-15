@@ -60,6 +60,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/push-and-publish.org::*Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)][Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)]]
 - [[file:decisions/push-and-publish.org::*A Rubric Keeps Its Outcome and Its Text, and Delete at Point Asks Its Assignments First (issue #689)][A Rubric Keeps Its Outcome and Its Text, and Delete at Point Asks Its Assignments First (issue #689)]]
 - [[file:decisions/push-and-publish.org::*A Rubric Comes Off One Assignment Only When Asked (issue #683)][A Rubric Comes Off One Assignment Only When Asked (issue #683)]]
+- [[file:decisions/push-and-publish.org::*Assignment Groups Send Their Drop Rules on the Second Pass, and Clear Them When Removed (issue #733)][Assignment Groups Send Their Drop Rules on the Second Pass, and Clear Them When Removed (issue #733)]]
 
 ** Drift Report
 [[file:decisions/drift-report.org][decisions/drift-report.org]]

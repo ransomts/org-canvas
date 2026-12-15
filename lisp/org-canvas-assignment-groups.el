@@ -43,7 +43,8 @@
 (require 'org-canvas-core)
 
 (declare-function org-canvas--validate-drop-rules "org-canvas-validate-grading")
-(declare-function org-canvas--validate-weight-sum "org-canvas-validate-grading")
+(declare-function org-canvas--validate-assignment-groups-file
+                  "org-canvas-validate-grading")
 
 ;;;; Configuration
 
@@ -52,6 +53,18 @@
   :type 'file
   :group 'org-canvas)
 (org-canvas-register-file-var 'org-canvas-assignment-groups-file "assignment-groups.org")
+
+(defun org-canvas--assignment-group-stock-p (item)
+  "Return non-nil when ITEM is the stock Assignments group, by its name.
+Every Canvas course ships with a group named Assignments.  The drift
+report, the orphan scan, delete-all and prune hold it back (issues #98,
+#733)."
+  (equal (alist-get 'name item) "Assignments"))
+
+(defconst org-canvas--assignment-group-stock-reason
+  "the stock Assignments group every course ships with"
+  "Why `org-canvas--assignment-group-stock-p' holds a group back.")
+
 (org-canvas-register-feature
  :name "Assignment Groups" :endpoint "assignment_groups"
  :file-var 'org-canvas-assignment-groups-file
@@ -62,8 +75,9 @@
  ;; back items no heading claims, so a managed group that happens to be
  ;; named Assignments is still compared (issue #98); an unmanaged one
  ;; holding assignments is reported by the after-sync check regardless.
- :skip-fn (lambda (item) (equal (alist-get 'name item) "Assignments"))
- :skip-reason "the stock Assignments group every course ships with")
+ ;; Delete-all and prune keep it by the same rule (issue #733).
+ :skip-fn #'org-canvas--assignment-group-stock-p
+ :skip-reason org-canvas--assignment-group-stock-reason)
 
 (defun org-canvas--assignment-group-remote-rule (item key)
   "Return KEY from the Canvas assignment group ITEM's `rules' object.
@@ -109,8 +123,9 @@ always known this; see `org-canvas--assignment-group-compute-rules'."
     (:org-prop "POSITION" :data-key :position :type number
      :doc "Position in group ordering"))
   :structural-fn #'org-canvas--validate-drop-rules
-  ;; File-level: the weights only mean anything summed across every group.
-  :file-fn #'org-canvas--validate-weight-sum)
+  ;; File-level: the weights only mean anything summed across every
+  ;; group, and a level-2 heading without WEIGHT is no group (#733).
+  :file-fn #'org-canvas--validate-assignment-groups-file)
 
 ;;;; 1. Stage: Extraction
 
@@ -144,36 +159,63 @@ Returns DATA with :rules added and raw drop fields removed."
 
 ;;;; 2. Stage: Transformation
 
+(defun org-canvas--assignment-group-payload-rules (rules is-update name)
+  "Return the `rules' value a payload sends for the group NAME, or nil.
+RULES is the alist the heading writes.  A create (IS-UPDATE nil) sends
+none, since Canvas rejects drop rules on a group with no assignments
+yet.  An update sends RULES, or an empty object when the heading writes
+none, so a rule removed from the file is removed from Canvas too (issue
+#733)."
+  (cond
+   ((not is-update)
+    (when rules
+      (org-canvas--log-info org-canvas--logger
+        "[Stage 2: Transform]   Rules: %S (held back for new group '%s')"
+        rules name))
+    nil)
+   (rules
+    (org-canvas--log-info org-canvas--logger
+      "[Stage 2: Transform]   Rules: %S (included for update)" rules)
+    rules)
+   (t (make-hash-table :test #'equal))))
+
 (defun org-canvas--assignment-group-build-payload (data)
   "Convert DATA to Canvas payload.
 Drop rules are only included for updates (PUT), not creates (POST),
-because Canvas rejects drop rules when no assignments exist yet."
-  (let ((name (plist-get data :name))
-        (weight (plist-get data :group_weight))
-        (rules (plist-get data :rules))
-        (is-update (plist-get data :canvas-id)))
-
+because Canvas rejects drop rules when no assignments exist yet.  An
+update of a heading writing no rule sends an empty `rules' object."
+  (let* ((name (plist-get data :name))
+         (weight (plist-get data :group_weight))
+         (pos (plist-get data :position))
+         (rules (org-canvas--assignment-group-payload-rules
+                 (plist-get data :rules) (plist-get data :canvas-id) name))
+         (payload `((name . ,name) (group_weight . ,weight))))
     (org-canvas--log-info org-canvas--logger "[Stage 2: Transform] Building payload for '%s'" name)
     (org-canvas--log-info org-canvas--logger "[Stage 2: Transform]   Weight: %s" weight)
+    (when rules
+      (setq payload (append payload `((rules . ,rules)))))
+    (when pos
+      (push `(position . ,pos) payload))
+    (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Payload: %S" payload)
+    payload))
 
-    ;; Only include rules on update - Canvas rejects drop rules on new groups with no assignments
-    (let* ((pos (plist-get data :position))
-           (payload (if (and rules is-update)
-                        (progn
-                          (org-canvas--log-info org-canvas--logger "[Stage 2: Transform]   Rules: %S (included for update)" rules)
-                          `((name . ,name)
-                            (group_weight . ,weight)
-                            (rules . ,rules)))
-                      (progn
-                        (when rules
-                          (org-canvas--log-info org-canvas--logger "[Stage 2: Transform]   Rules: %S (skipped for new group)" rules))
-                        `((name . ,name)
-                          (group_weight . ,weight))))))
-      (when pos
-        (push `(position . ,pos) payload))
-
-      (org-canvas--log-debug org-canvas--logger "[Stage 2: Transform] Payload: %S" payload)
-      payload)))
+(defun org-canvas--assignment-group-defer-held-rules (data _response
+                                                           &optional ctx)
+  "Count the create of DATA as deferred in CTX when it held rules back.
+A create sends no drop rules (`org-canvas--assignment-group-payload-rules'),
+so a new group with rules is not done: counting it `:deferred' makes
+`org-canvas-sync' run its second assignment-group pass, which sends them
+once the assignments are in (issue #733).  An adopted twin counts too,
+since its PUT was built as a create.  CTX is the run context; without
+one only the warning is logged."
+  (when (and (plist-get data :rules) (not (plist-get data :canvas-id)))
+    (let ((counters (org-canvas--ctx-get ctx :counters)))
+      (when counters
+        (plist-put counters :deferred
+                   (1+ (or (plist-get counters :deferred) 0)))))
+    (org-canvas--log-warning org-canvas--logger
+      "[Deferred] Assignment group '%s' was created without its drop rules — they are sent on the next push of the group"
+      (plist-get data :name))))
 
 ;;;; Unmanaged Group Reconciliation
 
@@ -265,16 +307,20 @@ CTX, the run context, is accepted for the :after-sync contract and unused."
   :title-key :name
   :find-fn (lambda (name) (org-canvas--search-item "assignment_groups" name :match-field 'name))
   :pull-item-fn #'org-canvas--assignment-group-pull-item
+  :post-fn #'org-canvas--assignment-group-defer-held-rules
   :after-sync #'org-canvas--assignment-group-reconcile-unmanaged)
 
-;; Generate org-canvas-delete-all-assignment-groups using the delete macro
-;; Note: Canvas requires at least one assignment group, so the default
-;; 'Assignments' group cannot be deleted (will error on last group)
+;; Generate org-canvas-delete-all-assignment-groups and
+;; org-canvas-prune-assignment-groups using the delete macro.  Both keep
+;; the stock Assignments group, as the drift report and the orphan scan
+;; do (issue #733); Canvas refuses to delete a course's last group anyway.
 ;; Assignment groups use 'name instead of 'title for the title field
 (org-canvas-define-delete-all assignment-groups
   :endpoint "assignment_groups"
   :file org-canvas-assignment-groups-file
-  :title-field 'name)
+  :title-field 'name
+  :skip-fn #'org-canvas--assignment-group-stock-p
+  :skip-reason org-canvas--assignment-group-stock-reason)
 
 (org-canvas-define-delete-at-point assignment-group
   :endpoint "assignment_groups/%s")

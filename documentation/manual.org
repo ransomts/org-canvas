@@ -775,7 +775,7 @@ The =org-canvas-sync= function syncs files in proper dependency order:
 18. Per-section overrides and quiz accommodations (Tier 1.75)
 19. =modules.org= (Tier 2)
 
-*Note*: Assignment groups are synced twice because Canvas rejects drop rules for groups with no assignments; the second pass is skipped when the first deferred nothing. Per-section overrides require both sections and assignments/quizzes to exist.
+*Note*: Assignment groups are synced twice because Canvas rejects drop rules for groups with no assignments; a new group's create leaves its rules out and counts as deferred, and the second pass is skipped when the first deferred nothing. Per-section overrides require both sections and assignments/quizzes to exist.
 
 * File Formats
 
@@ -1236,6 +1236,10 @@ A pull reads and writes groups at level 2.  It moves a level-1 heading holding a
 :WEIGHT: 30
 :END:
 #+end_src
+
+A group is read only from a level-2 heading that writes =WEIGHT=; write =WEIGHT: 0= for a group that should not count.  =org-canvas-validate= notes a level-2 heading without =WEIGHT=, since the push skips it (#733).
+
+Canvas rejects a drop rule on a group that holds no assignments yet, so the push that creates a group leaves its drop rules out and counts the group as deferred; =org-canvas-sync= then pushes the groups a second time, after the assignments, and that update sends the rules.  A group pushed alone gets its rules on its next push.  An update sends every rule the heading writes as one object, and an empty one when it writes none, so a rule removed from the heading is removed from Canvas too (#733).
 
 =org-canvas-validate= warns when a weighted group's =DROP_LOWEST= plus =DROP_HIGHEST= would drop every assignment it holds. It counts the assignments whose =GROUP= link names the group's heading exactly, or whose plain-text =GROUP= is its title, as the push resolves it: a group =Quiz= does not count the assignments of =Quizzes= (#693).
 
@@ -5867,6 +5871,10 @@ The following items are never treated as orphans:
   discussion: deleting it deletes the quiz or the discussion, so
   =org-canvas-prune-assignments= and =org-canvas-delete-all-assignments=
   leave it alone too, naming why (#319)
+- The stock =Assignments= assignment group every course ships with:
+  =org-canvas-prune-assignment-groups= and
+  =org-canvas-delete-all-assignment-groups= keep it too, the delete-all
+  even when a heading claims it (#733)
 
 Skipped items are named in the log, and the prune tally counts them
 as =protected=, so nothing is held back silently.

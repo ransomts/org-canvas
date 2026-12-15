@@ -744,6 +744,11 @@ second pass would re-read and re-send the same groups for no change.
 Skipping it saves two list reads and the unmanaged-group check without
 changing the outcome (issue #635).
 
+A create that held drop rules back is itself a deferral: the group's
+=:post-fn= counts it =:deferred= after the POST (or the PUT that adopts
+a twin), so a sync that creates a group with rules still runs Tier 1.5,
+which sends them (issue #733; spec AGRP-05).
+
 Canvas rejects drop rules (e.g., =drop_lowest=) when creating a new assignment group that has no assignments yet:
 
 #+begin_example
@@ -756,13 +761,7 @@ Canvas rejects drop rules (e.g., =drop_lowest=) when creating a new assignment g
 2. *Sync assignments*: Places them in their groups
 3. *Phase 2*: Re-sync assignment groups with drop rules (include =rules= in payload for PUT)
 
-In =org-canvas--assignment-group-build-payload=, only include rules when updating:
-
-#+begin_src elisp
-(if (and rules is-update)
-    `((name . ,name) (group_weight . ,weight) (rules . ,rules))
-  `((name . ,name) (group_weight . ,weight)))
-#+end_src
+=org-canvas--assignment-group-payload-rules= decides what =rules= a payload sends: nothing on a create, the heading's rules on an update, and an empty object on an update of a heading that writes none, so a rule removed from the file is removed from Canvas (issue #733; spec AGRP-03).
 
 ** Safe Sync Wrapper
 

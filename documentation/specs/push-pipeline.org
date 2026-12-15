@@ -486,7 +486,7 @@ When one heading's push signals an error other than a refusal (PUSH-40) or a def
 :CUSTOM_ID: push-39
 :END:
 
-A rejection that resolves itself on a later sync (a drop rule larger than its group's assignment count) must be counted as =:deferred=, not =:fail=, with a warning saying it will apply on a future sync.
+A rejection that resolves itself on a later sync (a drop rule larger than its group's assignment count) must be counted as =:deferred=, not =:fail=, with a warning saying it will apply on a future sync. A new assignment group whose drop rules its create held back is counted =:deferred= too ([[file:assignment-groups.org::#agrp-05][AGRP-05]]).
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-process-entry deferred counter" › "counts deferred drop-rule rejections separately from failures"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-log-summary deferred count" › "logs a Deferred line when counters include :deferred"
@@ -597,7 +597,7 @@ For a feature that checks its replies (classic quizzes today), each sent propert
 :CUSTOM_ID: push-48
 :END:
 
-The second assignment-group pass must run only when the first one deferred a drop rule (PUSH-39).
+The second assignment-group pass must run only when the first one deferred a drop rule (PUSH-39), a create that held its rules back included ([[file:assignment-groups.org::#agrp-05][AGRP-05]]).
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "re-syncs assignment groups when the first pass deferred a drop rule"
 - Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "calls all sync functions in dependency order"
