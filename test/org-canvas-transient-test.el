@@ -155,6 +155,11 @@
   (it "includes delete-page-at-point command"
     (expect (test-org-canvas-transient-has-command-p
              'org-canvas-dispatch-delete-at-point 'org-canvas-delete-page-at-point)
+            :to-be-truthy))
+
+  (it "offers the rubric detach beside the rubric delete (issue #683)"
+    (expect (test-org-canvas-transient-has-command-p
+             'org-canvas-dispatch-delete-at-point 'org-canvas-detach-rubric-at-point)
             :to-be-truthy)))
 
 ;;;; Read-only courses grey out the writing half (issue #163)

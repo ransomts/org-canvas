@@ -997,7 +997,7 @@ Course assignments with due dates, submission types, and grading options.
 | =ALLOWED_EXTENSIONS= | string    | Comma-separated file extensions (py, txt)     |
 | =MAX_ATTEMPTS=       | number    | Max submission attempts (-1 = unlimited)      |
 | =GROUP=              | link      | Link to assignment-groups.org heading         |
-| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567); removing it leaves the rubric on Canvas, with a warning (#683) |
+| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567); removing it leaves the rubric on Canvas, with a warning; =org-canvas-detach-rubric-at-point= takes it off (#683) |
 | =RUBRIC_USE_FOR_GRADING= | boolean | Rubric total becomes the grade; sent with the rubric association on every push |
 | =RUBRIC_HIDE_SCORE_TOTAL= | boolean | Hide the rubric's score total from students |
 | =OMIT_FROM_GRADES=   | boolean   | Exclude from grade calculations               |
@@ -2178,6 +2178,12 @@ Correctness has four ratings and an outcome.  Style, Documentation and Efficienc
 *** Deleting a Rubric
 
 =org-canvas-delete-rubric-at-point= reads the rubric with its associations first and refuses one that assignments grade with, naming them, since their assessments would go with it and Canvas has answered such a delete with a 500; give it a prefix argument (=C-u=) to delete it anyway.  A rubric only its course holds is deleted after the usual confirmation.  =org-canvas-delete-all-rubrics= takes the rubrics off the course's assignments first and then deletes every one.
+
+*** Detaching a Rubric From One Assignment
+
+A push never takes a rubric off an assignment: removing =RUBRIC_LINK= from the heading leaves the rubric on Canvas and the push warns.  To take it off, run =org-canvas-detach-rubric-at-point= at the assignment heading in =assignments.org= (also =X R= in =org-canvas-dispatch=).  It reads the assignment for the rubric Canvas attaches, reads that rubric with its associations, and deletes the one association that belongs to this assignment, so another assignment grading with the same rubric keeps it.  Canvas resets the assignment's points to the rubric's total on a detach, so the command then sends the heading's =POINTS= back and stamps the heading as a push would (unless it had drifted from Canvas before, in which case its next push shows the conflict).
+
+It asks before deleting; bind =org-canvas-delete-confirmed= to answer in advance, as for a delete at point (=org-canvas-assume-yes= does not answer it).  It refuses, sending nothing, when the heading has no =CANVAS_ID= or no =POINTS=, when Canvas attaches no rubric, or when the rubric does not list exactly one association for this assignment.  A dry run says which association would go and sends nothing; a read-only course or a write allowlist that does not name =assignments.org= refuses it.  Remove =RUBRIC_LINK= from the heading first, or the next push attaches the rubric again; the command warns when it is still there.
 
 ** outcomes.org
 
@@ -6167,6 +6173,7 @@ These commands delete the item at the current cursor position:
 | =org-canvas-delete-file-at-point=            | Delete file at point             |
 | =org-canvas-delete-module-at-point=          | Delete module at point           |
 | =org-canvas-delete-rubric-at-point=          | Delete rubric at point; refuses one an assignment grades with unless given a prefix argument |
+| =org-canvas-detach-rubric-at-point=          | Take the rubric off the assignment at point, by its own association, and send its =POINTS= back |
 | =org-canvas-delete-assignment-group-at-point= | Delete assignment group at point |
 | =org-canvas-delete-group-category-at-point=  | Delete group category at point   |
 | =org-canvas-delete-calendar-event-at-point=  | Delete calendar event at point   |
@@ -6310,7 +6317,7 @@ Sub-menus are available for per-item operations:
 
 - *Sync at point* (=@=): Sync a single heading -- page, assignment, discussion, announcement, module, rubric, assignment group, calendar event, quiz, new quiz, group category, grading scheme, a quiz's accommodations, or extend one student's deadline (=x=).
 - *Pull single* (=P=): Pull one content type from Canvas, including the read-only pulls (people, gradebook, rubric and quiz results, grading periods, submissions, quiz attempts, peer reviews).
-- *Delete at point* (=X=): Delete a single item from Canvas.
+- *Delete at point* (=X=): Delete a single item from Canvas, or take the rubric off the assignment at point (=R=).
 
 Bind =org-canvas-dispatch= to a key for quick access:
 
