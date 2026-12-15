@@ -14,7 +14,7 @@ An agent or contributor changing =lisp/org-canvas-submissions.el= or any =lisp/o
 
 * Scope and Non-Goals
 
-In scope: the grading file a submissions pull writes and what a re-pull keeps of it; the values a grader types (=SCORE=, Rubric rows and comments, =LATE_STATUS=, drafted comments, edits to sent comments, the Comment Bank) and how each is read; the requests a grade push sends, in what order, and the baselines it records; conflicts between the file and Canvas and their resolution; posting grades; downloading attachments; the commands that write only the grading file (excusing, rulings, imports, late notes, the completion and section-window rules); and the read-only reports over it (the grading queue, verify, the comment check, the similarity report, peer reviews).
+In scope: the grading file a submissions pull writes and what a re-pull keeps of it; the values a grader types (=SCORE=, Rubric rows and comments, =LATE_STATUS=, drafted comments, edits to sent comments, the Comment Bank) and how each is read; the requests a grade push sends, in what order, and the baselines it records; conflicts between the file and Canvas and their resolution; posting grades; downloading attachments; the commands that write only the grading file (excusing, rulings, imports, late notes, the completion and section-window rules); and the read-only reports over it (the grading queue, the push preview, verify, the comment check, the similarity report, peer reviews).
 
 Not in scope, each specified elsewhere or left for its own area spec:
 
@@ -752,6 +752,23 @@ A pull or re-pull of a column, and every grading command that saves the grading 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-pull-submissions with an argument" › "leaves no grading-file backup behind when it pulls the column again (issue #684)"
 - Source: #684; [[file:../architecture/pull-system.org::*Saving Without Backups (issues #458, #684)][pull-system.org, "Saving Without Backups"]]
 
+** Push Preview
+
+*** GRADE-55 The push preview reads the grading files alone and writes nothing
+:PROPERTIES:
+:CUSTOM_ID: grade-55
+:END:
+
+=org-canvas-submissions-push-preview= must read every grading file under the submissions directory whose header names a =CANVAS_ASSIGNMENT_ID=, or only those it is given by assignment id, name or path, each visited through =org-canvas--find-file-noselect=, and report per column how many rows a push would change (grade, Rubric rows or late status), how many rows it would send anything to whose grade is posted (=POSTED_AT=), how many rows it would refuse (GRADE-52), how many are marked =CONFLICT= and how many drafted comments it would post, then one table per column naming each student with something to send, refuse or hold, with =CANVAS_SCORE=, =SCORE=, what changes, =POSTED_AT=, the start of the draft and the refusal or conflict. Each row must be read as the push reads it: a student who left the course is passed over, a row marked =CONFLICT= sends nothing (GRADE-35), and a refused row's draft still counts. It must make no request, write no file and leave every buffer it visits unmodified, and the report must say at its top that nothing was requested or written. A file it cannot read must be named in the report and must not stop the others. The report must be dated; in batch it must be printed, and =scripts/org-canvas push-preview [FILE...]= must run it and exit 0.
+
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-push-preview (issue #707)" › "counts each column's changes, posted rows, refusals, conflicts and drafts"
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-push-preview (issue #707)" › "prints a dated report with a summary row per column and a table per column"
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-push-preview (issue #707)" › "makes no request, writes nothing and leaves the buffers it visits unmodified"
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-push-preview (issue #707)" › "reads only the grading files named, by id, name or path"
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-push-preview (issue #707)" › "names a file it cannot read and goes on"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "previews a grade push over the grading files named, or every one (#707)"
+- Source: #707; [[file:../architecture/decisions/grading-and-submissions.org::*A Push Is Previewed From the Files Alone, Across Every Column (issue #707)][grading decisions, "A Push Is Previewed From the Files Alone, Across Every Column"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -760,7 +777,7 @@ An implementer may choose any of these; no statement depends on them.
 - The digest behind =CANVAS_RUBRIC=, =CANVAS_COMMENTS= and =CANVAS_COMMENT_BANK=, as long as an untouched item or table digests to its entry and the digest of a typed table agrees with that of the same assessment as Canvas returns it.
 - How the conflict re-read and the read-back are batched (one column read, or one read per student), as long as GRADE-33 and GRADE-27 hold.
 - Where the Comment Bank sits relative to the rubric block, and the template texts, as long as both come before the first student (GRADE-06).
-- The layout of the reports (queue, verify, similarity, peer reviews), beyond what GRADE-50 and GRADE-51 say they hold.
+- The layout of the reports (queue, push preview, verify, similarity, peer reviews), beyond what GRADE-50, GRADE-51 and GRADE-55 say they hold.
 - Whether a pull reads the column with one paged request or several, and the page size.
 
 * Open Questions

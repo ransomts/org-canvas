@@ -53,7 +53,7 @@ lisp/
 ├── org-canvas-quiz-submissions.el # Read-only table of a classic quiz's attempts (requires submissions)
 ├── org-canvas-question-banks.el # Pull-only question-banks.org: each classic bank and its questions (requires quizzes)
 ├── org-canvas-peer-reviews.el   # Read-only tables of who reviews whom on an assignment (requires submissions)
-├── org-canvas-submissions-status.el # Grading queue: per-column submitted/graded/posted counts and the next action; pulling and posting the queue, posting a column by id (requires submissions)
+├── org-canvas-submissions-status.el # Grading queue: per-column submitted/graded/posted counts and the next action; pulling and posting the queue, posting a column by id; the read-only push preview across grading files (requires submissions)
 ├── org-canvas-submissions-window.el # Score a grading file by SUBMITTED_AT against each student's section window (requires submissions)
 ├── org-canvas-submissions-comments.el # Export, import and check a grading file's comments as data/JSON (requires submissions)
 ├── org-canvas-submissions-late.el # Draft late rows' late-policy comments from DAYS_LATE, DUE_AT and settings.org's late policy (requires submissions, submissions-comments, settings)

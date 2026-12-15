@@ -14,8 +14,9 @@
 ;; course directory, it loads the credentials file found there and sets
 ;; the batch-safe variables.  `org-canvas-batch' is the other half, a
 ;; command line with subcommands (status, grades, gradebook, student,
-;; person, pull, pull-all, push, publish, delete, cleanup-orphans,
-;; diff, adopt, show, search, validate, sync, check ...), which
+;; person, pull, pull-all, push, push-preview, publish, delete,
+;; cleanup-orphans, diff, adopt, show, search, validate, sync, check
+;; ...), which
 ;; `scripts/org-canvas' wraps:
 ;;
 ;;   $ scripts/org-canvas -C ~/courses/ethics status
@@ -179,6 +180,8 @@ copy silently.  Return the credentials file loaded, or nil."
     ("push-grades" org-canvas-batch--cmd-push-grades 1 4
      "ASSIGNMENT [--only ID,ID] [--dry-run]"
      "Push a grading file, or only the named students' rows (#441).")
+    ("push-preview" org-canvas-batch--cmd-push-preview 0 nil "[FILE...]"
+     "Print what a grade push would send across grading files; no request (#707).")
     ("post" org-canvas-batch--cmd-post 1 nil "--queue | ASSIGNMENT..."
      "Post columns' grades by id or name, or every post row (#495).")
     ("take" org-canvas-batch--cmd-take 2 nil "FILE USER-ID..."
@@ -536,6 +539,13 @@ send.  Return 1 if anything was left behind
     (dolist (row (plist-get result :would-send))
       (princ (format "%s\n" (plist-get row :line))))
     (if (org-canvas-batch--push-grades-ok-p result) 0 1)))
+
+(defun org-canvas-batch--cmd-push-preview (parsed)
+  "Print what a grade push would send from the grading files PARSED names.
+No file named reads every grading file.  Nothing is requested or
+written (`org-canvas-submissions-push-preview', #707).  Return 0."
+  (org-canvas-submissions-push-preview (plist-get parsed :args))
+  0)
 
 (defun org-canvas-batch--cmd-post (parsed)
   "Post the grades of the columns PARSED names, or with --queue every post row.
