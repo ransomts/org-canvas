@@ -242,6 +242,17 @@ When the directory holding =groups.org= is in a git work tree, the pull must add
 - Verified: =test/org-canvas-groups-test.el= › "the groups pull keeps and marks what Canvas deleted (issue #732)" › "prints its own pull summary at the end"
 - Source: #732
 
+*** GROUP-18 The groups pull resolves every URL through its entries
+:PROPERTIES:
+:CUSTOM_ID: group-18
+:END:
+
+=org-canvas-pull-groups= must read the course's categories at the list URL of its category entry (=org-canvas--groups-category-gone-feature=), a category's groups at that entry's item URL followed by =/groups=, and a group's members at the item URL of its group entry (=org-canvas--groups-group-gone-feature=) followed by =/users=, never by spelling =org-canvas-base-url= itself, so a base URL ending in a slash never yields =//api=. The unlisted check of GROUP-14 reads through the same two entries.
+
+- Verified: =test/org-canvas-groups-test.el= › "the groups pull resolves its URLs through its entries (issue #736)" › "reads every list at the entry's URL, never doubling a slash"
+- Verified: =test/org-canvas-groups-test.el= › "the groups pull resolves its URLs through its entries (issue #736)" › "names each list as a child of the item URL its entry gives"
+- Source: #736; hard rule 13
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

@@ -301,6 +301,36 @@ FILE is bound to the groups file path and DIR to the directory."
         (expect (length printed) :to-equal 1)
         (expect (plist-get (car printed) :item) :to-equal "Team A")))))
 
+(describe "the groups pull resolves its URLs through its entries (issue #736)"
+  (before-each (test-groups--set-fixture))
+
+  (it "reads every list at the entry's URL, never doubling a slash"
+    (test-groups--with-course
+      (let ((urls nil)
+            (org-canvas-base-url "https://canvas.example.edu/"))
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (method url &rest args)
+                     (push url urls)
+                     (apply #'test-groups--api method url args))))
+          (org-canvas-pull-groups))
+        (expect (seq-filter (lambda (u) (string-match-p "//api" u)) urls) :to-be nil)
+        (expect urls :to-contain
+                (format "https://canvas.example.edu/api/v1/courses/%s/group_categories"
+                        org-canvas-course-id))
+        (expect urls :to-contain
+                "https://canvas.example.edu/api/v1/group_categories/10/groups")
+        (expect urls :to-contain
+                "https://canvas.example.edu/api/v1/groups/101/users"))))
+
+  (it "names each list as a child of the item URL its entry gives"
+    (cl-letf (((symbol-function 'org-canvas--groups-unscoped-url)
+               (lambda (kind id) (format "https://elsewhere/%s/%s" kind id))))
+      (expect (org-canvas--groups-child-url
+               org-canvas--groups-group-gone-feature 7 "users")
+              :to-equal "https://elsewhere/groups/7/users")
+      (expect (org-canvas--feature-list-url org-canvas--groups-category-gone-feature)
+              :to-match "/courses/[0-9]+/group_categories\\'"))))
+
 (describe "org-canvas--group-find-or-create-l2"
   (it "finds an existing group by id under the category and creates a missing one at its end"
     (with-temp-org-buffer

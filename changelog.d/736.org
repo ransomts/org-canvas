@@ -1,0 +1,2 @@
+* Fixed
+- #736 The groups pull reads a category's groups and a group's members through the same URL entries as the rest of the pull, so a base URL ending in a slash no longer sends =//api= requests.
