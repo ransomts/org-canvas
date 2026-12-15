@@ -1452,7 +1452,7 @@ the heading, never between the drawer and that text.  The table never
 reaches the quiz description, wherever it sits: above or below inline
 text, or inside a =** Description= child.
 
-A table with a student =people.org= does not hold, or a number cell that is not a whole number, is refused whole: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero (#692).
+A table with a student =people.org= does not hold, or a number cell that is not a whole number, is refused whole: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
 
 =org-canvas-validate= warns, push-only, about a student =people.org=
 does not hold and errors on a number cell that is not a whole number.

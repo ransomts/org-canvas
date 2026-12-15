@@ -114,7 +114,9 @@ Read the syllabus first.
         (org-mode)
         (insert "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| Bob Renamed | 30 |\n| #9 | 5 |\n")
         (goto-char (point-min))
-        (expect (org-canvas--accommodation-sync-entry) :to-throw 'org-canvas-config-error)
+        (cl-letf (((symbol-function 'org-canvas--log-error) #'ignore))
+          (expect (org-canvas--accommodation-sync-entry)
+                  :to-equal '(:set 0 :cleared 0 :failed 1)))
         (expect test-accommodations--posts :to-be nil))))
 
   (it "falls back to positions 1, 2 and 3 when the header names no column"
@@ -158,7 +160,7 @@ Read the syllabus first.
                           '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
                             ("Adams, Alice" "1" "30" "")
                             ("#9" "" "15" "yes"))))))
-        (expect counts :to-equal '(:set 1 :cleared 1))
+        (expect counts :to-equal '(:set 1 :cleared 1 :failed 0))
         (expect (length test-accommodations--posts) :to-equal 2)
         (expect (alist-get 'extra_time (test-accommodations--posted 9)) :to-equal 15)
         (expect (alist-get 'manually_unlocked (test-accommodations--posted 9)) :to-be t)
@@ -176,14 +178,14 @@ Read the syllabus first.
                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
           (expect (org-canvas--accommodation-sync-for-quiz
                    "7" '((:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked nil)))
-                  :to-equal '(:set 1 :cleared 1)))
+                  :to-equal '(:set 1 :cleared 1 :failed 0)))
         (expect test-accommodations--posts :to-be nil)
         (expect (cl-count-if (lambda (l) (string-match-p "\\[DRY-RUN\\] Would set" l)) logged)
                 :to-equal 1)
         (expect (cl-count-if (lambda (l) (string-match-p "\\[DRY-RUN\\] Would clear" l)) logged)
                 :to-equal 1))))
 
-  (it "logs a failed request and goes on with the next row"
+  (it "logs a failed request, counts it failed, and goes on with the next row"
     (test-accommodations--with-course nil
       (let ((errors nil))
         (cl-letf (((symbol-function 'org-canvas-api-request)
@@ -194,7 +196,7 @@ Read the syllabus first.
           (expect (org-canvas--accommodation-sync-for-quiz
                    "7" '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil)
                          (:user-id "8" :extra-attempts 2 :extra-time 0 :unlocked nil)))
-                  :to-equal '(:set 0 :cleared 0)))
+                  :to-equal '(:set 0 :cleared 0 :failed 2)))
         (expect (length errors) :to-equal 2)))))
 
 (describe "org-canvas-sync-quiz-accommodations"
@@ -208,7 +210,24 @@ Read the syllabus first.
                    (lambda (label counters) (setq stats (cons label counters)))))
           (org-canvas-sync-quiz-accommodations))
         (expect (length test-accommodations--posts) :to-equal 2)
-        (expect stats :to-equal '("Quiz Accommodations" :success 2)))))
+        (expect stats :to-equal '("Quiz Accommodations" :success 2 :fail 0)))))
+
+  (it "fails a quiz whose table is bad and goes on to the next (issue #692)"
+    (test-accommodations--with-course nil
+      (with-temp-file org-canvas-quizzes-file
+        (insert "* Bad Quiz\n:PROPERTIES:\n:CANVAS_ID: 6\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| #9 | lots |\n\n"
+                test-accommodations--quiz))
+      (let ((stats nil) (errors nil))
+        (cl-letf (((symbol-function 'org-canvas--sync-record-feature-stats)
+                   (lambda (label counters) (setq stats (cons label counters))))
+                  ((symbol-function 'org-canvas--log-error)
+                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) errors))))
+          (org-canvas-sync-quiz-accommodations))
+        ;; The second quiz is still reached and its two rows sent.
+        (expect (length test-accommodations--posts) :to-equal 2)
+        (expect stats :to-equal '("Quiz Accommodations" :success 2 :fail 1))
+        (expect (length errors) :to-equal 1)
+        (expect (car errors) :to-match "Bad Quiz.*lots"))))
 
   (it "syncs the quiz at point and refuses a heading without a table"
     (test-accommodations--with-course nil

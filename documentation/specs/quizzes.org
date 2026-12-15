@@ -294,28 +294,30 @@ A row whose student resolves to no user must signal an =org-canvas-config-error=
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
 - Source: #230, #692
 
-*** QUIZ-21 A cell that is not a whole number stops the accommodations sync
+*** QUIZ-21 A cell that is not a whole number fails its quiz, and the run goes on
 :PROPERTIES:
 :CUSTOM_ID: quiz-21
 :END:
 
-A number cell that is neither blank nor a whole number must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz; the run must stop there, so quizzes after it in the file are not reached (OQ-7).
+A number cell that is neither blank nor a whole number must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz. The sync must log one error line naming the quiz and the reason, count the quiz as one =:fail=, and go on to the next quiz in the file. An unresolved student (QUIZ-20) is handled the same way.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "refuses a cell that is not a whole number"
-- Untested (gap): no test checks that a later quiz is not reached.
-- Source: #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "fails a quiz whose table is bad and goes on to the next (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+- Source: #230, #692
 
 *** QUIZ-22 The accommodations sync counts what it sent, previews under a dry run, and goes on past a failure
 :PROPERTIES:
 :CUSTOM_ID: quiz-22
 :END:
 
-The run must report the quizzes processed and the extensions set and cleared, and record the sent requests under Quiz Accommodations as =:success=, or as =:dry-run= under a dry run, which must send nothing and log each request it would send. A failed request must log one error line and the run must go on with the next row; it must not be counted in the summary (OQ-7).
+The run must report the quizzes processed, the extensions set and cleared and the failures, and record the sent requests under Quiz Accommodations as =:success=, or as =:dry-run= under a dry run, which must send nothing and log each request it would send. A failed request must log one error line, count as one =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]]), and the run must go on with the next row; a quiz whose table was refused (QUIZ-21) counts as one =:fail= too.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends nothing under the dry run and still counts what it would do"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "logs a failed request and goes on with the next row"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "logs a failed request, counts it failed, and goes on with the next row"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "reaches the push path in the quiz accommodations sync"
-- Source: hard rules 1 and 15; #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "fails a quiz whose table is bad and goes on to the next (issue #692)"
+- Source: hard rules 1 and 15; #230, #692
 
 *** QUIZ-23 The accommodations sync runs after the quizzes, or for the quiz at point
 :PROPERTIES:
@@ -754,7 +756,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-7. Accommodation failures stop the run or vanish from the summary* (QUIZ-21, QUIZ-22). A non-numeric cell in the third quiz's table stops the run, so the fourth and later quizzes are not synced; a failed POST is logged but counted nowhere, so the summary reads as if everything was set. Reading A: a bad table fails its quiz and the run goes on, and each failed request counts as =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]], hard rule 15). Reading B: keep the stop as the safe default for a table that may grant the wrong thing, and count only the failed requests. /Decided 2026-12-02, to be built in #692:/ (default) A bad accommodations table must fail its quiz and the run must go on; each failed request counts as =:fail= (PUSH-38, hard rule 15).
 - *OQ-8. An emptied description is not pulled over a Description child* (QUIZ-26). When the description is cleared in Canvas, a quiz whose file keeps it in a =** Description= child keeps the old text, and the next push sends it back. A quiz kept inline is emptied. Reading A: empty the Description child's body, keeping the heading. Reading B: remove the child. /Decided 2026-12-02, to be built in #692:/ (default) An emptied description must empty a Description child's body, keeping the heading.
 - *OQ-9. A New Quiz title Canvas holds twice is adopted, not skipped* (QUIZ-40). For any other top-level feature several twins mean the heading is skipped with their ids named ([[file:push-pipeline.org::#push-28][PUSH-28]]); the New Quiz guard looks at the first quiz of the title only and offers to adopt it. Reading A: list every New Quiz of the title and skip with their ids when there are several, as PUSH-28 says. Reading B: keep it and amend PUSH-28 to name the exception. /Decided 2026-12-02, to be built in #692:/ (default) A New Quiz title Canvas holds more than once must be skipped with the ids named, as PUSH-28 says.
 - *OQ-10. A New Quiz push never checks for a conflict* (QUIZ-42). A setting changed in Canvas after the last pull is overwritten by the next push of a heading with any edit, with no prompt. Reading A: read the quiz before each PATCH and compare its =updated_at= with the baseline, as [[file:push-pipeline.org::#push-20][PUSH-20]] does. Reading B: keep it, since a New Quiz reply's timestamps have not been checked on a live course. /Decided 2026-12-02, to be built in #692:/ A New Quiz push must read the quiz and check for a conflict as PUSH-20 does; confirm its timestamps on a live course first.
@@ -768,6 +769,7 @@ OQ-3 (a written false is sent for every classic quiz boolean) was built in #692;
 OQ-4 (questions under an unstamped group are skipped, and the quiz is not published) was built in #692; QUIZ-07, QUIZ-13 and QUIZ-16 now say so.
 OQ-5 (an unstamped question group adopts its twin) was built in #692; QUIZ-14 and QUIZ-15 now say so.
 OQ-6 (an accommodations table with an unresolved row sends nothing for its quiz) was built in #692; QUIZ-20 now says so.
+OQ-7 (a bad accommodations table fails its quiz and the run goes on; a failed request counts as =:fail=) was built in #692; QUIZ-21 and QUIZ-22 now say so.
 
 * Gaps
 
@@ -775,7 +777,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
-- QUIZ-21: no test checks that a bad cell stops the later quizzes.
 - QUIZ-26: no test pulls an empty description over a Description child.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: nothing pins that a New Quiz push makes no conflict read.
