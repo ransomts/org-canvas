@@ -545,7 +545,11 @@ asked to confirm first."
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))
     (when (org-canvas--confirm
            (format "Replace '%s' with the version on Canvas? " title))
-      (org-canvas--pull-at-point-1 feature id title))))
+      ;; Its own summary and preflight, as every pull's (issue #687).
+      (org-canvas--pull-run
+       (lambda ()
+         (org-canvas--pull-preflight)
+         (org-canvas--pull-at-point-1 feature id title))))))
 
 ;;;; Pull One Item Into a New Heading
 ;;
@@ -759,11 +763,7 @@ Renders the non-fatal summary, to a buffer interactively and to stdout
 under `noninteractive' — `with-output-to-temp-buffer' shows a batch run
 nothing, so a scripted pull used to lose the whole report (issue #155)."
   (org-canvas--pull-report-duplicate-titles)
-  (unless (org-canvas--pull-summary-empty-p)
-    (if noninteractive
-        (org-canvas--pull-summary-print)
-      (with-output-to-temp-buffer "*org-canvas-pull-summary*"
-        (org-canvas--pull-summary-print)))
+  (when (org-canvas--pull-summary-show)
     (message "Pull complete: %s%s"
              (org-canvas--pull-summary-tally)
              (if noninteractive "." " - see *org-canvas-pull-summary*.")))
@@ -777,6 +777,9 @@ nothing, so a scripted pull used to lose the whole report (issue #155)."
     org-canvas-course-id org-canvas-base-url)
   (org-canvas--log-info org-canvas--logger "========================================")
   (org-canvas--preflight-check)
+  ;; Once per course pull: the per-type pulls below do not check again
+  ;; (issue #687).
+  (setq org-canvas--preflight-passed t)
   ;; Resolve course TZ from any pre-existing settings.org so timestamps
   ;; emitted by tier-0 pulls (before settings is refreshed) localize
   ;; correctly.  `org-canvas-pull-settings' calls this again after
@@ -812,6 +815,12 @@ script can tell a failure from a type the enrolment may not read
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (org-canvas--pull-summary-reset)
   (let ((org-canvas--inhibit-log-clear t)
+        ;; One summary, one preflight and one overwrite question for the
+        ;; whole course: the per-type pulls neither reset, check nor ask
+        ;; again (issue #687).
+        (org-canvas--pull-run-owned t)
+        (org-canvas--preflight-passed nil)
+        (org-canvas--pull-overwrite-asked t)
         (counters (list :success 0 :fail 0 :skipped nil :disabled nil)))
     (unwind-protect
         (org-canvas--pull-all-run counters)

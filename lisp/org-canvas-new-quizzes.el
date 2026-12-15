@@ -1047,12 +1047,18 @@ CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
   "Pull New Quizzes from Canvas into new-quizzes.org."
   (interactive)
   (org-canvas--start-operation "PULLING NEW QUIZZES")
+  (org-canvas--pull-run #'org-canvas--new-quizzes-pull-run))
+
+(defun org-canvas--new-quizzes-pull-run ()
+  "Pull the New Quizzes, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-new-quizzes-file))
          (endpoint (org-canvas--new-quiz-api-endpoint "quizzes"))
          (remote (org-canvas-api-request-all-pages 'GET endpoint))
          (count 0)
          (was-fresh (org-canvas--pull-was-fresh-p file))
          (unlisted nil))
+    (org-canvas--pull-confirm-overwrite file "new quizzes")
     (org-canvas--pull-confirm-unsaved file "new quizzes")
     ;; An empty list never replaces a file holding headings (#399).
     (if (and (zerop (length remote))
@@ -1072,6 +1078,7 @@ CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
               (goto-char pos)
               (when title (org-edit-headline title))
               (org-canvas--new-quiz-pull-entry quiz pos)
+              (org-canvas--pull-stamp-baseline pos quiz)
               (cl-incf count)))
           (org-canvas--pull-check-entry-count
            "new quizzes" file "CANVAS_ASSIGNMENT_ID" idless-before count))

@@ -1275,12 +1275,15 @@ tool attributes — and nothing outside the schema lands in the drawer.
 A table the entry already holds is removed first, so a pull over a
 heading writes one table, Canvas's (issue #411), save for its Accept
 cells: each goes back on the row of the override it was written for,
-and one whose override Canvas no longer holds is logged (issue #538)."
-  (org-with-point-at pos
-    (org-canvas--pull-insert-body (alist-get 'description item)))
+and one whose override Canvas no longer holds is logged (issue #538).
+The Accept cells are read before the body is written, since writing
+it replaces the text the table sits in (issue #687)."
   (let* ((accepts (save-excursion
                     (goto-char pos)
                     (org-canvas--override-read-accepts)))
+         (_body (org-with-point-at pos
+                  (org-canvas--pull-insert-body
+                   (org-canvas--pull-body-field 'description item))))
          (overrides (progn
                       (save-excursion
                         (goto-char pos)

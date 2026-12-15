@@ -891,6 +891,11 @@ and populates the first heading's properties.  Creates the file
 and heading if they don't exist."
   (interactive)
   (org-canvas--start-operation "PULLING SETTINGS FROM CANVAS")
+  (org-canvas--pull-run #'org-canvas--settings-pull-run))
+
+(defun org-canvas--settings-pull-run ()
+  "Pull the course settings, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((endpoint (org-canvas-api-course-endpoint ""))
          (response (org-canvas-api-request
                     'GET endpoint
@@ -924,6 +929,7 @@ and heading if they don't exist."
           (org-edit-headline name))
         (org-canvas--settings-pull-set-properties
          (point) response syllabus-body late-policy)
+        (org-canvas--pull-stamp-baseline (point) response)
         ;; Pull navigation tabs
         (let ((nav-text (org-canvas--settings-pull-optional
                          "navigation tabs" #'org-canvas--settings-pull-tabs)))

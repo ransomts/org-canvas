@@ -92,21 +92,38 @@ dates, the weight when Canvas reports one, and the closed flag."
         :pull-item-fn #'org-canvas--grading-period-pull-item)
   "The pull plist `org-canvas--pull-process-item' reads for a period.")
 
+(defconst org-canvas--grading-periods-gone-feature
+  '(:name "Grading Periods" :endpoint "grading_periods")
+  "The entry the unlisted check reads one grading period through.
+Grading periods are pull-only and stay out of the feature registry;
+this names the item URL, GET /courses/:id/grading_periods/:id, that
+answers whether Canvas still holds a period (issue #687).")
+
 ;;;###autoload
 (defun org-canvas-pull-grading-periods ()
   "Pull the course's grading periods from Canvas into grading-periods.org.
 Headings are matched by CANVAS_ID and upserted in start-date order;
-nothing local is deleted for being absent on Canvas.  A course without
-grading periods gets the empty-file note every pull writes."
+nothing local is deleted for being absent on Canvas, but a heading
+whose period Canvas deleted is marked CANVAS_DELETED (issue #687).  A
+course without grading periods gets the empty-file note every pull
+writes, unless the file already holds headings."
   (interactive)
   (org-canvas--start-operation "PULLING GRADING PERIODS")
+  (org-canvas--pull-run #'org-canvas--grading-periods-pull-run))
+
+(defun org-canvas--grading-periods-pull-run ()
+  "Pull the grading periods, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-grading-periods-file))
          (remote (org-canvas--grading-periods-fetch))
          (count 0)
-         (was-fresh (org-canvas--pull-was-fresh-p file)))
+         (was-fresh (org-canvas--pull-was-fresh-p file))
+         (unlisted nil))
     (org-canvas--pull-confirm-overwrite file "grading-periods")
     (org-canvas--pull-confirm-unsaved file "grading-periods")
-    (if (null remote)
+    ;; An empty list never replaces a file holding headings (#687).
+    (if (and (null remote)
+             (not (org-canvas--pull-file-has-headings-p file)))
         (org-canvas--pull-emit-empty-file
          file (org-canvas--pull-label-for "grading-periods"))
       (org-canvas--create-file file)
@@ -115,16 +132,26 @@ grading periods gets the empty-file note every pull writes."
           (org-canvas--pull-process-item
            item file org-canvas--grading-periods-pull-config)
           (cl-incf count))
+        (setq unlisted (org-canvas--pull-mark-unlisted
+                        (org-canvas--pull-gone-request
+                         :file file
+                         :feature org-canvas--grading-periods-gone-feature
+                         :remote remote :id-field 'id
+                         :id-property "CANVAS_ID" :query "LEVEL=1")))
         (org-canvas--pull-write-file-header)
         (org-canvas--save-buffer)))
     (org-canvas--pull-kill-fresh-buffer file was-fresh)
+    (org-canvas--grading-periods-pull-report
+     count (org-canvas--pull-gone-suffix unlisted))))
+
+(defun org-canvas--grading-periods-pull-report (count note)
+  "Log and say that COUNT periods were pulled, NOTE naming the unlisted."
+  (let ((tail (concat (if (zerop count) " (the course has none)" "") note)))
     (org-canvas--log-info org-canvas--logger
       "Grading periods pull complete: %d period%s%s"
-      count (if (= count 1) "" "s")
-      (if (zerop count) " (the course has none)" ""))
+      count (if (= count 1) "" "s") tail)
     (message "Grading periods pull complete: %d period%s%s."
-             count (if (= count 1) "" "s")
-             (if (zerop count) " (the course has none)" ""))))
+             count (if (= count 1) "" "s") tail)))
 
 (provide 'org-canvas-grading-periods)
 ;;; org-canvas-grading-periods.el ends here
