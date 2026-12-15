@@ -491,6 +491,17 @@ On a rubric used for grading a =SCORE= that disagreed with the rows' total was a
 - *A ruling and an import honour it.* Both refused a contradicted =SCORE= through =org-canvas--submissions-ruling-disagrees=, which reads the heading's =SCORE_REASON= as the push does, so the three paths cannot disagree about one row.
 - *Every refusal at collection is per row.* The collector catches a =user-error= at each heading (and each summary row) and records =(:user-id :name :refused WHY)=; the plan sets those apart as =:rows-refused=, and the confirmation, the closing message, the log and the result plist name each. Stopping the column protected nothing: the refused row sends nothing either way, and the others were never in question. The batch =push-grades= still exits 1 on a refused row, so a script cannot mistake a partial push for a full one.
 
+* A Declined Push Changes Nothing, and a Failed Draft Stops Nothing (issue #690)
+
+Spec: [[file:../../specs/grading.org::#grade-22][GRADE-22]], [[file:../../specs/grading.org::#grade-25][GRADE-25]], [[file:../../specs/grading.org::#grade-28][GRADE-28]], [[file:../../specs/grading.org::#grade-33][GRADE-33]]
+
+Writing the grading spec (#685) turned up three places where the full push behaved otherwise than its neighbours, and one write the dry run did not guard. Each was decided on 2026-12-02, three of them taking the recommended reading by default.
+
+- *A declined push changes nothing.* The conflict check re-reads the column before the question, and used to write =CONFLICT= on each heading Canvas moved under right there, so answering no still left the marks in the buffer, and the next push held those headings until =t= or =k=. A no now leaves the file as a dry run does: =org-canvas--submissions-push-plan= only finds the conflicts, and =org-canvas--submissions-push-current= marks them once the push goes ahead, on a yes, without a question, or when nothing else is to be sent and so nothing is asked. The question still counts them, so the finding is not lost; it is simply not written until the grader acts on it.
+- *The full push saves through the guarded save.* =org-canvas--submissions-record-pushed= saved with a plain save, while the comment-only push (#425), the late-only record and the read-back went through =org-canvas--save-buffer=, whose freshness check keeps a batch Emacs from a "changed since visited" question it cannot answer. All four now save the same way.
+- *A failed draft is one warning, as a refused late status is.* A drafted comment's post used to end the push there, after the late statuses and grades were sent and before any baseline was recorded or the file saved, so a script that ran again posted the drafts that had landed a second time. =org-canvas--submissions-post-drafts= now catches each post's failure, logs one warning naming the student, leaves that draft drafted and goes on; the push records and saves as usual and the closing message names the draft not posted. A grade request Canvas refuses still ends the push: nothing was decided about it, and its resend is harmless (GRADE-34).
+- *=c= is guarded under a dry run.* =org-canvas-submissions-add-comment= posted straight through =org-canvas-api-request=, which has no dry-run guard of its own (hard rule 1); under a dry run it now names the comment it would post and writes nothing.
+
 * A Refresh Carries Every Property It Does Not Write (issue #715)
 
 Spec: [[file:../../specs/grading.org::#grade-11][GRADE-11]]
