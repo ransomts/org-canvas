@@ -1017,6 +1017,8 @@ Course assignments with due dates, submission types, and grading options.
 | =POST_GRADES_AT=     | timestamp | When Canvas posts the hidden grades (see below)  |
 | =POST_COMMENTS_AT=   | timestamp | When Canvas posts the hidden comments (see below) |
 
+A boolean flag (=OMIT_FROM_GRADES=, =ANONYMOUS_GRADING=, =NOTIFY_OF_UPDATE=, =GRADE_INDIVIDUALLY=, =ONLY_VISIBLE_TO_OVERRIDES=, =MODERATED_GRADING=, =MUTED=) is sent as written: =true= sends true, =false= sends false, so writing =false= turns a flag off on Canvas, and a flag the drawer leaves out is left out of the push, keeping whatever Canvas holds (#704).  =AUTOMATIC_PEER_REVIEWS= goes out only with =PEER_REVIEWS: true=, as true unless the drawer writes =false=.
+
 *** Scheduled Posting
 
 Under manual posting a grade stays hidden until someone posts it.  Canvas
@@ -2557,6 +2559,8 @@ the table (see [[*Drift Report][Drift Report]]).  A =--dry-run= asks
 nothing and reports what the same batch push would do, the kept
 overrides counted as kept, not deleted (#566).  The whole-file
 =org-canvas-sync-overrides= deletes them without asking, as before.
+
+When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.
 
 An extension never reads as the assignment's own date.  Canvas answers
 a teacher's read of an assignment with the most lenient override's

@@ -104,41 +104,49 @@ A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning na
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (muted + grading_standard_id)" › "excludes grading_standard_id when nil"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-extensions"
 
-*** ASGN-06 An optional flag is sent only when it is true
+*** ASGN-06 An optional flag is sent as written, and left out only when absent
 :PROPERTIES:
 :CUSTOM_ID: asgn-06
 :END:
 
-=OMIT_FROM_GRADES=, =ANONYMOUS_GRADING=, =NOTIFY_OF_UPDATE=, =GRADE_INDIVIDUALLY=, =ONLY_VISIBLE_TO_OVERRIDES=, =MODERATED_GRADING= and =MUTED= must each be sent as =true= (as =omit_from_final_grade=, =anonymous_grading=, =notify_of_update=, =grade_group_students_individually=, =only_visible_to_overrides=, =moderated_grading=, =muted=) when the heading writes =true=, and must be left out of the body when it writes =false= or nothing. A push therefore never turns one of these off on Canvas (see [[*Open Questions][OQ-1]]).
+=OMIT_FROM_GRADES=, =ANONYMOUS_GRADING=, =NOTIFY_OF_UPDATE=, =GRADE_INDIVIDUALLY=, =ONLY_VISIBLE_TO_OVERRIDES=, =MODERATED_GRADING= and =MUTED= must each be sent (as =omit_from_final_grade=, =anonymous_grading=, =notify_of_update=, =grade_group_students_individually=, =only_visible_to_overrides=, =moderated_grading=, =muted=) as =true= when the heading writes =true= and as =false= when it writes =false=, and must be left out of the body only when the heading writes nothing. A push therefore turns a flag off on Canvas when the heading writes =false=, and leaves Canvas's value as it was when the property is absent (ASGN-05).
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes omit_from_final_grade when true"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "excludes omit_from_final_grade when nil"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes anonymous_grading when true"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes only_visible_to_overrides when true"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload (muted + grading_standard_id)" › "excludes muted when nil"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "sends every optional flag written false as false"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "sends every optional flag written true as true"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "leaves out a flag the heading does not write"
+- Source: #704
 
-*** ASGN-07 Peer reviews are sent only when PEER_REVIEWS is true, and then always automatic
+*** ASGN-07 Peer reviews are sent only when PEER_REVIEWS is true, and then automatic unless written false
 :PROPERTIES:
 :CUSTOM_ID: asgn-07
 :END:
 
-When =PEER_REVIEWS= is =true=, the push must send =peer_reviews= =true=, =automatic_peer_reviews= =true=, and =peer_review_count= and =peer_reviews_due_at= when the heading writes =PEER_REVIEW_COUNT= and =PEER_REVIEW_DUE_AT=. =AUTOMATIC_PEER_REVIEWS: false= is read as unset and still sends =true= (see [[*Open Questions][OQ-3]]). When =PEER_REVIEWS= is =false= or absent, none of the four keys may be sent.
+When =PEER_REVIEWS= is =true=, the push must send =peer_reviews= =true=, =automatic_peer_reviews= (=false= when the heading writes =AUTOMATIC_PEER_REVIEWS: false=, =true= otherwise), and =peer_review_count= and =peer_reviews_due_at= when the heading writes =PEER_REVIEW_COUNT= and =PEER_REVIEW_DUE_AT=. When =PEER_REVIEWS= is =false= or absent, none of the four keys may be sent.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes peer review settings"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes peer_reviews_due_at when peer reviews enabled"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "defaults automatic_peer_reviews to t when peer_reviews enabled but automatic not set"
-- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "defaults automatic_peer_reviews to t when AUTOMATIC_PEER_REVIEWS is explicitly false"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "sends automatic_peer_reviews false when AUTOMATIC_PEER_REVIEWS is explicitly false"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "converts explicit automatic_peer_reviews true to json boolean"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "sends automatic_peer_reviews false when AUTOMATIC_PEER_REVIEWS is false"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "sends no peer review key when PEER_REVIEWS is false"
+- Source: #704
 
 *** ASGN-08 GRADER_COUNT travels only with moderated grading
 :PROPERTIES:
 :CUSTOM_ID: asgn-08
 :END:
 
-=grader_count= must be sent only when =MODERATED_GRADING= is =true= and =GRADER_COUNT= is written; otherwise it must be left out.
+=grader_count= must be sent only when =MODERATED_GRADING= is =true= and =GRADER_COUNT= is written; otherwise, =MODERATED_GRADING: false= included, it must be left out.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes grader_count when moderated_grading is true"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "excludes grader_count when moderated_grading is nil"
+- Verified: =test/org-canvas-assignments-test.el= › "a flag the heading writes as false is sent (issue #704)" › "keeps grader_count out when MODERATED_GRADING is false"
 
 *** ASGN-09 An external tool is sent nested, by launch URL or installed tool id
 :PROPERTIES:
@@ -458,14 +466,17 @@ After a reconcile that wrote anything, the heading's =CANVAS_UPDATED_AT= must be
 - Verified: =test/org-canvas-assignments-test.el= › "an override-only push restamps a drifted heading (issue #410)"
 - Source: #348, #410, #478; [[file:push-pipeline.org::#push-26][PUSH-26]]
 
-*** ASGN-35 An override read that fails on a push is treated as empty
+*** ASGN-35 An override read that fails stops that heading's reconcile
 :PROPERTIES:
 :CUSTOM_ID: asgn-35
 :END:
 
-When a push cannot read the overrides Canvas holds for an assignment, it must log a warning naming the assignment, and then treat Canvas as holding none: every row is created, and nothing is deleted (see [[*Open Questions][OQ-4]]).
+When a push cannot read the overrides Canvas holds for an assignment, that heading's reconcile must stop with an =org-canvas-api-error= naming the assignment, before any override is created, updated or deleted: a misread remote list is unknown, never empty ([[file:../hardRules.md][hard rule 16]]). A push of one heading must report it as a failed reconcile (ASGN-33), counted nowhere else, while the assignment itself still counts as synced. =org-canvas-sync-overrides= must log an error naming the heading, count it as a failure of the Overrides step, and go on to the next heading.
 
-- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment error handling" › "warns (treats remote as empty) when the override fetch fails"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment error handling" › "stops with an error naming the assignment when the override read fails"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas-sync-assignment reconciles the heading's overrides (issue #380)" › "stops the reconcile when the overrides cannot be read (issue #704)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides when one heading's read fails (issue #704)" › "reports that heading and goes on to the next"
+- Source: #704
 
 *** ASGN-36 The whole-file sync reads the course's overrides once
 :PROPERTIES:
@@ -530,20 +541,16 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1. A flag written =false= is never sent* (ASGN-06). =OMIT_FROM_GRADES: false=, =ONLY_VISIBLE_TO_OVERRIDES: false=, =MUTED: false= and the others are left out of the body, so an assignment turned on in the web UI (or by an earlier push) cannot be turned off from Org; and since the drift report compares any value the heading writes, the row stays drifted after every push. =ONLY_VISIBLE_TO_OVERRIDES= is the sharpest case: an assignment stays hidden from every student without an override. One reading: a written =false= must be sent as =false=, and only an absent property left out, as =PUBLISHED= already works. The other: these flags are opt-in, and validation should say so when a heading writes =false=. /Decided 2026-12-14, to be built in #704:/ a flag the heading writes as =false= must be sent as =false=; only an absent property is left out.
-- *OQ-3. =AUTOMATIC_PEER_REVIEWS: false= sends =true=* (ASGN-07). The code's comment says the property is an explicit override of the default, but =false= is read as unset, and a test asserts the current behavior. One reading: =false= must send =automatic_peer_reviews= =false=, as the comment intends. The other: the property is redundant and should be dropped from the registry. /Decided 2026-12-14, to be built in #704:/ =AUTOMATIC_PEER_REVIEWS: false= must send =automatic_peer_reviews= =false=; the test that asserts =true= changes with it.
-- *OQ-4. A failed override read on a push is treated as empty* (ASGN-35). Every row is then POSTed. What Canvas does with a second override for a section, group or set of students that already has one has not been probed: it may refuse each row, or hold two. Hard rule 16 says a misread remote list is =unknown=, never empty; this path deletes nothing, so it does not break the letter of the rule, but it acts on silence. One reading: a failed read must stop that heading's reconcile with an error, counted as a failed reconcile (ASGN-33). The other: a live probe shows Canvas refuses the duplicates, and the warning is enough. /Decided 2026-12-14, to be built in #704:/ a failed read must stop that heading's reconcile with an error naming the assignment, reported as a failed reconcile (ASGN-33) and counted nowhere else; the assignment itself still counts as synced, and the whole-file sync goes on to the next heading.
+None open.
 
-OQ-2 (removing a date or value from the drawer never clears it on Canvas) was settled as intended on 2026-12-14; ASGN-05 now says so.
+OQ-2 (removing a date or value from the drawer never clears it on Canvas) was settled as intended on 2026-12-14; ASGN-05 now says so. OQ-1 (a flag written =false= was never sent), OQ-3 (=AUTOMATIC_PEER_REVIEWS: false= sent =true=) and OQ-4 (a failed override read on a push was treated as empty) were decided on 2026-12-14 and built in #704; ASGN-06, ASGN-07 and ASGN-35 now say so.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - ASGN-04: no test checks that an unknown submission type is still sent as written, only that it warns.
-- ASGN-06: only =omit_from_final_grade= and =muted= are tested as left out when not true; no test pushes a heading that writes =false=.
 - ASGN-10: no test pushes a heading whose =GROUP= link does not resolve and checks that no =assignment_group_id= is sent.
 - ASGN-12: no test runs the refusal through a sync and checks that it counts as a failure of the heading.
 - ASGN-16: likewise, the refusals are tested on the payload builder, not through a sync's summary.
 - ASGN-25: the sort is tested on the shared sorter; no test checks that the assignments pull passes =assignment_group_id= and, under =due-at=, =due_at=.
-- ASGN-35: the warning is tested; no test checks what the push then sends.
