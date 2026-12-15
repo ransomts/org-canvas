@@ -336,6 +336,7 @@ A push must send its parts in this order: each changed late status (one GraphQL 
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sends a status-only change through the mutation and writes nothing over REST"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "dispatches single change to PUT"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "dispatches multiple changes to bulk POST"
+- Verified: =test/org-canvas-submissions-push-test.el= › "the order of a push's parts (issue #725)" › "sends the late status, the grade, the comment edit, the draft, then the Comment Bank item"
 - Source: #352, #382, #419, #665, #716
 
 *** GRADE-24 A bulk push records nothing until Canvas's job completes
@@ -427,6 +428,7 @@ With =org-canvas-write-allowlist= set and not naming =submissions=, the grade pu
 - Verified: =test/org-canvas-write-scope-test.el= › "the grading commands' write scope"
 - Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-post-grades" › "refuses a read-only course before reading anything"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing only the sent comments (issue #425)" › "refuses a read-only course before anything is sent"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a grade push on a read-only course (issue #725)" › "refuses a grade and a draft at the transport, sending and recording nothing"
 - Source: #163, #425, #495, #550
 
 *** GRADE-31 A script pushes a column by name and gets a plist back
@@ -640,6 +642,14 @@ A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comm
 - Verified: =test/org-canvas-submissions-comments-test.el= › "org-canvas-submissions-import-comments (issue #438)" › "writes nothing under a dry run and reports the same counts"
 - Verified: =test/org-canvas-submissions-late-test.el= › "org-canvas-submissions-draft-late-notes (issue #484)" › "writes nothing under a dry run and shows each note"
 - Verified: =test/org-canvas-submissions-window-test.el= › "org-canvas-submissions-score-by-window" › "writes nothing when the confirmation is declined"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-submissions-apply-completion-rule" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-window-test.el= › "org-canvas-submissions-score-by-window" › "sends no request to Canvas while it scores (issue #725)"
+- Verified: =test/org-canvas-submissions-ruling-test.el= › "org-canvas-submissions-apply-ruling (issue #448)" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-grades-test.el= › "org-canvas-submissions-excuse (issue #501)" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-grades-test.el= › "org-canvas-submissions-import-grades (issue #483)" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-comments-test.el= › "org-canvas-submissions-import-comments (issue #438)" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-late-test.el= › "org-canvas-submissions-draft-late-notes (issue #484)" › "sends no request to Canvas, and writes the grading file alone (issue #725)"
+- Verified: =test/org-canvas-submissions-uploads-test.el= › "org-canvas-submissions-upload-text" › "sends no request to Canvas while it reads and writes SAME_AS (issue #725)"
 - Source: #383, #438, #448, #457, #483, #484, #501; [[file:../architecture/decisions/grading-and-submissions.org::*Excusing and Importing Grades Write Only the Grading File (issues #501, #483)][grading decisions, "Excusing and Importing Grades Write Only the Grading File"]]
 
 *** GRADE-47 A typed grade is never replaced unasked
@@ -811,9 +821,6 @@ OQ-3 (a download sends the token to any host) was built in #690 on 2026-12-02; G
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- GRADE-23: only the late statuses' place before the grades is tested; the order of comment edits, drafts and Comment Bank items after them is not.
-- GRADE-30: no test pushes grades or a draft on a course marked read-only; the refusal is held by PUSH-41's transport tests alone.
-- GRADE-46: that these commands send nothing is held by the test network guard (any unmocked request fails the spec), not by an assertion of their own.
 - GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
 - GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714); the read-back of GRADE-27 makes a refusal a change rather than a match.

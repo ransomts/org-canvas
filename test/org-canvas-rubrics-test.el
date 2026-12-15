@@ -2372,4 +2372,228 @@ Not part of it.
            (expect (org-canvas-delete-rubric-at-point) :to-equal 'dry-run))
          (expect test-rubric--689-calls :to-be nil))))))
 
+;;;; Detaching a rubric from one assignment (issue #683)
+
+(defconst test-rubric--683-heading
+  "#+LAST_SYNCED: [2026-12-01 Tue 00:00]
+* Presentation Day
+:PROPERTIES:
+:CANVAS_ID: 501
+:POINTS:   0.0
+:CANVAS_UPDATED_AT: 2026-12-01T00:00:00Z
+:END:
+"
+  "An assignment heading whose rubric was dropped from the file.")
+
+(defun test-rubric--683-handler (associations &rest overrides)
+  "Answer a detach's requests, the rubric listing ASSOCIATIONS.
+OVERRIDES is a plist: :assignment replaces the assignment read,
+:put signals instead of answering when it is `fail', :untitled
+leaves the rubric read without a title, and :writable
+checks each request as the transport does."
+  (lambda (method url &rest _)
+    (when (plist-get overrides :writable)
+      (org-canvas--check-writable method))
+    (cond
+     ((and (eq method 'GET) (string-match-p "assignments/501\\'" url))
+      (if (plist-member overrides :assignment)
+          (plist-get overrides :assignment)
+        '((id . 501) (name . "Presentation Day")
+          (updated_at . "2026-12-01T00:00:00Z")
+          (rubric_settings (id . 42) (title . "Talk Rubric")))))
+     ((and (eq method 'GET) (string-match-p "rubrics/42\\'" url))
+      (if (plist-get overrides :untitled)
+          `((id . 42) (associations . ,associations))
+        `((id . 42) (title . "Talk Rubric") (associations . ,associations))))
+     ((eq method 'DELETE) '((id . 900)))
+     ((eq method 'PUT)
+      (when (eq (plist-get overrides :put) 'fail)
+        (error "HTTP 500 on the PUT"))
+      '((id . 501) (updated_at . "2026-12-15T10:00:00Z")
+        (points_possible . 0.0))))))
+
+(defconst test-rubric--683-two-assignments
+  [((id . 7) (association_type . "Course") (association_id . 1))
+   ((id . 900) (association_type . "Assignment") (association_id . 501))
+   ((id . 901) (association_type . "Assignment") (association_id . 502))]
+  "The rubric's associations: the course, this assignment and another.")
+
+(defun test-rubric--683-writes ()
+  "Return the (METHOD URL DATA) of every non-GET request sent, oldest first."
+  (mapcar (lambda (call) (list (nth 0 call) (nth 1 call) (nth 2 call)))
+          (seq-remove (lambda (call) (eq (car call) 'GET))
+                      (reverse test-org-canvas-api-calls))))
+
+(defmacro test-rubric--683-at-heading (content &rest body)
+  "Run BODY at the assignment heading of a file holding CONTENT."
+  (declare (indent 1))
+  `(with-temp-org-buffer ,content
+     (re-search-forward "^\\* ")
+     (beginning-of-line)
+     ,@body))
+
+(defun test-rubric--683-expect-refusal (associations)
+  "Expect a detach to refuse, asking and sending nothing, for ASSOCIATIONS."
+  (with-test-api-handler (test-rubric--683-handler associations)
+    (test-rubric--683-at-heading test-rubric--683-heading
+      (let ((asked nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq asked t) t)))
+          (expect (org-canvas-detach-rubric-at-point) :to-throw 'user-error))
+        (expect asked :to-be nil)
+        (expect (test-rubric--683-writes) :to-be nil)))))
+
+(describe "org-canvas-detach-rubric-at-point (issue #683)"
+
+  (it "deletes this assignment's association by its own id, then puts POINTS back"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
+          (expect (org-canvas-detach-rubric-at-point) :to-equal 'detached))
+        (let ((writes (test-rubric--683-writes)))
+          (expect (length writes) :to-equal 2)
+          (expect (nth 0 (nth 0 writes)) :to-equal 'DELETE)
+          (expect (nth 1 (nth 0 writes)) :to-match "rubric_associations/900\\'")
+          (expect (nth 0 (nth 1 writes)) :to-equal 'PUT)
+          (expect (nth 1 (nth 1 writes)) :to-match "assignments/501\\'")
+          (expect (gethash "points_possible"
+                           (gethash "assignment" (nth 2 (nth 1 writes))))
+                  :to-equal 0.0)))))
+
+  (it "stamps the heading from the reply to the points, as a push would"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas-delete-confirmed t))
+          (org-canvas-detach-rubric-at-point))
+        (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
+                :to-equal "2026-12-15T10:00:00Z")
+        (expect (org-entry-get (point) "CANVAS_ID") :to-equal "501")
+        (expect (buffer-modified-p) :to-be nil)
+        (goto-char (point-min))
+        (expect (buffer-substring (point) (line-end-position))
+                :not :to-equal "#+LAST_SYNCED: [2026-12-01 Tue 00:00]"))))
+
+  (it "leaves the stamp alone when the heading did not agree with Canvas"
+    (with-test-api-handler
+        (test-rubric--683-handler
+         test-rubric--683-two-assignments
+         :assignment '((id . 501) (updated_at . "2026-12-10T00:00:00Z")
+                       (rubric_settings (id . 42))))
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas-delete-confirmed t))
+          (expect (org-canvas-detach-rubric-at-point) :to-equal 'detached))
+        (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
+                :to-equal "2026-12-01T00:00:00Z"))))
+
+  (it "refuses and sends nothing when no association is this assignment's"
+    (test-rubric--683-expect-refusal
+     [((id . 901) (association_type . "Assignment") (association_id . 502))]))
+
+  (it "refuses and sends nothing when several are this assignment's"
+    (test-rubric--683-expect-refusal
+     [((id . 900) (association_type . "Assignment") (association_id . 501))
+      ((id . 903) (association_type . "Assignment") (association_id . 501))]))
+
+  (it "refuses and sends nothing when the rubric read carries no associations"
+    (test-rubric--683-expect-refusal nil))
+
+  (it "refuses and sends nothing when this assignment's association has no id"
+    (test-rubric--683-expect-refusal
+     [((association_type . "Assignment") (association_id . 501))]))
+
+  (it "names an untitled rubric by its id in the refusal"
+    (with-test-api-handler (test-rubric--683-handler nil :untitled t)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((err nil))
+          (condition-case e (org-canvas-detach-rubric-at-point)
+            (user-error (setq err (error-message-string e))))
+          (expect err :to-match "rubric 42.* lists 0 associations")))))
+
+  (it "refuses when Canvas attaches no rubric"
+    (with-test-api-handler
+        (test-rubric--683-handler nil :assignment '((id . 501) (name . "Presentation Day")))
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (expect (org-canvas-detach-rubric-at-point) :to-throw 'user-error)
+        (expect (test-rubric--683-writes) :to-be nil))))
+
+  (it "refuses when the assignment cannot be read"
+    (with-test-api-handler
+        (lambda (method url &rest _)
+          (when (string-match-p "assignments/501\\'" url)
+            (error "HTTP 500 on %s" method)))
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (expect (org-canvas-detach-rubric-at-point) :to-throw 'user-error)
+        (expect (test-rubric--683-writes) :to-be nil))))
+
+  (it "refuses a heading without POINTS or CANVAS_ID before reading anything"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading "* Presentation Day\n:PROPERTIES:\n:CANVAS_ID: 501\n:END:\n"
+        (expect (org-canvas-detach-rubric-at-point) :to-throw 'user-error))
+      (test-rubric--683-at-heading "* Presentation Day\n:PROPERTIES:\n:POINTS: 5\n:END:\n"
+        (expect (org-canvas-detach-rubric-at-point) :to-throw 'user-error))
+      (expect test-org-canvas-api-calls :to-be nil)))
+
+  (it "reads, asks nothing, sends nothing and writes nothing under a dry run"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas--dry-run t)
+              (before (buffer-string)))
+          (cl-letf (((symbol-function 'y-or-n-p)
+                     (lambda (_) (error "A dry run must not ask"))))
+            (expect (org-canvas-detach-rubric-at-point) :to-equal 'dry-run))
+          (expect (test-rubric--683-writes) :to-be nil)
+          (expect (buffer-string) :to-equal before)))))
+
+  (it "sends nothing when the question is declined"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+          (expect (org-canvas-detach-rubric-at-point) :to-equal 'declined))
+        (expect (test-rubric--683-writes) :to-be nil))))
+
+  (it "is refused at the transport on a read-only course, leaving the heading alone"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments
+                                                     :writable t)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas-read-only t)
+              (org-canvas-delete-confirmed t)
+              (before (buffer-string)))
+          (cl-letf (((symbol-function 'message) #'ignore))
+            (expect (org-canvas-detach-rubric-at-point) :to-be nil))
+          (expect (cl-find 'PUT test-org-canvas-api-calls :key #'car) :to-be nil)
+          (expect (buffer-string) :to-equal before)))))
+
+  (it "is refused by a write allowlist that does not name the file, before any read"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas-write-allowlist '("pages.org"))
+              (org-canvas-delete-confirmed t))
+          (expect (org-canvas-detach-rubric-at-point)
+                  :to-throw 'org-canvas-write-scope-error))
+        (expect test-org-canvas-api-calls :to-be nil))))
+
+  (it "says the points were not put back when their PUT fails, and stamps nothing"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments
+                                                     :put 'fail)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((org-canvas-delete-confirmed t) (shown nil))
+          (cl-letf (((symbol-function 'org-canvas--user-message)
+                     (lambda (fmt &rest args) (push (apply #'format fmt args) shown))))
+            (expect (org-canvas-detach-rubric-at-point) :to-be nil))
+          (expect (car shown) :to-match "points were not put back")
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
+                  :to-equal "2026-12-01T00:00:00Z")))))
+
+  (it "warns that a heading still writing RUBRIC_LINK gets the rubric back on its next push"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading
+          (replace-regexp-in-string
+           ":END:" ":RUBRIC_LINK: [[file:rubrics.org::*Talk Rubric][Talk Rubric]]\n:END:"
+           test-rubric--683-heading)
+        (let ((org-canvas--dry-run t) (warned nil))
+          (cl-letf (((symbol-function 'org-canvas--log-warning)
+                     (lambda (_logger fmt &rest args)
+                       (push (apply #'format fmt args) warned))))
+            (org-canvas-detach-rubric-at-point))
+          (expect (car warned) :to-match "next push attaches the rubric again"))))))
+
 ;;; org-canvas-rubrics-test.el ends here

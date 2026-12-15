@@ -214,6 +214,15 @@ file are removed afterwards."
                      (user-error e))))
           (expect (cadr err) :to-match ".Draft. has no CANVAS_ID")))))
 
+  (it "refuses a heading marked CANVAS_DELETED before any request"
+    (test-publish--with-file file org-canvas-assignments-file
+        (concat "* Essay 1\n:PROPERTIES:\n:PUBLISHED: false\n:CANVAS_ID: 101\n"
+                ":CANVAS_DELETED: 2026-09-01\n:END:\n")
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (test-publish--api (test-publish--assignment-remote))))
+        (expect (org-canvas-set-published-at-point t) :to-throw 'user-error))
+      (expect test-publish--calls :to-equal nil)))
+
   (it "refuses a file whose headings do not publish one at a time"
     (test-publish--with-file file org-canvas-rubrics-file
         "* Rubric\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n"

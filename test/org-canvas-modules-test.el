@@ -1682,4 +1682,66 @@ and a new item, then a module not on Canvas yet.")
         (expect (cl-find-if (lambda (u) (string-match-p "modules/5[567]\\'" u)) puts)
                 :to-be nil)))))
 
+;;;; A full pull replaces the item headings (MOD-30, issue #725)
+
+(defconst test-725-fpm--modules-local
+  "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 10
+:END:
+** Old Stamped Item
+:PROPERTIES:
+:CANVAS_ID: 999
+:ITEM_TYPE: SubHeader
+:END:
+** Labs
+:PROPERTIES:
+:CANVAS_ID: 102
+:ITEM_TYPE: SubHeader
+:NOTE: local only
+:PUBLISH_AT: <2026-09-03 Thu 08:00>
+:END:
+** Draft Item
+My draft notes.
+* Week 2
+:PROPERTIES:
+:CANVAS_ID: 11
+:END:
+** Stale In Week 2
+:PROPERTIES:
+:CANVAS_ID: 998
+:END:
+"
+  "A modules file whose item headings a full pull must rewrite.")
+
+(defconst test-725-fpm--modules-remote
+  '(((id . 10) (name . "Week 1")
+     (items . [((type . "SubHeader") (title . "Labs") (id . 102) (position . 2)
+                (published . t))
+               ((type . "SubHeader") (title . "Readings") (id . 101) (position . 1)
+                (published . t))]))
+    ((id . 11) (name . "Week 2")
+     (items . [((type . "SubHeader") (title . "Quiz Day") (id . 201) (position . 1)
+                (published . t))])))
+  "Canvas's modules, their items listed out of position order.")
+
+(describe "a full modules pull replaces the item headings (MOD-30, issue #725)"
+  (it "writes Canvas's items in position order, keeping only what Canvas cannot hold"
+    (let ((text (car (test-org-canvas-pull-texts
+                      'org-canvas-modules-file #'org-canvas-pull-modules
+                      (lambda (&rest _) test-725-fpm--modules-remote)
+                      test-725-fpm--modules-local 1))))
+      ;; Stamped items Canvas no longer lists are gone, in both modules.
+      (expect text :not :to-match "Old Stamped Item")
+      (expect text :not :to-match "Stale In Week 2")
+      ;; Week 1: Readings then Labs, directly under the drawer; Labs is
+      ;; rewritten from Canvas but keeps its PUBLISH_AT; the unstamped
+      ;; draft follows the pulled items, whole.
+      (expect text :to-match ":CANVAS_ID: +10\n:END:\n\\*\\* Readings\n")
+      (expect text :to-match "\\*\\* Readings\n\\(?:.*\n\\)*?\\*\\* Labs\n\\(?:.*\n\\)*?\\*\\* Draft Item\nMy draft notes\\.\n\\* Week 2")
+      (expect text :to-match ":PUBLISH_AT: <2026-09-03 Thu 08:00>")
+      (expect text :not :to-match "local only")
+      ;; Week 2: its one Canvas item, directly under its drawer.
+      (expect text :to-match ":CANVAS_ID: +11\n:END:\n\\*\\* Quiz Day\n"))))
+
 ;;; org-canvas-modules-test.el ends here

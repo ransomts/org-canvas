@@ -3063,5 +3063,180 @@ MORE is passed on to `org-canvas--sync-make-ctx'."
         (expect (org-canvas--file-set-usage-rights 5 '(:use-justification "own_copyright"))
                 :to-be nil)))))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-fpm--files-course-api (requests &optional listed)
+  "Return a stand-in for `org-canvas-api-request' recording into REQUESTS.
+REQUESTS is a cell whose car collects (METHOD URL).  The course answers,
+the root folder is 100, a file list answers LISTED, an upload's first
+step answers its upload URL, and a PUT to `files/ID' answers the file;
+anything else answers nil."
+  (lambda (method url &rest _args)
+    (push (list method url) (car requests))
+    (cond
+     ((string-match-p "courses/99999\\'" url) '((id . 99999)))
+     ((string-match-p "folders/root" url) '((id . 100) (name . "course files")))
+     ((and (eq method 'GET) (string-match-p "/files\\'" url)) (or listed []))
+     ((and (eq method 'POST) (string-match-p "folders/100/files" url))
+      '((upload_url . "https://s3.example.com/upload")
+        (upload_params . ((key . "abc123")))))
+     ((and (eq method 'PUT) (string-match "/files/\\([0-9]+\\)\\'" url))
+      `((id . ,(string-to-number (match-string 1 url)))))
+     (t nil))))
+
+(defmacro test-725-fpm--with-files-push (requests api &rest body)
+  "Run BODY with a files push's transport mocked.
+REQUESTS names a cell; API is the `org-canvas-api-request' stand-in.
+The upload's second and third steps answer file 77777."
+  (declare (indent 2))
+  `(let ((org-canvas-base-url "https://test.canvas.example.com")
+         (org-canvas-api-token "test-token")
+         (org-canvas-course-id "99999"))
+     (with-sync-test-env
+       (cl-letf (((symbol-function 'org-canvas-api-request) ,api)
+                 ((symbol-function 'org-canvas-api-request-all-pages)
+                  (lambda (method url &rest args)
+                    (append (apply ,api method url args) nil)))
+                 ((symbol-function 'org-canvas--file-upload-step2-send)
+                  (lambda (_info _path)
+                    (push (list 'SEND "s3") (car ,requests))
+                    '((id . 77777) (display_name . "test.pdf"))))
+                 ((symbol-function 'org-canvas--file-upload-step3-confirm)
+                  (lambda (resp) resp)))
+         ,@body))))
+
+(describe "a failed visibility write after an upload (FILE-15, issue #725)"
+  (before-each (test-org-canvas-reset-file-caches)
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
+
+  (it "fails the heading, keeps its new CANVAS_ID and withholds its PAYLOAD_HASH"
+    (with-test-course
+        (dir :files '(("test.pdf" . "PDF content")
+                      ("files.org"
+                       "* [[file:test.pdf][Test PDF]]\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n")))
+      (let* ((requests (list nil))
+             (recorded nil)
+             (base (test-725-fpm--files-course-api requests))
+             (api (lambda (method url &rest args)
+                    (if (and (eq method 'PUT) (string-match-p "/files/77777\\'" url))
+                        (progn (push (list method url) (car requests))
+                               (signal 'org-canvas-api-error
+                                       '("API Request Failed (HTTP 500)")))
+                      (apply base method url args)))))
+        (test-725-fpm--with-files-push requests api
+          (cl-letf (((symbol-function 'org-canvas--sync-record-feature-stats)
+                     (lambda (_label counters) (setq recorded counters)))
+                    ((symbol-function 'org-canvas--log-error) #'ignore))
+            (org-canvas-sync-files)))
+        ;; The visibility PUT was the one that failed.
+        (expect (cl-find-if (lambda (r) (and (eq (car r) 'PUT)
+                                             (string-match-p "/files/77777\\'" (cadr r))))
+                            (car requests))
+                :to-be-truthy)
+        (expect (plist-get recorded :fail) :to-equal 1)
+        (expect (plist-get recorded :success) :to-equal 0)
+        (with-current-buffer (find-file-noselect org-canvas-files-file)
+          (goto-char (point-min))
+          (org-back-to-heading t)
+          (expect (org-entry-get (point) "CANVAS_ID") :to-equal "77777")
+          (expect (org-entry-get (point) org-canvas--prop-payload-hash) :to-be nil))))))
+
+(describe "the files registry's remote readers (FILE-17, issue #725)"
+  (defun test-725-fpm--file-spec (prop)
+    "Return the registered files property spec for the Org property PROP."
+    (cl-find prop (plist-get (org-canvas--registry-entry "files") :properties)
+             :key (lambda (spec) (plist-get spec :org-prop)) :test #'equal))
+
+  (it "reads PUBLISHED as the inverse of locked, never from published"
+    (let ((spec (test-725-fpm--file-spec "PUBLISHED")))
+      (expect (org-canvas--registry-remote-field
+               spec '((published . t) (locked . t)))
+              :to-be nil)
+      (expect (org-canvas--registry-remote-field
+               spec '((published . :json-false) (locked . :json-false)))
+              :to-be t)
+      (expect (org-canvas--diff-remote-field
+               spec '((published . t) (locked . t)))
+              :to-be nil)))
+
+  (it "reads the usage rights from the nested usage_rights object"
+    (let ((item '((id . 5) (use_justification . "flat")
+                  (license . "flat") (legal_copyright . "flat")
+                  (usage_rights . ((use_justification . "own_copyright")
+                                   (license . "cc_by")
+                                   (legal_copyright . "Tim"))))))
+      (expect (org-canvas--registry-remote-field
+               (test-725-fpm--file-spec "USE_JUSTIFICATION") item)
+              :to-equal "own_copyright")
+      (expect (org-canvas--registry-remote-field
+               (test-725-fpm--file-spec "USAGE_LICENSE") item)
+              :to-equal "cc_by")
+      (expect (org-canvas--registry-remote-field
+               (test-725-fpm--file-spec "COPYRIGHT") item)
+              :to-equal "Tim")))
+
+  (it "reads no usage rights from a file that has none"
+    (expect (org-canvas--registry-remote-field
+             (test-725-fpm--file-spec "USE_JUSTIFICATION")
+             '((id . 5) (use_justification . "flat") (usage_rights)))
+            :to-be nil)))
+
+(describe "org-canvas-delete-all-files write scope (FILE-32, issue #725)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "is refused for an identity whose allowlist does not name files.org, sending nothing"
+    (let ((requests nil))
+      (with-org-canvas-test-config
+        (let ((org-canvas-write-allowlist '("assignments.org")))
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                    ((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _) (push (list method url) requests) nil))
+                    ((symbol-function 'org-canvas-api-request-all-pages)
+                     (lambda (method url &rest _) (push (list method url) requests) nil)))
+            (expect (org-canvas-delete-all-files)
+                    :to-throw 'org-canvas-write-scope-error))))
+      (expect requests :to-be nil)))
+
+  (it "goes on when the allowlist names files.org"
+    (let ((requests nil))
+      (with-org-canvas-test-config
+        (let ((org-canvas-write-allowlist '("files.org")))
+          (with-sync-test-env
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                      ((symbol-function 'org-canvas-api-request)
+                       (lambda (method url &rest _)
+                         (push (list method url) requests)
+                         (if (string-match-p "folders/root" url) '((id . 1)) nil)))
+                      ((symbol-function 'org-canvas-api-request-all-pages)
+                       (lambda (method url &rest _) (push (list method url) requests) nil))
+                      ((symbol-function 'org-canvas--clean-local-sync-properties) #'ignore))
+              (org-canvas-delete-all-files)))))
+      (expect (assq 'GET requests) :to-be-truthy))))
+
+(describe "a files push and the files no heading names (FILE-33, issue #725)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (it "sends no DELETE and touches no file files.org does not name"
+    (with-test-course
+        (dir :files '(("test.pdf" . "PDF content")
+                      ("files.org"
+                       "* [[file:test.pdf][Test PDF]]\n:PROPERTIES:\n:END:\n")))
+      (let* ((requests (list nil))
+             (listed (vector '((id . 501) (display_name . "copied.pdf") (folder_id . 100))
+                             '((id . 502) (display_name . "old-syllabus.pdf") (folder_id . 100))))
+             (api (test-725-fpm--files-course-api requests listed)))
+        (test-725-fpm--with-files-push requests api
+          (org-canvas-sync-files))
+        (let ((sent (car requests)))
+          ;; The push did run: the new heading was uploaded.
+          (expect (assq 'SEND sent) :to-be-truthy)
+          (expect (cl-remove-if-not (lambda (r) (eq (car r) 'DELETE)) sent)
+                  :to-be nil)
+          (expect (cl-remove-if-not
+                   (lambda (r) (and (not (eq (car r) 'GET))
+                                    (string-match-p "/50[12]\\'" (cadr r))))
+                   sent)
+                  :to-be nil))))))
+
 (provide 'org-canvas-files-test)
 ;;; org-canvas-files-test.el ends here

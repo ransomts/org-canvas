@@ -458,6 +458,31 @@
                         :to-be-truthy))
             (delete-directory temp-dir t)))))
 
+  (it "clears a write allowlist an earlier course left in the session"
+    (with-org-canvas-course-globals
+      (let* ((temp-dir (make-temp-file "init-test" t)))
+        (unwind-protect
+            (cl-letf (((symbol-function 'read-directory-name)
+                       (lambda (&rest _) temp-dir))
+                      ((symbol-function 'read-string)
+                       (lambda (prompt &optional initial &rest _)
+                         (or initial
+                             (cond
+                              ((string-match-p "^Canvas base" prompt) "https://test.canvas.example.com")
+                              ((string-match-p "^Course ID" prompt) "12345")
+                              (t "")))))
+                      ((symbol-function 'read-passwd)
+                       (lambda (&rest _) "token123"))
+                      ((symbol-function 'org-canvas-api-request)
+                       (lambda (_method _url &rest _args) '((name . "Test Course"))))
+                      ((symbol-function 'y-or-n-p) (lambda (_) nil)))
+              ;; The course activated before scoped this identity to one file.
+              (setq org-canvas-write-allowlist '("assignments.org"))
+              (org-canvas-init)
+              (expect org-canvas-course-id :to-equal "12345")
+              (expect org-canvas-write-allowlist :to-be nil))
+          (delete-directory temp-dir t)))))
+
   (it "errors on empty token"
       (with-org-canvas-course-globals
         (cl-letf (((symbol-function 'read-directory-name)

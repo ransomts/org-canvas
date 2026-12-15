@@ -1156,6 +1156,81 @@ read-back finds the score the file records (`test-late--read-back')."
       (expect (nth 3 (alist-get 5001 (org-canvas--submissions-live-baselines "1001")))
               :to-equal "late"))))
 
+(defun test-order--part (method url data)
+  "Name the part of a push a write of METHOD to URL carrying DATA is.
+A PUT to a comment is a sent-comment edit, a DELETE its deletion; a
+PUT to a submission carrying `comment' is a draft, and any other write
+to a submission a grade."
+  (cond ((string-match-p "/comments/[0-9]+\\'" url)
+         (if (eq method 'DELETE) 'comment-delete 'comment-edit))
+        ((and (listp data) (assq 'comment data)) 'draft)
+        (t 'grade)))
+
+(describe "the order of a push's parts (issue #725)"
+  (it "sends the late status, the grade, the comment edit, the draft, then the Comment Bank item"
+    (with-test-api
+      (with-grading-file (test-sent-only--everything-file)
+        (test-sent--with-canvas (list (test-sent--comment 22 77 "Mine."))
+          (let* ((sent nil)
+                 (org-canvas-submissions-check-conflicts nil)
+                 (test-org-canvas-api-handler
+                  (lambda (method url &rest args)
+                    (unless (eq method 'GET)
+                      (push (test-order--part method url (plist-get args :data)) sent))
+                    nil)))
+            (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                       (lambda (_what document variables)
+                         (if (eq document org-canvas--submissions-late-status-mutation)
+                             (progn
+                               (push 'late-status sent)
+                               '((updateSubmissionGradeStatus
+                                  . ((submission . ((_id . "9001") (latePolicyStatus . "late")
+                                                    (secondsLate . 0)))
+                                     (errors . :null)))))
+                           (push 'bank sent)
+                           `((createCommentBankItem
+                              . ((commentBankItem . ((_id . "4821")
+                                                     (comment . ,(alist-get 'comment variables))))
+                                 (errors . :null)))))))
+                      ((symbol-function 'org-canvas--submissions-fetch-bank) (lambda () 'empty))
+                      ((symbol-function 'org-canvas--confirm) #'always)
+                      ((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Prompted"))))
+              (org-canvas-submissions-push-grades))
+            (expect (reverse sent)
+                    :to-equal '(late-status grade comment-edit draft bank))))))))
+
+(describe "a grade push on a read-only course (issue #725)"
+  (it "refuses a grade and a draft at the transport, sending and recording nothing"
+    (dolist (score '(":SCORE: 95\n" ":SCORE: 92\n"))
+      (with-org-canvas-test-config
+        (with-grading-file (concat test-grading-file-header
+                                   "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n"
+                                   score ":CANVAS_SCORE: 92\n:END:\n\n"
+                                   "** Comment to post\nSee me.\n")
+          (let ((org-canvas-read-only t)
+                (org-canvas-submissions-check-conflicts nil)
+                (past-guard nil) (said nil))
+            ;; The real transport runs: a write the read-only guard let
+            ;; through would go on to read the credentials.
+            (cl-letf (((symbol-function 'org-canvas--ensure-credentials)
+                       (lambda (&rest _) (push t past-guard) (error "Past the read-only guard")))
+                      ((symbol-function 'org-canvas--confirm) #'always)
+                      ((symbol-function 'y-or-n-p) (lambda (&rest _) (error "Prompted")))
+                      ;; A refused grade ends the push with its message; a
+                      ;; refused draft is warned of and stays drafted.
+                      ((symbol-function 'org-canvas--log-warning)
+                       (lambda (_logger fmt &rest args) (push (apply #'format fmt args) said)))
+                      ((symbol-function 'org-canvas--user-message)
+                       (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+              (org-canvas-submissions-push-grades))
+            (expect past-guard :to-be nil)
+            (expect (cl-some (lambda (m) (string-match-p "marked read-only" m)) said)
+                    :to-be-truthy)
+            (org-canvas--submissions-goto-user 5001)
+            (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "92")
+            (expect (org-entry-get (point) "CANVAS_COMMENTS") :to-be nil)
+            (expect (buffer-string) :to-match "^\\*\\* Comment to post\nSee me\\.$")))))))
+
 (defun test-readback--push (reply read-back)
   "Push the current grading file with conflicts unchecked.
 The mutation answers REPLY; a GET of a student's submission answers

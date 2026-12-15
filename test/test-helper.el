@@ -380,6 +380,25 @@ pushes (issue #163)."
                 #'test-org-canvas-mock-api-request))
        ,@body)))
 
+(defmacro test-org-canvas-recording-requests (var &rest body)
+  "Run BODY with every way to reach Canvas recorded in VAR, answering nil.
+VAR is bound to a list of (METHOD URL), newest first: the REST
+transport and its pager as they are called, a GraphQL query as
+\(QUERY \"graphql\") and a mutation as (MUTATION \"graphql\").  A spec
+asserting that a command sends nothing expects VAR to stay nil, which
+says so directly instead of leaving it to the network guard."
+  (declare (indent 1))
+  `(let ((,var nil))
+     (cl-letf (((symbol-function 'org-canvas-api-request)
+                (lambda (method url &rest _) (push (list method url) ,var) nil))
+               ((symbol-function 'org-canvas-api-request-all-pages)
+                (lambda (method url &rest _) (push (list method url) ,var) nil))
+               ((symbol-function 'org-canvas--graphql-query)
+                (lambda (&rest _) (push (list 'QUERY "graphql") ,var) nil))
+               ((symbol-function 'org-canvas--graphql-mutate)
+                (lambda (&rest _) (push (list 'MUTATION "graphql") ,var) nil)))
+       ,@body)))
+
 (defmacro with-delete-snapshot-dir (&rest body)
   "Run BODY with delete snapshots going to a fresh temporary directory.
 The directory is bound to `snapshot-dir' and removed afterwards, so a
@@ -1418,6 +1437,18 @@ ITEMS is the text of the Comments section.  MORE follows the student."
                                ("_7106" "Style" 1 nil nil)))
           "** Comments\n- *Prof* [22] :: Mine, rewritten.\n\n"
           "** Comment to post\nSee me.\n"))
+
+(defvar test-org-canvas-requests nil
+  "What reached Canvas under `with-canvas-requests-recorded', newest first.")
+
+(defmacro with-canvas-requests-recorded (&rest body)
+  "Run BODY with every route to Canvas recorded in `test-org-canvas-requests'.
+The same recorder as `test-org-canvas-recording-requests', bound to a
+fixed variable: a spec that holds a command to touching no Canvas at
+all expects the list empty, rather than leaning on the network guard
+\(issue #725)."
+  (declare (indent 0))
+  `(test-org-canvas-recording-requests test-org-canvas-requests ,@body))
 
 ;;;; Validation Test Helpers
 

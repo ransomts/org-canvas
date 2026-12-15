@@ -238,6 +238,14 @@ KEYS are doc ids, and a symbol `hash:X' for the file hash X."
         (expect text :to-match "#\\+begin_example\n,\\* not a heading\nplain words\n#\\+end_example")
         (expect text :to-match "\\*\\* f\\.png\nnot a text file (\\.png): open it to read it\n\\*\\* g\\.pdf\nNot downloaded\\.")
         (expect text :not :to-match "Gil, Gus\\|Left, Lee"))))
+  (it "sends no request to Canvas while it reads and writes SAME_AS (issue #725)"
+    (with-uploads-file test-uploads-grading
+      (with-canvas-requests-recorded
+        (org-canvas-submissions-upload-text t)
+        (expect test-org-canvas-requests :to-be nil))
+      (expect (test-uploads-prop "Adams, Alice" "SAME_AS") :to-equal "Beta, Bob")
+      (expect (file-exists-p (expand-file-name "files/HW/uploads.org" dir)) :to-be-truthy)))
+
   (it "says pdftotext is missing in each PDF's block and still groups by file"
     (with-uploads-file test-uploads-grading
       (cl-letf (((symbol-function 'executable-find) #'ignore))

@@ -195,6 +195,13 @@ Every buffer visiting a file under it is killed afterwards."
                                                   org-canvas-submissions-directory))
           (expect (buffer-string) :to-match ":SCORE: +1\n")))))
 
+  (it "sends no request to Canvas while it scores (issue #725)"
+    (with-window-course
+      (with-canvas-requests-recorded
+        (with-current-buffer (org-canvas-submissions-score-by-window "Attendance 01" 5)
+          (expect (test-window-score "A") :to-equal "1"))
+        (expect test-org-canvas-requests :to-be nil))))
+
   (it "reports the outliers before writing, with their times"
     (with-window-course
       (let (report)

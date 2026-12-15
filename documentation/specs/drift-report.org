@@ -41,6 +41,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 - Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "resolves offline and writes nothing (Hard Rule 19)"
 - Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items pairs by content, as the sync adopts (issue #299)" › "keeps the sync's parser from logging during the report"
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "gives a drifted heading its CHANGED row and counts it, writing nothing"
+- Verified: =test/org-canvas-diff-test.el= › "a full org-canvas-diff leaves every course file byte-identical (DIFF-01)" › "reports the drift it finds, sends only GETs, and changes no file"
 - Source: hard rule 19; #83; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Bodies (issue #83)][drift decisions, "The Drift Report Compares Bodies"]]
 
 *** DIFF-02 A body is exported offline for the comparison
@@ -60,7 +61,7 @@ The local side of a body comparison must be exported without resolving links or 
 
 =org-canvas-diff= and its JSON form, =org-canvas-diff-headings=, =org-canvas-diff-at-point=, =org-canvas-show-headings= and every batch verb that reads the report (=org-canvas-diff-adopt-stamps=, =org-canvas-diff-stamp-moves=, =org-canvas-diff-adopt-drifts=, =org-canvas-diff-delete-rows=) must run the same connection check as =org-canvas-sync= ([[file:push-pipeline.org::#push-50][PUSH-50]]) before their first read, and stop with its message when it fails.
 
-- Untested (gap): every test of these commands stubs the check out; none asserts that it runs first.
+- Verified: =test/org-canvas-diff-test.el= › "the drift report's commands check the connection first (DIFF-03)" › "runs the check before the first read, and stops with its message"
 - Source: [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
 
 *** DIFF-04 One feature that cannot be read stops nothing
@@ -278,6 +279,7 @@ An EXTRA assignment row must carry a line naming its group, points, due date, pu
 
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-apply-extra-details (issue #296)"
 - Verified: =test/org-canvas-diff-report-test.el= › "org-canvas--diff-render extra details and weight totals (issue #296)" › "prints an EXTRA row's details on the line under it, inside the row"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-apply-extra-details (issue #296)" › "adds no request to the report's reads"
 - Source: #296; [[file:../architecture/decisions/drift-report.org::*Extra Assignments and Groups Say What They Are (issue #296)][drift decisions, "Extra Assignments and Groups Say What They Are"]]
 
 ** Comparing Properties, Titles and Bodies
@@ -708,7 +710,4 @@ None is open. OQ-1 to OQ-3 were decided on 2026-12-02 and built in #694: DIFF-14
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- DIFF-03: no test asserts that the connection check runs before the first read of any report command; all stub it.
-- DIFF-01: the course report's "writes nothing" test checks requests only; no test checks that the course files are byte-identical after a full =org-canvas-diff=.
-- DIFF-21: no test asserts that the details pass adds no request.
 - DIFF-22: built to =canvas-openapi3.yaml= (an Assignment's and a classic Quiz's =assignment_group_id=, an Assignment's =rubric_settings=) and not probed on a live course; whether a New Quiz read from the quiz service carries =assignment_group_id= is unknown, and when it does not, a New Quiz's =GROUP= is not compared.

@@ -2216,4 +2216,29 @@ It stands in for pandoc where pandoc is not installed.")
       (org-canvas--settings-finalize (list :pom (point-marker)) nil)
       (expect (org-entry-get (point) "COURSE_IMAGE_HASH") :to-be nil))))
 
+(describe "a URL course image through a whole settings push (FILE-46, issue #725)"
+  (it "sends the URL unchanged as image_url and uploads nothing"
+    (with-test-course
+        (dir :files '(("settings.org"
+                       "* Test Course\n:PROPERTIES:\n:TIME_ZONE: UTC\n:COURSE_IMAGE: https://images.example.com/card.png\n:END:\n\nHello.\n")))
+      (let ((course-puts nil) (uploads 0))
+        (with-org-canvas-test-config
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest args)
+                       (when (and (eq method 'PUT)
+                                  (string-match-p "courses/[0-9]+/?\\'" url))
+                         (push (plist-get args :data) course-puts))
+                       '((id . 1234) (name . "Test Course"))))
+                    ((symbol-function 'org-canvas--upload-file)
+                     (lambda (&rest _) (cl-incf uploads) '((id . 9))))
+                    ((symbol-function 'org-canvas-clear-log) (lambda () nil))
+                    ((symbol-function 'display-buffer) (lambda (_) nil)))
+            (org-canvas-sync-settings)))
+        (expect uploads :to-equal 0)
+        (expect (length course-puts) :to-be-greater-than 0)
+        (let ((course (gethash "course" (car (last course-puts)))))
+          (expect (gethash "image_url" course)
+                  :to-equal "https://images.example.com/card.png")
+          (expect (gethash "image_id" course 'absent) :to-be 'absent))))))
+
 ;;; org-canvas-settings-test.el ends here

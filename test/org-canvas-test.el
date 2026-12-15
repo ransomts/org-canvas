@@ -133,6 +133,41 @@
 
 ;;;; org-canvas-delete-all orchestration
 
+(defun test-push-53--type (label)
+  "Run as one type of a course sync: clear the log, then write LABEL's line.
+Every sync command run on its own clears the log first, so a type
+faked this way clears it as the real ones do."
+  (org-canvas-clear-log)
+  (write-region (format "[%s] synced\n" label) nil org-canvas-log-file t 'quiet))
+
+(describe "org-canvas-sync keeps one log (PUSH-53)"
+  (it "keeps an early type's lines through the types after it"
+    (let* ((log-file (make-temp-file "push-53-" nil ".log"))
+           (org-canvas-log-destination 'file)
+           (org-canvas-log-file log-file)
+           ;; `org-canvas-clear-log' repoints the logger at the file; this
+           ;; binding keeps that out of every spec after this one.
+           (org-canvas--logger org-canvas--logger))
+      (unwind-protect
+          (progn
+            ;; A previous run's log, which the course sync clears once.
+            (write-region "[old run]\n" nil log-file nil 'quiet)
+            ;; Not `with-sync-test-env', which stubs out the clearing
+            ;; this spec is about.
+            (with-mocked-sync-fns
+                (:overrides ((settings . (lambda () (test-push-53--type "Settings")))
+                             (modules . (lambda () (test-push-53--type "Modules")))))
+              (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                        ((symbol-function 'org-canvas--log-info) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (org-canvas-sync)))
+            (let ((text (with-temp-buffer
+                          (insert-file-contents log-file)
+                          (buffer-string))))
+              (expect text :not :to-match "old run")
+              (expect text :to-equal "[Settings] synced\n[Modules] synced\n")))
+        (when (file-exists-p log-file) (delete-file log-file))))))
+
 (describe "org-canvas-delete-all"
   (it "calls all delete functions in reverse dependency order"
     (let ((call-order nil))
@@ -169,7 +204,14 @@
         ;; modules should be first (reverse of sync)
         (expect (car call-order) :to-equal 'modules)
         ;; calendar-events should be last
-        (expect (car (last call-order)) :to-equal 'calendar-events)))))
+        (expect (car (last call-order)) :to-equal 'calendar-events)
+        ;; Every type in between, in the order LIFE-38 names, and no other.
+        (expect call-order
+                :to-equal '(modules
+                            assignments quizzes new-quizzes
+                            files announcements discussions pages
+                            assignment-groups group-categories rubrics
+                            outcomes calendar-events))))))
 
   (it "aborts on first confirmation refusal"
     (let ((delete-called nil))
@@ -333,6 +375,25 @@
             (expect (buffer-string) :to-match "org-canvas Sync Status")
             (expect (buffer-string) :to-match "99999"))
           (kill-buffer "*canvas-status*")))))
+
+  (it "sends no request to Canvas"
+    (let ((temp-file (make-temp-file "status-test" nil ".org"))
+          (org-canvas-course-id "99999")
+          (org-canvas-base-url "https://test.canvas.example.com"))
+      (unwind-protect
+          (cl-letf (((symbol-function 'display-buffer) (lambda (_) nil)))
+            (with-temp-file temp-file
+              (insert "* Synced\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n* Pending\n"))
+            (with-nonexistent-canvas-files
+              (let ((org-canvas-pages-file temp-file))
+                (test-org-canvas-recording-requests sent
+                  (org-canvas-status)
+                  (expect sent :to-be nil))))
+            (with-current-buffer "*canvas-status*"
+              (expect (buffer-string) :to-match "99999"))
+            (kill-buffer "*canvas-status*"))
+        (let ((buf (find-buffer-visiting temp-file))) (when buf (kill-buffer buf)))
+        (delete-file temp-file))))
 
   (it "reports synced and pending counts for existing files"
     (let ((temp-file (make-temp-file "status-test" nil ".org"))
@@ -3042,6 +3103,104 @@ and a heading with no stamp.")
       (expect seen :to-equal '(1 t))
       (expect printed :to-equal 1))))
 
+;;;; Direct tests for the pull spec's gaps (issue #725)
+
+(defun test-725-fpm--read-only-api (requests)
+  "Return a stand-in for `org-canvas-api-request' recording into REQUESTS.
+REQUESTS is a cell whose car collects (METHOD URL).  The transport's
+own read-only guard runs first, so a write on the read-only course
+signals as it would live.  The course, its late policy and its grading
+periods answer as Canvas shapes them; every other read answers an
+empty list."
+  (lambda (method url &rest _)
+    (push (list method url) (car requests))
+    (org-canvas--check-writable method)
+    (cond
+     ((string-match-p "/courses/[0-9]+/?\\'" url)
+      '((id . 99999) (name . "Test Course") (course_code . "T 101")))
+     ((string-match-p "/late_policy\\'" url) '((late_policy . ((id . 1)))))
+     ((string-match-p "/grading_periods\\'" url) '((grading_periods . [])))
+     (t []))))
+
+(describe "a course pull on a read-only course (PULL-12, issue #725)"
+  (it "sends only reads, and runs every type"
+    (with-test-course (dir :files nil)
+      (let ((requests (list nil))
+            (counters nil))
+        (with-org-canvas-test-config
+          (let ((org-canvas-read-only t)
+                (org-canvas-directory dir))
+            (with-sync-test-env
+              (cl-letf (((symbol-function 'org-canvas-api-request)
+                         (test-725-fpm--read-only-api requests))
+                        ((symbol-function 'org-canvas--graphql-query)
+                         (lambda (&rest _) (push (list 'QUERY "graphql") (car requests)) nil))
+                        ((symbol-function 'org-canvas--graphql-mutate)
+                         (lambda (&rest _) (push (list 'MUTATE "graphql") (car requests)) nil))
+                        ((symbol-function 'executable-find) (lambda (_) t))
+                        ((symbol-function 'org-canvas--pull-summary-show) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (setq counters (org-canvas-pull-all))))))
+        (expect (car requests) :not :to-be nil)
+        (expect (cl-remove-if (lambda (r) (memq (car r) '(GET QUERY))) (car requests))
+                :to-be nil)
+        (expect (plist-get counters :fail) :to-equal 0)
+        (expect (plist-get counters :success) :to-be-greater-than 0)))))
+
+(describe "a course pull whose preflight check fails (PULL-29, issue #725)"
+  (it "stops with the check's message, having run no type and read nothing"
+    (let ((ran nil) (requests nil))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'executable-find) (lambda (_) t))
+                  ((symbol-function 'org-canvas--pull-summary-show) #'ignore)
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest _) (push (list method url) requests) nil))
+                  ((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (method url &rest _) (push (list method url) requests) nil)))
+          (with-mocked-pull-fns (:record ran)
+            (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                       (lambda ()
+                         (org-canvas--signal 'org-canvas-api-error
+                           "Connection failed: HTTP 401\nCheck your API token, course ID, and network connection"))))
+              (expect (org-canvas-pull-all) :to-throw 'org-canvas-api-error)))))
+      (expect ran :to-be nil)
+      (expect requests :to-be nil))))
+
+(describe "a course pull keeps one log (PULL-32, issue #725)"
+  (it "clears the log once, before the first type, and never between types"
+    (let ((clears nil) (lines nil) (ran nil))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'executable-find) (lambda (_) t))
+                  ((symbol-function 'org-canvas--pull-summary-show) #'ignore)
+                  ((symbol-function 'message) #'ignore))
+          (with-mocked-pull-fns
+              (:overrides
+               ((settings . (lambda ()
+                              (push 'settings ran)
+                              (org-canvas-clear-log)
+                              (org-canvas--log-info org-canvas--logger "early type")))
+                (modules . (lambda ()
+                             (push 'modules ran)
+                             (org-canvas-clear-log)
+                             (org-canvas--log-info org-canvas--logger "late type")))))
+            ;; Inside `with-sync-test-env', which stubs it: the real gate
+            ;; is what is under test, its effect recorded rather than read
+            ;; off the shared log buffer (hard rule 3).
+            (cl-letf (((symbol-function 'org-canvas-clear-log)
+                       (lambda ()
+                         (unless org-canvas--inhibit-log-clear
+                           (push lines clears)
+                           (setq lines nil))))
+                      ((symbol-function 'org-canvas--log-info)
+                       (lambda (_logger fmt &rest args)
+                         (push (apply #'format fmt args) lines))))
+              (org-canvas-pull-all)))))
+      (expect (reverse ran) :to-equal '(settings modules))
+      ;; One clear, before anything was logged.
+      (expect clears :to-equal '(nil))
+      (expect (member "early type" lines) :to-be-truthy)
+      (expect (member "late type" lines) :to-be-truthy))))
+
 ;;;; The lifecycle decisions of issue #695
 
 (defun test-695--spy-delete-alls (fake)
@@ -3081,7 +3240,30 @@ FAKE receives the type's label."
           (let ((org-canvas--dry-run t))
             (expect (org-canvas-delete-all) :to-be nil))))
       (expect (length ran) :to-equal (length (apply #'append org-canvas--delete-tiers)))
-      (expect (car said) :to-match "dry run: nothing sent"))))
+      (expect (car said) :to-match "dry run: nothing sent")))
+
+  (it "runs each generated delete-all without its own question, the course-wide one asked"
+    (let ((ran nil) (asked 0))
+      ;; The hand-written delete-alls go their own way past the question;
+      ;; the generated ones run for real up to the listing.
+      (dolist (fn '(org-canvas-delete-all-files org-canvas-delete-all-outcomes
+                    org-canvas-delete-all-rubrics org-canvas-delete-all-new-quizzes))
+        (spy-on fn))
+      (spy-on 'org-canvas--delete-all-runtime
+              :and-call-fake (lambda (spec) (push (plist-get spec :feature) ran)))
+      (with-sync-test-env
+        (with-delete-snapshot-dir
+          (cl-letf (((symbol-function 'yes-or-no-p)
+                     (lambda (&rest _) (setq asked (1+ asked)) t))
+                    ((symbol-function 'y-or-n-p)
+                     (lambda (&rest _) (error "A delete-all the course-wide delete runs must not ask")))
+                    ((symbol-function 'message) #'ignore))
+            (expect (org-canvas-delete-all) :to-be nil))))
+      ;; The course-wide delete's own two questions, and no other.
+      (expect asked :to-equal 2)
+      (expect (length ran) :to-equal 9)
+      (expect ran :to-contain "pages")
+      (expect ran :to-contain "modules"))))
 
 (defconst test-695--pages-feature
   '(:name "Pages" :endpoint "pages" :file-var test-695--pages-file

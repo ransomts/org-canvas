@@ -4225,5 +4225,95 @@ EXTRA is drawer text added after the stamp; a nil ID leaves it unstamped."
           (expect (test-688--item-field a "published") :to-be 'absent)
           (expect (test-688--item-field b "published") :to-be 'absent))))))
 
+;;;; Direct tests for the modules spec's gaps (issue #725)
+
+(defconst test-725-fpm--modules
+  (concat "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+          (test-682--item "Pending" 13)
+          (test-682--item "B" 14)
+          (test-682--item "C1" 15))
+  "A module whose first item links an assignment with no CANVAS_ID.")
+
+(defconst test-725-fpm--assignments
+  (concat "* Pending\n"
+          (test-682--heading "B" 702)
+          (test-682--heading "C1" 703))
+  "Pending is not on Canvas yet; B and C1 are.")
+
+(defconst test-725-fpm--remote
+  '(((id . 13) (type . "Assignment") (content_id . 799) (title . "Pending")
+     (position . 1) (published . t))
+    ((id . 14) (type . "Assignment") (content_id . 702) (title . "B")
+     (position . 2) (published . t))
+    ((id . 15) (type . "Assignment") (content_id . 703) (title . "C1")
+     (position . 3) (published . t)))
+  "Canvas's list before the push.")
+
+(describe "a module whose first item is pending (MOD-10, issue #725)"
+  (it "sends the rest from position 1, with no per-item conflict check"
+    (spy-on 'org-canvas--conflict-check :and-call-through)
+    (spy-on 'org-canvas--push-check-and-resolve-conflict :and-call-through)
+    (with-test-course (dir :files `(("assignments.org" . ,test-725-fpm--assignments)
+                                    ("modules.org" . ,test-725-fpm--modules)))
+      (test-688--with-items test-725-fpm--remote
+        (with-current-buffer (find-file-noselect (expand-file-name "modules.org" dir))
+          (let ((org-canvas--sync-global-counters (list :success 0 :skip 0 :fail 0))
+                (org-canvas--sync-global-feature-stats nil)
+                (org-canvas-detect-conflicts t))
+            (goto-char (point-min))
+            (org-canvas--module-sync-items 100 (point) dir (org-canvas--sync-make-ctx))))
+        (let* ((sent (reverse (car requests)))
+               (pushes (cl-remove-if (lambda (r) (eq (car r) 'GET)) sent)))
+          ;; The pending item takes no position; B and C1 count from 1.
+          (expect (mapcar (lambda (r)
+                            (list (car r)
+                                  (and (string-match "/items/?\\([0-9]*\\)\\'" (cadr r))
+                                       (match-string 1 (cadr r)))
+                                  (test-688--item-field r "position")))
+                          pushes)
+                  :to-equal '((PUT "14" 1) (PUT "15" 2)))
+          ;; Only the module's item list is read: no item is read one by one.
+          (expect (cl-remove-if-not (lambda (r) (eq (car r) 'GET)) sent)
+                  :to-equal (list (cl-find-if (lambda (r) (eq (car r) 'GET)) sent)))
+          (expect (cadr (cl-find-if (lambda (r) (eq (car r) 'GET)) sent))
+                  :to-match "/modules/100/items\\'")
+          (expect 'org-canvas--conflict-check :not :to-have-been-called)
+          (expect 'org-canvas--push-check-and-resolve-conflict
+                  :not :to-have-been-called))))))
+
+(describe "the module item retry pass runs only in the course sync (MOD-13, issue #725)"
+  (it "org-canvas-sync hands the modules run's pending items to the retry pass"
+    (let ((pending '((:title "Pending" :marker nil))))
+      (spy-on 'org-canvas--module-retry-pending-items)
+      (with-sync-test-env
+        (with-mocked-sync-fns
+            (:overrides
+             ((modules . (lambda ()
+                           (org-canvas--sync-make-ctx
+                            :module-items-pending pending)))))
+          (org-canvas-sync)))
+      (expect 'org-canvas--module-retry-pending-items
+              :to-have-been-called-times 1)
+      (expect (car (spy-calls-args-for 'org-canvas--module-retry-pending-items 0))
+              :to-equal pending)))
+
+  (it "org-canvas-sync-modules alone leaves a pending item pending, with no retry"
+    (spy-on 'org-canvas--module-retry-pending-items)
+    (spy-on 'org-canvas--module-retry-single-pending)
+    (with-test-course (dir :files `(("assignments.org" . ,test-725-fpm--assignments)
+                                    ("modules.org" . ,test-725-fpm--modules)))
+      (test-688--with-items test-725-fpm--remote
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'message) #'ignore))
+            (let ((ctx (org-canvas-sync-modules)))
+              ;; The item was left pending, and stays so.
+              (expect (length (org-canvas--ctx-get ctx :module-items-pending))
+                      :to-equal 1))))
+        (expect (test-688--sent (car requests) 'PUT "items/14\\'") :not :to-be nil)
+        (expect 'org-canvas--module-retry-pending-items :not :to-have-been-called)
+        (expect 'org-canvas--module-retry-single-pending :not :to-have-been-called)
+        ;; The pending item's own Canvas item was never written.
+        (expect (test-688--sent (car requests) 'PUT "items/13\\'") :to-be nil)))))
+
 (provide 'org-canvas-module-items-test)
 ;;; org-canvas-module-items-test.el ends here
