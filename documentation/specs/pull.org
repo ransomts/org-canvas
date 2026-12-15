@@ -179,7 +179,7 @@ A pull must send only reads: GET requests, and GraphQL queries. It must therefor
 
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--check-writable (issue #163)" › "still allows GET on a read-only course"
 - Verified: =test/org-canvas-core-api-test.el= › "GraphQL transport (issue #202)" › "lets a query through on a read-only course, but not a mutation"
-- Untested (gap): no test runs a pull, or =org-canvas-pull-all=, on a read-only course and checks that only reads were sent.
+- Verified: =test/org-canvas-test.el= › "a course pull on a read-only course (PULL-12, issue #725)" › "sends only reads, and runs every type"
 - Source: #163; [[file:../architecture/api-interaction.org::*Read-Only Courses (issue #163)][api-interaction.org, "Read-Only Courses"]]
 
 ** The File
@@ -251,6 +251,10 @@ The check must run in the pulls of announcements, assignment groups, assignments
 - Verified: =test/org-canvas-core-pull-test.el= › "grading periods and sections follow the list-pull rules (issue #687)" › "keeps a grading-periods file an empty list read, marking a deleted period"
 - Verified: =test/org-canvas-core-pull-test.el= › "grading periods and sections follow the list-pull rules (issue #687)" › "marks a section Canvas deleted, keeping its heading and name"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "marks a stamped heading Canvas deleted instead of only warning (issue #687)"
+- Verified: =test/org-canvas-core-pull-test.el= › "the generated pulls mark the headings Canvas deleted, each by its own (PULL-17, issue #725)" › "marks an announcement at its discussion topic URL"
+- Verified: =test/org-canvas-core-pull-test.el= › "the generated pulls mark the headings Canvas deleted, each by its own (PULL-17, issue #725)" › "marks an assignment group under its container heading"
+- Verified: =test/org-canvas-core-pull-test.el= › "the generated pulls mark the headings Canvas deleted, each by its own (PULL-17, issue #725)" › "marks a grading scheme at its grading standard URL"
+- Verified: =test/org-canvas-core-pull-test.el= › "the generated pulls mark the headings Canvas deleted, each by its own (PULL-17, issue #725)" › "marks a group category at its unscoped URL"
 - Source: #392, #399, #687; [[file:../architecture/decisions/course-lifecycle.org::*A List Pull Marks the Headings Canvas Deleted, on Canvas's Word (issues #392, #399)][lifecycle decisions, "A List Pull Marks the Headings Canvas Deleted"]]
 
 *** PULL-18 A pull names what it marked and what it left
@@ -404,6 +408,7 @@ Every pull command must check the token, the course id and that the course can b
 - Verified: =test/org-canvas-test.el= › "a pull of one heading proves the connection first (issue #687)" › "checks once for a whole list of headings"
 - Verified: =test/org-canvas-test.el= › "a pull of one heading proves the connection first (issue #687)" › "checks after the question at point, and not when it is declined"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-all checks, asks and reports once (issue #687)" › "runs one preflight, one question and one summary for every type"
+- Verified: =test/org-canvas-test.el= › "a course pull whose preflight check fails (PULL-29, issue #725)" › "stops with the check's message, having run no type and read nothing"
 - Source: #687; [[file:../architecture/api-interaction.org::*Preflight Check][api-interaction.org, "Preflight Check"]]
 
 *** PULL-30 The course pull reports once, where its reader can see it
@@ -437,7 +442,7 @@ After a course pull, each content type whose top-level titles, compared as valid
 
 =org-canvas-pull-all= must clear the log once, before it starts, and the per-type pulls it runs must not clear it again. A one-type pull run on its own must start a fresh log. The pull summary each command keeps is PULL-46.
 
-- Untested (gap): no test runs =org-canvas-pull-all= and checks that an early type's lines survive the later types.
+- Verified: =test/org-canvas-test.el= › "a course pull keeps one log (PULL-32, issue #725)" › "clears the log once, before the first type, and never between types"
 - Source: [[file:../architecture/api-interaction.org::*Log Clearing][api-interaction.org, "Log Clearing"]]
 
 ** One Heading
@@ -649,7 +654,4 @@ None is open. OQ-1 to OQ-6 were decided on 2026-12-02 and built in #687: PULL-06
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PULL-12: no test runs a pull on a read-only course; the statement rests on the transport tests.
-- PULL-29: no test lets the preflight check fail inside =org-canvas-pull-all=; the one-type pull's failing check is tested.
-- PULL-32: no test checks that a course pull keeps one log across its types.
-- PULL-17: the pulls of announcements, assignment groups, grading schemes and group categories are covered by the shared generated-pull tests, not each by its own. The item reads of sections (=GET /courses/:id/sections/:id=) and grading periods (=GET /courses/:id/grading_periods/:id=) are built from =canvas-openapi3.yaml= alone: no live probe has confirmed that a deleted section or period answers 404 there.
+- PULL-17: the item reads of sections (=GET /courses/:id/sections/:id=) and grading periods (=GET /courses/:id/grading_periods/:id=) are built from =canvas-openapi3.yaml= alone: no live probe has confirmed that a deleted section or period answers 404 there.

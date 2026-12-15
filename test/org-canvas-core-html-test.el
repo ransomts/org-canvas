@@ -1479,5 +1479,58 @@ SPEC is (DIR); DIR is bound to the directory, which is removed after."
                org-canvas--image-cache)
       (expect (test-images-691--resolve "gone.png" dir) :to-match "files/3/preview"))))
 
+;;;; A refused read of the image folder, end to end (FILE-36, issue #725)
+
+(describe "a body export whose image folder read is refused (FILE-36, issue #725)"
+  (it "fails the image, sends it as text, and creates no folder"
+    (with-org-canvas-test-config
+      (let* ((dir (make-temp-file "img-refused-" t))
+             (body-file (expand-file-name "page.org" dir))
+             (requests nil)
+             (org-canvas-directory dir)
+             (org-canvas-image-folder "course-images")
+             (org-canvas--image-cache nil)
+             (org-canvas--image-remote nil)
+             (org-canvas--image-session nil)
+             (org-canvas--image-name-index nil))
+        (unwind-protect
+            (progn
+              (with-temp-file (expand-file-name "fig.png" dir) (insert "PNGDATA"))
+              (with-temp-file body-file
+                (insert "* Page\n:PROPERTIES:\n:END:\n\nSee the figure.\n\n[[file:fig.png]]\n"))
+              (cl-letf (((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _)
+                           (push (list method url) requests)
+                           (if (string-match-p "folders/by_path/" url)
+                               (signal 'org-canvas-permission-error
+                                       '("Permission denied (HTTP 403) reading this resource"))
+                             (error "Unexpected request: %s %s" method url))))
+                        ((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (method url &rest _)
+                           (push (list method url) requests)
+                           (error "Unexpected list read: %s" url)))
+                        ((symbol-function 'org-canvas--upload-file)
+                         (lambda (&rest _) (push '(UPLOAD) requests) '((id . 1))))
+                        ((symbol-function 'org-canvas--log-warning) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (with-current-buffer (find-file-noselect body-file)
+                  (goto-char (point-min))
+                  (let ((html (org-canvas--export-subtree-body-to-html)))
+                    (expect html :to-match "See the figure")
+                    (expect html :not :to-match "/preview")
+                    (expect html :not :to-match "<img")
+                    (expect html :to-match "fig\\.png"))
+                  (kill-buffer)))
+              ;; Only reads of the folder went out: no POST made a second
+              ;; folder, and nothing was uploaded.
+              (expect requests :not :to-equal nil)
+              (expect (cl-remove-if (lambda (r) (eq (car r) 'GET)) requests)
+                      :to-be nil)
+              (expect (cl-every (lambda (r) (string-match-p "folders/by_path/course-images"
+                                                            (cadr r)))
+                                requests)
+                      :to-be-truthy))
+          (delete-directory dir t))))))
+
 (provide 'org-canvas-core-html-test)
 ;;; org-canvas-core-html-test.el ends here
