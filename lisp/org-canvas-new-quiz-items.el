@@ -1054,6 +1054,218 @@ pulls as it always did and a re-pull changes nothing."
         (unless (string-empty-p text)
           (insert "\n" text "\n\n"))))))
 
+;;;; Item Answer List Pull (issue #692)
+
+(defun org-canvas--new-quiz-pull-id (id)
+  "Return ID, a string, number or symbol, as a string for comparison."
+  (format "%s" id))
+
+(defun org-canvas--new-quiz-pull-values (obj)
+  "Return the members of OBJ as a list of objects.
+OBJ is an array, as a vector or a list of objects, or an object keyed
+by id, as a hash table or an alist whose keys are symbols; Canvas
+sends New Quiz choices both ways."
+  (cond ((hash-table-p obj) (hash-table-values obj))
+        ((vectorp obj) (append obj nil))
+        ((and (consp obj) (symbolp (caar obj)))
+         (mapcar #'cdr obj))
+        ((consp obj) obj)))
+
+(defun org-canvas--new-quiz-pull-object-get (obj key)
+  "Return the value under KEY in OBJ, a hash table or an alist, or nil.
+KEY is compared as a string, since `json-read' makes a key a symbol."
+  (let ((key (org-canvas--new-quiz-pull-id key)))
+    (cond ((hash-table-p obj) (gethash key obj))
+          ((consp obj)
+           (cdr (cl-find key obj
+                         :test #'equal
+                         :key (lambda (pair)
+                                (and (consp pair)
+                                     (org-canvas--new-quiz-pull-id
+                                      (car pair))))))))))
+
+(defun org-canvas--new-quiz-pull-find (objs id)
+  "Return the object in OBJS whose `id' is ID, compared as strings."
+  (let ((id (org-canvas--new-quiz-pull-id id)))
+    (cl-find-if (lambda (o)
+                  (equal (org-canvas--new-quiz-pull-id (alist-get 'id o)) id))
+                objs)))
+
+(defun org-canvas--new-quiz-answer-text (body)
+  "Return answer BODY, HTML or plain text, as one line of Org."
+  (org-canvas--html-to-org-inline-with-rewrite
+   (if (stringp body) body (format "%s" (or body "")))))
+
+(defun org-canvas--new-quiz-pull-list (value)
+  "Return VALUE, an array or a single value, as a list."
+  (cond ((vectorp value) (append value nil))
+        ((consp value) value)
+        (value (list value))))
+
+(defun org-canvas--new-quiz-pull-choice-lines (data scoring)
+  "Return a choice or multi-answer item's checklist from DATA and SCORING.
+DATA is the item's `interaction_data', SCORING its `scoring_data'; a
+choice is checked when its id is the correct one or among them."
+  (let ((correct (mapcar #'org-canvas--new-quiz-pull-id
+                         (org-canvas--new-quiz-pull-list
+                          (alist-get 'value scoring))))
+        (choices (sort (copy-sequence
+                        (org-canvas--new-quiz-pull-values
+                         (alist-get 'choices data)))
+                       (lambda (a b)
+                         (< (or (alist-get 'position a) 0)
+                            (or (alist-get 'position b) 0))))))
+    (mapcar (lambda (c)
+              (format "- [%s] %s"
+                      (if (member (org-canvas--new-quiz-pull-id
+                                   (alist-get 'id c))
+                                  correct)
+                          "X" " ")
+                      (org-canvas--new-quiz-answer-text
+                       (alist-get 'item_body c))))
+            choices)))
+
+(defun org-canvas--new-quiz-pull-true-false-lines (_data scoring)
+  "Return a true-false item's checklist from SCORING's boolean value."
+  (pcase (alist-get 'value scoring)
+    ('t '("- [X] True" "- [ ] False"))
+    (:json-false '("- [ ] True" "- [X] False"))))
+
+(defun org-canvas--new-quiz-pull-short-answer-lines (_data scoring)
+  "Return a short-answer item's accepted answers from SCORING.
+Each blank entry whose own `scoring_data' value is a string is one
+checked line; any other shape is not written."
+  (delq nil
+        (mapcar (lambda (entry)
+                  (let ((text (and (consp entry)
+                                   (alist-get 'value
+                                              (alist-get 'scoring_data entry)))))
+                    (when (stringp text)
+                      (format "- [X] %s" (org-canvas--new-quiz-answer-text text)))))
+                (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))))
+
+(defun org-canvas--new-quiz-pull-matching-lines (data scoring)
+  "Return a matching item's pairs and distractors from DATA and SCORING.
+Each question is `- left = right', its right side the answer SCORING
+maps its id to; then every answer no question takes is a bare line, a
+distractor (issue #668)."
+  (let* ((value (alist-get 'value scoring))
+         (answers (org-canvas--new-quiz-pull-list (alist-get 'answers data)))
+         (pairs (delq nil
+                      (mapcar (lambda (q)
+                                (let ((right (org-canvas--new-quiz-pull-object-get
+                                              value (alist-get 'id q))))
+                                  (when right
+                                    (cons (alist-get 'item_body q) right))))
+                              (org-canvas--new-quiz-pull-values
+                               (alist-get 'questions data))))))
+    (dolist (pair pairs)
+      (setq answers (cl-remove (cdr pair) answers :test #'equal :count 1)))
+    (append
+     (mapcar (lambda (pair)
+               (format "- %s = %s"
+                       (org-canvas--new-quiz-answer-text (car pair))
+                       (org-canvas--new-quiz-answer-text (cdr pair))))
+             pairs)
+     (mapcar (lambda (a) (format "- %s" (org-canvas--new-quiz-answer-text a)))
+             answers))))
+
+(defun org-canvas--new-quiz-pull-ordering-lines (data scoring)
+  "Return an ordering item's numbered list, in SCORING's order, from DATA."
+  (let ((choices (org-canvas--new-quiz-pull-values (alist-get 'choices data)))
+        (n 0))
+    (delq nil
+          (mapcar (lambda (id)
+                    (when-let* ((c (org-canvas--new-quiz-pull-find choices id)))
+                      (format "%d. %s" (cl-incf n)
+                              (org-canvas--new-quiz-answer-text
+                               (alist-get 'item_body c)))))
+                  (org-canvas--new-quiz-pull-list (alist-get 'value scoring))))))
+
+(defun org-canvas--new-quiz-pull-category-line (data entry)
+  "Return the `- Category: a, b' line of scoring ENTRY, read from DATA.
+Nil for a category with no item, which the parse could not read back."
+  (let* ((cat (org-canvas--new-quiz-pull-find
+               (org-canvas--new-quiz-pull-values (alist-get 'categories data))
+               (alist-get 'id entry)))
+         (pool (org-canvas--new-quiz-pull-values (alist-get 'distractors data)))
+         (items (delq nil
+                      (mapcar (lambda (id)
+                                (alist-get 'item_body
+                                           (org-canvas--new-quiz-pull-find pool id)))
+                              (org-canvas--new-quiz-pull-list
+                               (alist-get 'value (alist-get 'scoring_data entry)))))))
+    (when (and cat items)
+      (format "- %s: %s"
+              (org-canvas--new-quiz-answer-text (alist-get 'item_body cat))
+              (mapconcat #'org-canvas--new-quiz-answer-text items ", ")))))
+
+(defun org-canvas--new-quiz-pull-categorization-lines (data scoring)
+  "Return a categorization item's category lines from DATA and SCORING.
+The categories go in Canvas's `category_order' when it names them."
+  (let* ((entries (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))
+         (order (mapcar #'org-canvas--new-quiz-pull-id
+                        (org-canvas--new-quiz-pull-list
+                         (alist-get 'category_order data))))
+         (rank (lambda (e)
+                 (or (cl-position (org-canvas--new-quiz-pull-id (alist-get 'id e))
+                                  order :test #'equal)
+                     (length order)))))
+    (delq nil
+          (mapcar (lambda (e) (org-canvas--new-quiz-pull-category-line data e))
+                  (cl-stable-sort (copy-sequence entries) #'< :key rank)))))
+
+(defun org-canvas--new-quiz-pull-numerical-lines (_data scoring)
+  "Return a numerical item's answer line from SCORING's first answer.
+An exact answer is `- [X] n' and a range `- [X] [a, b]'; another kind
+of answer, which the push cannot build, is not written."
+  (let ((answer (car (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))))
+    (pcase (and (consp answer) (alist-get 'type answer))
+      ("exactResponse"
+       (list (format "- [X] %s" (alist-get 'value answer))))
+      ("withinARange"
+       (list (format "- [X] [%s, %s]"
+                     (alist-get 'start answer) (alist-get 'end answer)))))))
+
+(defconst org-canvas--new-quiz-answer-writers
+  '(("choice"         . org-canvas--new-quiz-pull-choice-lines)
+    ("multi-answer"   . org-canvas--new-quiz-pull-choice-lines)
+    ("true-false"     . org-canvas--new-quiz-pull-true-false-lines)
+    ("short-answer"   . org-canvas--new-quiz-pull-short-answer-lines)
+    ("matching"       . org-canvas--new-quiz-pull-matching-lines)
+    ("ordering"       . org-canvas--new-quiz-pull-ordering-lines)
+    ("categorization" . org-canvas--new-quiz-pull-categorization-lines)
+    ("numerical"      . org-canvas--new-quiz-pull-numerical-lines))
+  "Map from TYPE to the function writing an item's answer list.
+Each takes the item's `interaction_data' and `scoring_data' and
+returns the lines the parse for TYPE reads (QUIZ-47), the inverse of
+`org-canvas--new-quiz-interaction-dispatch' (issue #692).")
+
+(defun org-canvas--new-quiz-item-answer-lines (item q-type)
+  "Return remote ITEM's answer list as lines for Q-TYPE, or nil.
+Nil when Q-TYPE has no answer list, or the reply carries no
+`scoring_data' to read one from: then the pull leaves the heading's
+own list as it stands."
+  (let ((writer (cdr (assoc q-type org-canvas--new-quiz-answer-writers)))
+        (data (org-canvas--new-quiz-item-entry-field item 'interaction_data))
+        (scoring (org-canvas--new-quiz-item-entry-field item 'scoring_data)))
+    (when (and writer (consp scoring))
+      (funcall writer (and (consp data) data) scoring))))
+
+(defun org-canvas--new-quiz-pull-write-answers (lines q-type)
+  "Write LINES as the answer list of the Q-TYPE item heading at point.
+The text from the end of the prompt to the first child heading is
+replaced, so a re-pull of the same lines changes nothing."
+  (let* ((prompt (org-canvas--new-quiz-item-prompt-bounds q-type))
+         (blank (string-blank-p (buffer-substring-no-properties
+                                 (car prompt) (cdr prompt))))
+         (start (if blank (car prompt) (cdr prompt)))
+         (end (cdr (org-canvas--pull-entry-text-bounds))))
+    (save-excursion
+      (delete-region start end)
+      (goto-char start)
+      (insert (if blank "\n\n" "") (string-join lines "\n") "\n\n"))))
+
 (defun org-canvas--new-quiz-pull-insert-read-only (item kind)
   "Write remote ITEM of ITEM_KIND KIND as an L2 heading under the quiz at point.
 A bank draw, a bank entry or a stimulus (issue #508): the heading
@@ -1095,7 +1307,10 @@ that title, is rewritten in place; otherwise the item is appended
 
 (defun org-canvas--new-quiz-pull-insert-question (item)
   "Write the question ITEM as an L2 heading under the quiz at point.
-See `org-canvas--new-quiz-pull-insert-item'."
+See `org-canvas--new-quiz-pull-insert-item'.  The answer list is
+written from the reply's `interaction_data' and `scoring_data' in the
+format the push reads (`org-canvas--new-quiz-item-answer-lines'); a
+reply carrying none leaves the heading's list as it is (issue #692)."
   (let* ((quiz-pos (point))
          (entry (let ((e (alist-get 'entry item))) (and (listp e) e)))
          (slug (or (alist-get 'interaction_type_slug entry)
@@ -1117,8 +1332,10 @@ See `org-canvas--new-quiz-pull-insert-item'."
     (when (equal q-type "hot-spot")
       (org-canvas--new-quiz-pull-hotspots qpos item))
     (goto-char qpos)
-    (org-canvas--new-quiz-pull-write-prompt
-     (cdr layout) (or q-type (org-entry-get qpos "TYPE")))
+    (let ((q-type (or q-type (org-entry-get qpos "TYPE"))))
+      (org-canvas--new-quiz-pull-write-prompt (cdr layout) q-type)
+      (when-let* ((lines (org-canvas--new-quiz-item-answer-lines item q-type)))
+        (org-canvas--new-quiz-pull-write-answers lines q-type)))
     (goto-char quiz-pos)))
 
 (provide 'org-canvas-new-quiz-items)

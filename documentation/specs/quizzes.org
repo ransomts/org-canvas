@@ -714,18 +714,25 @@ A New Quiz pull must stamp =CANVAS_ASSIGNMENT_ID= (=assignment_id=, else =id=) a
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quizzes re-pull leaves the file as it was (issue #403)" › "writes the same quizzes, instructions and items on every pull"
 - Source: #309, #320, #321, #403; [[file:../architecture/decisions/quizzes.org::*A New Quiz Pull Writes Its Instructions Where the Push Reads Them (issue #309)][quiz decisions, "A New Quiz Pull Writes Its Instructions Where the Push Reads Them"]]
 
-*** QUIZ-54 A pulled item is its body's first paragraph and its prompt, and the answer list is never written
+*** QUIZ-54 A pulled item is its body's first paragraph, its prompt and its answer list
 :PROPERTIES:
 :CUSTOM_ID: quiz-54
 :END:
 
-A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Only the prompt region must be replaced: an answer list under the heading must stay as it is, and the pull must never write one (OQ-13).
+A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Below the prompt the pull must write the item's answer list from =interaction_data= and =scoring_data= in the format the push reads for its type ([[#quiz-47][QUIZ-47]]), replacing the text down to the first child heading, so a push of the pulled heading sends the same answer key and a re-pull changes nothing: choices in Canvas's =position= order, checked where =scoring_data= names them; a true-false key as both lines; each short-answer blank value whose own value is text; matching pairs, then each answer no question takes as a distractor; the ordering in =scoring_data='s order; each category with an item, in =category_order=; the first numerical answer when it is exact or a range. A reply with no =scoring_data=, an essay or file-upload item, or an answer the push cannot build (another numerical kind, a blank value that is not text, a category with no item) must leave the heading's own list as it stands.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "writes the first paragraph as the heading and the rest under it"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "keeps a list in the body inside an export block the push sends whole"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "rewrites a stamped heading in place, its answers kept"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "takes over an unstamped heading named by the first paragraph, keeping its answers"
-- Source: #239, #333
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "pushes back the answer key it pulled"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "writes the answers below the prompt, the prompt kept"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "replaces the heading's list with Canvas's"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "leaves the heading's list alone when the reply carries no scoring_data"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "writes nothing for an answer the push cannot build"
+- Untested (gap): the reply shapes are the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against them.
+- Source: #239, #333, #692
 
 *** QUIZ-55 A hot-spot item's regions are pulled as Canvas's properties, never its image
 :PROPERTIES:
@@ -765,7 +772,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-13. A New Quiz item pull never writes the answer key* (QUIZ-54). Pulling a New Quiz into an empty file gives every item its prompt and no answer list, and the next push sends each choice item with no choices and no correct answer; what Canvas does with that has not been seen. Reading A: write each type's answer list from =interaction_data= and =scoring_data=, as the classic pull does (QUIZ-27). Reading B: keep the pull prompt-only and make the push refuse an item with no answer list when its type needs one. /Decided 2026-12-02, to be built in #692:/ The New Quiz item pull must write each type's answer list from =interaction_data= and =scoring_data=.
 - *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
 OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
@@ -779,6 +785,7 @@ OQ-8 (an emptied description empties a Description child's body, keeping the hea
 OQ-9 (a New Quiz title Canvas holds more than once is skipped with the ids named) was built in #692; QUIZ-40 and PUSH-28 now say so.
 OQ-10 (a New Quiz push checks for a conflict) was built in #692; QUIZ-42 now says so. Its timestamps are still to be confirmed on a live course (see Gaps).
 OQ-11 (the at-point New Quiz push stops repeating the item and rubric pass) was built in #692; QUIZ-44 now says so.
+OQ-13 (a New Quiz item pull writes the answer key) was built in #692; QUIZ-54 now says so. The reply shapes it reads are still to be confirmed on a live course (see Gaps).
 
 * Gaps
 
@@ -788,5 +795,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
+- QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.

@@ -1553,7 +1553,7 @@ A question's text is its heading and the prompt under it: a push sends the
 heading as the first paragraph of the question and the text under it, down
 to the answer list, as the rest, and a pull writes Canvas's text back the
 same way -- the first paragraph as the heading, the rest under it --
-rewriting an existing question heading in place and keeping its answer list.
+rewriting an existing question heading in place.
 The answer list starts at the first bulleted line, or, for an =ordering=
 question, at the first bulleted or numbered line, so its steps in their
 correct order never reach the text students see; a numbered list in any
@@ -1563,6 +1563,8 @@ line that would end it early, a list above all, the pull keeps it as a
 
 An =essay= or =file-upload= question has no answer list, so everything
 under its heading, bulleted lists included, is its prompt.
+
+A pull writes each question's answer list below its prompt, in the format the push reads for its type, from the choices and the answer key Canvas holds (#692): a pulled quiz pushes back the same answer key.  Choices go in Canvas's order, checked where the key names them; matching pairs come first and every unmatched answer after them as a distractor; an ordering question's steps are numbered in the correct order; a categorization question has one line per category that holds an item.  Where Canvas sends no answer key, or holds an answer the push cannot build (a numerical answer with a margin of error, a fill-in blank that is not plain text, a category with no item), the pull leaves the heading's own list as it is.
 
 The text under a quiz heading, above its first question, is the quiz's
 instructions: a push sends it as =instructions= (only when there is some), and
