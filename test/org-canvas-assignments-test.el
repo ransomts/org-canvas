@@ -1017,7 +1017,7 @@ Content.
   "An assignment PUT reply that still carries a rubric.")
 
 (describe "a push of a heading whose RUBRIC_LINK was removed (issue #683)"
-  (it "sends no request that takes the rubric off, and names the manual step"
+  (it "sends no request that takes the rubric off, and names the detach command"
     (with-test-api
       (let ((warnings nil) (ctx (org-canvas--sync-make-ctx)))
         (cl-letf (((symbol-function 'org-canvas--log-warning)
@@ -1032,7 +1032,7 @@ Content.
         (expect (car warnings) :to-match "'Presentation Day'")
         (expect (car warnings) :to-match "Presentation Rubric")
         (expect (car warnings) :to-match "id 55")
-        (expect (car warnings) :to-match "Remove it in Canvas")
+        (expect (car warnings) :to-match "org-canvas-detach-rubric-at-point")
         (expect (car warnings) :to-match "points"))))
 
   (it "shows the warning in the echo area through the redacting helper"

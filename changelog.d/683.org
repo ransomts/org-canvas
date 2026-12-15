@@ -5,3 +5,7 @@
 * Added
 
 - #683 =org-canvas-detach-rubric-at-point= takes the rubric off the assignment at point when asked (=X R= in =org-canvas-dispatch=). It deletes only this assignment's association, found by its own id in the rubric's association list, so another assignment grading with the same rubric keeps it, and then sends the heading's =POINTS= back, since Canvas resets the points on a detach. It refuses, sending nothing, when the rubric lists no association for the assignment or more than one, and honours the dry run, a read-only course and the write allowlist. A push still never takes a rubric off.
+
+* Changed
+
+- #683 The warning a push gives for a rubric its heading no longer links now names =org-canvas-detach-rubric-at-point=.

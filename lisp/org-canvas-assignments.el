@@ -1092,16 +1092,15 @@ FLAGS is the association plist `org-canvas--associate-rubric' takes."
 A push never takes a rubric off (RUB-24, issue #683): which association
 a detach deletes is unprobed, and a property lost by accident must not
 change how an assignment is graded.  The warning names the rubric and
-the manual step, and that Canvas then resets the points to the
-rubric's total, which the next push restores at the conflict prompt.
+the command that takes it off on purpose and puts the points back
+\(RUB-35).
 A heading that still writes a RUBRIC_LINK, resolved or not, is quiet."
   (let ((settings (alist-get 'rubric_settings response)))
     (when (and (consp settings) (not (plist-get data :rubric-link)))
       (let ((text (format "'%s': Canvas still attaches rubric '%s' (id %s), \
 which the heading does not link; a push never takes a rubric off.  \
-Remove it in Canvas (the assignment's rubric, Remove), then push this \
-heading again and choose push at the conflict: Canvas resets the points \
-to the rubric's total"
+To take it off, run `org-canvas-detach-rubric-at-point' on this heading, \
+which also puts the heading's points back"
                           (plist-get data :title)
                           (alist-get 'title settings)
                           (alist-get 'id settings))))
