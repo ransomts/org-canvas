@@ -56,6 +56,9 @@ An announcement push must send =is_announcement= =true=; a discussion push never
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sets is_announcement to t"
 - Verified: =test/org-canvas-test.el= › "pull skip reporting (issue #81)" › "counts and names items a module's skip-fn holds back"
 - Verified: =test/org-canvas-core-pull-test.el= › "a list pull marks the headings Canvas deleted (issue #392)" › "does not count an item a skip rule held back as unlisted"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "never deletes an announcement in a delete-all of discussions"
+- Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "never adopts a discussion as a title twin at point"
+- Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "never adopts a discussion as a title twin in a sync"
 - Source: #81, #392; hard rule 12
 
 ** What a Discussion Push Sends
@@ -109,6 +112,9 @@ A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-0
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes assignment_group_id for graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes lock_at for non-graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry GROUP link" › "resolves GROUP link to assignment_group_id"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends neither DUE_AT nor GROUP on an ungraded discussion"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's DUE_AT is after its LOCK_AT"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
 
 *** DISC-06 SPECIFIC_SECTIONS names sections that are sent by id
 :PROPERTIES:
@@ -120,6 +126,10 @@ On a discussion or an announcement, =SPECIFIC_SECTIONS= must be read as comma-se
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "resolves section names to IDs"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "passes through numeric IDs in specific_sections"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload SPECIFIC_SECTIONS"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns about a section name that does not resolve and sends the rest"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends no specific_sections when no section name resolves"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "never writes SPECIFIC_SECTIONS on a pull of a section-specific topic"
+- Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "never writes SPECIFIC_SECTIONS on a pull of a section-specific announcement"
 
 *** DISC-07 A discussion's rubric is attached after the push
 :PROPERTIES:
@@ -262,6 +272,8 @@ An announcement pull must write =AUTHOR= from the poster's display name, =POSTED
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas-delete-discussion-at-point"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-delete-announcement-at-point"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "keeps the heading's Canvas properties when the DELETE fails"
+- Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "keeps the heading's Canvas properties when the DELETE fails"
 
 *** DISC-19 Deleting every announcement takes only announcements
 :PROPERTIES:
@@ -271,6 +283,7 @@ An announcement pull must write =AUTHOR= from the poster's display name, =POSTED
 =org-canvas-delete-all-announcements= must list topics with =only_announcements=true= and delete each one it lists; it must never reach a discussion.
 
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-delete-all-announcements (mocked)" › "deletes all announcements"
+- Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "lists only announcements in a delete-all and never deletes a discussion"
 
 ** Reading an Announcement Back
 
@@ -306,8 +319,3 @@ None at present.
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - DISC-15: that =lock_at= =null= reopens replies on a locked announcement is not confirmed by a live probe; it rests on the OpenAPI file, whose discussion-topic PUT documents =lock_at= ("If the timestamp is in the past, the topic will be locked") and no =locked= parameter. #711 decided to probe a sandbox course before building, and the change was built without one. A probe should push an announcement locked by an earlier push with =ALLOW_COMMENTS: true= and read =locked= back; if it stays =true=, the push must send =locked= =false= as well, and this statement changes with it.
-- DISC-02: no test checks that =org-canvas-delete-all-discussions= leaves an announcement, nor that the announcements duplicate-title search carries =only_announcements=.
-- DISC-05: no test pushes an ungraded discussion that writes =DUE_AT= or =GROUP= and checks they are not sent, nor the date-order warning on a graded one.
-- DISC-06: no test checks the warning for a section name that does not resolve, nor that a pull never writes =SPECIFIC_SECTIONS=.
-- DISC-18: no test sends a failed DELETE and checks that the properties stay.
-- DISC-19: the test checks only that the listed announcement is deleted; none checks that the list carries =only_announcements=, or that a discussion is never reached.

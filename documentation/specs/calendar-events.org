@@ -1,0 +1,239 @@
+#+TITLE: Spec: Calendar Events
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =calendar.org= and the course calendar events it holds: the Org shape of an event, the global endpoint every request goes to, what a push sends (=org-canvas-sync-calendar-events=, =org-canvas-sync-calendar-event-at-point=), all-day events over several days, what =org-canvas-pull-calendar-events= writes, and deleting events. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+Calendar events are the one content type Canvas does not serve under the course: they live at the global =/api/v1/calendar_events=, tied to the course by a context code. Every read and write that spelled a course URL for them failed, and the list Canvas returns without =all_events= holds only today's events, so prune, delete-all and the title search saw zero events on a course that held six (#87); the conflict check read the course-scoped item and 404'd (#344). Canvas also drops =all_day= on an event that spans several days while keeping its times, so a heading that writes =ALL_DAY: true= over a span reported drift on every run (#93). Those rules lived in the module's commentary, the registry entry and three issues; this file is the one list.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-calendar.el= or a property the calendar-events registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of an event heading; the URLs and list parameters every request for an event uses; the payload a push sends and what it leaves out; how a push recovers from a 404 or a timeout; =ALL_DAY= on a span; what a pull reads and writes; the body every delete sends; delete at point and delete-all.
+
+Not in scope, each specified elsewhere:
+
+- Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, the payload-hash skip, dry run, summary counts, the course sync's order, where calendar events come in Tier 0): [[file:push-pipeline.org][push-pipeline.org]]. Where an event behavior is a case of one of its statements, the statement here links to it rather than restating it.
+- Pipeline-wide pull behavior (matching headings, properties written only from fields Canvas sent, the empty-file note, marking deletions, the question before overwriting): [[file:pull.org][pull.org]].
+- What validation reports about an event: the multi-day =ALL_DAY= warning is [[file:validation.org::#val-49][VAL-49]], timestamps and booleans VAL-22 and VAL-26.
+- What the drift report compares, beyond the =ALL_DAY= rule in CAL-09: [[file:drift-report.org][drift-report.org]].
+- Delete-all, prune, the orphan scan and the drift report's delete in general (questions, snapshots, stamps cleared): [[file:course-lifecycle.org][course-lifecycle.org]] and [[file:drift-report.org][drift-report.org]]; CAL-12 says only what an event's DELETE carries.
+- Assignment due dates, which Canvas shows on the same calendar: [[file:assignments.org][assignments.org]]. The list reads ask for =type=event= and never see them.
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape of an Event
+
+*** CAL-01 An event is a level-1 heading; its body is the description
+:PROPERTIES:
+:CUSTOM_ID: cal-01
+:END:
+
+An event must be read from a level-1 heading in =calendar.org=. Its title is the heading text with any statistics cookie removed, and its description is the heading's body exported to HTML.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "extracts calendar event title from heading"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "exports body to HTML for description"
+
+*** CAL-02 An event without START_AT is never sent
+:PROPERTIES:
+:CUSTOM_ID: cal-02
+:END:
+
+A heading that writes no =START_AT= must fail its push with a validation error naming the event before any request is sent; the other headings go on ([[file:push-pipeline.org::#push-38][PUSH-38]]).
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "errors on missing START_AT"
+
+** Where an Event Lives
+
+*** CAL-03 Every request for an event goes to the global endpoint
+:PROPERTIES:
+:CUSTOM_ID: cal-03
+:END:
+
+An event must be created by POST to =/api/v1/calendar_events=, and read, updated and deleted at =/api/v1/calendar_events/ID=, never under =/courses/:id/=. This holds for the push, the conflict check's read, the restamp after a push, a pull of one heading, the deleted-heading check, the drift report, delete at point, delete-all and the orphan delete.
+
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "is registered, with global URLs and the pull-item function attached"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-push-to-api (mocked)" › "uses POST with global endpoint for new events"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-push-to-api (mocked)" › "uses PUT with global endpoint for existing events"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar event conflict check (issue #344)" › "reads the global calendar_events/ID, never the course-scoped one"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar event conflict check (issue #344)" › "restamps a post-sync write from the global item URL"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "fetches a single event from the global endpoint for pull-at-point"
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)" › "marks a calendar event at its unscoped URL, and keeps the file"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature for a global endpoint (issue #87)" › "lists calendar events at their own URL and compares them"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-delete-calendar-event-at-point" › "deletes event and clears properties"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-delete-all-calendar-events (mocked)" › "deletes calendar events using global endpoint"
+- Verified: =test/org-canvas-test.el= › "orphan scan and delete for a global endpoint (issue #87)" › "deletes a global feature's orphan at its item URL with its body"
+- Source: #87, #344; hard rule 13; [[file:../architecture/api-interaction.org::*Feature Registry URL Resolution (issue #87)][api-interaction.org, "Feature Registry URL Resolution"]]
+
+*** CAL-04 Every list of events asks for all of the course's events
+:PROPERTIES:
+:CUSTOM_ID: cal-04
+:END:
+
+Every read of the event list must send =context_codes[]= =course_ID= (the course id at the time of the request), =type= =event= and =all_events= =true=, so no read sees only today's events. This holds for the pull, the push's snapshot and title search, the drift report, delete-all, prune and the orphan scan.
+
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "computes the context code when asked, not at load, and asks for all events"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "lists all of the course's events when searching by title"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "pulls all of the course's events, not only today's"
+- Verified: =test/org-canvas-calendar-test.el= › "calendar events in the feature registry (issue #87)" › "takes its sync snapshot from the global endpoint"
+- Verified: =test/org-canvas-test.el= › "orphan scan and delete for a global endpoint (issue #87)" › "lists a global feature at its own URL with its computed params"
+- Source: #87; [[file:../architecture/api-interaction.org::*Feature Registry URL Resolution (issue #87)][api-interaction.org, "Feature Registry URL Resolution"]]
+
+** What a Push Sends
+
+*** CAL-05 Every push sends the title, description, start and course under calendar_event
+:PROPERTIES:
+:CUSTOM_ID: cal-05
+:END:
+
+The body of an event's create or update must be one JSON object under the key =calendar_event=, carrying =title=, =description= (CAL-01), =start_at= (=START_AT= converted to ISO 8601) and =context_code= =course_ID=.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "wraps payload in calendar_event key"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "wraps title inside calendar_event key"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes context_code with course ID"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "converts Org timestamp to ISO8601 start_at"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes description when set"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses START_AT timestamp to ISO8601"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-sync-calendar-events (mocked)" › "sends a POST body whose calendar_event reflects the org input"
+- Verified: =test/org-canvas-contract-test.el= › "Canvas request-body contract" › "calendar build-payload conforms to create_calendar_event"
+
+*** CAL-06 END_AT and the location are sent only when written
+:PROPERTIES:
+:CUSTOM_ID: cal-06
+:END:
+
+=END_AT= must be sent as =end_at= in ISO 8601, and =LOCATION_NAME= and =LOCATION_ADDRESS= as =location_name= and =location_address= exactly as written, each only when the heading writes it. A property removed from the drawer therefore leaves Canvas's value as it was, as [[file:assignments.org::#asgn-05][ASGN-05]] decided for assignments.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes end_at when set"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "omits end_at when nil"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes location_name when set"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes location_address when set"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "returns nil for absent END_AT"
+
+*** CAL-07 ALL_DAY is sent only when true
+:PROPERTIES:
+:CUSTOM_ID: cal-07
+:END:
+
+=ALL_DAY: true= (any letter case) must send =all_day= =true=. =ALL_DAY: false=, any other value, and no =ALL_DAY= must send no =all_day= key, so a push never turns an all-day event into a timed one ([[*Open Questions][OQ-1]]).
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes all_day when true"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses ALL_DAY=true"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses ALL_DAY=false"
+
+*** CAL-08 A lost or timed-out event is looked for among all of the course's events
+:PROPERTIES:
+:CUSTOM_ID: cal-08
+:END:
+
+When an update's PUT answers 404, the push must look for an event carrying the heading's title among all of the course's events (CAL-04) and update that one, or, when none carries it, create the event by POST to the global endpoint ([[file:push-pipeline.org::#push-33][PUSH-33]]). When a create times out, the push must look the title up the same way and take the event it finds; when it finds none, or the request fails any other way, the heading's push must fail with the error ([[file:push-pipeline.org::#push-34][PUSH-34]]).
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-push-to-api (mocked)" › "retries as POST on 404 for stale canvas-id"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-push-to-api (mocked)" › "searches Canvas on timeout"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-push-to-api error handling"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-search"
+- Source: #87, #179; hard rule 20
+
+** All-Day Events Over Several Days
+
+*** CAL-09 ALL_DAY is never compared on an event that spans days
+:PROPERTIES:
+:CUSTOM_ID: cal-09
+:END:
+
+The drift report must not compare =ALL_DAY= on a heading whose =START_AT= and =END_AT= fall on different dates, whatever Canvas holds for =all_day=, so such a heading reports no drift for it. On a heading with one date, or with no =END_AT=, =ALL_DAY= must be compared as any boolean is ([[file:drift-report.org::#diff-22][DIFF-22]]). The push still sends =all_day= =true= for such a heading (CAL-07); validation warns about it ([[file:validation.org::#val-49][VAL-49]]).
+
+- Verified: =test/org-canvas-calendar-test.el= › "ALL_DAY on a multi-day span (issue #93)"
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields :compare-p (issue #93)" › "skips a property whose predicate says there is no opinion to compare"
+- Verified: manual, live course: Canvas kept the times of a three-day "No Class: Thanksgiving Break" event pushed with =ALL_DAY: true=, returned =all_day= =false= and filled =all_day_date= (#93)
+- Source: #93; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+
+** What a Pull Writes
+
+*** CAL-10 A pull writes the times, the flag, the location and the description
+:PROPERTIES:
+:CUSTOM_ID: cal-10
+:END:
+
+A pull must write =START_AT= and =END_AT= as Org timestamps from =start_at= and =end_at=, =ALL_DAY: true= when Canvas sends =all_day= true, =LOCATION_NAME= and =LOCATION_ADDRESS= from their fields, and the event's =description= converted to Org as the heading's body, each under [[file:pull.org::#pull-07][PULL-07]] and [[file:pull.org::#pull-08][PULL-08]]: a field Canvas did not send leaves its property alone, and =all_day= false removes =ALL_DAY= unless the heading already spells =false=.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-pull-item"
+- Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "deletes a property whose remote value is the default"
+
+*** CAL-11 A pull lists every event, writes each by id, and marks the ones Canvas deleted
+:PROPERTIES:
+:CUSTOM_ID: cal-11
+:END:
+
+=org-canvas-pull-calendar-events= must read the event list once (CAL-04), write each event into the level-1 heading carrying its =CANVAS_ID= or a new one titled with the event's title ([[file:pull.org::#pull-01][PULL-01]]), write the empty-file note only into a file with no heading ([[file:pull.org::#pull-14][PULL-14]]), and read each stamped heading the list did not return at its global URL, marking it =CANVAS_DELETED= only on Canvas's word ([[file:pull.org::#pull-15][PULL-15]]). Its closing message must give the number of events read and name the headings it marked.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-pull-calendar-events"
+- Verified: =test/org-canvas-core-pull-test.el= › "the custom pulls mark the headings Canvas deleted (issue #399)" › "marks a calendar event at its unscoped URL, and keeps the file"
+- Source: #87, #392, #399
+
+** Deleting an Event
+
+*** CAL-12 Every DELETE of an event carries a cancel reason
+:PROPERTIES:
+:CUSTOM_ID: cal-12
+:END:
+
+Every DELETE org-canvas sends for an event, from delete at point, delete-all, a prune, the orphan delete or the drift report's delete, must carry the body =cancel_reason= ="Deleted by org-canvas"=.
+
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete (issue #103)" › "sends the feature's delete body when it declares one"
+- Verified: =test/org-canvas-test.el= › "orphan scan and delete for a global endpoint (issue #87)" › "deletes a global feature's orphan at its item URL with its body"
+- Source: #87, #103
+
+*** CAL-13 Delete at point asks, deletes at the global URL and clears the stamps
+:PROPERTIES:
+:CUSTOM_ID: cal-13
+:END:
+
+=org-canvas-delete-calendar-event-at-point= must refuse a heading without =CANVAS_ID= with a =user-error=, ask before deleting, write the event's snapshot named for =calendar-events=, send the DELETE (CAL-03, CAL-12), and remove the heading's Canvas properties ([[file:course-lifecycle.org::#life-29][LIFE-29]]). A failed DELETE must be reported and leave every property in place.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-delete-calendar-event-at-point"
+
+*** CAL-14 Delete-all deletes every event Canvas lists, each on its own
+:PROPERTIES:
+:CUSTOM_ID: cal-14
+:END:
+
+=org-canvas-delete-all-calendar-events= must list every event (CAL-04), send one DELETE per event at its global URL, go on past a failed DELETE, and clear the stamps of the headings whose events Canvas deleted ([[file:course-lifecycle.org::#life-34][LIFE-34]], [[file:course-lifecycle.org::#life-35][LIFE-35]]). It holds no event back.
+
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-delete-all-calendar-events (mocked)" › "deletes calendar events using global endpoint"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas-delete-all-calendar-events"
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- Whether the title search and the push's snapshot share one list read within a run, as long as each list read carries CAL-04's parameters.
+- The exact instant a date-only =START_AT= converts to, as long as it is the instant the pull writes back as the same Org timestamp.
+- The wording of log lines, warnings and the closing message, beyond what a statement says they must name.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1 (suspected bug): =ALL_DAY: false= is never sent (CAL-07).* An event made all-day on Canvas, or by an earlier push, stays all-day when the heading is changed to =ALL_DAY: false= or the property is removed: =all_day= is a plain boolean that sends only =true=. Assignments (ASGN-06, #704) and discussions (DISC-04, #711) were decided the other way for their flags. Options: (a) read =ALL_DAY= as written, sending =false= when the heading writes =false= and nothing when it writes nothing, as ASGN-06 does; (b) keep it. Recommendation: (a), after a probe on a sandbox course that =all_day= =false= with times turns an all-day event back into a timed one; the drift report already compares =ALL_DAY= on a single-day heading (CAL-09), so it would show the mismatch (a) fixes. /Decided 2026-12-15, to be built in #731:/ =ALL_DAY: false= is sent as false, as ASGN-06 and DISC-04 decided; a live probe stays in Gaps.
+- *OQ-2: validation does not report a missing =START_AT= (CAL-02).* The registry declares =START_AT= required and the push fails the heading without it, but =org-canvas-validate= says nothing, so the first sign is a failed push. Options: (a) an error from validation for an event heading with no =START_AT=, since the push fails ([[file:validation.org::#val-04][VAL-04]]); (b) keep it to the push. Recommendation: (a). /Decided 2026-12-15, to be built in #731:/ validate reports a missing =START_AT= as an error.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- CAL-02: no test syncs a file holding a heading without =START_AT= beside a good one and checks the good one is still sent.
+- CAL-03: delete at point's URL is asserted only by the snapshot's file name and the cleared stamps; no test checks the DELETE's URL at point.
+- CAL-06: no test checks that a heading without =LOCATION_NAME= or =LOCATION_ADDRESS= sends neither key.
+- CAL-07: no payload test checks that =ALL_DAY: false= sends no =all_day= key; the parse test only shows it reads as nil.
+- CAL-08: the create path's duplicate-title guard ([[file:push-pipeline.org::#push-27][PUSH-27]]) is not tested for calendar events on its own; it rests on the shared tests and on CAL-04's search.
+- CAL-11: no test checks the "(untitled)" heading written for an event Canvas returns without a title.
+- CAL-12: no test checks the body of a DELETE sent by delete at point, delete-all or a prune.

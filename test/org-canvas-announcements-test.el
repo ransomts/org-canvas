@@ -792,4 +792,103 @@ Content for everyone.
             (org-back-to-heading t)
             (expect (org-entry-get (point) "CANVAS_ID") :to-equal "77")))))))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-apd--ann-handler ()
+  "Return a request handler for a course with one discussion and one announcement.
+The topics list holds only announcement 5 when asked with
+only_announcements=true, and discussion 6 beside it otherwise.  A POST
+or PUT answers as topic 900, a DELETE as the topic it names."
+  (lambda (method url &rest args)
+    (cond ((memq method '(POST PUT)) '((id . 900) (title . "Created")))
+          ((eq method 'DELETE) '((id . 0)))
+          ((string-match-p "/discussion_topics\\'" url)
+           (if (equal (cdr (assoc "only_announcements" (plist-get args :params))) "true")
+               [((id . 5) (title . "Welcome") (is_announcement . t))]
+             [((id . 6) (title . "Debate") (updated_at . "2026-01-01T00:00:00Z"))
+              ((id . 5) (title . "Welcome") (is_announcement . t))]))
+          (t []))))
+
+(defun test-725-apd--only-announcements-p (call)
+  "Return non-nil when the recorded CALL asked for only_announcements=true."
+  (equal (cdr (assoc "only_announcements" (test-org-canvas-call-arg call :params)))
+         "true"))
+
+(describe "announcements direct gap tests (issue #725)"
+  (it "never adopts a discussion as a title twin at point"
+    (let* ((org-canvas-duplicate-title-strategy 'adopt)
+           (run (test-725-apd--run
+                 '(("announcements.org" . "* Debate\n:PROPERTIES:\n:ALLOW_COMMENTS: true\n:END:\n\nRoom 101.\n"))
+                 (test-725-apd--ann-handler)
+                 (lambda ()
+                   (with-current-buffer (org-canvas--find-file-noselect
+                                         org-canvas-announcements-file)
+                     (goto-char (point-min))
+                     (org-back-to-heading t)
+                     (org-canvas-sync-announcement-at-point)))))
+           (searches (test-725-apd--calls run 'GET "/discussion_topics\\'")))
+      (expect searches :to-be-truthy)
+      (expect (seq-every-p #'test-725-apd--only-announcements-p searches) :to-be t)
+      (expect (test-725-apd--calls run 'PUT) :to-be nil)
+      (expect (length (test-725-apd--calls run 'POST "/discussion_topics\\'")) :to-equal 1)))
+
+  (it "never adopts a discussion as a title twin in a sync"
+    (let* ((org-canvas-duplicate-title-strategy 'adopt)
+           (run (test-725-apd--run
+                 '(("announcements.org" . "* Debate\n:PROPERTIES:\n:ALLOW_COMMENTS: true\n:END:\n\nRoom 101.\n"))
+                 (test-725-apd--ann-handler)
+                 (lambda ()
+                   (let ((org-canvas-detect-conflicts t))
+                     (org-canvas-sync-announcements)))))
+           (lists (test-725-apd--calls run 'GET "/discussion_topics\\'")))
+      (expect lists :to-be-truthy)
+      (expect (seq-every-p #'test-725-apd--only-announcements-p lists) :to-be t)
+      (expect (test-725-apd--calls run 'PUT) :to-be nil)
+      (expect (length (test-725-apd--calls run 'POST "/discussion_topics\\'")) :to-equal 1)))
+
+  (it "lists only announcements in a delete-all and never deletes a discussion"
+    (let* ((run (test-725-apd--run
+                 '(("announcements.org" . "* Welcome\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n"))
+                 (test-725-apd--ann-handler)
+                 #'org-canvas-delete-all-announcements))
+           (lists (test-725-apd--calls run 'GET "/discussion_topics\\'"))
+           (deletes (mapcar #'cadr (test-725-apd--calls run 'DELETE))))
+      (expect lists :to-be-truthy)
+      (expect (seq-every-p #'test-725-apd--only-announcements-p lists) :to-be t)
+      (expect (length deletes) :to-equal 1)
+      (expect (car deletes) :to-match "/discussion_topics/5\\'")))
+
+  (it "never writes SPECIFIC_SECTIONS on a pull of a section-specific announcement"
+    (let* ((run (test-725-apd--run
+                 '(("announcements.org" . ""))
+                 (lambda (_method url &rest _)
+                   (if (string-match-p "/discussion_topics\\'" url)
+                       [((id . 5) (title . "Sectioned") (message . "<p>Hi.</p>")
+                         (is_section_specific . t)
+                         (sections . [((id . 100) (name . "Section A"))]))]
+                     []))
+                 (lambda () (with-html-to-org-identity (org-canvas-pull-announcements)))))
+           (text (alist-get "announcements.org" (plist-get run :texts) nil nil #'equal)))
+      (expect text :to-match "^\\* Sectioned")
+      (expect text :not :to-match "SPECIFIC_SECTIONS")))
+
+  (it "keeps the heading's Canvas properties when the DELETE fails"
+    (let* ((run (test-725-apd--run
+                 '(("announcements.org" . "* Welcome\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\n"))
+                 (lambda (method _url &rest _)
+                   (if (eq method 'DELETE)
+                       (signal 'org-canvas-api-error (list "API Error: 500"))
+                     '((id . 42) (title . "Welcome"))))
+                 (lambda ()
+                   (with-current-buffer (org-canvas--find-file-noselect
+                                         org-canvas-announcements-file)
+                     (goto-char (point-min))
+                     (org-back-to-heading t)
+                     (org-canvas-delete-announcement-at-point)
+                     (save-buffer))))))
+      (expect (length (test-725-apd--calls run 'DELETE "/discussion_topics/42\\'"))
+              :to-equal 1)
+      (expect (alist-get "announcements.org" (plist-get run :texts) nil nil #'equal)
+              :to-match ":CANVAS_ID: +42"))))
+
 ;;; org-canvas-announcements-test.el ends here

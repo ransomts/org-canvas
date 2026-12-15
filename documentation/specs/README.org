@@ -21,8 +21,14 @@ This directory holds the rules org-canvas follows, one numbered statement at a t
 | [[file:assignments.org][assignments.org]] | Assignments: the Org shape, what a push sends and leaves out, the checks before a push, post policy and posting schedule, what a pull writes, the overrides table and its reconcile, owned assignments, external tools | Draft |
 | [[file:pages.org][pages.org]] | Pages: the Org shape, identity by slug, what a push sends, the front page, scheduled publication, what a pull writes, the modules fallback when the pages list is refused, delete at point | Draft |
 | [[file:discussions.org][discussions.org]] | Discussions and announcements: one API, two files kept apart, what each push sends, graded and checkpointed discussions, announcement comments and posting, what each pull writes, deletes, verifying an announcement | Draft |
+| [[file:outcomes.org][outcomes.org]] | Outcomes and outcome groups: the two-level Org shape, ratings, what each level sends and where it is filed, twins and create recovery, what the pull writes, the delete-all | Draft |
+| [[file:grading-schemes.org][grading-schemes.org]] | Grading schemes: the cutoff table, the create, the comparison that stands in for an update, account schemes, twins, what the pull writes, delete at point | Draft |
+| [[file:course-settings.org][course-settings.org]] | Course settings: the course heading and syllabus, the course PUT, the late policy, the post policy, the navigation tabs, how a settings push is counted, what the pull writes | Draft |
+| [[file:assignment-groups.org][assignment-groups.org]] | Assignment groups: the container and its weighted groups, what a push sends, drop rules held back on a create and deferred, the course sync's second pass, groups the file does not manage, what a pull writes, the stock Assignments group, deletes | Draft |
+| [[file:calendar-events.org][calendar-events.org]] | Calendar events: the Org shape, the global endpoint and its list parameters, what a push sends, recovery, ALL_DAY on a span, what a pull writes, the cancel reason every delete carries | Draft |
+| [[file:group-categories.org][group-categories.org]] | Group categories and groups: the Org shape, the split URLs, what a push sends, recovery, what the category pull writes, deletes, and the pull-only groups.org with its members kept out of git | Draft |
 
-Every area org-canvas has today now has a spec. A new area gets its own file, with its own prefix, in the pull request that adds it. Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
+Every content type a push writes now has a spec (#726 added the last six); the pull-only readers (sections, grading periods, people, the gradebook, question banks) are covered by =pull.org=. A new area gets its own file, with its own prefix, in the pull request that adds it. Until an area has a spec, its rules live where they did: the hard rules, =conventions.md= and =architecture/=.
 
 * The Shape of a Statement
 

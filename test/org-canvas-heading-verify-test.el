@@ -349,6 +349,81 @@ stubbed."
       (let ((noninteractive t))
         (expect (org-canvas-verify-headings) :to-throw 'user-error)))))
 
+;;;; The connection check and the report (issue #725)
+
+(defmacro test-725-rv--hver-unchecked (&rest body)
+  "Run BODY in the `test-hver--with-course' course, the connection check real.
+The API is mocked with `test-hver--responses' and the echo stubbed,
+but `org-canvas--preflight-check' runs."
+  (declare (indent 0))
+  `(with-test-course (dir :files (list (cons "assignments.org" test-hver--assignments)
+                                      (cons "rubrics.org" test-hver--rubrics)
+                                      (cons "modules.org" test-hver--modules)
+                                      (cons "files.org" test-hver--files)))
+     (let ((org-canvas-time-zone "UTC"))
+       (with-test-api
+         (setq test-org-canvas-api-responses (test-hver--responses))
+         (cl-letf (((symbol-function 'org-canvas--user-message) #'ignore))
+           ,@body)))))
+
+(describe "org-canvas-verify-headings and the connection check (VAL-62)"
+  (it "reads the course before its first object"
+    (test-725-rv--hver-unchecked
+      (with-output-to-string
+        (org-canvas-verify-headings '(("files" . "deck.pdf"))))
+      (let ((urls (mapcar #'cadr (reverse test-org-canvas-api-calls))))
+        (expect (length urls) :to-equal 2)
+        (expect (car urls) :to-match "/courses/[0-9]+/\\'")
+        (expect (cadr urls) :to-match "files/7001\\'"))))
+
+  (it "stops with the check's message when the connection fails"
+    (test-725-rv--hver-unchecked
+      (setq test-org-canvas-api-handler
+            (lambda (_method url &rest _)
+              (if (string-match-p "/courses/[0-9]+/\\'" url)
+                  (error "Could not resolve host")
+                (cdr (assoc "files/7001\\'" (test-hver--responses))))))
+      (let ((caught nil))
+        (when (get-buffer "*canvas-verify-headings*")
+          (kill-buffer "*canvas-verify-headings*"))
+        (condition-case err
+            (with-output-to-string
+              (org-canvas-verify-headings '(("files" . "deck.pdf"))))
+          (org-canvas-api-error (setq caught (error-message-string err))))
+        (expect caught :to-match "Connection failed: .*Could not resolve host")
+        (expect (length test-org-canvas-api-calls) :to-equal 1)
+        (expect (get-buffer "*canvas-verify-headings*") :to-be nil)))))
+
+(describe "org-canvas-verify-headings reaches its reader (VAL-64)"
+  (it "renders the report into its buffer, shows it, and echoes a line per heading"
+    (test-hver--with-course
+      (test-hver--respond "files/7001\\'" 'hidden t)
+      (let ((noninteractive nil) (shown nil) (echoed nil))
+        (cl-letf (((symbol-function 'display-buffer) (lambda (buf &rest _) (setq shown buf)))
+                  ((symbol-function 'org-canvas--user-message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) echoed))))
+          (org-canvas-verify-headings '(("files" . "deck.pdf") ("assignments" . "Unpushed")))
+          (expect (buffer-name shown) :to-equal "*canvas-verify-headings*")
+          (let ((report (with-current-buffer shown (buffer-string))))
+            (expect report :to-match "^\\* Files: deck.pdf (CANVAS_ID 7001): 1 difference(s)$")
+            (expect report :to-match "^- DIFFERS hidden +:: Org (unset: false); Canvas true$")
+            (expect report :to-match "^- ok +unlock_at +:: ")
+            (expect report :to-match "^\\* Assignments: Unpushed: no CANVAS_ID; the heading was never pushed$"))
+          (expect (nreverse echoed)
+                  :to-equal
+                  '("Verify Files: deck.pdf (CANVAS_ID 7001): 1 difference(s)"
+                    "Verify Assignments: Unpushed: no CANVAS_ID; the heading was never pushed"))))))
+
+  (it "prints the report, the buffer's text, under noninteractive"
+    (test-hver--with-course
+      (let* ((noninteractive t)
+             (printed (with-output-to-string
+                        (org-canvas-verify-headings '(("files" . "deck.pdf"))))))
+        (expect printed :to-match "^\\* Files: deck.pdf (CANVAS_ID 7001): 0 difference(s)$")
+        (expect printed
+                :to-equal (with-current-buffer "*canvas-verify-headings*"
+                            (buffer-string)))))))
+
 ;;;; The command line
 
 (describe "scripts/org-canvas verify FEATURE:TITLE (issue #524)"

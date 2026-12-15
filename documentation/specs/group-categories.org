@@ -1,0 +1,260 @@
+#+TITLE: Spec: Group Categories and Groups
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+The rules for =group-categories.org= and the group sets it holds, and for =groups.org=, the pull-only file of the groups inside each set and their members: the Org shape of a category, the split URLs a category is written and read at, what a push sends (=org-canvas-sync-group-categories=, =org-canvas-sync-group-category-at-point=), what =org-canvas-pull-group-categories= writes, deleting categories, and what =org-canvas-pull-groups= writes. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+
+* Problem
+
+A group category is created under the course but updated, read and deleted at the unscoped =/api/v1/group_categories/:id=; a course-scoped read of one 404s, which a pull took for a category deleted on Canvas (#392). Its groups are made by Canvas, from =CREATE_GROUP_COUNT=, by student self-signup or by hand, so =groups.org= is read from Canvas and never written back, and its member lists are student names that must stay out of a course repository (#549). Assignments, discussions and override rows name categories and groups by their headings in these two files. Those rules lived in two modules' commentary, the registry entries, the manual and the issues; this file is the one list.
+
+* Reader
+
+An agent or contributor changing =lisp/org-canvas-group-categories.el= or =lisp/org-canvas-groups.el=, or a property either registry entry declares, or reviewing such a change. Read the statements of the topic you are touching before the code, and if your change makes one of them false, change the statement in the same pull request and say so.
+
+* Scope and Non-Goals
+
+In scope: the Org shape of a category heading; the URLs a category is created, updated, read and deleted at; the payload a push sends and what it leaves out; how a push recovers from a 404 or a timeout; what the category pull writes; delete at point and delete-all; the groups pull: its file's shape, what it writes and keeps, and how it keeps the file out of git.
+
+Not in scope, each specified elsewhere:
+
+- Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, the payload-hash skip, dry run, summary counts, the course sync's order, where group categories come in Tier 0): [[file:push-pipeline.org][push-pipeline.org]]. Where a category behavior is a case of one of its statements, the statement here links to it rather than restating it.
+- Pipeline-wide pull behavior (matching headings, properties written only from fields Canvas sent, the empty-file note, marking deletions, the question before overwriting): [[file:pull.org][pull.org]]; the groups pull is one of its derived report files, outside its scope, and is specified here.
+- =GROUP_CATEGORY_ID= on an assignment or a discussion, resolved from a link to a heading here: [[file:assignments.org::#asgn-05][ASGN-05]] and [[file:discussions.org::#disc-04][DISC-04]].
+- An override row's =Group: TITLE= cell, resolved through =groups.org=: [[file:assignments.org][assignments.org]] and [[file:validation.org::#val-39][VAL-39]].
+- What validation reports about a category (enum values, VAL-24; numbers, VAL-23): [[file:validation.org][validation.org]].
+- Delete-all, prune and the orphan scan in general: [[file:course-lifecycle.org][course-lifecycle.org]].
+- The setup wizard's offer to keep student data out of git: [[file:course-lifecycle.org::#life-06][LIFE-06]].
+
+Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+
+* Statements
+
+** The Org Shape of a Category
+
+*** GROUP-01 A category is a level-1 heading whose title is its name
+:PROPERTIES:
+:CUSTOM_ID: group-01
+:END:
+
+A category must be read from a level-1 heading in =group-categories.org=. Its name is the heading text with any statistics cookie removed. The heading's body must never be sent.
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-transform-props" › "strips statistics cookie from title"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "extracts group category title from heading"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-build-payload" › "omits nil optional fields"
+
+** Where a Category Lives
+
+*** GROUP-02 A category is created under the course and everything else is unscoped
+:PROPERTIES:
+:CUSTOM_ID: group-02
+:END:
+
+A category must be created by POST to =/api/v1/courses/:id/group_categories= and listed there, and must be updated, read (the conflict check, a pull of one heading, the deleted-heading check) and deleted at =/api/v1/group_categories/ID=, never at a course-scoped item URL.
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-push-to-api (mocked)" › "uses POST with course endpoint for new group categories"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-push-to-api (mocked)" › "uses PUT with global endpoint for existing group categories"
+- Verified: =test/org-canvas-core-pull-test.el= › "group category reads (issue #392)" › "go to the unscoped group_categories address"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-delete-group-category-at-point" › "deletes via global endpoint when confirmed"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-delete-all-group-categories (mocked)" › "deletes group categories using global endpoint"
+- Source: #392; hard rule 13
+
+** What a Push Sends
+
+*** GROUP-03 A push sends the name, and each property only when written
+:PROPERTIES:
+:CUSTOM_ID: group-03
+:END:
+
+The body of a category's create or update must be a flat JSON object carrying =name=, and =self_signup=, =group_limit=, =auto_leader= and =create_group_count= from =SELF_SIGNUP=, =GROUP_LIMIT=, =AUTO_LEADER= and =CREATE_GROUP_COUNT=, each only when the heading writes it, the two counts as numbers. A property removed from the drawer leaves Canvas's value as it was.
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-build-payload"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-transform-props" › "converts group-limit to number"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses GROUP_LIMIT as number"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses CREATE_GROUP_COUNT as number"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-sync-group-categories (mocked)" › "sends a POST body reflecting the org input"
+- Verified: =test/org-canvas-contract-test.el= › "Canvas request-body contract" › "group-categories build-payload conforms to create_group_category"
+
+*** GROUP-04 An unknown SELF_SIGNUP or AUTO_LEADER warns and sends the first allowed value
+:PROPERTIES:
+:CUSTOM_ID: group-04
+:END:
+
+=SELF_SIGNUP= must be =enabled= or =restricted= and =AUTO_LEADER= =first= or =random=. Any other value must log a warning and show one in the echo area naming the property and the value, and the push must go on and send the first allowed value in its place (=enabled=, =first=) ([[*Open Questions][OQ-1]]).
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "validates SELF_SIGNUP with warning for invalid values"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses SELF_SIGNUP=enabled"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-parse-entry" › "parses AUTO_LEADER=random"
+
+*** GROUP-05 CREATE_GROUP_COUNT is sent on every write, update included
+:PROPERTIES:
+:CUSTOM_ID: group-05
+:END:
+
+A heading that writes =CREATE_GROUP_COUNT= must send =create_group_count= on its create and on every update the push sends; the push never tells the two apart for it ([[*Open Questions][OQ-2]]).
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-build-payload" › "includes create_group_count when set"
+
+*** GROUP-06 A lost or timed-out category is looked for by name in the course
+:PROPERTIES:
+:CUSTOM_ID: group-06
+:END:
+
+When an update's PUT answers 404, the push must look for a category named as the heading among the course's categories and update that one, or, when none carries the name, create the category by POST under the course ([[file:push-pipeline.org::#push-33][PUSH-33]]). When a create times out, the push must look the name up the same way and take the category it finds; when it finds none, or the request fails any other way, the heading's push must fail with the error ([[file:push-pipeline.org::#push-34][PUSH-34]]).
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-push-to-api (mocked)" › "retries as POST on 404 for stale canvas-id"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-push-to-api (mocked)" › "searches Canvas on timeout"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-push-to-api (error paths)"
+- Source: #179; hard rule 20
+
+** What the Category Pull Writes
+
+*** GROUP-07 A pull writes each category's name and the three settings Canvas holds
+:PROPERTIES:
+:CUSTOM_ID: group-07
+:END:
+
+=org-canvas-pull-group-categories= must write each category Canvas lists for the course into the level-1 heading carrying its =CANVAS_ID=, or a new one, titled with the category's name ([[file:pull.org::#pull-01][PULL-01]]), and write =SELF_SIGNUP=, =GROUP_LIMIT= and =AUTO_LEADER= from the fields Canvas sent ([[file:pull.org::#pull-07][PULL-07]]): a null =self_signup= and a =group_limit= of 0 must not be written. =CREATE_GROUP_COUNT= must never be written, since Canvas's category carries no such field. An empty list must write the empty-file note only into a file with no heading ([[file:pull.org::#pull-14][PULL-14]]).
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-pull-item"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-pull-group-categories"
+- Source: =canvas-openapi3.yaml=, the =GroupCategory= model (no =create_group_count=)
+
+** Deleting a Category
+
+*** GROUP-08 Delete at point asks, deletes at the unscoped URL and clears the stamps
+:PROPERTIES:
+:CUSTOM_ID: group-08
+:END:
+
+=org-canvas-delete-group-category-at-point= must refuse a heading without =CANVAS_ID= with a =user-error=, ask before deleting, send DELETE to =/api/v1/group_categories/ID=, and remove the heading's Canvas properties ([[file:course-lifecycle.org::#life-29][LIFE-29]]). A failed DELETE must be reported and leave every property in place.
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-delete-group-category-at-point"
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-delete-group-category-at-point (error handling)" › "handles API error gracefully"
+
+*** GROUP-09 Delete-all deletes every category Canvas lists, each on its own
+:PROPERTIES:
+:CUSTOM_ID: group-09
+:END:
+
+=org-canvas-delete-all-group-categories= must list the course's categories, send one DELETE per category at its unscoped URL, log a failed DELETE as an error naming it and go on ([[file:course-lifecycle.org::#life-34][LIFE-34]]). It holds no category back.
+
+- Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-delete-all-group-categories (mocked)"
+
+** The Groups Pull (groups.org)
+
+*** GROUP-10 groups.org holds categories, their groups, and each group's members by name
+:PROPERTIES:
+:CUSTOM_ID: group-10
+:END:
+
+=org-canvas-pull-groups= must write each category Canvas lists for the course as a level-1 heading and each of its groups as a level-2 heading under it, each stamped with its =CANVAS_ID=. A group heading must carry =MAX_MEMBERSHIP= when Canvas sets a limit, =JOIN_LEVEL= and =MEMBERS_COUNT=, and its body must be one =- Name= line per member in Canvas's order, under its own group and no other: the display name only, "Unnamed" for a member without one, and never an email, a login or an SIS id. A group with no members must have an empty body.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "writes categories, groups and members at their levels with the right properties"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "omits a nil member limit and writes nothing under a group without members"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "puts the members under their own group, not the next one"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas--group-write-members"
+- Source: #549
+
+*** GROUP-11 A re-pull updates by id, renames, and rewrites the member list
+:PROPERTIES:
+:CUSTOM_ID: group-11
+:END:
+
+A second pull must find each category and group by its =CANVAS_ID= (a group only under its own category), take Canvas's current name as its title, replace the group's member list whole, and write no second heading for any id. A group no heading carries must be added at the end of its category.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "upserts by id on a second pull and rewrites the member list"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas--group-find-or-create-l2"
+
+*** GROUP-12 A category heading links to its heading in group-categories.org
+:PROPERTIES:
+:CUSTOM_ID: group-12
+:END:
+
+When =group-categories.org= exists and a level-1 heading there carries the category's =CANVAS_ID=, the category's heading in =groups.org= must be an Org link to that heading, its brackets escaped once; otherwise it must be the category's name as plain text.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "links a category to its heading in group-categories.org, or names it plainly"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "names every category plainly when group-categories.org does not exist"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas--group-category-title"
+
+*** GROUP-13 A group whose members cannot be listed keeps its list and is recorded as a skip
+:PROPERTIES:
+:CUSTOM_ID: group-13
+:END:
+
+When the read of a group's members fails with an API error (a 403 included), the pull must log a warning naming the group, record a skip under the group's name in the pull summary, leave that group's existing member list as it was, and go on with the other groups.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "logs and skips a group whose members it may not list, keeping the rest"
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "leaves an existing member list alone when listing it fails"
+- Source: #171
+
+*** GROUP-14 The groups pull never writes to Canvas and never removes a heading
+:PROPERTIES:
+:CUSTOM_ID: group-14
+:END:
+
+=org-canvas-pull-groups= must send only GET requests, and must never remove a category or group heading for being absent from what Canvas listed, except as GROUP-15 says.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "upserts by id on a second pull and rewrites the member list"
+- Source: hard rule 16
+
+*** GROUP-15 A course with no categories replaces groups.org with the empty-file note
+:PROPERTIES:
+:CUSTOM_ID: group-15
+:END:
+
+When Canvas lists no category for the course, the pull must write the empty-file note (=#+TITLE: Groups=, =#+LAST_SYNCED= and "Canvas returned 0 items"), replacing whatever =groups.org= held ([[*Open Questions][OQ-4]]).
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "writes the empty-file note for a course without categories"
+
+*** GROUP-16 The pull keeps groups.org out of a course repository
+:PROPERTIES:
+:CUSTOM_ID: group-16
+:END:
+
+When the directory holding =groups.org= is in a git work tree, the pull must add the file's name to the =.gitignore= beside it unless git already ignores it, and must warn, changing nothing, when git already tracks it. Outside a work tree it must do nothing about git.
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "keeps groups.org out of git when the course directory is a work tree (issue #549)"
+- Verified: =test/org-canvas-core-config-test.el= › "org-canvas--student-data-ignore"
+- Source: #549; [[file:../architecture/decisions/course-lifecycle.org::*Student Data Is Kept Out of Git by the Pull That Writes It (issue #549)][lifecycle decisions, "Student Data Is Kept Out of Git by the Pull That Writes It"]]
+
+*** GROUP-17 The course pull runs the groups pull
+:PROPERTIES:
+:CUSTOM_ID: group-17
+:END:
+
+=org-canvas-pull-groups= must be an interactive command and one of the types =org-canvas-pull-all= runs ([[file:pull.org::#pull-27][PULL-27]]).
+
+- Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "is a command in the pull tier list"
+
+* Left Open
+
+An implementer may choose any of these; no statement depends on them.
+
+- The order in which categories and groups are read and written, as long as GROUP-10's levels and GROUP-11's matching by id hold.
+- Where in its category a new group heading goes, beyond the end of the category's subtree, and the blank lines around it.
+- The wording of log lines, warnings and the closing message, which today names the counts of categories, groups and members.
+
+* Open Questions
+
+Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
+
+- *OQ-1 (suspected bug): an unknown enum value is replaced by the first allowed one (GROUP-04).* =SELF_SIGNUP: disabled=, a natural thing to write, sends =enabled= and turns self-signup on; a mistyped =AUTO_LEADER= sends =first=. Validation calls the same value an error ([[file:validation.org::#val-24][VAL-24]]), but the push goes ahead with a value the heading never wrote. The substitution is the shared enum reader's, so any registered enum read this way behaves alike. Options: (a) fail the heading's push with a validation error naming the value, as an empty title does; (b) leave the property out of the payload with the warning, so Canvas keeps what it holds; (c) keep it. Recommendation: (a), since the push otherwise changes a setting nobody asked for. /Decided 2026-12-15, to be built in #732:/ an unknown enum value sends nothing for that field and warns (the shared enum reader, as SET OQ-1).
+- *OQ-2 (suspected bug): =CREATE_GROUP_COUNT= is re-sent on updates (GROUP-05).* The OpenAPI file documents =create_group_count= on the category PUT as "Create this number of groups", so each update the push sends for a heading that writes it may add that many groups again, whenever any other property of the heading changes. Not probed on a live course. Options: (a) send =create_group_count= only on a create; (b) keep it, if a probe shows Canvas ignores it on an update. Recommendation: probe a sandbox course first, then (a) unless the probe shows (b) is harmless. /Decided 2026-12-15, to be built in #732:/ =CREATE_GROUP_COUNT= is sent on create only, never on an update.
+- *OQ-3 (suspected bug, minor): the push and the deletes spell the unscoped URL themselves (GROUP-02).* Hard rule 13 says URLs resolve through the feature registry. The registered item URL drops a trailing slash from =org-canvas-base-url=; the PUT, the 404 recovery's twin update, delete at point and delete-all build their own and send =//api/v1/...= when the base URL ends in a slash. Options: (a) build all four from the registry's item URL; (b) keep them. Recommendation: (a). /Decided 2026-12-15, to be built in #732:/ all four resolve their URLs through the registry (hard rule 13).
+- *OQ-4: =groups.org= keeps deleted groups forever but loses everything when Canvas lists no category (GROUP-14, GROUP-15).* A category or group deleted on Canvas stays in =groups.org= with its last members, and an override row's =Group: TITLE= still resolves to its stale id; yet a course whose categories are all gone has its whole file replaced. Content-type pulls do neither ([[file:pull.org::#pull-14][PULL-14]], [[file:pull.org::#pull-15][PULL-15]]). Options: (a) follow PULL-14 and PULL-15: keep a file with headings on an empty list, and mark =CANVAS_DELETED= on a category or group whose own read is a 404, so validation can warn about an override that names it; (b) rewrite =groups.org= whole on every pull, as a derived report; (c) keep it. Recommendation: (a), which keeps the manual's promise that nothing local is deleted and gives the override check something to read. /Decided 2026-12-15, to be built in #732:/ follow PULL-14 and PULL-15: keep the file when the list reads empty, and mark =CANVAS_DELETED= when Canvas confirms a deletion.
+- *OQ-5: the groups pull proves no connection first and prints no summary of its own.* [[file:pull.org::#pull-29][PULL-29]] and [[file:pull.org::#pull-46][PULL-46]] say every pull command does both; =org-canvas-pull-groups= run alone does neither, so GROUP-13's skip record is printed only inside =org-canvas-pull-all=. The people pull has the same shape. Options: (a) run the groups pull (and the other derived report pulls) through the same pull runner as the content-type pulls; (b) narrow PULL-29 and PULL-46 to content-type pulls. Recommendation: (a). /Decided 2026-12-15, to be built in #732:/ the groups and people pulls run through the shared pull runner.
+
+* Gaps
+
+Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- GROUP-01: no test checks that a category heading's body is never sent; the payload test shows only that no body key is added for a heading without one.
+- GROUP-03: no test removes a property and checks that nothing is sent for it.
+- GROUP-04: only the warning is tested; no test checks the value substituted for an unknown =SELF_SIGNUP= or =AUTO_LEADER=, nor the echo-area message.
+- GROUP-05: no test pushes an update of a heading writing =CREATE_GROUP_COUNT=; the Canvas behavior OQ-2 fears rests on the OpenAPI file alone.
+- GROUP-06: the create path's duplicate-title guard ([[file:push-pipeline.org::#push-27][PUSH-27]]) is not tested for group categories on their own.
+- GROUP-07: that Canvas never returns =create_group_count= rests on the OpenAPI file's =GroupCategory= model; no test pulls a category carrying it.
+- GROUP-09: no test checks that the stamps of deleted categories are cleared, or that a failed one keeps its stamp; the shared delete-all tests cover both.
+- GROUP-14: that the pull sends only GETs is held by the test network guard and the URL-keyed fake, not by an assertion on the methods.
+- GROUP-16: the warning for a tracked =groups.org= is tested on the shared helper, not through =org-canvas-pull-groups=, and no test checks that a pull outside a work tree leaves git alone.

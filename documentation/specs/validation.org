@@ -32,7 +32,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 =org-canvas-validate=, =org-canvas-validate-all=, =org-canvas-validate-batch= and =validate --json= must never send a request to Canvas, and must run with no API token set. Every link a check resolves must be resolved by reading the course's Org files and the files on disk, never by asking Canvas.
 
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate-batch (issue #169)" › "counts only errors, never the warnings the report also holds"
-- Untested (gap): no test asserts that a validation run sends nothing; the full-run specs hold it only through the test network guard (hard rule 2), which refuses an unmocked request.
+- Verified: =test/org-canvas-validate-test.el= › "a whole validation run (issue #725)" › "sends no request, with no API token set (VAL-01)"
 - Source: [[file:../architecture/design.org::*Validation Engine][design.org, "Validation Engine"]]
 
 *** VAL-02 Validation never changes a course file
@@ -43,7 +43,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 A validation run must leave every course file byte-identical: it must write no property, no header and no heading, and must save nothing.
 
 - Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--validate-body-fragments" › "warns on each fragment, at its line, and changes nothing"
-- Untested (gap): only the body-fragment check is tested for leaving its file unchanged; no test runs a whole validation and compares every file.
+- Verified: =test/org-canvas-validate-test.el= › "a whole validation run (issue #725)" › "leaves every course file byte-identical, and saves nothing (VAL-02)"
 - Source: #391
 
 *** VAL-03 A course file that does not exist is skipped and counted
@@ -191,7 +191,7 @@ When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every p
 :CUSTOM_ID: val-15
 :END:
 
-These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); and the late-window findings on a column already past due (VAL-56). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); the late-window findings on a column already past due (VAL-56); and a file heading pushed under the same name into the same folder as an earlier one ([[file:files.org::#file-21][FILE-21]], #691). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
 
 - Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
@@ -200,6 +200,8 @@ These findings, and only these, must be marked push-only: a timestamp in the pas
 - Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "survives a read-only course, being course state and not push advice"
 - Verified: =test/org-canvas-body-fragment-test.el= › "org-canvas--validate-body-fragments" › "warns on each fragment, at its line, and changes nothing"
 - Verified: =test/org-canvas-validate-test.el= › "a column a module holds locked (issue #675)" › "can be accepted with a reason, and a read-only course still hears it"
+- Verified: =test/org-canvas-validate-test.el= › "the push-only mark across a whole validation (VAL-15)" › "marks every finding VAL-15 lists push-only, and no other"
+- Verified: =test/org-canvas-validate-test.el= › "the push-only mark across a whole validation (VAL-15)" › "marks a file-name collision push-only, as FILE-21 decides"
 - Source: #168, #693; [[file:../architecture/decisions/validation-and-verify.org::*Validation Is Read-Only Aware (issue #168)][validation decisions, "Validation Is Read-Only Aware"]]
 
 ** Accepting a Finding With a Reason
@@ -247,6 +249,7 @@ An accept must take nothing and add a finding of its own, at its line, when: it 
 - Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "warns of an unknown check id, and of an accept with no reason"
 - Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "calls an accept that matched nothing stale, a note"
 - Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a heading (issue #538)" › "accepts no error, and says so"
+- Verified: =test/org-canvas-validate-issue-test.el= › "VALIDATE_ACCEPT on a type that reports no check id (VAL-19)" › "is read, and called a stale-accept note"
 - Source: #538
 
 *** VAL-20 An accepted finding is counted, and listed with --all
@@ -747,7 +750,10 @@ Each heading must be named by its exact title or by its =CANVAS_ID=. =org-canvas
 
 Both verify commands must run the same connection check as =org-canvas-sync= ([[file:push-pipeline.org::#push-50][PUSH-50]]) before their first request, and stop with its message when it fails.
 
-- Untested (gap): every verify spec stubs the connection check; none checks that it runs, or that a failure stops the command.
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements and the connection check (VAL-62)" › "reads the course before its first topic"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements and the connection check (VAL-62)" › "stops with the check's message when the connection fails"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings and the connection check (VAL-62)" › "reads the course before its first object"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings and the connection check (VAL-62)" › "stops with the check's message when the connection fails"
 
 *** VAL-63 Each heading ends in one result, and one failure stops nothing
 :PROPERTIES:
@@ -769,7 +775,10 @@ Each verify command must return one result per named heading, in order, carrying
 
 Each verify command must render its report, one section per heading with one line per row marked =ok= or =DIFFERS=, into its own buffer (=*canvas-verify-announcements*=, =*canvas-verify-headings*=), display it interactively and print it under =noninteractive= (VAL-09), and echo one line per heading naming its id and its differences or error.
 
-- Untested (gap): no verify spec reads the report buffer, what is printed in batch, or the echo lines.
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements reaches its reader (VAL-64)" › "renders the report into its buffer, shows it, and echoes a line per heading"
+- Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements reaches its reader (VAL-64)" › "prints the report, the buffer's text, under noninteractive"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings reaches its reader (VAL-64)" › "renders the report into its buffer, shows it, and echoes a line per heading"
+- Verified: =test/org-canvas-heading-verify-test.el= › "org-canvas-verify-headings reaches its reader (VAL-64)" › "prints the report, the buffer's text, under noninteractive"
 - Source: #169
 
 *** VAL-65 An announcement is compared on five rows
@@ -863,9 +872,3 @@ OQ-3 (scheduled twins are an error, even on a read-only course) was settled as i
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- VAL-01: no test asserts that a validation run sends no request; the test network guard holds it implicitly.
-- VAL-02: only the body-fragment check is tested for leaving its file unchanged.
-- VAL-15: no single test checks the push-only mark on every finding the statement lists, nor its absence on every other.
-- VAL-19: no test reads an accept on a type that reports no check id and checks it is a stale-accept note.
-- VAL-62: no test checks that the verify commands run the connection check, or stop when it fails.
-- VAL-64: no test reads a verify report, its batch output or its echo lines.

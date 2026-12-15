@@ -1201,4 +1201,125 @@ Take a side.
     (expect (plist-get (gethash "discussions" org-canvas--registry) :structural-fn)
             :to-be #'org-canvas--validate-discussion-checkpoints)))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-apd--disc-handler (topics)
+  "Return a request handler serving TOPICS as the discussion topics list.
+A POST or PUT answers as topic 900; anything else as an empty list."
+  (lambda (method url &rest _)
+    (cond ((memq method '(POST PUT)) '((id . 900) (title . "Created")))
+          ((eq method 'DELETE) '((id . 0)))
+          ((string-match-p "/discussion_topics\\'" url) topics)
+          (t []))))
+
+(defun test-725-apd--sent-topic (run)
+  "Return the topic payload RUN's one POST to discussion_topics sent."
+  (let ((posts (test-725-apd--calls run 'POST "/discussion_topics\\'")))
+    (expect (length posts) :to-equal 1)
+    (nth 2 (car posts))))
+
+(describe "discussions direct gap tests (issue #725)"
+  (before-each
+    (org-canvas--discussion-checkpoints-forget)
+    (spy-on 'org-canvas--discussion-checkpoints-fetch :and-return-value 'refused))
+  (after-each (org-canvas--discussion-checkpoints-forget))
+
+  (it "never deletes an announcement in a delete-all of discussions"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org" . "* Debate\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"))
+                 (test-725-apd--disc-handler
+                  [((id . 1) (title . "Debate"))
+                   ((id . 2) (title . "Welcome") (is_announcement . t))])
+                 #'org-canvas-delete-all-discussions))
+           (deletes (mapcar #'cadr (test-725-apd--calls run 'DELETE))))
+      (expect (length deletes) :to-equal 1)
+      (expect (car deletes) :to-match "/discussion_topics/1\\'")))
+
+  (it "sends neither DUE_AT nor GROUP on an ungraded discussion"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org"
+                    . "* Chat\n:PROPERTIES:\n:DUE_AT: <2027-03-01 Mon 23:59>\n:GROUP: [[file:assignment-groups.org::*Labs]]\n:GRADING_TYPE: pass_fail\n:END:\n\nTalk.\n")
+                   ("assignment-groups.org" . "* Labs\n:PROPERTIES:\n:CANVAS_ID: 77\n:END:\n"))
+                 (test-725-apd--disc-handler [])
+                 #'org-canvas-sync-discussions))
+           (topic (test-725-apd--sent-topic run)))
+      (expect (assq 'assignment topic) :to-be nil)
+      (expect (assq 'due_at topic) :to-be nil)
+      (expect (assq 'assignment_group_id topic) :to-be nil)
+      (expect (assq 'grading_type topic) :to-be nil)))
+
+  (it "warns when a graded discussion's DUE_AT is after its LOCK_AT"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org"
+                    . "* Graded\n:PROPERTIES:\n:POINTS: 10\n:DUE_AT: <2027-03-05 Fri 23:59>\n:LOCK_AT: <2027-03-01 Mon 23:59>\n:END:\n\nArgue.\n"))
+                 (test-725-apd--disc-handler [])
+                 #'org-canvas-sync-discussions)))
+      (expect (test-725-apd--sent-topic run) :to-be-truthy)
+      (expect (seq-filter (lambda (w) (string-match-p "'Graded'.*DUE_AT.*after LOCK_AT" w))
+                          (plist-get run :warnings))
+              :to-be-truthy)))
+
+  (it "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org"
+                    . "* Graded\n:PROPERTIES:\n:POINTS: 10\n:AVAILABLE_FROM: <2027-03-05 Fri 08:00>\n:DUE_AT: <2027-03-01 Mon 23:59>\n:END:\n\nArgue.\n"))
+                 (test-725-apd--disc-handler [])
+                 #'org-canvas-sync-discussions)))
+      (expect (seq-filter (lambda (w) (string-match-p "'Graded': AVAILABLE_FROM .*after DUE_AT" w))
+                          (plist-get run :warnings))
+              :to-be-truthy)))
+
+  (it "warns about a section name that does not resolve and sends the rest"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org"
+                    . "* Sectioned\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Section A, Nowhere\n:END:\n\nHi.\n")
+                   ("sections.org" . "* Section A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"))
+                 (test-725-apd--disc-handler [])
+                 #'org-canvas-sync-discussions))
+           (topic (test-725-apd--sent-topic run)))
+      (expect (alist-get 'specific_sections topic) :to-equal "100")
+      (expect (seq-filter (lambda (w) (string-match-p "Nowhere" w))
+                          (plist-get run :warnings))
+              :to-be-truthy)))
+
+  (it "sends no specific_sections when no section name resolves"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org"
+                    . "* Sectioned\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Nowhere\n:END:\n\nHi.\n")
+                   ("sections.org" . "* Section A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"))
+                 (test-725-apd--disc-handler [])
+                 #'org-canvas-sync-discussions)))
+      (expect (assq 'specific_sections (test-725-apd--sent-topic run)) :to-be nil)))
+
+  (it "never writes SPECIFIC_SECTIONS on a pull of a section-specific topic"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org" . ""))
+                 (test-725-apd--disc-handler
+                  [((id . 5) (title . "Sectioned") (message . "<p>Hi.</p>")
+                    (is_section_specific . t)
+                    (sections . [((id . 100) (name . "Section A"))]))])
+                 (lambda () (with-html-to-org-identity (org-canvas-pull-discussions)))))
+           (text (alist-get "discussions.org" (plist-get run :texts) nil nil #'equal)))
+      (expect text :to-match "^\\* Sectioned")
+      (expect text :not :to-match "SPECIFIC_SECTIONS")))
+
+  (it "keeps the heading's Canvas properties when the DELETE fails"
+    (let* ((run (test-725-apd--run
+                 '(("discussions.org" . "* Debate\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\n"))
+                 (lambda (method _url &rest _)
+                   (if (eq method 'DELETE)
+                       (signal 'org-canvas-api-error (list "API Error: 500"))
+                     '((id . 42) (title . "Debate"))))
+                 (lambda ()
+                   (with-current-buffer (org-canvas--find-file-noselect
+                                         org-canvas-discussions-file)
+                     (goto-char (point-min))
+                     (org-back-to-heading t)
+                     (org-canvas-delete-discussion-at-point)
+                     (save-buffer))))))
+      (expect (length (test-725-apd--calls run 'DELETE "/discussion_topics/42\\'"))
+              :to-equal 1)
+      (expect (alist-get "discussions.org" (plist-get run :texts) nil nil #'equal)
+              :to-match ":CANVAS_ID: +42"))))
+
 ;;; org-canvas-discussions-test.el ends here

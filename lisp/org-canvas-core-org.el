@@ -529,23 +529,29 @@ Returns a string like \"<2026-01-15 Thu 10:00>\" or nil."
           (format-time-string "<%Y-%m-%d %a %H:%M>" time zone))
       (error nil))))
 
-(defun org-canvas--validate-date-ordering (data)
+(defun org-canvas--validate-date-ordering (data &optional unlock-key)
   "Warn if UNLOCK_AT, DUE_AT, LOCK_AT in DATA are in wrong order.
-Also warns if any dates are in the past.
+Also warns if any dates are in the past.  UNLOCK-KEY is the key DATA
+keeps the opening date under, :unlock_at when nil; a discussion keeps
+its AVAILABLE_FROM as :delayed_post_at (DISC-05, issue #725), and the
+warnings then name that property.
 Compares ISO8601 strings lexicographically (works for UTC timestamps)."
-  (let ((unlock (plist-get data :unlock_at))
-        (due (plist-get data :due_at))
-        (lock (plist-get data :lock_at))
-        (title (or (plist-get data :title) "unknown")))
+  (let* ((unlock-key (or unlock-key :unlock_at))
+         (unlock-name (if (eq unlock-key :unlock_at) "UNLOCK_AT" "AVAILABLE_FROM"))
+         (unlock (plist-get data unlock-key))
+         (due (plist-get data :due_at))
+         (lock (plist-get data :lock_at))
+         (title (or (plist-get data :title) "unknown")))
     (when (and unlock due (string> unlock due))
       (org-canvas--log-warning org-canvas--logger
-        "[Dates] '%s': UNLOCK_AT (%s) is after DUE_AT (%s)" title unlock due))
+        "[Dates] '%s': %s (%s) is after DUE_AT (%s)" title unlock-name unlock due))
     (when (and due lock (string> due lock))
       (org-canvas--log-warning org-canvas--logger
         "[Dates] '%s': DUE_AT (%s) is after LOCK_AT (%s)" title due lock))
     ;; Warn about past dates
     (let ((now (org-canvas-current-iso8601-timestamp)))
-      (dolist (pair `((:due_at . "DUE_AT") (:lock_at . "LOCK_AT") (:unlock_at . "UNLOCK_AT")))
+      (dolist (pair `((:due_at . "DUE_AT") (:lock_at . "LOCK_AT")
+                      (,unlock-key . ,unlock-name)))
         (let ((date (plist-get data (car pair))))
           (when (and date (string< date now))
             (org-canvas--log-warning org-canvas--logger
