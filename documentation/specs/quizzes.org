@@ -363,13 +363,14 @@ A quiz pull must stamp =CANVAS_ID= and write =QUIZ_TYPE=, =ALLOWED_ATTEMPTS=, =T
 :CUSTOM_ID: quiz-26
 :END:
 
-When the quiz has text of its own above its first child (the accommodations table aside) and no =** Description= child, a pull must replace that text in place with Canvas's description, keeping the table. Otherwise, when Canvas holds a description, it must be written into a =** Description= child, rewritten in place when one exists; a quiz with no description must get no such child. An existing =** Description= child must be left as it is when Canvas's description is empty (OQ-8).
+When the quiz has text of its own above its first child (the accommodations table aside) and no =** Description= child, a pull must replace that text in place with Canvas's description, keeping the table. Otherwise, when Canvas holds a description, it must be written into a =** Description= child, rewritten in place when one exists; a quiz with no description must get no such child. When Canvas holds the description empty or null, an existing =** Description= child must keep its heading and have its body emptied, and a quiz without one must get none ([[file:pull.org::#pull-08][PULL-08]]).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz description wrapping" › "still wraps body in ** Description when no questions follow"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz description wrapping" › "emits no ** Description heading for a quiz with no description"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-pull-at-point on a classic quiz (issue #295)" › "rewrites a description kept inline, in place, and keeps the accommodations table"
-- Untested (gap): no test pulls an empty description over an existing Description child.
-- Source: #295; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+- Verified: =test/org-canvas-core-pull-test.el= › "a body present and empty empties the heading (issue #687)" › "empties a quiz's Description child, and writes none a quiz lacks"
+- Verified: =test/org-canvas-core-pull-test.el= › "a body present and empty empties the heading (issue #687)" › "reads a null field as empty and an absent one as nil"
+- Source: #295, #687; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
 
 *** QUIZ-27 A question is pulled in the format its push reads
 :PROPERTIES:
@@ -756,7 +757,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-8. An emptied description is not pulled over a Description child* (QUIZ-26). When the description is cleared in Canvas, a quiz whose file keeps it in a =** Description= child keeps the old text, and the next push sends it back. A quiz kept inline is emptied. Reading A: empty the Description child's body, keeping the heading. Reading B: remove the child. /Decided 2026-12-02, to be built in #692:/ (default) An emptied description must empty a Description child's body, keeping the heading.
 - *OQ-9. A New Quiz title Canvas holds twice is adopted, not skipped* (QUIZ-40). For any other top-level feature several twins mean the heading is skipped with their ids named ([[file:push-pipeline.org::#push-28][PUSH-28]]); the New Quiz guard looks at the first quiz of the title only and offers to adopt it. Reading A: list every New Quiz of the title and skip with their ids when there are several, as PUSH-28 says. Reading B: keep it and amend PUSH-28 to name the exception. /Decided 2026-12-02, to be built in #692:/ (default) A New Quiz title Canvas holds more than once must be skipped with the ids named, as PUSH-28 says.
 - *OQ-10. A New Quiz push never checks for a conflict* (QUIZ-42). A setting changed in Canvas after the last pull is overwritten by the next push of a heading with any edit, with no prompt. Reading A: read the quiz before each PATCH and compare its =updated_at= with the baseline, as [[file:push-pipeline.org::#push-20][PUSH-20]] does. Reading B: keep it, since a New Quiz reply's timestamps have not been checked on a live course. /Decided 2026-12-02, to be built in #692:/ A New Quiz push must read the quiz and check for a conflict as PUSH-20 does; confirm its timestamps on a live course first.
 - *OQ-11. A New Quiz pushed at point sends its items and rubric twice* (QUIZ-44). The finalize step pushes the items and associates the rubric, and the at-point command then does both again: a quiz of 30 items sends 60 item requests and two associations. Reading A: the at-point command stops repeating what finalize did. Reading B: finalize stops doing it, and both the file sync and the at-point command push the items after it. /Decided 2026-12-02, to be built in #692:/ The at-point New Quiz push must stop repeating the item and rubric pass finalize already did.
@@ -770,6 +770,7 @@ OQ-4 (questions under an unstamped group are skipped, and the quiz is not publis
 OQ-5 (an unstamped question group adopts its twin) was built in #692; QUIZ-14 and QUIZ-15 now say so.
 OQ-6 (an accommodations table with an unresolved row sends nothing for its quiz) was built in #692; QUIZ-20 now says so.
 OQ-7 (a bad accommodations table fails its quiz and the run goes on; a failed request counts as =:fail=) was built in #692; QUIZ-21 and QUIZ-22 now say so.
+OQ-8 (an emptied description empties a Description child's body, keeping the heading) was built by #687, with the pull's other empty bodies; QUIZ-26 now says so.
 
 * Gaps
 
@@ -777,7 +778,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
-- QUIZ-26: no test pulls an empty description over a Description child.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: nothing pins that a New Quiz push makes no conflict read.
 - QUIZ-44: the at-point tests stub finalize, which hides the second pass over the items.
