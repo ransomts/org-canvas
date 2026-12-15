@@ -35,7 +35,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: grade-01
 :END:
 
-=org-canvas-pull-submissions= must write the column's grading file under =org-canvas-submissions-directory= (=submissions/= under the course directory when unset), save it and visit it. Its header must carry =#+TITLE=, =CANVAS_ASSIGNMENT_ID=, =CANVAS_ASSIGNMENT_NAME= and =PULLED_AT= as =#+PROPERTY= lines, =POINTS_POSSIBLE= and =POST_POLICY= (the assignment's effective policy) when Canvas states them, and =CANVAS_RUBRIC_ID=, =CANVAS_RUBRIC_TITLE= and =CANVAS_RUBRIC_USE_FOR_GRADING= (from the assignment's top-level =use_rubric_for_grading=) when a rubric is attached. Each student must be one level-1 heading named by sortable name, in alphabetical order, whose drawer carries =USER_ID=, =SUBMISSION_ID=, =STATUS=, =ATTEMPT= and =SUBMITTED_AT= as Canvas has them, =SCORE= and its baseline =CANVAS_SCORE= (the entered score, or =EX=) when Canvas holds a grade, =FINAL_SCORE= only when the late policy made the recorded score differ from the entered one, =DAYS_LATE= (rounded up) and =DUE_AT= (the student's own due time) only on a submission that arrived late, and =POSTED_AT= when the grade is posted.
+=org-canvas-pull-submissions= must write the column's grading file under =org-canvas-submissions-directory= (=submissions/= under the course directory when unset), save it and visit it. Its header must carry =#+TITLE=, =CANVAS_ASSIGNMENT_ID=, =CANVAS_ASSIGNMENT_NAME= and =PULLED_AT= as =#+PROPERTY= lines, =POINTS_POSSIBLE= and =POST_POLICY= (the assignment's effective policy) when Canvas states them, and =CANVAS_RUBRIC_ID=, =CANVAS_RUBRIC_TITLE= and =CANVAS_RUBRIC_USE_FOR_GRADING= (from the assignment's top-level =use_rubric_for_grading=) when a rubric is attached. Each student must be one level-1 heading named by sortable name, in alphabetical order, whose drawer carries =USER_ID=, =SUBMISSION_ID=, =STATUS=, =ATTEMPT= and =SUBMITTED_AT= as Canvas has them, =SCORE= and its baseline =CANVAS_SCORE= (the entered score, or =EX=) when Canvas holds a grade, =FINAL_SCORE= only when the late policy made the recorded score differ from the entered one, =DAYS_LATE= (rounded up) with its baseline =CANVAS_DAYS_LATE=, and =DUE_AT= (the student's own due time), only on a submission that arrived late, and =POSTED_AT= when the grade is posted.
 
 - Verified: =test/org-canvas-submissions-render-test.el= › "grading file header and baseline properties"
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "records the assignment's effective policy in the file header"
@@ -44,7 +44,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 - Verified: =test/org-canvas-submissions-late-test.el= › "DUE_AT (issue #484)"
 - Verified: =test/org-canvas-submissions-test.el= › "DAYS_LATE" › "is the lateness rounded up to whole days, only when late"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas--submissions-display as a grading file" › "writes and visits the detail view, with a .gitignore beside it"
-- Source: #202, #253, #484; [[file:../architecture/decisions/pulls-and-batch.org::*Post Policies Are GraphQL (issue #202)][pull decisions, "Post Policies Are GraphQL"]]
+- Source: #202, #253, #484, #716; [[file:../architecture/decisions/pulls-and-batch.org::*Post Policies Are GraphQL (issue #202)][pull decisions, "Post Policies Are GraphQL"]]
 
 *** GRADE-02 A grading command takes its target as an argument and prompts only for nil
 :PROPERTIES:
@@ -158,15 +158,21 @@ The summary view of a pull must be an ephemeral buffer and never a file; the sum
 :CUSTOM_ID: grade-11
 :END:
 
-A re-pull or refresh of a grading file must write back, over the fresh render, every value typed and not yet pushed: a =SCORE= that differs from its =CANVAS_SCORE= (a 0 on a row that never had one, and a typed clear, included), a =LATE_STATUS= that differs from its baseline, Rubric rows that differ from =CANVAS_RUBRIC=, Notes, drafts, the Comment Bank section and sent-comment edits (GRADE-38). A typed value equal to its baseline must not be carried, so the fresh render shows Canvas. It must ask no question.
+A re-pull or refresh of a grading file must write back, over the fresh render, every value typed and not yet pushed: a =SCORE= that differs from its =CANVAS_SCORE= (a 0 on a row that never had one, and a typed clear, included), a =LATE_STATUS= that differs from its baseline, a =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= (unless the fresh baseline is what was typed), Rubric rows that differ from =CANVAS_RUBRIC=, Notes, drafts, the Comment Bank section and sent-comment edits (GRADE-38), and every other property of a student heading that the refresh does not write itself, as it stood (=SCORE_REASON= among them, kept even once Canvas holds the score it explains). The properties the render writes from Canvas (=FINAL_SCORE= included), =SAME_AS=, =CONFLICT= and =GRADED_ATTEMPT= must not be carried: Canvas's copy, or the refresh's own reading, replaces them. A typed value equal to its baseline must not be carried, so the fresh render shows Canvas. It must ask no question.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a re-pull keeps typed scores (issue #281)"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "rubric rows carry over a re-pull"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a re-pull keeps a typed late status"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)" › "is kept by a re-pull, against Canvas's fresh lateness"
 - Verified: =test/org-canvas-submissions-render-test.el= › "notes heading and carry-over" › "keeps notes and drafts when the file is re-rendered from Canvas"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "the Comment Bank across a refresh"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "keeps a typed clear over a re-pull until Canvas holds no grade"
-- Source: #281, #352, #417; [[file:../architecture/decisions/grading-and-submissions.org::*A Re-Pull Keeps Typed Scores (issue #281)][grading decisions, "A Re-Pull Keeps Typed Scores"]]
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "round-trips a heading holding each typed property when nothing moved on Canvas"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "keeps SCORE_REASON once Canvas holds the score it explains"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "writes FINAL_SCORE from Canvas, never from the file"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "carries no property the render or the refresh writes itself"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "owns every property the render writes on a student heading"
+- Source: #281, #352, #417, #715, #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Re-Pull Keeps Typed Scores (issue #281)][grading decisions, "A Re-Pull Keeps Typed Scores"]], [[file:../architecture/decisions/grading-and-submissions.org::*A Refresh Carries Every Property It Does Not Write (issue #715)][grading decisions, "A Refresh Carries Every Property It Does Not Write"]]
 
 *** GRADE-12 A carried value whose baseline moved is marked CONFLICT
 :PROPERTIES:
@@ -207,12 +213,13 @@ A refresh must compare the file's recorded state with the fetched submissions an
 :CUSTOM_ID: grade-15
 :END:
 
-A student no longer in the pull must be reported as leaving once. Their heading must be dropped when it holds nothing typed, and kept, marked =STATUS: left=, when it holds a typed score, excusal, Rubric rows, notes or a draft. Nothing must ever be pushed for a =left= heading: the grade, draft and sent-comment collectors, the completion rule and the conflict holds must pass it over.
+A student no longer in the pull must be reported as leaving once. Their heading must be dropped when it holds nothing typed, and kept, marked =STATUS: left=, when it holds a typed score, excusal, Rubric rows, notes, a draft or a typed property (GRADE-11). Nothing must ever be pushed for a =left= heading: the grade, draft and sent-comment collectors, the completion rule and the conflict holds must pass it over.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)" › "drops a departed student with nothing under their heading, and says so"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)" › "keeps a departed student's heading for the work under it, marked left, and never pushes it"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "reading sent comments (issue #419)" › "passes over a student who left the course"
-- Source: #282
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh keeps every property the render does not write (issue #715)" › "keeps a departed student's heading for a typed property alone"
+- Source: #282, #715
 
 ** Typing a Grade
 
@@ -221,14 +228,17 @@ A student no longer in the pull must be reported as leaving once. Their heading 
 :CUSTOM_ID: grade-16
 :END:
 
-A typed =SCORE= must be read as: absent or blank, no change; a number, or =N/M= (its numerator), that score; =EX= or =excused= in any case, an excusal sent as such; =none= or =-= in any case, a request to take away the grade Canvas holds. Any other value must be a =user-error= naming the student and the value before anything is sent for anyone. The summary table's Score cells must be read the same way.
+A typed =SCORE= must be read as: absent or blank, no change; a number, or =N/M= (its numerator), that score; =EX= or =excused= in any case, an excusal, sent as =excuse= true with no =posted_grade= through both the single PUT and =update_grades= (a number or a clear on a row whose baseline is =EX= must send =excuse= false beside its =posted_grade=); =none= or =-= in any case, a request to take away the grade Canvas holds. Any other value must be a =user-error= naming the student and the value before anything is sent for anyone. The summary table's Score cells must be read the same way.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "reads a typed SCORE: blank keeps the baseline, a clear word is no grade"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "refuses a SCORE it cannot read before anything is sent"
 - Verified: =test/org-canvas-submissions-push-test.el= › "excused submissions"
+- Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "sends EX as excuse through update_grades, never as a posted grade, and reads it back"
+- Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "sends EX as submission[excuse] through the single PUT"
+- Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "lifts an excusal with excuse false beside the grade or the clear"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-parse-score" › "extracts numerator from score/points format"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "reads a clear word and a blank cell in the summary table"
-- Source: #417; [[file:../architecture/decisions/grading-and-submissions.org::*A Grade Is Cleared Only by a Typed none (issue #417)][grading decisions, "A Grade Is Cleared Only by a Typed none"]]
+- Source: #417, #714; [[file:../architecture/decisions/grading-and-submissions.org::*A Grade Is Cleared Only by a Typed none (issue #417)][grading decisions, "A Grade Is Cleared Only by a Typed none"]]; [[file:../architecture/decisions/grading-and-submissions.org::*An Excusal Is Sent as excuse, and Read Back (issue #714)][grading decisions, "An Excusal Is Sent as excuse, and Read Back"]]
 
 *** GRADE-17 A grade change is a SCORE that differs from its baseline
 :PROPERTIES:
@@ -317,14 +327,15 @@ A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when 
 :CUSTOM_ID: grade-23
 :END:
 
-A push must send its parts in this order: each changed late status (one GraphQL =updateSubmissionGradeStatus= per student); then the grades and rubric assessments, one change as a PUT to the student's submission and several through =update_grades=; then the sent-comment edits and deletions; then each drafted comment (one PUT per student, addressed by user id); then the Comment Bank items. A change that sets only a late status must send no REST request.
+A push must send its parts in this order: each changed late status (one GraphQL =updateSubmissionGradeStatus= per student, or for a row ruling its lateness the one REST PUT of GRADE-53); then the grades and rubric assessments, one change as a PUT to the student's submission and several through =update_grades=; then the sent-comment edits and deletions; then each drafted comment (one PUT per student, addressed by user id); then the Comment Bank items. A change that sets only a late status must send no REST request unless it rules the lateness.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sets the late status before the grade, so the grade lands under it (issue #665)"
+- Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)" › "sends the typed days as the seconds-late override before the grade"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sets every late status before the bulk grade send (issue #665)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sends a status-only change through the mutation and writes nothing over REST"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "dispatches single change to PUT"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "dispatches multiple changes to bulk POST"
-- Source: #352, #382, #419, #665
+- Source: #352, #382, #419, #665, #716
 
 *** GRADE-24 A bulk push records nothing until Canvas's job completes
 :PROPERTIES:
@@ -355,23 +366,25 @@ Once the grades land, each pushed heading must carry the score sent as =CANVAS_S
 :CUSTOM_ID: grade-26
 :END:
 
-After a late status mutation, =CANVAS_LATE_STATUS= must record the status Canvas answered it stored (the status sent when the reply names no submission); when that differs from what was sent, =LATE_STATUS= must follow it and the log must say so. =DAYS_LATE= must be rewritten from Canvas's lateness on a submitted row. A refused mutation (an =errors= list included) must be one warning naming the student, leave that heading a change, and let the others go; the closing message must name it.
+After a late status mutation, =CANVAS_LATE_STATUS= must record the status Canvas answered it stored (the status sent when the reply names no submission); when that differs from what was sent, =LATE_STATUS= must follow it and the log must say so. =DAYS_LATE= and =CANVAS_DAYS_LATE= must be rewritten from Canvas's lateness on a submitted row (both removed when it counts none). A refused mutation (an =errors= list included) must be one warning naming the student, leave that heading a change, and let the others go; the closing message must name it.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "records what Canvas stored when it is not what was sent, and says so"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "takes the status sent as stored when the reply names no submission"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "leaves a refused status a change, warns once, and sends the others"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-record-days-late" › "rewrites DAYS_LATE on a submitted row only"
-- Source: #352
+- Source: #352, #716
 
-*** GRADE-27 A row whose late status changed is read back, so the file holds Canvas's score
+*** GRADE-27 A row whose late status or excusal changed is read back, so the file holds Canvas's score
 :PROPERTIES:
 :CUSTOM_ID: grade-27
 :END:
 
-After a push, every row whose late status Canvas stored must be read again from Canvas: =FINAL_SCORE= must follow the score the late policy leaves (removed when it takes nothing), and an entered score other than the one recorded must become =SCORE= and =CANVAS_SCORE= with a warning; the closing message must count the scores the late policy lowered. A row whose grade did not land must not be read back unless it sent no grade. A failed read, or a reply that is not that student's submission, must be one warning and leave the push's own baseline. A dry run must read nothing back.
+After a push, every row whose late status Canvas stored must be read again from Canvas: =FINAL_SCORE= must follow the score the late policy leaves (removed when it takes nothing), and an entered score other than the one recorded must become =SCORE= and =CANVAS_SCORE= with a warning; the closing message must count the scores the late policy lowered. A row whose grade did not land must not be read back unless it sent no grade. A row whose landed grade excused its student or lifted an excusal must be read back too: =CANVAS_SCORE= must follow Canvas's copy with a warning when it differs from what was sent, while the typed =SCORE= stays (=none= for a clear), so an excusal Canvas did not take remains a change. A failed read, or a reply that is not that student's submission, must be one warning and leave the push's own baseline. A dry run must read nothing back.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "reading the score back after a late status (issue #665)"
-- Source: #665; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
+- Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "stamps CANVAS_SCORE from Canvas, so an excusal Canvas refused stays a change"
+- Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "keeps a clear Canvas refused over an excusal as a change"
+- Source: #665, #714; [[file:../architecture/decisions/grading-and-submissions.org::*An Excusal Is Sent as excuse, and Read Back (issue #714)][grading decisions, "An Excusal Is Sent as excuse, and Read Back"]]; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
 
 *** GRADE-28 A drafted comment is posted once and moves under Comments
 :PROPERTIES:
@@ -391,13 +404,14 @@ A draft is the text under a student's =** Comment to post= heading, its =#= temp
 :CUSTOM_ID: grade-29
 :END:
 
-Under a dry run, a grade push must send no write (late status, grade, comment edit, draft or Comment Bank mutation), may read (the conflict re-read, the bank, the grader's id), and must leave the grading file byte-identical and unsaved: drafts stay drafted, no baseline, label or =CONFLICT= is written. It must report what a push would send: the closing message opening =Dry run: would push=, never =Pushed=, the result's =:state= =dry-run= and =:pushed= 0, the conflicts counted, and =:would-send= naming per student the grade fields, the trailing grade, the late status and the comment; a bulk send must be named as a background job the push would wait for.
+Under a dry run, a grade push must send no write (late status, grade, comment edit, draft or Comment Bank mutation), may read (the conflict re-read, the bank, the grader's id), and must leave the grading file byte-identical and unsaved: drafts stay drafted, no baseline, label or =CONFLICT= is written. It must report what a push would send: the closing message opening =Dry run: would push=, never =Pushed=, the result's =:state= =dry-run= and =:pushed= 0, the conflicts counted, and =:would-send= naming per student the grade fields, the trailing grade, the late status with any ruled lateness (=late status late, 1 day=) and the comment; a bulk send must be named as a background job the push would wait for.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "a dry run of the grade push (issue #442)"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing some rows of a grading file (issue #441)" › "says per row what a dry run would send, and sends and writes nothing"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a bulk grade push waits for Canvas's job (issue #382)" › "says a comment-only dry run would push, never that it pushed (issue #529)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "records nothing under a dry run"
-- Source: hard rule 1; #441, #442, #529; [[file:../architecture/decisions/grading-and-submissions.org::*A Dry Run of the Grade Push Changes Nothing (issue #442)][grading decisions, "A Dry Run of the Grade Push Changes Nothing"]]
+- Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)" › "is shown in the confirmation and the dry run, and sent nowhere under one"
+- Source: hard rule 1; #441, #442, #529, #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Dry Run of the Grade Push Changes Nothing (issue #442)][grading decisions, "A Dry Run of the Grade Push Changes Nothing"]]
 
 *** GRADE-30 A grading write needs the allowlist's submissions word before anything is read
 :PROPERTIES:
@@ -699,7 +713,7 @@ The comment and grade imports must find a row by (user id, criterion id), a draf
 :CUSTOM_ID: grade-52
 :END:
 
-A student row whose =SCORE=, Rubric cells or =LATE_STATUS= cannot be sent as typed (GRADE-18, GRADE-19, GRADE-21, or a =SCORE= or summary Score cell that is no score) must send nothing for that student and must not stop the rest of the column: every other row must still be read and sent. Each refused row must be logged as a warning, listed under =Not sent:= with its reason in the confirmation, counted in the question (=skipping N refused row(s)=) and named with its reason in the closing message, =Nothing to push= included. =org-canvas-push-submission-grades= must report them as =:rows-refused= and =:rows-refused-why=, and the batch =push-grades= must exit 1 when any row was refused. The summary table's pending count must count a refused row.
+A student row whose =SCORE=, Rubric cells, =LATE_STATUS= or =DAYS_LATE= cannot be sent as typed (GRADE-18, GRADE-19, GRADE-21, GRADE-53, or a =SCORE= or summary Score cell that is no score) must send nothing for that student and must not stop the rest of the column: every other row must still be read and sent. Each refused row must be logged as a warning, listed under =Not sent:= with its reason in the confirmation, counted in the question (=skipping N refused row(s)=) and named with its reason in the closing message, =Nothing to push= included. =org-canvas-push-submission-grades= must report them as =:rows-refused= and =:rows-refused-why=, and the batch =push-grades= must exit 1 when any row was refused. The summary table's pending count must count a refused row.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "collects the other rows beside a refused one"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "pushes the rest of the column and names the refused row"
@@ -708,6 +722,18 @@ A student row whose =SCORE=, Rubric cells or =LATE_STATUS= cannot be sent as typ
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sends nothing for a value Canvas does not take"
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "pushes a grading file's named rows, printing what a dry run would send (#441)"
 - Source: #706
+
+** Ruled Lateness
+
+*** GRADE-53 A DAYS_LATE typed over its baseline is sent as Canvas's seconds-late override, under late
+:PROPERTIES:
+:CUSTOM_ID: grade-53
+:END:
+
+A =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= must be a change; a blank one, one equal to its baseline, and one on a heading without =CANVAS_DAYS_LATE= (a file pulled before #716, or a row Canvas measured on time) must not be. The typed value must be a whole number of days, and the late status the row sends, or holds when it sends none, must be =late=; otherwise the row must be refused (GRADE-52), the refusal naming the baseline to put back. The change must be sent before the grades as one PUT to the student's submission carrying =submission[late_policy_status]= =late= and =submission[seconds_late_override]=, the days times 86400, in place of the GraphQL mutation, whose input takes no lateness; a dry run must send nothing. The status and lateness Canvas answers must be recorded as GRADE-26 says, and when Canvas counts other days than were sent the log must say so. The confirmation must show the change as =late status: OLD → late, B → D day(s) late=.
+
+- Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)"
+- Source: #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
 
 * Left Open
 
@@ -740,4 +766,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - GRADE-46: that these commands send nothing is held by the test network guard (any unmocked request fails the spec), not by an assertion of their own.
 - GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
+- GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714); the read-back of GRADE-27 makes a refusal a change rather than a match.
+- GRADE-53: that Canvas applies its late policy to the override's days, and so stores the deduction the ruled days give, is not probed live; the specs hold only the request and what is recorded from its reply. The issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
 - GRADE-19: that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points, as a =SCORE_REASON= row sends it, is not probed live (#706); the specs hold only the order of the two requests.

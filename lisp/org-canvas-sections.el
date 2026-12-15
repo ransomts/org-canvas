@@ -887,19 +887,23 @@ caller then reads the one assignment's overrides instead."
 Inside `org-canvas-sync-overrides' the whole course's overrides are
 read once and reused here, so no request is made per assignment, as
 issue #635 asks.  Elsewhere — a push of one heading — ASSIGNMENT-ID's
-overrides are read from ENDPOINT.  A failed read is warned about and
-answered with nil: without the existing overrides, reconcile treats the
-remote as empty and re-creates everything, so the user should know."
+overrides are read from ENDPOINT.  A failed read signals
+`org-canvas-api-error' naming the assignment: overrides Canvas holds
+but could not be read are unknown, never none, so the heading's
+reconcile stops rather than create every row again (issue #704).  A
+refusal (`org-canvas--api-skip-error-p') is signalled as itself, so
+it stays a skip."
   (let ((cache (org-canvas--override-course-cache-get)))
     (if cache
         (gethash (format "%s" assignment-id) cache)
       (condition-case err
           (append (org-canvas-api-request-all-pages 'GET endpoint) nil)
         (error
-         (org-canvas--log-warning org-canvas--logger
-           "[Sections] Failed to fetch existing overrides for assignment %s (%s); treating remote as empty"
-           assignment-id (error-message-string err))
-         nil)))))
+         (if (org-canvas--api-skip-error-p err)
+             (signal (car err) (cdr err))
+           (org-canvas--signal 'org-canvas-api-error
+             "Could not read the overrides Canvas holds for assignment %s (%s); its table was not reconciled"
+             assignment-id (error-message-string err))))))))
 
 (defun org-canvas--override-sync-for-assignment (assignment-id overrides
                                                               &optional confirm)
@@ -1133,6 +1137,24 @@ heading runs for its own (issue #380)."
           table (or source-dir (file-name-directory (buffer-file-name))))
          title options)))))
 
+(defun org-canvas--override-sync-entry-safely (pom source-dir)
+  "Reconcile the table under POM as `org-canvas--override-sync-entry' does.
+SOURCE-DIR is passed through.  A reconcile that signals is logged as
+an error naming the heading and answered with the symbol `failed', so
+the whole-file sync goes on to the next heading (issue #704)."
+  (condition-case err
+      (org-canvas--override-sync-entry pom source-dir)
+    (error
+     (let ((title (org-with-point-at pom
+                    (org-canvas--strip-statistics-cookie
+                     (org-get-heading t t t t))))
+           (why (error-message-string err)))
+       (org-canvas--log-error org-canvas--logger
+         "[Override] Overrides for '%s' failed: %s" title why)
+       (org-canvas--user-message "Assignment '%s': overrides failed — %s"
+                                 title why)
+       'failed))))
+
 (defun org-canvas--override-sync-preflight ()
   "Validate assignments file and log header for override sync.
 Returns the expanded assignments file path."
@@ -1166,7 +1188,7 @@ push of one assignment heading reconciles that heading's table."
   (let* ((assignments-file (org-canvas--override-sync-preflight))
          (source-dir (file-name-directory assignments-file))
           (total-created 0) (total-updated 0) (total-deleted 0)
-          (assignments-processed 0)
+          (total-failed 0) (assignments-processed 0)
           ;; Read every assignment's overrides in one request, on the
           ;; first table this run reaches, and answer each reconcile
           ;; from it (issue #635).  `:unfetched' keeps a run with no
@@ -1176,27 +1198,31 @@ push of one assignment heading reconciles that heading's table."
       (with-current-buffer (org-canvas--find-file-noselect assignments-file)
         (let ((markers (org-map-entries (lambda () (point-marker)) "LEVEL=1" 'file)))
           (dolist (marker markers)
-            (let ((counts (org-canvas--override-sync-entry marker source-dir)))
-              (when counts
+            (let ((counts (org-canvas--override-sync-entry-safely
+                           marker source-dir)))
+              (cond
+               ((eq counts 'failed) (setq total-failed (1+ total-failed)))
+               (counts
                 (setq total-created (+ total-created (plist-get counts :created)))
                 (setq total-updated (+ total-updated (plist-get counts :updated)))
                 (setq total-deleted (+ total-deleted (plist-get counts :deleted)))
-                (setq assignments-processed (1+ assignments-processed)))))
+                (setq assignments-processed (1+ assignments-processed))))))
           (dolist (m markers) (set-marker m nil))
           (org-canvas--save-buffer)))
 
       (org-canvas--log-info org-canvas--logger "========================================")
       (org-canvas--log-info org-canvas--logger ">>> OVERRIDE SYNC COMPLETE")
-      (org-canvas--log-info org-canvas--logger "Assignments: %d | Created: %d | Updated: %d | Deleted: %d"
-                 assignments-processed total-created total-updated total-deleted)
+      (org-canvas--log-info org-canvas--logger "Assignments: %d | Created: %d | Updated: %d | Deleted: %d | Failed: %d"
+                 assignments-processed total-created total-updated total-deleted
+                 total-failed)
       (org-canvas--log-info org-canvas--logger "========================================")
       (let ((total (+ total-created total-updated total-deleted)))
         (org-canvas--sync-record-feature-stats "Overrides"
-          (if org-canvas--dry-run
-              (list :dry-run total)
-            (list :success total))))
-      (message "Override sync: %d assignments, %d created, %d updated, %d deleted.%s"
+          (list (if org-canvas--dry-run :dry-run :success) total
+                :fail total-failed)))
+      (message "Override sync: %d assignments, %d created, %d updated, %d deleted%s.%s"
                assignments-processed total-created total-updated total-deleted
+               (if (> total-failed 0) (format ", %d failed" total-failed) "")
                (if org-canvas--dry-run " (dry run — nothing sent)" ""))))
 
 ;;;; Meeting Times (issue #383)

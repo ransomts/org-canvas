@@ -570,7 +570,7 @@ Content.
 "
        (org-back-to-heading)
        (let ((data (org-canvas--assignment-parse-entry)))
-         (expect (plist-get data :automatic_peer_reviews) :to-be nil))))
+         (expect (plist-get data :automatic_peer_reviews) :to-be :json-false))))
 
     (it "parses only_visible_to_overrides"
       (with-temp-org-buffer
@@ -746,15 +746,15 @@ Content.
              (assignment (gethash "assignment" payload)))
         (expect (gethash "automatic_peer_reviews" assignment) :to-be t)))
 
-    (it "defaults automatic_peer_reviews to t when AUTOMATIC_PEER_REVIEWS is explicitly false"
+    (it "sends automatic_peer_reviews false when AUTOMATIC_PEER_REVIEWS is explicitly false"
       (let* ((data '(:title "Test" :description "" :published t
                      :grading_type "points" :submission_types ("none")
-                     :peer_reviews t :automatic_peer_reviews nil))
+                     :peer_reviews t :automatic_peer_reviews :json-false))
              (payload (org-canvas--assignment-build-payload data))
              (assignment (gethash "assignment" payload)))
-        ;; the registry's boolean interpretation returns nil for "false",
-        ;; which the build function treats the same as "not set" (defaults to t)
-        (expect (gethash "automatic_peer_reviews" assignment) :to-be t)))
+        ;; A written false is sent as false; only an absent property
+        ;; defaults to true (issue #704).
+        (expect (gethash "automatic_peer_reviews" assignment) :to-be :json-false)))
 
     (it "converts explicit automatic_peer_reviews true to json boolean"
       (let* ((data '(:title "Test" :description "" :published t
@@ -3039,11 +3039,12 @@ asked and `logged' to the log lines written."
 
 ;;;; A Push by Heading Sends the Heading's Overrides (issue #380)
 
-(defun test-asg380-sync (&optional dry-run)
+(defun test-asg380-sync (&optional dry-run fail-read)
   "Sync Attendance 02 by name in a scratch course; return (RESULTS . CALLS).
 The heading's overrides table moves section 777 to 14:20; Canvas holds
 14:15.  A second heading's table must stay unsent.  DRY-RUN binds
-`org-canvas--dry-run'."
+`org-canvas--dry-run'.  FAIL-READ makes the read of the heading's
+overrides fail (issue #704)."
   (let ((dir (make-temp-file "asg380-" t)))
     (unwind-protect
         (let ((file (expand-file-name "assignments.org" dir))
@@ -3070,6 +3071,14 @@ The heading's overrides table moves section 777 to 14:20; Canvas holds
                           ("assignments/456" .
                            ((id . 456) (name . "Attendance 02")
                             (updated_at . "2026-09-28T17:00:00Z")))))
+                  (when fail-read
+                    (setq test-org-canvas-api-handler
+                          (lambda (method url &rest _)
+                            (if (and (eq method 'GET)
+                                     (string-match-p "456/overrides\\'" url))
+                                (signal 'error '("HTTP 500"))
+                              (cdr (cl-find-if (lambda (r) (string-match-p (car r) url))
+                                               test-org-canvas-api-responses))))))
                   (cl-letf (((symbol-function 'message) #'ignore))
                     (cons (org-canvas-sync-headings '((assignment . "Attendance 02")))
                           (prog1 test-org-canvas-api-calls
@@ -3110,6 +3119,17 @@ The heading's overrides table moves section 777 to 14:20; Canvas holds
       (expect (plist-get result :overrides) :to-equal '(:created 0 :updated 1 :deleted 0 :kept 0))
       (expect (plist-get result :note) :to-match "dry run")
       (expect (cl-remove-if (lambda (c) (eq (car c) 'GET)) calls) :to-equal nil)))
+
+  (it "stops the reconcile when the overrides cannot be read (issue #704)"
+    (let* ((run (test-asg380-sync nil t))
+           (result (car (car run)))
+           (calls (cdr run)))
+      (expect (plist-get result :outcome) :to-be 'synced)
+      (expect (plist-get result :overrides) :to-be 'failed)
+      (expect (plist-get result :note) :to-match "assignment 456")
+      (expect (test-asg380-called-p calls 'PUT "assignments/456\\'") :to-be-truthy)
+      (expect (test-asg380-called-p calls 'POST "overrides") :to-be nil)
+      (expect (test-asg380-called-p calls 'PUT "overrides") :to-be nil)))
 
   (it "reports a reconcile that signalled as failed, the assignment still synced"
     (let ((logged nil))
@@ -3420,5 +3440,65 @@ Return (TEXT WARNINGS): the buffer text and the warnings logged."
               :endpoint "assignments"
               :ctx (org-canvas--sync-make-ctx :feature-name "assignments"))))
           (expect (reverse methods) :to-equal '(GET PUT)))))))
+
+;;;; A Flag Written False Is Sent False (issue #704)
+
+(defconst test-asg704-flags
+  '(("OMIT_FROM_GRADES" . "omit_from_final_grade")
+    ("ANONYMOUS_GRADING" . "anonymous_grading")
+    ("NOTIFY_OF_UPDATE" . "notify_of_update")
+    ("GRADE_INDIVIDUALLY" . "grade_group_students_individually")
+    ("ONLY_VISIBLE_TO_OVERRIDES" . "only_visible_to_overrides")
+    ("MODERATED_GRADING" . "moderated_grading")
+    ("MUTED" . "muted"))
+  "The optional flags of ASGN-06, as (ORG-PROP . PAYLOAD-KEY).")
+
+(defun test-asg704-payload (drawer)
+  "Parse a heading whose drawer holds DRAWER; return its assignment table."
+  (with-temp-org-buffer
+   (concat "* Flags\n:PROPERTIES:\n:PUBLISHED: true\n" drawer ":END:\n\nBody.\n")
+   (org-back-to-heading)
+   (gethash "assignment"
+            (org-canvas--assignment-build-payload
+             (org-canvas--assignment-parse-entry)))))
+
+(describe "a flag the heading writes as false is sent (issue #704)"
+  (it "sends every optional flag written false as false"
+    (let ((assignment (test-asg704-payload
+                       (mapconcat (lambda (f) (format ":%s: false\n" (car f)))
+                                  test-asg704-flags ""))))
+      (dolist (flag test-asg704-flags)
+        (expect (cons (cdr flag) (gethash (cdr flag) assignment 'absent))
+                :to-equal (cons (cdr flag) :json-false)))))
+
+  (it "sends every optional flag written true as true"
+    (let ((assignment (test-asg704-payload
+                       (mapconcat (lambda (f) (format ":%s: true\n" (car f)))
+                                  test-asg704-flags ""))))
+      (dolist (flag test-asg704-flags)
+        (expect (cons (cdr flag) (gethash (cdr flag) assignment 'absent))
+                :to-equal (cons (cdr flag) t)))))
+
+  (it "leaves out a flag the heading does not write"
+    (let ((assignment (test-asg704-payload "")))
+      (dolist (flag test-asg704-flags)
+        (expect (cons (cdr flag) (gethash (cdr flag) assignment 'absent))
+                :to-equal (cons (cdr flag) 'absent)))))
+
+  (it "keeps grader_count out when MODERATED_GRADING is false"
+    (let ((assignment (test-asg704-payload
+                       ":MODERATED_GRADING: false\n:GRADER_COUNT: 2\n")))
+      (expect (gethash "grader_count" assignment 'absent) :to-be 'absent)))
+
+  (it "sends automatic_peer_reviews false when AUTOMATIC_PEER_REVIEWS is false"
+    (let ((assignment (test-asg704-payload
+                       ":PEER_REVIEWS: true\n:AUTOMATIC_PEER_REVIEWS: false\n")))
+      (expect (gethash "peer_reviews" assignment) :to-be t)
+      (expect (gethash "automatic_peer_reviews" assignment) :to-be :json-false)))
+
+  (it "sends no peer review key when PEER_REVIEWS is false"
+    (let ((assignment (test-asg704-payload
+                       ":PEER_REVIEWS: false\n:AUTOMATIC_PEER_REVIEWS: false\n")))
+      (expect (gethash "automatic_peer_reviews" assignment 'absent) :to-be 'absent))))
 
 ;;; org-canvas-assignments-test.el ends here
