@@ -896,19 +896,11 @@ when Canvas's copy changed since the last sync."
 
 (defun org-canvas--new-quiz-sync-at-point-response (data response)
   "Finalize the New Quiz DATA at point with RESPONSE; return `synced'.
-Stamps the quiz, pushes its items and associates its rubric."
+Finalize stamps the quiz, pushes its items and associates its rubric
+\(`org-canvas--new-quiz-sync-children'), once: the command used to do
+both again after it (issue #692)."
   (org-canvas--new-quiz-finalize data response)
   (org-canvas--sync-advance-header-from-entry)
-  (let ((quiz-id (or (alist-get 'assignment_id response)
-                     (alist-get 'id response)
-                     (plist-get data :canvas-id))))
-    (when quiz-id
-      (org-canvas--sync-new-quiz-items (point-marker) quiz-id)))
-  ;; Associate rubric if RUBRIC_LINK is set
-  (let ((rubric-id (plist-get data :rubric-id))
-        (assignment-id (alist-get 'assignment_id response)))
-    (when rubric-id
-      (org-canvas--associate-rubric assignment-id rubric-id "Assignment")))
   (org-canvas--save-buffer)
   (message "New Quiz '%s' synced." (plist-get data :title))
   'synced)

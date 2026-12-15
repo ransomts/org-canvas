@@ -585,18 +585,19 @@ A New Quiz's payload hash must cover everything below its heading, as QUIZ-10 sa
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz stamped before issue #337"
 - Source: #26, #335, #337
 
-*** QUIZ-44 A New Quiz is pushed at point or by name as the file sync pushes it, items and rubric twice
+*** QUIZ-44 A New Quiz is pushed at point or by name as the file sync pushes it
 :PROPERTIES:
 :CUSTOM_ID: quiz-44
 :END:
 
-=org-canvas-sync-new-quiz-at-point= must refuse anything but a level-1 heading with a =user-error=, and a heading a pull marked deleted ([[file:push-pipeline.org::#push-07][PUSH-07]]) before parsing it; =org-canvas-sync-new-quiz= must find its heading by exact title or =CANVAS_ASSIGNMENT_ID= ([[file:push-pipeline.org::#push-05][PUSH-05]]) and run the at-point command there. Neither skips an unchanged quiz. Today each sends every item, and the rubric association, twice: once when the quiz is stamped and once more after (OQ-11).
+=org-canvas-sync-new-quiz-at-point= must refuse anything but a level-1 heading with a =user-error=, and a heading a pull marked deleted ([[file:push-pipeline.org::#push-07][PUSH-07]]) before parsing it; =org-canvas-sync-new-quiz= must find its heading by exact title or =CANVAS_ASSIGNMENT_ID= ([[file:push-pipeline.org::#push-05][PUSH-05]]) and run the at-point command there. Neither skips an unchanged quiz. Each must send every item, and the rubric association, once, in the finalize step that stamps the quiz, as the file sync does.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "errors when not on level-1 heading"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "refuses a quiz a pull marked deleted on Canvas, before parsing (issue #399)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz (issue #287)" › "finds the heading by title or CANVAS_ASSIGNMENT_ID and runs the at-point command there"
-- Untested (gap): the at-point tests stub the finalize step, so none sees the second pass over the items.
-- Source: #287, #399
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "sends each item and the rubric association once, through finalize (issue #692)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point RUBRIC_LINK integration" › "calls associate-rubric when RUBRIC_LINK is set"
+- Source: #287, #399, #692
 
 *** QUIZ-45 A dry run of a New Quiz sends nothing and writes nothing, from the file or by heading
 :PROPERTIES:
@@ -764,7 +765,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-11. A New Quiz pushed at point sends its items and rubric twice* (QUIZ-44). The finalize step pushes the items and associates the rubric, and the at-point command then does both again: a quiz of 30 items sends 60 item requests and two associations. Reading A: the at-point command stops repeating what finalize did. Reading B: finalize stops doing it, and both the file sync and the at-point command push the items after it. /Decided 2026-12-02, to be built in #692:/ The at-point New Quiz push must stop repeating the item and rubric pass finalize already did.
 - *OQ-13. A New Quiz item pull never writes the answer key* (QUIZ-54). Pulling a New Quiz into an empty file gives every item its prompt and no answer list, and the next push sends each choice item with no choices and no correct answer; what Canvas does with that has not been seen. Reading A: write each type's answer list from =interaction_data= and =scoring_data=, as the classic pull does (QUIZ-27). Reading B: keep the pull prompt-only and make the push refuse an item with no answer list when its type needs one. /Decided 2026-12-02, to be built in #692:/ The New Quiz item pull must write each type's answer list from =interaction_data= and =scoring_data=.
 - *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
@@ -778,6 +778,7 @@ OQ-7 (a bad accommodations table fails its quiz and the run goes on; a failed re
 OQ-8 (an emptied description empties a Description child's body, keeping the heading) was built by #687, with the pull's other empty bodies; QUIZ-26 now says so.
 OQ-9 (a New Quiz title Canvas holds more than once is skipped with the ids named) was built in #692; QUIZ-40 and PUSH-28 now say so.
 OQ-10 (a New Quiz push checks for a conflict) was built in #692; QUIZ-42 now says so. Its timestamps are still to be confirmed on a live course (see Gaps).
+OQ-11 (the at-point New Quiz push stops repeating the item and rubric pass) was built in #692; QUIZ-44 now says so.
 
 * Gaps
 
@@ -787,6 +788,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
 - QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
-- QUIZ-44: the at-point tests stub finalize, which hides the second pass over the items.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.

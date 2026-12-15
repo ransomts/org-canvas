@@ -2288,6 +2288,40 @@ Click the heart.
          (org-canvas-sync-new-quiz-at-point)
          (expect (org-entry-get (point) "CANVAS_ASSIGNMENT_ID") :to-be-truthy)))))
 
+  (it "sends each item and the rubric association once, through finalize (issue #692)"
+    (with-temp-org-buffer
+     "* My Quiz
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 42
+:END:
+
+** Q1
+:PROPERTIES:
+:TYPE: choice
+:CANVAS_ITEM_ID: 7
+:END:
+
+- [X] Right
+- [ ] Wrong
+"
+     (org-back-to-heading)
+     (with-org-canvas-test-config
+       (let ((item-writes 0) (associations nil))
+         (cl-letf (((symbol-function 'org-canvas-api-request)
+                    (lambda (method url &rest _)
+                      (when (and (memq method '(PATCH POST)) (string-match-p "/items" url))
+                        (cl-incf item-writes))
+                      '((assignment_id . 42) (id . "7"))))
+                   ((symbol-function 'org-canvas--new-quiz-parse-entry)
+                    (let ((real (symbol-function 'org-canvas--new-quiz-parse-entry)))
+                      (lambda ()
+                        (plist-put (funcall real) :rubric-id "900"))))
+                   ((symbol-function 'org-canvas--associate-rubric)
+                    (lambda (&rest args) (push args associations))))
+           (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)
+           (expect item-writes :to-equal 1)
+           (expect (length associations) :to-equal 1))))))
+
   (it "uses id fallback for quiz-id when assignment_id absent at point"
     (with-temp-org-buffer
      "* ID Fallback Quiz
@@ -3167,8 +3201,9 @@ Body text
         (cl-letf (((symbol-function 'org-canvas--new-quiz-push-to-api)
                    (lambda (_data _payload &optional _ctx)
                      '((id . "q1") (assignment_id . 5001))))
-                  ((symbol-function 'org-canvas--new-quiz-finalize)
-                   (lambda (_data _response &optional _ctx) nil))
+                  ;; Finalize runs for real: it is what associates the
+                  ;; rubric, once (issue #692).
+                  ((symbol-function 'org-canvas--new-quiz-restamp) #'ignore)
                   ((symbol-function 'org-canvas--sync-new-quiz-items)
                    (lambda (_marker _quiz-id) (cons 0 0)))
                   ((symbol-function 'org-canvas--associate-rubric)
@@ -3232,39 +3267,6 @@ Body text
 ;;;; Coverage: quiz-id falls back to canvas-id when response lacks id fields (Lines 849, 901)
 
 (describe "new quiz sync quiz-id fallback to canvas-id"
-  (it "uses canvas-id when response has no assignment_id or id (at-point)"
-    (with-org-canvas-test-config
-      (let ((items-synced nil))
-        (with-temp-org-buffer
-         "* Quiz Fallback
-:PROPERTIES:
-:CANVAS_ID: 42
-:END:
-
-Body text
-"
-         (org-back-to-heading)
-         (cl-letf (((symbol-function 'org-canvas--new-quiz-parse-entry)
-                    (lambda ()
-                      (list :title "Quiz Fallback"
-                            :canvas-id 42
-                            :rubric-id nil
-                            :pom (point-marker))))
-                   ((symbol-function 'org-canvas--new-quiz-build-payload)
-                    (lambda (_data) '((title . "Quiz Fallback"))))
-                   ((symbol-function 'org-canvas--new-quiz-push-to-api)
-                    (lambda (_data _payload &optional _ctx) '((status . "ok"))))
-                   ((symbol-function 'org-canvas--new-quiz-finalize)
-                    (lambda (_data _response &optional _ctx) nil))
-                   ((symbol-function 'org-canvas--sync-new-quiz-items)
-                    (lambda (_marker quiz-id)
-                      (setq items-synced quiz-id)
-                      (cons 0 0)))
-                   ((symbol-function 'save-buffer)
-                    (lambda (&rest _) nil)))
-           (org-canvas-sync-new-quiz-at-point)
-           (expect items-synced :to-equal 42))))))
-
   (it "uses canvas-id when response has no assignment_id or id (batch sync)"
     (with-test-course (dir :files
                            '(("new-quizzes.org" . "* Quiz Batch\n:PROPERTIES:\n:CANVAS_ASSIGNMENT_ID: 77\n:END:\n\nBody\n")))
