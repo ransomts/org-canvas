@@ -364,8 +364,7 @@ and registers it for =org-canvas-delete-headings= and
 =scripts/org-canvas delete= (#525), which find the heading in the file
 and under the query the feature's registrations name.
 
-Optional parameters: =:id-property=, =:delete-url-fn=, =:delete-data=,
-=:post-delete-fn=.
+Optional parameters: =:id-property=, =:delete-url-fn=, =:delete-data=, =:post-delete-fn=, =:guard-fn= (a function of the id returning why the item must stay; the command then takes a prefix argument that skips it, as rubrics do, #689).
 
 * Step 6: Define Pull Functions
 

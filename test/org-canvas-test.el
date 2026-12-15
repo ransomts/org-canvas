@@ -3042,4 +3042,173 @@ and a heading with no stamp.")
       (expect seen :to-equal '(1 t))
       (expect printed :to-equal 1))))
 
+;;;; The lifecycle decisions of issue #695
+
+(defun test-695--spy-delete-alls (fake)
+  "Spy on every delete-all the course-wide delete runs, calling FAKE.
+FAKE receives the type's label."
+  (dolist (entry (apply #'append org-canvas--delete-tiers))
+    (let ((label (cadr entry)))
+      (spy-on (car entry) :and-call-fake (lambda () (funcall fake label))))))
+
+(describe "the course-wide delete's stop and dry run (issue #695)"
+  (it "names the type it stopped at and every type not reached"
+    (let ((ran nil) (said nil))
+      (test-695--spy-delete-alls
+       (lambda (label)
+         (push label ran)
+         (when (equal label "Assignments")
+           (signal 'org-canvas-api-error '("API Request Failed (HTTP 500)")))))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+          (expect (org-canvas-delete-all) :to-equal "Assignments")))
+      ;; The run stops there: nothing after it is deleted.
+      (expect (reverse ran) :to-equal '("Modules" "Assignments"))
+      (expect (car said) :to-match "Global Delete stopped at Assignments: .*HTTP 500")
+      (expect (car said)
+              :to-match "Not reached: Quizzes, New Quizzes, Files, .*Calendar Events\\.")))
+
+  (it "asks nothing under a dry run and says nothing was sent"
+    (let ((ran nil) (said nil))
+      (test-695--spy-delete-alls (lambda (label) (push label ran)))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (&rest _) (error "A dry run must not ask")))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+          (let ((org-canvas--dry-run t))
+            (expect (org-canvas-delete-all) :to-be nil))))
+      (expect (length ran) :to-equal (length (apply #'append org-canvas--delete-tiers)))
+      (expect (car said) :to-match "dry run: nothing sent"))))
+
+(defconst test-695--pages-feature
+  '(:name "Pages" :endpoint "pages" :file-var test-695--pages-file
+    :id-field id :title-field title :id-property "CANVAS_ID")
+  "A pages entry whose file variable a spec binds.")
+
+(defvar test-695--pages-file nil
+  "The pages file `test-695--pages-feature' names.")
+
+(describe "the orphan scan's decided changes (issue #695)"
+  (it "skips a type whose file does not exist, reading nothing for it"
+    (let ((test-695--pages-file (expand-file-name "no-such-pages.org"
+                                                  temporary-file-directory))
+          (read nil))
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _) (setq read t) nil)))
+        (expect (org-canvas--find-orphans-for-feature test-695--pages-feature)
+                :to-be 'no-file)
+        (expect read :to-be nil))))
+
+  (it "names the skipped types in its report and its message"
+    (let ((said nil))
+      (with-org-canvas-test-config
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'org-canvas--find-orphans-for-feature)
+                     (lambda (feature)
+                       (pcase (plist-get feature :name)
+                         ("Pages" 'no-file)
+                         ("Assignments" '(((id . 200) (name . "Orphan"))))
+                         (_ nil))))
+                    ((symbol-function 'message)
+                     (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+            (let ((noninteractive t) (org-canvas-orphans-confirmed nil))
+              (org-canvas-cleanup-orphans))
+            (expect (with-current-buffer "*canvas-orphans*" (buffer-string))
+                    :to-match "Skipped, no file: Pages\\.")
+            (cl-letf (((symbol-function 'org-canvas--find-orphans-for-feature)
+                       (lambda (feature)
+                         (and (equal (plist-get feature :name) "Pages") 'no-file))))
+              (org-canvas-cleanup-orphans))
+            (expect (car said)
+                    :to-equal "No orphaned items found.  Skipped, no file: Pages."))))))
+
+  (it "asks and sends nothing under a dry run, logging what would go"
+    (let ((sent nil) (logged nil))
+      (with-org-canvas-test-config
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'org-canvas--find-orphans-for-feature)
+                     (lambda (feature)
+                       (when (equal (plist-get feature :name) "Assignments")
+                         '(((id . 200) (name . "Orphan"))))))
+                    ((symbol-function 'yes-or-no-p)
+                     (lambda (&rest _) (error "A dry run must not ask")))
+                    ((symbol-function 'org-canvas--log-info)
+                     (lambda (_logger fmt &rest args)
+                       (push (apply #'format fmt args) logged)))
+                    ((symbol-function 'message) #'ignore)
+                    ((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _) (push (cons method url) sent) nil)))
+            (let ((org-canvas--dry-run t) (org-canvas-orphans-confirmed t))
+              (expect (org-canvas-cleanup-orphans) :to-equal 0)))))
+      (expect sent :to-be nil)
+      (expect logged :to-contain "[DRY-RUN] Would delete Assignments 'Orphan' (ID: 200)")))
+
+  (it "snapshots each written type's orphans before the first DELETE"
+    (with-org-canvas-test-config
+      (with-delete-snapshot-dir
+        (let ((test-695--pages-file "/course/pages.org")
+              (deleted-before-snapshot nil))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method _url &rest _)
+                       (when (and (eq method 'DELETE)
+                                  (null (directory-files snapshot-dir nil "\\.json\\'")))
+                         (setq deleted-before-snapshot t))
+                       nil))
+                    ((symbol-function 'org-canvas--log-warning) #'ignore))
+            (let ((org-canvas-write-allowlist '("pages.org")))
+              (org-canvas--orphan-delete-all
+               (list (cons (org-canvas--registry-find-feature "assignments")
+                           '(((id . 9) (name . "Refused"))))
+                     (cons test-695--pages-feature
+                           '(((id . 5) (title . "Orphan Page"))))))))
+          (expect deleted-before-snapshot :to-be nil)
+          ;; The refused type sends nothing, so it has no snapshot.
+          (let ((files (directory-files snapshot-dir t "\\.json\\'")))
+            (expect (length files) :to-equal 1)
+            (expect (car files) :to-match "-pages-orphans\\.json\\'")
+            (expect (test-org-canvas-delete--snapshot-titles (car files))
+                    :to-equal '("Orphan Page")))))))
+
+  (it "counts only what Canvas deleted, naming the orphans left"
+    (let ((said nil))
+      (with-org-canvas-test-config
+        (with-delete-snapshot-dir
+          (let ((test-695--pages-file "/course/pages.org")
+                (org-canvas-orphans-confirmed t)
+                (org-canvas-write-allowlist '("pages.org")))
+            (with-sync-test-env
+              (cl-letf (((symbol-function 'org-canvas--find-orphans-for-feature)
+                         (lambda (feature)
+                           (pcase (plist-get feature :name)
+                             ("Assignments" '(((id . 9) (name . "Refused"))
+                                              ((id . 10) (name . "Refused too"))))
+                             (_ nil))))
+                        ((symbol-function 'org-canvas--feature-entries)
+                         (lambda ()
+                           (list (org-canvas--registry-find-feature "assignments")
+                                 test-695--pages-feature)))
+                        ((symbol-function 'org-canvas--log-warning) #'ignore)
+                        ((symbol-function 'message)
+                         (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (&rest _) nil)))
+                (expect (org-canvas-cleanup-orphans) :to-equal 0))))))
+      (expect (car said)
+              :to-equal "Orphan cleanup complete: 0 deleted, 0 failed, 2 left (outside the write allowlist: Assignments).")))
+
+  (it "names the snapshot directory once something went"
+    (let ((said nil))
+      (with-org-canvas-test-config
+        (with-delete-snapshot-dir
+          (cl-letf (((symbol-function 'message)
+                     (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+            (org-canvas--orphan-closing-message
+             (list :deleted 3 :failed 0 :left 0 :left-names nil :snapshots 1)))
+          (expect (car said)
+                  :to-equal (format "Orphan cleanup complete: 3 deleted, 0 failed.  Snapshots of what went are under %s."
+                                    (expand-file-name snapshot-dir))))))))
+
 ;;; org-canvas-test.el ends here

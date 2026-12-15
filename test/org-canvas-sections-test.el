@@ -117,6 +117,56 @@
             (expect (org-entry-get (point) "LAST_SYNCED") :to-be nil)
             (expect (org-canvas--pull-read-file-header) :to-be-truthy))))))
 
+  (it "adopts an id-less heading carrying the section's name (issue #695)"
+    ;; A semester rollover strips the stamps and keeps the names; the
+    ;; first pull of the new course must stamp those headings, not
+    ;; append a twin beside each one.
+    (with-test-course
+        (dir :files '(("sections.org"
+                       "* Section A\n:PROPERTIES:\n:MEETS: MWF 10:10-11:00\n:END:\n")))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (_method _url &rest _args)
+                     [((id . 300) (name . "Section A")
+                       (start_at . nil) (end_at . nil)
+                       (restrict_enrollments_to_section_dates . :json-false))
+                      ((id . 400) (name . "Section B")
+                       (start_at . nil) (end_at . nil)
+                       (restrict_enrollments_to_section_dates . :json-false))]))
+                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+          (org-canvas-pull-sections)
+          (with-current-buffer (find-file-noselect org-canvas-sections-file)
+            (let ((headings (org-map-entries
+                             (lambda ()
+                               (list (org-get-heading t t t t)
+                                     (org-entry-get (point) "CANVAS_ID")
+                                     (org-entry-get (point) "MEETS")))
+                             "LEVEL=1" 'file)))
+              (expect headings
+                      :to-equal '(("Section A" "300" "MWF 10:10-11:00")
+                                  ("Section B" "400" nil)))))))))
+
+  (it "never adopts a heading another section's id already claims (issue #695)"
+    (with-test-course
+        (dir :files '(("sections.org"
+                       "* Section A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n")))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (_method _url &rest _args)
+                     [((id . 100) (name . "Section A")
+                       (start_at . nil) (end_at . nil)
+                       (restrict_enrollments_to_section_dates . :json-false))
+                      ((id . 500) (name . "Section A")
+                       (start_at . nil) (end_at . nil)
+                       (restrict_enrollments_to_section_dates . :json-false))]))
+                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+          (org-canvas-pull-sections)
+          (with-current-buffer (find-file-noselect org-canvas-sections-file)
+            (expect (org-map-entries
+                     (lambda () (org-entry-get (point) "CANVAS_ID"))
+                     "LEVEL=1" 'file)
+                    :to-equal '("100" "500")))))))
+
   (it "creates new headings for sections not yet in file"
     (with-test-course
         (dir :files '(("sections.org"

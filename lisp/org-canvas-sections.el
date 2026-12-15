@@ -102,6 +102,23 @@ Return marker or nil.  The first match wins, as everywhere else."
               "CANVAS_ID" canvas-id "LEVEL=1")))
     (and pos (copy-marker pos))))
 
+(defun org-canvas--section-find-unstamped-heading (name)
+  "Return a marker at the first id-less level-1 heading titled NAME, or nil.
+A heading a semester rollover stripped keeps the section's name and
+loses its CANVAS_ID; the pull adopts it rather than appending a twin,
+so an overrides table's link to it still resolves (issue #695)."
+  (let ((found nil))
+    (save-excursion
+      (goto-char (point-min))
+      (org-map-entries
+       (lambda ()
+         (when (and (not found)
+                    (not (org-entry-get (point) "CANVAS_ID"))
+                    (equal (org-get-heading t t t t) name))
+           (setq found (point-marker))))
+       "LEVEL=1" 'file))
+    found))
+
 (defun org-canvas--section-set-properties (pom id start-at end-at restrict)
   "Set section properties at POM from Canvas API data.
 ID is the section's Canvas ID string.
@@ -115,20 +132,24 @@ RESTRICT is the restrict_enrollments_to_section_dates value."
 
 (defun org-canvas--pull-sections-upsert (section)
   "Update or create a heading for SECTION in the current buffer.
-Returns the symbol `created' or `updated'."
+A heading is found by CANVAS_ID, else, adopted, by an id-less heading
+carrying the section's name (issue #695).  Returns the symbol
+`created' or `updated'."
   (let* ((id (number-to-string (alist-get 'id section)))
          (name (alist-get 'name section))
          (start-at (alist-get 'start_at section))
          (end-at (alist-get 'end_at section))
          (restrict (alist-get 'restrict_enrollments_to_section_dates section))
-         (marker (org-canvas--section-find-heading-by-id id)))
+         (by-id (org-canvas--section-find-heading-by-id id))
+         (marker (or by-id (org-canvas--section-find-unstamped-heading name))))
     (if marker
         (progn
           (goto-char (marker-position marker))
           (org-canvas--section-set-properties (point) id start-at end-at restrict)
           (org-canvas--pull-sections-stamp (point) section)
           (org-canvas--log-info org-canvas--logger
-                     "[Pull] Updated existing section '%s' (ID: %s)"
+                     "[Pull] %s section '%s' (ID: %s)"
+                     (if by-id "Updated existing" "Adopted id-less")
                      (org-get-heading t t t t) id)
           'updated)
       (goto-char (point-max))

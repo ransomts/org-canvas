@@ -115,18 +115,18 @@ silently misread accommodation would clear or grant the wrong thing."
   (and cell (member (downcase (string-trim cell)) '("yes" "true" "x")) t))
 
 (defun org-canvas--accommodation-parse-row (row columns)
-  "Parse one table ROW with COLUMNS into an accommodation plist, or nil.
-Nil, with one warning, when the student resolves to nothing."
+  "Parse one table ROW with COLUMNS into an accommodation plist.
+A student who resolves to nothing signals `org-canvas-config-error':
+skipping the row would leave that student without one, and the sync
+would clear the extension Canvas holds for them (issue #692)."
   (let* ((cell (lambda (col) (and col (nth col row))))
          (student (string-trim (or (nth 0 row) "")))
          (user-id (and (not (string-empty-p student))
                        (org-canvas--accommodation-resolve-student student))))
     (if (not user-id)
-        (progn
-          (org-canvas--log-warning org-canvas--logger
-            "[Accommodations] Could not resolve student '%s' (pull people first, or write #id)"
-            student)
-          nil)
+        (org-canvas--signal 'org-canvas-config-error
+          "Could not resolve student '%s' (pull people first, or write #id)"
+          student)
       (list :user-id user-id
             :extra-attempts (org-canvas--accommodation-number-cell (funcall cell (nth 0 columns)))
             :extra-time (org-canvas--accommodation-number-cell (funcall cell (nth 1 columns)))
@@ -136,13 +136,13 @@ Nil, with one warning, when the student resolves to nothing."
   "Parse an accommodations TABLE (from `org-table-to-lisp') into plists.
 Each plist carries :user-id (a string), :extra-attempts, :extra-time
 \(integers, 0 when blank) and :unlocked (a boolean).  A row whose
-student resolves to nothing is skipped with a warning."
+student resolves to nothing, or a cell that is not a whole number,
+signals `org-canvas-config-error', so nothing is sent for the quiz."
   (let ((columns (org-canvas--accommodation-columns (car table)))
         (rows nil))
     (dolist (row (cdr table))
       (unless (eq row 'hline)
-        (when-let* ((parsed (org-canvas--accommodation-parse-row row columns)))
-          (push parsed rows))))
+        (push (org-canvas--accommodation-parse-row row columns) rows)))
     (nreverse rows)))
 
 ;;;; Fetching
@@ -172,8 +172,9 @@ The plist has the shape `org-canvas--accommodation-parse-table' gives."
 (defun org-canvas--accommodation-fetch (quiz-id)
   "Return the extensions on Canvas for QUIZ-ID, one plist per student.
 Students without an extension are left out.  An API error is recorded
-on the pull summary and answered with nil, so a quiz whose submissions
-cannot be read still pulls."
+on the pull summary and answered with `unknown', never nil: a list
+that could not be read is not an empty one (hard rule 16, issue #692),
+so the quiz still pulls and its table stays."
   (condition-case err
       (delq nil (mapcar #'org-canvas--accommodation-from-submission
                         (org-canvas--accommodation-fetch-submissions quiz-id)))
@@ -183,7 +184,7 @@ cannot be read still pulls."
                  (file-name-nondirectory org-canvas-quizzes-file))
       :item (format "quiz %s accommodations" quiz-id)
       :error (error-message-string err))
-     nil)))
+     'unknown)))
 
 ;;;; Emitting
 
@@ -254,20 +255,27 @@ no row fills is dropped, as the overrides table does."
 QUIZ-ID names the quiz.  The old table goes whether or not a new one
 follows, so a cleared extension disappears on pull.  A new table takes
 the old one's place, or goes below the entry's own text when there was
-none (`org-canvas--accommodation-table-home')."
+none (`org-canvas--accommodation-table-home').  When Canvas's list
+could not be read, the table is left as it is (issue #692)."
   (let ((rows (org-canvas--accommodation-fetch quiz-id)))
-    (save-excursion
-      (org-back-to-heading t)
-      (let ((at (org-canvas--accommodation-delete-table)))
-        (when rows
-          (if at (goto-char at) (org-canvas--accommodation-table-home))
-          (let ((start (point)))
-            (org-canvas--accommodation-emit-table rows)
-            ;; Align the table just written: its header is the line
-            ;; after the #+NAME: line at START.
-            (goto-char start)
-            (forward-line 1)
-            (when (org-at-table-p) (org-table-align))))))))
+    (unless (eq rows 'unknown)
+      (org-canvas--accommodation-replace-table rows))))
+
+(defun org-canvas--accommodation-replace-table (rows)
+  "Replace the accommodations table under the quiz at point with ROWS.
+See `org-canvas--accommodation-write-table'."
+  (save-excursion
+    (org-back-to-heading t)
+    (let ((at (org-canvas--accommodation-delete-table)))
+      (when rows
+        (if at (goto-char at) (org-canvas--accommodation-table-home))
+        (let ((start (point)))
+          (org-canvas--accommodation-emit-table rows)
+          ;; Align the table just written: its header is the line
+          ;; after the #+NAME: line at START.
+          (goto-char start)
+          (forward-line 1)
+          (when (org-at-table-p) (org-table-align)))))))
 
 ;;;; Pushing
 
@@ -324,30 +332,37 @@ when the request failed."
   "Reconcile the accommodation ROWS of QUIZ-ID with the extensions on Canvas.
 A row whose values differ from Canvas's is sent; a student with an
 extension on Canvas and no row is sent zeros.  Returns a plist of the
-requests sent, or previewed under the dry run: (:set N :cleared N)."
+requests sent, or previewed under the dry run, and of those that
+failed: (:set N :cleared N :failed N).  When Canvas's extensions
+could not be read, every row is sent and no student is cleared."
   (let* ((endpoint (org-canvas-api-course-endpoint "quizzes/%s/extensions" quiz-id))
-         (existing (org-canvas--accommodation-fetch quiz-id))
+         (existing (let ((read (org-canvas--accommodation-fetch quiz-id)))
+                     (unless (eq read 'unknown) read)))
          (find (lambda (id) (cl-find id existing :key (lambda (e) (plist-get e :user-id))
                                      :test #'equal)))
-         (set 0) (cleared 0))
+         (set 0) (cleared 0) (failed 0))
     (dolist (row rows)
       (unless (org-canvas--accommodation-same-p row (funcall find (plist-get row :user-id)))
-        (when (org-canvas--accommodation-push-one endpoint row "set")
-          (cl-incf set))))
+        (if (org-canvas--accommodation-push-one endpoint row "set")
+            (cl-incf set)
+          (cl-incf failed))))
     (dolist (e existing)
       (unless (cl-find (plist-get e :user-id) rows
                        :key (lambda (r) (plist-get r :user-id)) :test #'equal)
-        (when (org-canvas--accommodation-push-one
-               endpoint (org-canvas--accommodation-cleared e) "clear")
-          (cl-incf cleared))))
-    (list :set set :cleared cleared)))
+        (if (org-canvas--accommodation-push-one
+             endpoint (org-canvas--accommodation-cleared e) "clear")
+            (cl-incf cleared)
+          (cl-incf failed))))
+    (list :set set :cleared cleared :failed failed)))
 
 ;;;; Commands
 
 (defun org-canvas--accommodation-sync-entry ()
   "Sync the accommodations table of the quiz heading at point.
-Returns the counts plist (:set N :cleared N), or nil when the heading
-has no CANVAS_ID or no table."
+Returns the counts plist (:set N :cleared N :failed N), or nil when
+the heading has no CANVAS_ID or no table.  A table that cannot be
+parsed sends nothing and counts the quiz as one failure, with one
+error line, so the run goes on to the next quiz (issue #692)."
   (let* ((canvas-id (org-canvas-org-get-property (point) "CANVAS_ID"))
          (title (org-canvas--strip-statistics-cookie (org-get-heading t t t t)))
          (end (save-excursion (org-end-of-subtree t) (point)))
@@ -355,22 +370,29 @@ has no CANVAS_ID or no table."
     (when table
       (org-canvas--log-info org-canvas--logger
         "[Accommodations] Processing '%s' (ID: %s)" title canvas-id)
-      (org-canvas--accommodation-sync-for-quiz
-       canvas-id (org-canvas--accommodation-parse-table table)))))
+      (condition-case err
+          (org-canvas--accommodation-sync-for-quiz
+           canvas-id (org-canvas--accommodation-parse-table table))
+        (org-canvas-config-error
+         (org-canvas--log-error org-canvas--logger
+           "[Accommodations] '%s': %s; nothing sent for this quiz"
+           title (error-message-string err))
+         (list :set 0 :cleared 0 :failed 1))))))
 
-(defun org-canvas--accommodation-report (quizzes set cleared)
-  "Log and message the totals: QUIZZES processed, SET and CLEARED requests."
+(defun org-canvas--accommodation-report (quizzes set cleared failed)
+  "Log and message the totals: QUIZZES processed, SET and CLEARED requests.
+FAILED counts the requests that failed and the quizzes whose table
+was refused, recorded as `:fail' (hard rule 15)."
   (org-canvas--log-info org-canvas--logger "========================================")
   (org-canvas--log-info org-canvas--logger ">>> ACCOMMODATION SYNC COMPLETE")
-  (org-canvas--log-info org-canvas--logger "Quizzes: %d | Set: %d | Cleared: %d"
-                        quizzes set cleared)
+  (org-canvas--log-info org-canvas--logger "Quizzes: %d | Set: %d | Cleared: %d | Failed: %d"
+                        quizzes set cleared failed)
   (org-canvas--log-info org-canvas--logger "========================================")
   (org-canvas--sync-record-feature-stats "Quiz Accommodations"
-    (if org-canvas--dry-run
-        (list :dry-run (+ set cleared))
-      (list :success (+ set cleared))))
-  (message "Accommodation sync: %d quizzes, %d set, %d cleared.%s"
-           quizzes set cleared
+    (list (if org-canvas--dry-run :dry-run :success) (+ set cleared)
+          :fail failed))
+  (message "Accommodation sync: %d quizzes, %d set, %d cleared, %d failed.%s"
+           quizzes set cleared failed
            (if org-canvas--dry-run " (dry run — nothing sent)" "")))
 
 ;;;###autoload
@@ -385,7 +407,7 @@ extensions Canvas holds: the table is the whole set."
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (let ((file (expand-file-name org-canvas-quizzes-file))
-        (quizzes 0) (set 0) (cleared 0))
+        (quizzes 0) (set 0) (cleared 0) (failed 0))
     (unless (file-exists-p file)
       (org-canvas--signal 'org-canvas-config-error "Quizzes file not found: %s" file))
     (org-canvas--sync-preflight)
@@ -400,9 +422,10 @@ extensions Canvas holds: the table is the whole set."
           (when-let* ((counts (org-canvas--accommodation-sync-entry)))
             (cl-incf quizzes)
             (cl-incf set (plist-get counts :set))
-            (cl-incf cleared (plist-get counts :cleared))))
+            (cl-incf cleared (plist-get counts :cleared))
+            (cl-incf failed (plist-get counts :failed))))
         (dolist (m markers) (set-marker m nil))))
-    (org-canvas--accommodation-report quizzes set cleared)))
+    (org-canvas--accommodation-report quizzes set cleared failed)))
 
 ;;;###autoload
 (defun org-canvas-sync-quiz-accommodations-at-point ()
@@ -420,7 +443,8 @@ extensions Canvas holds: the table is the whole set."
       (unless counts
         (user-error "This heading has no CANVAS_ID or no accommodations table"))
       (org-canvas--accommodation-report
-       1 (plist-get counts :set) (plist-get counts :cleared)))))
+       1 (plist-get counts :set) (plist-get counts :cleared)
+       (plist-get counts :failed)))))
 
 (provide 'org-canvas-quiz-accommodations)
 ;;; org-canvas-quiz-accommodations.el ends here

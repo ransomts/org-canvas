@@ -29,7 +29,10 @@
 ;; The trailing :Npt: tag holds the criterion's max points (fractional points
 ;; encoded with `_` instead of `.`, e.g. :3_5pt: for 3.5 points -- Org tags
 ;; cannot contain dots).  The :OUTCOME: property is optional and links to
-;; outcomes.org for mastery tracking.  :CANVAS_CRITERION_ID: is the id
+;; outcomes.org for mastery tracking; a bare number is sent as the outcome
+;; id itself, as a pull writes it (issue #689).  The text under a
+;; criterion is its long description whether or not a table follows.
+;; :CANVAS_CRITERION_ID: is the id
 ;; Canvas knows the criterion by, stamped by push and pull and sent back
 ;; on every update so assessments keyed by it survive (issue #256).
 ;;
@@ -176,17 +179,21 @@ heading, which finalize stamps the id through."
          (subtree-end (save-excursion (org-end-of-subtree t t) (point)))
          (long-desc "")
          (ratings nil))
-    ;; Body before the table (between meta-data and first table line) is the
-    ;; long description.
+    ;; The body between the drawer and the first table line, or the
+    ;; next heading when no table follows, is the long description
+    ;; (issue #689).
     (save-excursion
       (org-end-of-meta-data t)
-      (let ((body-start (point))
-            (table-start (save-excursion
-                           (when (re-search-forward "^[ \t]*|" subtree-end t)
-                             (line-beginning-position)))))
-        (when (and table-start (> table-start body-start))
+      (let* ((body-start (point))
+             (body-end (save-excursion
+                         (if (re-search-forward
+                              (concat "^[ \t]*|\\|" org-outline-regexp-bol)
+                              subtree-end t)
+                             (line-beginning-position)
+                           subtree-end))))
+        (when (> body-end body-start)
           (setq long-desc (string-trim
-                           (buffer-substring-no-properties body-start table-start))))))
+                           (buffer-substring-no-properties body-start body-end))))))
     ;; Walk the ratings sub-table.
     (save-excursion
       (org-end-of-meta-data t)
@@ -309,6 +316,20 @@ The two levels are \"Full Marks\" (worth POINTS) and \"No Marks\" (worth 0)."
     (puthash "1" r2 ratings)
     ratings))
 
+(defun org-canvas--rubric-outcome-id (outcome)
+  "Return the outcome id a criterion's OUTCOME property names, or nil.
+A file link resolves to its target's CANVAS_ID; a bare number is the
+id itself, as a pull writes it when outcomes.org has no heading for
+the outcome, so a pulled rubric pushed back keeps its alignment
+\(issue #689).  Any other text names no outcome."
+  (let ((value (and (stringp outcome) (string-trim outcome))))
+    (cond
+     ((null value) nil)
+     ((string-match-p "\\`[0-9]+\\'" value) value)
+     ((string-match-p "\\[\\[file:" value)
+      (org-canvas--resolve-link-property
+       value "CANVAS_ID" org-canvas-rubrics-file)))))
+
 (defun org-canvas--rubric-build-criterion (criterion counter)
   "Build a hash-table for CRITERION (a plist) at COUNTER.
 CRITERION is a plist with :description :points :long-description
@@ -318,12 +339,7 @@ CRITERION is a plist with :description :points :long-description
          (long-desc (or (plist-get criterion :long-description) ""))
          (outcome-link (plist-get criterion :outcome-link))
          (rating-list (plist-get criterion :ratings))
-         (outcome-id (when (and outcome-link
-                                (stringp outcome-link)
-                                (not (string-empty-p (string-trim outcome-link)))
-                                (string-match-p "\\[\\[file:" outcome-link))
-                       (org-canvas--resolve-link-property
-                        outcome-link "CANVAS_ID" org-canvas-rubrics-file)))
+         (outcome-id (org-canvas--rubric-outcome-id outcome-link))
          (crit-obj (make-hash-table :test 'equal))
          (ratings (if rating-list
                       (org-canvas--rubric-build-ratings-from-plist rating-list)
@@ -1106,11 +1122,11 @@ Returns the string ID if deleted, nil otherwise."
 (defun org-canvas-delete-all-rubrics ()
   "Delete ALL rubrics in the configured course.
 First dissociates rubrics from assignments to avoid Canvas 500 errors.
-On failure, fetches detailed rubric info for diagnostics."
+On failure, fetches detailed rubric info for diagnostics.  A dry run
+lists the rubrics and logs what would go, dissociating and sending
+nothing (issue #695)."
   (interactive)
-  (unless org-canvas--inhibit-log-clear
-    (unless (y-or-n-p "Delete ALL rubrics in this course? ")
-      (user-error "Aborted")))
+  (org-canvas--delete-all-confirm "rubrics")
   ;; A delete is a write on rubrics.org, so a scoped identity is
   ;; refused before the dissociation runs (issue #550).
   (org-canvas--check-write-scope org-canvas-rubrics-file "a delete-all")
@@ -1121,13 +1137,21 @@ On failure, fetches detailed rubric info for diagnostics."
   (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF RUBRICS")
   (org-canvas--log-warning org-canvas--logger "========================================")
 
-  ;; Step 1: Dissociate rubrics from assignments
-  (org-canvas--rubric-dissociate-all)
+  (if org-canvas--dry-run
+      (org-canvas--delete-dry-run-preview
+       "rubrics" (org-canvas-api-request-all-pages
+                  'GET (org-canvas-api-course-endpoint "rubrics"))
+       'id 'title)
+    ;; Step 1: Dissociate rubrics from assignments
+    (org-canvas--rubric-dissociate-all)
+    ;; Step 2: Fetch all rubrics and delete with diagnostics on failure
+    (org-canvas--rubric-delete-all-listed
+     (org-canvas-api-request-all-pages
+      'GET (org-canvas-api-course-endpoint "rubrics")))))
 
-  ;; Step 2: Fetch all rubrics and delete with diagnostics on failure
-  (let* ((full-endpoint (org-canvas-api-course-endpoint "rubrics"))
-         (remote-items (org-canvas-api-request-all-pages 'GET full-endpoint))
-         ;; What is about to go is written down before the deletes
+(defun org-canvas--rubric-delete-all-listed (remote-items)
+  "Delete REMOTE-ITEMS, every rubric the course lists, and unstamp them."
+  (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "rubrics" remote-items))
          (deleted-count 0)
@@ -1248,8 +1272,27 @@ one level-2 heading per criterion."
   :endpoint "rubrics"
   :pull-item-fn #'org-canvas--rubric-pull-item)
 
+;; Delete at point refuses a rubric assignments grade with, as the drift
+;; report's batch delete does: their assessments would go with it, and
+;; Canvas has answered such a delete with a 500 (issue #689).  The
+;; prefix argument forces it.
+(defun org-canvas--rubric-delete-guard (canvas-id)
+  "Return why rubric CANVAS-ID must not be deleted, or nil.
+The rubric is read with its associations; each Assignment association
+is an assignment grading with it, named in the reason.  A failed read
+signals, so nothing is deleted on a guess."
+  (let* ((live (org-canvas-api-request 'GET
+                 (org-canvas--feature-item-url
+                  (org-canvas--registry-find-feature "Rubrics") canvas-id)
+                 :params '(("include[]" . "associations"))))
+         (graders (org-canvas--rubric-assignment-associations live)))
+    (when graders
+      (format "it grades %s"
+              (mapconcat #'org-canvas--rubric-association-name graders ", ")))))
+
 (org-canvas-define-delete-at-point rubric
-  :endpoint "rubrics/%s")
+  :endpoint "rubrics/%s"
+  :guard-fn #'org-canvas--rubric-delete-guard)
 
 (provide 'org-canvas-rubrics)
 ;;; org-canvas-rubrics.el ends here

@@ -1008,6 +1008,107 @@ Content.
           (org-canvas--assignment-post-finalize '(:rubric-id "789") '((id . 123)) ctx)
           (expect (plist-get ctx :remote-touched) :to-be nil))))))
 
+;;;; A Removed RUBRIC_LINK Leaves the Rubric On, and Says So (issue #683)
+
+(defconst test-683-response
+  '((id . 123) (points_possible . 0.0)
+    (rubric_settings . ((id . 55) (title . "Presentation Rubric")
+                        (points_possible . 10.0))))
+  "An assignment PUT reply that still carries a rubric.")
+
+(describe "a push of a heading whose RUBRIC_LINK was removed (issue #683)"
+  (it "sends no request that takes the rubric off, and names the manual step"
+    (with-test-api
+      (let ((warnings nil) (ctx (org-canvas--sync-make-ctx)))
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_l fmt &rest args)
+                     (push (apply #'format fmt args) warnings)))
+                  ((symbol-function 'message) #'ignore))
+          (org-canvas--assignment-post-finalize
+           '(:title "Presentation Day" :rubric-id nil) test-683-response ctx))
+        (expect test-org-canvas-api-calls :to-be nil)
+        (expect (plist-get ctx :remote-touched) :to-be nil)
+        (expect (length warnings) :to-equal 1)
+        (expect (car warnings) :to-match "'Presentation Day'")
+        (expect (car warnings) :to-match "Presentation Rubric")
+        (expect (car warnings) :to-match "id 55")
+        (expect (car warnings) :to-match "Remove it in Canvas")
+        (expect (car warnings) :to-match "points"))))
+
+  (it "shows the warning in the echo area through the redacting helper"
+    (with-test-api
+      (spy-on 'org-canvas--user-message)
+      (cl-letf (((symbol-function 'org-canvas--log-warning) #'ignore))
+        (org-canvas--assignment-post-finalize
+         '(:title "Presentation Day" :rubric-id nil) test-683-response))
+      (expect 'org-canvas--user-message :to-have-been-called)))
+
+  (it "stays quiet when the heading still writes a RUBRIC_LINK, resolved or not"
+    (with-test-api
+      (spy-on 'org-canvas--log-warning)
+      (org-canvas--assignment-post-finalize
+       '(:title "Presentation Day" :rubric-id nil
+         :rubric-link "[[file:rubrics.org::*Not Pushed Yet]]")
+       test-683-response)
+      (expect 'org-canvas--log-warning :not :to-have-been-called)))
+
+  (it "stays quiet when Canvas attaches no rubric"
+    (with-test-api
+      (spy-on 'org-canvas--log-warning)
+      (org-canvas--assignment-post-finalize
+       '(:title "Presentation Day" :rubric-id nil)
+       '((id . 123) (rubric_settings . nil)))
+      (expect 'org-canvas--log-warning :not :to-have-been-called)))
+
+  (it "reads the raw RUBRIC_LINK into the parsed entry"
+    (with-temp-org-buffer "* HW
+:PROPERTIES:
+:RUBRIC_LINK: [[file:rubrics.org::*Nowhere]]
+:END:
+"
+      (org-back-to-heading)
+      (let ((data (org-canvas--assignment-parse-entry)))
+        (expect (plist-get data :rubric-link)
+                :to-equal "[[file:rubrics.org::*Nowhere]]"))))
+
+  (it "sends the heading's POINTS when a detach reset them and the conflict is pushed"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Presentation Day
+:PROPERTIES:
+:CANVAS_ID: 123
+:POINTS: 0
+:PUBLISHED: true
+:CANVAS_UPDATED_AT: 2026-11-05T13:00:00Z
+:END:
+"
+        (org-back-to-heading)
+        (let* ((org-canvas-detect-conflicts t)
+               (org-canvas-conflict-strategy 'push)
+               (data (org-canvas--assignment-parse-entry))
+               (payload (org-canvas--assignment-build-payload data))
+               (sent nil))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method _url &rest args)
+                       (if (eq method 'GET)
+                           ;; Canvas after a hand detach: the rubric is gone
+                           ;; and the points went back to its total.
+                           '((id . 123) (name . "Presentation Day")
+                             (points_possible . 10.0)
+                             (updated_at . "2026-11-05T14:00:00Z"))
+                         (setq sent (plist-get args :data))
+                         '((id . 123) (updated_at . "2026-11-05T15:00:00Z")))))
+                    ((symbol-function 'org-canvas-api-request-all-pages)
+                     (lambda (&rest _) (vector)))
+                    ((symbol-function 'message) #'ignore))
+            (org-canvas--push-to-api
+             (plist-put data :pom (point-marker)) payload
+             (org-canvas--push-options
+              :endpoint "assignments"
+              :ctx (org-canvas--sync-make-ctx :feature-name "assignments"))))
+          (expect sent :not :to-be nil)
+          (expect (gethash "points_possible" (gethash "assignment" sent))
+                  :to-equal 0))))))
+
 ;;;; Parse Entry with Linked Properties
 
 (describe "org-canvas--assignment-parse-entry with cross-file links"

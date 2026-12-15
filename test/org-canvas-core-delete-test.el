@@ -1235,5 +1235,126 @@ The pages file is the same file, so a page spec can name its headings."
         (expect test-org-canvas-api-calls :to-be nil)))))
 
 
+;;;; The lifecycle decisions of issue #695
+
+(describe "a delete at point saves its file (issue #695)"
+  (it "leaves no stamp of the deleted item on disk"
+    (test-delete-headings--with-file file test-delete-headings--assignments
+      (with-delete-snapshot-dir
+        (let ((org-canvas-delete-confirmed t))
+          (with-current-buffer (org-canvas--find-file-noselect file)
+            (goto-char (point-min))
+            (search-forward "Journal 06")
+            (expect (org-canvas-delete-assignment-at-point) :to-be 'deleted)
+            (expect (buffer-modified-p) :to-be nil))
+          (let ((text (test-delete-headings--file-text file)))
+            (expect text :not :to-match "2497506")
+            (expect text :to-match "2497507")))))))
+
+(defun test-delete-695--pages (&rest _)
+  "Answer a listing with one page a heading claims and one no heading does."
+  '(((id . 1) (title . "Kept"))
+    ((id . 2) (title . "Orphan A"))))
+
+(describe "a delete-all and a prune under a dry run (issue #695)"
+  (it "lists and logs a delete-all's items, sending, snapshotting and clearing nothing"
+    (with-org-canvas-test-config
+      (with-delete-snapshot-dir
+        (let ((file (make-temp-file "dry-delete-" nil ".org"
+                                    "* Kept\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"))
+              (sent nil) (logged nil) (said nil))
+          (unwind-protect
+              (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                         #'test-delete-695--pages)
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _) (push (cons method url) sent) nil))
+                        ((symbol-function 'org-canvas--log-info)
+                         (lambda (_logger fmt &rest args)
+                           (push (apply #'format fmt args) logged)))
+                        ((symbol-function 'message)
+                         (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
+                        ((symbol-function 'y-or-n-p)
+                         (lambda (&rest _) (error "A dry run must not ask")))
+                        ((symbol-function 'display-buffer) #'ignore))
+                (let ((org-canvas--dry-run t))
+                  (expect (org-canvas--delete-all-runtime
+                           (list :feature "pages" :endpoint "pages" :file file))
+                          :to-be nil))
+                (expect sent :to-be nil)
+                (expect (directory-files snapshot-dir nil "\\.json\\'") :to-be nil)
+                (expect (test-delete-headings--file-text file) :to-match "CANVAS_ID: 1")
+                (expect logged :to-contain "[DRY-RUN] Would delete pages 'Orphan A' (ID: 2)")
+                (expect (car said) :to-equal "Would delete 2 pages (dry run); nothing sent."))
+            (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+            (delete-file file))))))
+
+  (it "asks nothing in a generated delete-all under a dry run"
+    (let ((org-canvas--dry-run t) (org-canvas--inhibit-log-clear nil))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (&rest _) (error "A dry run must not ask"))))
+        (expect (org-canvas--delete-all-confirm "pages") :to-be nil))))
+
+  (it "logs a prune's orphans, asking and sending nothing"
+    (with-org-canvas-test-config
+      (with-delete-snapshot-dir
+        (let ((file (make-temp-file "dry-prune-" nil ".org"
+                                    "* Kept\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"))
+              (sent nil) (logged nil))
+          (unwind-protect
+              (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                         #'test-delete-695--pages)
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _) (push (cons method url) sent) nil))
+                        ((symbol-function 'org-canvas--log-info)
+                         (lambda (_logger fmt &rest args)
+                           (push (apply #'format fmt args) logged)))
+                        ((symbol-function 'org-canvas--log-warning) #'ignore)
+                        ((symbol-function 'message) #'ignore)
+                        ((symbol-function 'y-or-n-p)
+                         (lambda (&rest _) (error "A dry run must not ask"))))
+                (let ((org-canvas--dry-run t))
+                  (expect (org-canvas--prune-runtime
+                           (list :feature "pages" :endpoint "pages" :file file))
+                          :to-equal 0))
+                (expect sent :to-be nil)
+                (expect (directory-files snapshot-dir nil "\\.json\\'") :to-be nil)
+                (expect logged :to-contain "[DRY-RUN] Would delete pages 'Orphan A' (ID: 2)")
+                (expect logged :not :to-contain "[DRY-RUN] Would delete pages 'Kept' (ID: 1)"))
+            (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+            (delete-file file)))))))
+
+(describe "a prune snapshots its orphans (issue #695)"
+  (it "writes <time>-FEATURE-orphans.json before the first DELETE and names it"
+    (with-org-canvas-test-config
+      (with-delete-snapshot-dir
+        (let ((file (make-temp-file "prune-snap-" nil ".org"
+                                    "* Kept\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"))
+              (deleted-before-snapshot nil) (said nil))
+          (unwind-protect
+              (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                         #'test-delete-695--pages)
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (method _url &rest _)
+                           (when (and (eq method 'DELETE)
+                                      (null (directory-files snapshot-dir nil "\\.json\\'")))
+                             (setq deleted-before-snapshot t))
+                           nil))
+                        ((symbol-function 'message)
+                         (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
+                        ((symbol-function 'display-buffer) #'ignore)
+                        ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                (expect (org-canvas--prune-runtime
+                         (list :feature "pages" :endpoint "pages" :file file))
+                        :to-equal 1)
+                (expect deleted-before-snapshot :to-be nil)
+                (let ((files (directory-files snapshot-dir t "-pages-orphans\\.json\\'")))
+                  (expect (length files) :to-equal 1)
+                  (expect (test-org-canvas-delete--snapshot-titles (car files))
+                          :to-equal '("Orphan A")))
+                (expect (car said)
+                        :to-match "Pruned 1 orphaned pages from Canvas; its JSON is in .+-pages-orphans\\.json\\."))
+            (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+            (delete-file file)))))))
+
 (provide 'org-canvas-core-delete-test)
 ;;; org-canvas-core-delete-test.el ends here

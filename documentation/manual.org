@@ -996,7 +996,7 @@ Course assignments with due dates, submission types, and grading options.
 | =ALLOWED_EXTENSIONS= | string    | Comma-separated file extensions (py, txt)     |
 | =MAX_ATTEMPTS=       | number    | Max submission attempts (-1 = unlimited)      |
 | =GROUP=              | link      | Link to assignment-groups.org heading         |
-| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567) |
+| =RUBRIC_LINK=        | link      | Link to rubrics.org heading; =show= and =verify= read it back (#567); removing it leaves the rubric on Canvas, with a warning (#683) |
 | =RUBRIC_USE_FOR_GRADING= | boolean | Rubric total becomes the grade; sent with the rubric association on every push |
 | =RUBRIC_HIDE_SCORE_TOTAL= | boolean | Hide the rubric's score total from students |
 | =OMIT_FROM_GRADES=   | boolean   | Exclude from grade calculations               |
@@ -1299,6 +1299,10 @@ cannot be made anonymous after it is submitted, so validation warns on an
 unpushed survey (=QUIZ_TYPE= =survey= or =graded_survey=) that does not set
 =ANONYMOUS_SUBMISSIONS=.
 
+A boolean is sent whenever the heading writes it, =false= included, so =SHUFFLE_ANSWERS: false= turns shuffling off on a quiz Canvas holds shuffled; a boolean the heading leaves out is not sent, and Canvas keeps what it holds (#692).
+
+A pull writes =ALLOWED_ATTEMPTS= and =PUBLISHED= with the rest, so a pull followed by a push changes nothing: an unpublished quiz gets =PUBLISHED: false=, and a published one is left without the property, which the push reads as true (#692).
+
 After a quiz is created or updated, every registered property Canvas
 stored otherwise than it was sent -- a =SCORING_POLICY= of =keep_latest=
 kept as =keep_highest= -- is named in a =[Verify]= warning in the log at
@@ -1326,6 +1330,8 @@ push time, rather than first seen in the next drift report.
 | =essay_question=                   | No answers (free response)               |
 | =file_upload_question=             | No answers (file submission)             |
 | =text_only_question=               | Body text only (instructions/headers)    |
+
+A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).
 
 A pull writes each type in the same format, so a quiz pulled from one
 course re-pushes into another with its answer keys: a matching
@@ -1357,6 +1363,10 @@ taken, each worth =QUESTION_POINTS=.  It appears as a level 2 heading with
 
 Level 3 questions count toward the quiz total through the group
 (=PICK_COUNT= times =QUESTION_POINTS=), not one by one.
+
+A group heading that lost its =CANVAS_ID= adopts the group of the same name the quiz already holds, one no other group heading claims, instead of creating a second (#692).
+
+When a group's create fails, its level 3 questions are not sent (each counts as failed), since without the group they would reach students as loose questions, and the quiz is left unpublished with a warning; the next push, once the group exists, sends them into it (#692).
 
 **** Pulling Groups
 
@@ -1436,11 +1446,13 @@ first so it carries every extension Canvas holds, and remove a row
 when you mean to remove the accommodation.  The dry run lists what it
 would send.  =org-canvas-pull-quizzes= (or a pull at point on one
 quiz) writes the table from the students who carry an extension and
-removes it when none do.  It replaces an existing table where it
+removes it when none do; when Canvas refuses to list the quiz's submissions, the pull summary says so and the table stays as it is (#692).  It replaces an existing table where it
 stands, and puts a new one below a description written directly under
 the heading, never between the drawer and that text.  The table never
 reaches the quiz description, wherever it sits: above or below inline
 text, or inside a =** Description= child.
+
+A table with a student =people.org= does not hold, or a number cell that is not a whole number, is refused whole: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
 
 =org-canvas-validate= warns, push-only, about a student =people.org=
 does not hold and errors on a number cell that is not a whole number.
@@ -1541,7 +1553,7 @@ A question's text is its heading and the prompt under it: a push sends the
 heading as the first paragraph of the question and the text under it, down
 to the answer list, as the rest, and a pull writes Canvas's text back the
 same way -- the first paragraph as the heading, the rest under it --
-rewriting an existing question heading in place and keeping its answer list.
+rewriting an existing question heading in place.
 The answer list starts at the first bulleted line, or, for an =ordering=
 question, at the first bulleted or numbered line, so its steps in their
 correct order never reach the text students see; a numbered list in any
@@ -1551,6 +1563,8 @@ line that would end it early, a list above all, the pull keeps it as a
 
 An =essay= or =file-upload= question has no answer list, so everything
 under its heading, bulleted lists included, is its prompt.
+
+A pull writes each question's answer list below its prompt, in the format the push reads for its type, from the choices and the answer key Canvas holds (#692): a pulled quiz pushes back the same answer key.  Choices go in Canvas's order, checked where the key names them; matching pairs come first and every unmatched answer after them as a distractor; an ordering question's steps are numbered in the correct order; a categorization question has one line per category that holds an item.  Where Canvas sends no answer key, or holds an answer the push cannot build (a numerical answer with a margin of error, a fill-in blank that is not plain text, a category with no item), the pull leaves the heading's own list as it is.
 
 The text under a quiz heading, above its first question, is the quiz's
 instructions: a push sends it as =instructions= (only when there is some), and
@@ -2074,7 +2088,7 @@ A rubric with no level-2 heading under it is never sent: the push fails with "No
 |------------------------------+---------+---------------------------------|
 | =FREE_FORM_CRITERION_COMMENTS= | boolean | Allow freeform comments; sent on every push, false when absent |
 
-Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property.
+Whether students see the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL= in assignments.org; a rubric heading has no such property, and validation warns about a =HIDE_SCORE_TOTAL= on one, since no push sends it.
 
 *** Criterion Headings
 
@@ -2082,8 +2096,8 @@ Each criterion heading carries:
 
 - *Description*: the heading text.
 - *Points*: a trailing =:Npt:= tag, such as =:10pt:=.  Org tags hold no dot, so a fraction is written with an underscore: =:3_5pt:= is 3.5 points.  A criterion with no such tag is worth 0.
-- *Long description*: the body text between the heading's drawer and its first table.  It is read only when the criterion has a table; a criterion without one sends an empty long description, whatever its body says.
-- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.  A pull writes a bare outcome id here when =outcomes.org= has no heading for it, and a push does not send that id back (open: specs/rubrics.org, OQ-1).
+- *Long description*: the body text between the heading's drawer and its first table, or the next heading when the criterion has no table.
+- *=OUTCOME=* (optional property): a link to an outcome in =outcomes.org=, such as =[[file:outcomes.org::*Python Proficiency][Python Proficiency]]=.  When the linked heading has a =CANVAS_ID=, it is sent as the criterion's =learning_outcome_id=.  A bare number is an outcome id and is sent as it is: a pull writes one here when =outcomes.org= has no heading for the outcome, so a pulled rubric pushed back keeps its alignment.  Any other value sends no outcome; validation warns about a link whose target has no =CANVAS_ID=.
 - *=CANVAS_CRITERION_ID=*: written by the first push or a pull; leave it in place (see below).
 
 *** Ratings Table
@@ -2159,6 +2173,10 @@ Code produces correct output
 #+end_src
 
 Correctness has four ratings and an outcome.  Style, Documentation and Efficiency have no table, so each gets Full Marks and No Marks.
+
+*** Deleting a Rubric
+
+=org-canvas-delete-rubric-at-point= reads the rubric with its associations first and refuses one that assignments grade with, naming them, since their assessments would go with it and Canvas has answered such a delete with a 500; give it a prefix argument (=C-u=) to delete it anyway.  A rubric only its course holds is deleted after the usual confirmation.  =org-canvas-delete-all-rubrics= takes the rubrics off the course's assignments first and then deletes every one.
 
 ** outcomes.org
 
@@ -3721,17 +3739,18 @@ does.  =create= also switches the lookup off.  =org-canvas-diff= reports the
 same situation from the other side, as *UNCLAIMED* (see [[*Drift Report][Drift Report]]).
 
 The same protection covers the levels that push outside the generic helper.
-A module item, a classic quiz question or a New Quiz item whose heading lost
+A module item, a classic quiz question or question group, or a New Quiz item whose heading lost
 its stamp adopts the matching item its parent already holds -- by content for
-module items, by name for questions, by the first paragraph of the body for
+module items, by name for questions and groups, by the first paragraph of the body for
 New Quiz items -- and updates it instead of creating a second; the parent's
 item list is read once, and only when a child lacks a stamp.  A New Quiz asks
 the same adopt/skip/create question as any other top-level item, listing the
-course's New Quizzes for it.  An outcome or outcome group is looked up under
+course's New Quizzes for it, and is skipped with the ids named when several carry its title (#692).  An outcome or outcome group is looked up under
 its parent before it is created.  And when an update finds its stamped id
 gone (a 404), the recovery looks the title up before it creates again, and
-updates the item that still carries it.  Classic quiz question groups are the
-one level with no protection: Canvas offers no endpoint that lists them.
+updates the item that still carries it.  Classic quiz question groups are
+listed through the route the quiz pull reads, which Canvas answers though its
+published API leaves it out (#692).
 
 ** Commands
 
@@ -3742,7 +3761,7 @@ one level with no protection: Canvas offers no endpoint that lists them.
 
 ** Scope
 
-The per-update conflict check applies to every module whose push goes through the shared =org-canvas--push-to-api= helper: assignments, pages, discussions, announcements, assignment groups, rubrics, group categories, modules, quizzes and calendar events.  The pre-skip drift check, the dry-run conflict preview and the duplicate-title guard all read the remote snapshot, which exists for every module that both runs through =org-canvas-define-sync= and is in the feature registry -- since #87 that includes calendar events, which list from the global =/api/v1/calendar_events= endpoint rather than under the course.  Modules with fully custom sync loops (files, quizzes, new quizzes, outcomes, overrides) take no snapshot; files run their own conflict check.  The duplicate-title guard reaches further than the snapshot: every module that goes through the shared helper declares a search function, so a single push at point is guarded too, and the custom loops look their titles up themselves (see [[*Duplicate Titles][Duplicate Titles]]).
+The per-update conflict check applies to every module whose push goes through the shared =org-canvas--push-to-api= helper: assignments, pages, discussions, announcements, assignment groups, rubrics, group categories, modules, quizzes and calendar events; a New Quiz runs the same check against the quiz service before its update (#692), and re-reads the quiz after its items and rubric are written so its own writes are not mistaken for an edit.  The pre-skip drift check, the dry-run conflict preview and the duplicate-title guard all read the remote snapshot, which exists for every module that both runs through =org-canvas-define-sync= and is in the feature registry -- since #87 that includes calendar events, which list from the global =/api/v1/calendar_events= endpoint rather than under the course.  Modules with fully custom sync loops (files, quizzes, new quizzes, outcomes, overrides) take no snapshot; files run their own conflict check.  The duplicate-title guard reaches further than the snapshot: every module that goes through the shared helper declares a search function, so a single push at point is guarded too, and the custom loops look their titles up themselves (see [[*Duplicate Titles][Duplicate Titles]]).
 
 * Publishing a Week
 
@@ -5785,9 +5804,12 @@ This command:
 
 1. Scans all pushable content types (assignments, pages, quizzes, new quizzes, discussions, announcements, files, rubrics, assignment groups, outcomes, modules, group categories)
 2. For each type, fetches all items from Canvas and compares them against the ids of the headings the type's sync reads (its registered heading query, so the assignment groups under their container count as local, as =org-canvas-status= counts them; #695)
-3. Items on Canvas with no corresponding Org heading are reported as orphans
+3. Items on Canvas with no corresponding Org heading are reported as orphans; a type whose Org file does not exist is skipped, its items never read, and named in the report (=Skipped, no file: Pages.=), since with no file every item would read as an orphan (#695)
 4. Displays an orphan report in a =*canvas-orphans*= buffer
 5. Prompts whether to delete the orphaned items from Canvas
+6. Before the first DELETE, writes each type's orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, as a delete-all does, and closes with a message counting only what Canvas deleted and naming any orphans left because the credentials file's write allowlist does not name their file (#695)
+
+Under a dry run (=org-canvas--dry-run=) it asks nothing and logs each orphan it would delete, sending nothing.
 
 From the shell, =scripts/org-canvas cleanup-orphans= prints the same
 report on standard output and deletes nothing; =--yes= (=-y=) deletes
@@ -6069,7 +6091,7 @@ sync only warns about the orphaned =CANVAS_ID=.  Prune commands close
 that gap: they list the Canvas items whose ID appears nowhere in the
 org file (i.e. headings you deleted locally), show you their names, and
 delete them only after you confirm.  Items still present in the file
-are never touched.
+are never touched.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
 
 | Command                                | Description                      |
 |----------------------------------------+----------------------------------|
@@ -6136,7 +6158,7 @@ These commands delete the item at the current cursor position:
 | =org-canvas-delete-announcement-at-point=    | Delete announcement at point     |
 | =org-canvas-delete-file-at-point=            | Delete file at point             |
 | =org-canvas-delete-module-at-point=          | Delete module at point           |
-| =org-canvas-delete-rubric-at-point=          | Delete rubric at point           |
+| =org-canvas-delete-rubric-at-point=          | Delete rubric at point; refuses one an assignment grades with unless given a prefix argument |
 | =org-canvas-delete-assignment-group-at-point= | Delete assignment group at point |
 | =org-canvas-delete-group-category-at-point=  | Delete group category at point   |
 | =org-canvas-delete-calendar-event-at-point=  | Delete calendar event at point   |
@@ -6358,7 +6380,7 @@ Reusing last semester's Org files for a new section.
 
 1. *Copy the directory.*  Duplicate your course folder, leaving the original as the record of the semester that ended.
 
-2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester= and answer the prompt with the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, and the credentials retarget — and writes nothing until you confirm.  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's:
+2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester= and answer the prompt with the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, and the credentials retarget — and writes nothing until you confirm.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
 
    #+begin_src elisp
    M-x org-canvas-new-semester
@@ -6366,7 +6388,7 @@ Reusing last semester's Org files for a new section.
 
 3. *Update dates.*  Search for Org timestamps (=<2025-...>=) and update them to the new semester.  Per-section overrides in =assignments.org= need updated dates too.
 
-4. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.
+4. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.  The rollover strips its =CANVAS_ID= stamps with the rest; the first sync's sections pull writes each new section into the heading that carries its name and no id, rather than adding a second heading, so the overrides tables' links to those headings keep working (#695).
 
 5. *Validate and push.*  Run =M-x org-canvas-validate=, then =M-x org-canvas-sync=.  Everything is created as new items in the new course.
 
@@ -6404,7 +6426,7 @@ Deleting items that are no longer needed.
 
 1. Navigate to the heading in the =.org= file.
 2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).
-3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again.
+3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again, and saves the file (#695).
 4. Optionally remove the heading from the Org file, and any =modules.org= item linking to it: Canvas removes the module item with the item it points at, and nothing removes the Org side for you.
 
 A script names the headings instead of visiting them (#525):
@@ -6438,7 +6460,9 @@ scripts/org-canvas delete --yes "assignment:Journal 06" "assignment#2497507"
 1. Run =M-x org-canvas-delete-all-assignments= (or the equivalent for another type).
 2. Confirm the deletion.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
 
-The completion message names the snapshot's path.  =M-x org-canvas-delete-all=, which deletes every type in reverse dependency order after its two confirmations, writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.
+The completion message names the snapshot's path.  =M-x org-canvas-delete-all=, which deletes every type in reverse dependency order after its two confirmations, writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
+
+Under a dry run (=org-canvas--dry-run=) a delete-all, the course-wide delete and every prune ask nothing, read their listings and log each item they would delete (=[DRY-RUN] Would delete …=), and send no DELETE, write no snapshot and clear no stamp; the rubric delete-all does not dissociate its rubrics either (#695).
 
 *** Finding and Removing Orphans
 

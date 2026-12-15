@@ -1,0 +1,3 @@
+* Fixed
+
+- #683 A push of an assignment whose heading no longer writes =RUBRIC_LINK=, while Canvas still attaches a rubric, warns in the log and the echo area, naming the rubric and saying to remove it in Canvas; it still never takes the rubric off itself. The warning also says that Canvas then resets the points to the rubric's total, which the next push puts back when its conflict is resolved as push.

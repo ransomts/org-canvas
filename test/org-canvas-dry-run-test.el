@@ -305,6 +305,85 @@ record what it is handed through `org-canvas-dry-run--record'."
                               dry-lines)
                   :not :to-equal nil))))))
 
+;;;; Deletes under a dry run (issue #695)
+;;
+;; Every command that writes to Canvas honours a dry run, deletes
+;; included: a delete-all, a prune, the course-wide delete and the
+;; orphan scan list what they would delete and send, snapshot and
+;; clear nothing.  The stub answers every read with one item no
+;; heading of the demo course claims, so each command has something to
+;; delete and the checks cannot pass by finding nothing.
+
+(defconst org-canvas-dry-run--delete-commands
+  '(org-canvas-delete-all
+    org-canvas-cleanup-orphans
+    org-canvas-delete-all-announcements org-canvas-prune-announcements
+    org-canvas-delete-all-assignment-groups org-canvas-prune-assignment-groups
+    org-canvas-delete-all-assignments org-canvas-prune-assignments
+    org-canvas-delete-all-calendar-events org-canvas-prune-calendar-events
+    org-canvas-delete-all-discussions org-canvas-prune-discussions
+    org-canvas-delete-all-files
+    org-canvas-delete-all-group-categories org-canvas-prune-group-categories
+    org-canvas-delete-all-modules org-canvas-prune-modules
+    org-canvas-delete-all-new-quizzes
+    org-canvas-delete-all-outcomes
+    org-canvas-delete-all-pages org-canvas-prune-pages
+    org-canvas-delete-all-quizzes org-canvas-prune-quizzes
+    org-canvas-delete-all-rubrics)
+  "Every command that deletes from Canvas in bulk (issue #695).")
+
+(defconst org-canvas-dry-run--remote-item
+  '((id . 987654) (assignment_id . 987654) (title . "Dry Run Item")
+    (name . "Dry Run Item") (display_name . "dry-run.pdf")
+    (url . "dry-run-item") (full_name . "course files/dry"))
+  "One item no heading of the demo course claims, in every spelling.")
+
+(defun org-canvas-dry-run--delete-stub (method url &rest args)
+  "Record METHOD to URL with ARGS; answer a read with one remote item.
+A list read gets a vector of `org-canvas-dry-run--remote-item', and a
+read of one object (the root outcome group) the item itself."
+  (apply #'org-canvas-dry-run--record method url args)
+  (when (eq method 'GET)
+    (if (string-match-p "root_outcome_group" url)
+        org-canvas-dry-run--remote-item
+      (vector org-canvas-dry-run--remote-item))))
+
+(defun org-canvas-dry-run--delete-commands-defined ()
+  "Return every bulk-delete command defined, sorted."
+  (let (found)
+    (mapatoms
+     (lambda (sym)
+       (when (and (commandp sym)
+                  (string-match-p "\\`org-canvas-\\(delete-all\\|prune-\\|cleanup-orphans\\)"
+                                  (symbol-name sym)))
+         (push sym found))))
+    (sort found (lambda (a b) (string< (symbol-name a) (symbol-name b))))))
+
+(describe "deletes under a dry run (issue #695)"
+  (it "covers every bulk-delete command but the module items prune (MOD-28)"
+    (expect (remq 'org-canvas-prune-module-items
+                  (org-canvas-dry-run--delete-commands-defined))
+            :to-equal
+            (sort (copy-sequence org-canvas-dry-run--delete-commands)
+                  (lambda (a b) (string< (symbol-name a) (symbol-name b))))))
+
+  (dolist (command org-canvas-dry-run--delete-commands)
+    (it (format "%s sends no DELETE, writes no file and logs what would go" command)
+      (org-canvas-dry-run--with-course dir
+        (with-delete-snapshot-dir
+          (cl-letf (((symbol-function 'y-or-n-p)
+                     (lambda (&rest _) (error "A dry run must not ask")))
+                    ((symbol-function 'yes-or-no-p)
+                     (lambda (&rest _) (error "A dry run must not ask"))))
+            (let ((result (org-canvas-dry-run--exercise
+                           command dir #'org-canvas-dry-run--delete-stub)))
+              (expect (plist-get result :writes) :to-equal nil)
+              (expect (plist-get result :after) :to-equal (plist-get result :before))
+              (expect (directory-files snapshot-dir nil "\\.json\\'") :to-be nil)
+              (expect (seq-filter (lambda (l) (string-match-p "\\[DRY-RUN\\] Would delete" l))
+                                  (plist-get result :log))
+                      :not :to-equal nil))))))))
+
 ;;;; A New Quiz by heading under a dry run (issue #692)
 ;;
 ;; The file sync previews in the pipeline, before the push; the at-point

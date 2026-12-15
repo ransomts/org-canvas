@@ -474,11 +474,11 @@ sent.  The result is the run context's `:prepared'."
 ;;;###autoload
 (defun org-canvas-delete-all-outcomes ()
   "Delete ALL outcomes and outcome groups in the configured course.
-Warning: This will remove all learning outcomes from the course."
+Warning: This will remove all learning outcomes from the course.
+A dry run lists the groups and logs what would go, sending nothing
+\(issue #695)."
   (interactive)
-  (unless org-canvas--inhibit-log-clear
-    (unless (y-or-n-p "Delete ALL outcomes and outcome groups in this course? ")
-      (user-error "Aborted")))
+  (org-canvas--delete-all-confirm "outcomes and outcome groups")
   ;; A delete is a write on outcomes.org, so a scoped identity is
   ;; refused before the root group is read (issue #550).
   (org-canvas--check-write-scope org-canvas-outcomes-file "a delete-all")
@@ -489,11 +489,19 @@ Warning: This will remove all learning outcomes from the course."
   (org-canvas--log-warning org-canvas--logger ">>> STARTING MASS DELETION OF OUTCOMES")
   (org-canvas--log-warning org-canvas--logger "========================================")
 
-  ;; Get root group
-  (let* ((root-group-id (org-canvas--outcome-get-root-group-id))
-         (endpoint (org-canvas-api-course-endpoint "outcome_groups/%s/subgroups" root-group-id))
-         (subgroups (org-canvas-api-request-all-pages 'GET endpoint))
-         ;; What is about to go is written down before the deletes
+  ;; The groups below the root group, which Canvas keeps
+  (let ((subgroups (org-canvas-api-request-all-pages
+                    'GET (org-canvas-api-course-endpoint
+                          "outcome_groups/%s/subgroups"
+                          (org-canvas--outcome-get-root-group-id)))))
+    (if org-canvas--dry-run
+        (org-canvas--delete-dry-run-preview
+         "outcome groups" subgroups 'id 'title)
+      (org-canvas--outcome-delete-all-listed subgroups))))
+
+(defun org-canvas--outcome-delete-all-listed (subgroups)
+  "Delete SUBGROUPS, the groups below the root group, and unstamp them."
+  (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "outcomes" subgroups))
          (result (progn

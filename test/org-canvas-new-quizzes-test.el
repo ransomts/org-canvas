@@ -626,6 +626,96 @@ Quiz description.
 
 ;;;; Quiz Push to API
 
+(describe "a New Quiz push checks for a conflict (issue #692)"
+  (defun test-org-canvas-692-nq--push (remote-updated &optional detect)
+    "Push a stamped New Quiz whose Canvas copy was updated at REMOTE-UPDATED.
+The heading's baseline is 2026-01-01; DETECT binds
+`org-canvas-detect-conflicts' (t when omitted).  Returns the push's
+value and the requests as (METHOD URL)."
+    (let ((requests nil)
+          (org-canvas-detect-conflicts (if (eq detect 'off) nil t))
+          (org-canvas-conflict-strategy 'skip))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (push (list method url) requests)
+                   (if (eq method 'GET)
+                       `((id . "55") (assignment_id . "55") (title . "Exam")
+                         (updated_at . ,remote-updated))
+                     '((assignment_id . "55"))))))
+        (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+          (org-back-to-heading t)
+          (let ((value (org-canvas--new-quiz-push-to-api
+                        (list :title "Exam" :canvas-id "55" :pom (point-marker))
+                        (make-hash-table :test 'equal))))
+            (list value (reverse requests)))))))
+
+  (it "reads the quiz and stops at a newer remote copy, sending no PATCH"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z")))
+        (expect value :to-be 'conflict)
+        (expect (car requests) :to-equal
+                (list 'GET (org-canvas--new-quiz-api-endpoint "quizzes/55")))
+        (expect (assoc 'PATCH requests) :to-be nil))))
+
+  (it "pushes when Canvas's copy is older than the baseline"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2025-12-01T00:00:00Z")))
+        (expect (alist-get 'assignment_id value) :to-equal "55")
+        (expect (assoc 'PATCH requests) :to-be-truthy))))
+
+  (it "reads nothing when conflict detection is off"
+    (with-org-canvas-test-config
+      (pcase-let ((`(,_value ,requests)
+                   (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z" 'off)))
+        (expect (assoc 'GET requests) :to-be nil)
+        (expect (assoc 'PATCH requests) :to-be-truthy))))
+
+  (it "restamps the baseline after the items' writes, and keeps it when the read fails"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+        (org-back-to-heading t)
+        (let ((data (list :title "Exam" :canvas-id "55" :pom (point-marker))))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) '((updated_at . "2026-02-02T00:00:00Z")))))
+            (org-canvas--new-quiz-restamp data "55"))
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) (error "Refused")))
+                    ((symbol-function 'org-canvas--log-warning) #'ignore))
+            (org-canvas--new-quiz-restamp data "55"))
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")))))
+
+  (it "returns conflict from the push at point without stamping anything"
+    (with-org-canvas-test-config
+      (let ((org-canvas-detect-conflicts t)
+            (org-canvas-conflict-strategy 'skip))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _)
+                     (if (eq method 'GET)
+                         '((assignment_id . "55") (updated_at . "2026-03-01T00:00:00Z"))
+                       (error "No write expected"))))
+                  ((symbol-function 'org-canvas--sync-preflight) #'ignore))
+          (with-temp-org-buffer "* Exam
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 55
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+            (org-back-to-heading t)
+            (let ((before (buffer-string)))
+              (expect (org-canvas-sync-new-quiz-at-point) :to-be 'conflict)
+              (expect (buffer-string) :to-equal before))))))))
+
 (describe "org-canvas--new-quiz-push-to-api"
   (it "uses POST for new quizzes"
     (with-test-api
@@ -2198,6 +2288,40 @@ Click the heart.
          (org-canvas-sync-new-quiz-at-point)
          (expect (org-entry-get (point) "CANVAS_ASSIGNMENT_ID") :to-be-truthy)))))
 
+  (it "sends each item and the rubric association once, through finalize (issue #692)"
+    (with-temp-org-buffer
+     "* My Quiz
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 42
+:END:
+
+** Q1
+:PROPERTIES:
+:TYPE: choice
+:CANVAS_ITEM_ID: 7
+:END:
+
+- [X] Right
+- [ ] Wrong
+"
+     (org-back-to-heading)
+     (with-org-canvas-test-config
+       (let ((item-writes 0) (associations nil))
+         (cl-letf (((symbol-function 'org-canvas-api-request)
+                    (lambda (method url &rest _)
+                      (when (and (memq method '(PATCH POST)) (string-match-p "/items" url))
+                        (cl-incf item-writes))
+                      '((assignment_id . 42) (id . "7"))))
+                   ((symbol-function 'org-canvas--new-quiz-parse-entry)
+                    (let ((real (symbol-function 'org-canvas--new-quiz-parse-entry)))
+                      (lambda ()
+                        (plist-put (funcall real) :rubric-id "900"))))
+                   ((symbol-function 'org-canvas--associate-rubric)
+                    (lambda (&rest args) (push args associations))))
+           (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)
+           (expect item-writes :to-equal 1)
+           (expect (length associations) :to-equal 1))))))
+
   (it "uses id fallback for quiz-id when assignment_id absent at point"
     (with-temp-org-buffer
      "* ID Fallback Quiz
@@ -3077,8 +3201,9 @@ Body text
         (cl-letf (((symbol-function 'org-canvas--new-quiz-push-to-api)
                    (lambda (_data _payload &optional _ctx)
                      '((id . "q1") (assignment_id . 5001))))
-                  ((symbol-function 'org-canvas--new-quiz-finalize)
-                   (lambda (_data _response &optional _ctx) nil))
+                  ;; Finalize runs for real: it is what associates the
+                  ;; rubric, once (issue #692).
+                  ((symbol-function 'org-canvas--new-quiz-restamp) #'ignore)
                   ((symbol-function 'org-canvas--sync-new-quiz-items)
                    (lambda (_marker _quiz-id) (cons 0 0)))
                   ((symbol-function 'org-canvas--associate-rubric)
@@ -3142,39 +3267,6 @@ Body text
 ;;;; Coverage: quiz-id falls back to canvas-id when response lacks id fields (Lines 849, 901)
 
 (describe "new quiz sync quiz-id fallback to canvas-id"
-  (it "uses canvas-id when response has no assignment_id or id (at-point)"
-    (with-org-canvas-test-config
-      (let ((items-synced nil))
-        (with-temp-org-buffer
-         "* Quiz Fallback
-:PROPERTIES:
-:CANVAS_ID: 42
-:END:
-
-Body text
-"
-         (org-back-to-heading)
-         (cl-letf (((symbol-function 'org-canvas--new-quiz-parse-entry)
-                    (lambda ()
-                      (list :title "Quiz Fallback"
-                            :canvas-id 42
-                            :rubric-id nil
-                            :pom (point-marker))))
-                   ((symbol-function 'org-canvas--new-quiz-build-payload)
-                    (lambda (_data) '((title . "Quiz Fallback"))))
-                   ((symbol-function 'org-canvas--new-quiz-push-to-api)
-                    (lambda (_data _payload &optional _ctx) '((status . "ok"))))
-                   ((symbol-function 'org-canvas--new-quiz-finalize)
-                    (lambda (_data _response &optional _ctx) nil))
-                   ((symbol-function 'org-canvas--sync-new-quiz-items)
-                    (lambda (_marker quiz-id)
-                      (setq items-synced quiz-id)
-                      (cons 0 0)))
-                   ((symbol-function 'save-buffer)
-                    (lambda (&rest _) nil)))
-           (org-canvas-sync-new-quiz-at-point)
-           (expect items-synced :to-equal 42))))))
-
   (it "uses canvas-id when response has no assignment_id or id (batch sync)"
     (with-test-course (dir :files
                            '(("new-quizzes.org" . "* Quiz Batch\n:PROPERTIES:\n:CANVAS_ASSIGNMENT_ID: 77\n:END:\n\nBody\n")))
@@ -3442,6 +3534,24 @@ URL as assignment_id, a POST with 900, and any GET with REMOTE."
             (expect (plist-get data :canvas-id) :to-equal "55")
             (expect (test-org-canvas-179-nq--request requests 'PATCH "quizzes/55$") :to-be-truthy)
             (expect (test-org-canvas-179-nq--request requests 'POST ".") :to-be nil))))))
+
+  (it "skips a title Canvas holds more than once, even under adopt, naming the ids (issue #692)"
+    (with-org-canvas-test-config
+      (let ((org-canvas-duplicate-title-strategy 'adopt)
+            (warnings nil))
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings))))
+          (test-org-canvas-179-nq--with-remote [((assignment_id . 55) (title . "Exam 1"))
+                                                ((assignment_id . 66) (title . "Exam 1"))]
+            (let* ((data (list :title "Exam 1" :canvas-id nil :pom (point-marker)))
+                   (response (org-canvas--new-quiz-push-to-api
+                              data (make-hash-table :test 'equal))))
+              (expect response :to-be 'duplicate)
+              (expect (plist-get data :canvas-id) :to-be nil)
+              (expect (test-org-canvas-179-nq--request requests 'PATCH ".") :to-be nil)
+              (expect (test-org-canvas-179-nq--request requests 'POST ".") :to-be nil))))
+        (expect (cl-some (lambda (w) (string-match-p "55, 66" w)) warnings)
+                :to-be-truthy))))
 
   (it "returns duplicate and writes nothing under skip"
     (with-org-canvas-test-config
@@ -4842,3 +4952,129 @@ Return (RESULT REQUESTS LOGS TEXT): the sync's counts, every request as
               :to-be-truthy))))
 
 ;;; org-canvas-new-quizzes-test.el ends here
+
+;;;; A pulled item carries its answer list (issue #692)
+
+(defun test-nq-692--reply (q-type answers)
+  "Return the Items API reply Canvas would hold for a Q-TYPE item.
+ANSWERS is its answer list as Org text.  The push builds the item from
+it, and the payload goes through JSON as a reply does, so ids become
+symbols and arrays vectors."
+  (with-temp-buffer
+    (org-mode)
+    (insert (format "* Item\n:PROPERTIES:\n:TYPE: %s\n:END:\n\n%s\n" q-type answers))
+    (goto-char (point-min))
+    (let* ((payload (org-canvas--new-quiz-item-build-payload
+                     (list :type q-type :points 1 :text-html "<p>Which?</p>"
+                           :interaction-data
+                           (org-canvas--new-quiz-item-build-interaction-data q-type))))
+           (json-object-type 'alist) (json-array-type 'vector) (json-key-type 'symbol)
+           (entry (json-read-from-string (json-encode payload))))
+      `((id . "7") (points_possible . 1) (entry_type . "Item") (entry . ,entry)))))
+
+(defun test-nq-692--answers-after-pull (reply)
+  "Pull REPLY under an empty quiz; return the text below its drawer."
+  (with-temp-org-buffer test-nq-333--quiz
+    (test-nq-333--pull reply)
+    (let ((once (buffer-string)))
+      (test-nq-333--pull reply)
+      (expect (buffer-string) :to-equal once))
+    (test-nq-333--goto-item)
+    (string-trim (buffer-substring-no-properties
+                  (save-excursion (org-end-of-meta-data t) (point))
+                  (point-max)))))
+
+(describe "a New Quiz item pull writes the answer list (issue #692)"
+  (dolist (case '(("choice" "- [ ] Paris\n- [X] Madrid\n- [ ] Lisbon")
+                  ("multi-answer" "- [X] Two\n- [ ] Three\n- [X] Four")
+                  ("true-false" "- [ ] True\n- [X] False")
+                  ("short-answer" "- [X] mitochondria\n- [X] the mitochondria")
+                  ("matching" "- Paris = France\n- Madrid = Spain\n- Lisbon")
+                  ("ordering" "1. first\n2. second\n3. third")
+                  ("categorization" "- Fruit: apple, pear\n- Root: carrot")
+                  ("numerical" "- [X] 42")
+                  ("numerical" "- [X] [1.5, 2.5]")))
+    (let ((q-type (car case)) (answers (cadr case)))
+      (it (format "writes a %s item's answers as its push reads them: %s"
+                  q-type (car (split-string answers "\n")))
+        (expect (test-nq-692--answers-after-pull (test-nq-692--reply q-type answers))
+                :to-equal answers))))
+
+  (it "pushes back the answer key it pulled"
+    (with-temp-org-buffer test-nq-333--quiz
+      (let ((reply (test-nq-692--reply "matching" "- Paris = France\n- Lisbon")))
+        (test-nq-333--pull reply)
+        (test-nq-333--goto-item)
+        (let ((data (org-canvas--new-quiz-item-build-interaction-data "matching")))
+          (expect (alist-get 'answers data) :to-equal ["France" "Lisbon"])
+          (expect (alist-get 'item_body (aref (alist-get 'questions data) 0))
+                  :to-equal "Paris")))))
+
+  (it "writes the answers below the prompt, the prompt kept"
+    (with-temp-org-buffer test-nq-333--quiz
+      (let ((reply (test-nq-692--reply "choice" "- [X] Yes\n- [ ] No")))
+        (setf (alist-get 'item_body (alist-get 'entry reply))
+              "<p>Read it.</p><p>Is it true?</p>")
+        (test-nq-333--pull reply)
+        (expect (buffer-string)
+                :to-match ":END:\n\nIs it true\\?\n\n- \\[X\\] Yes\n- \\[ \\] No\n"))))
+
+  (it "replaces the heading's list with Canvas's"
+    (with-temp-org-buffer (concat test-nq-333--quiz
+                                  "** Which?\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n:END:\n\n"
+                                  "- [X] Old\n- [ ] Older\n** Next\n")
+      (test-nq-333--pull (test-nq-692--reply "choice" "- [ ] Old\n- [X] New"))
+      (expect (buffer-string) :to-match "- \\[ \\] Old\n- \\[X\\] New\n\n\\*\\* Next")
+      (expect (buffer-string) :not :to-match "Older")))
+
+  (it "leaves the heading's list alone when the reply carries no scoring_data"
+    (with-temp-org-buffer (concat test-nq-333--quiz
+                                  "** Which?\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n:END:\n\n"
+                                  "- [X] Kept\n")
+      (test-nq-333--pull (test-nq-333--item "<p>Which?</p>"))
+      (expect (buffer-string) :to-match "- \\[X\\] Kept")))
+
+  (it "writes nothing for an answer the push cannot build"
+    (let ((reply `((id . "7") (points_possible . 1)
+                   (entry . ((item_body . "<p>How far?</p>")
+                             (interaction_type_slug . "numeric")
+                             (scoring_data . ((value . [((type . "marginOfError")
+                                                         (value . "5"))])))))))
+          (categories `((id . "7") (points_possible . 1)
+                        (entry . ((item_body . "<p>Sort.</p>")
+                                  (interaction_type_slug . "categorization")
+                                  (interaction_data . ((categories . ((c1 . ((id . "c1") (item_body . "Empty")))))))
+                                  (scoring_data . ((value . [((id . "c1") (scoring_data . ((value . []))))])))))))
+          (blanks `((id . "7") (points_possible . 1)
+                    (entry . ((item_body . "<p>Fill.</p>")
+                              (interaction_type_slug . "rich-fill-blank")
+                              (scoring_data . ((value . [((id . "b") (scoring_data . ((value . ((blank_text . "x"))))))]))))))))
+      (expect (test-nq-692--answers-after-pull reply) :to-equal "")
+      (expect (test-nq-692--answers-after-pull categories) :to-equal "")
+      (expect (test-nq-692--answers-after-pull blanks) :to-equal "")))
+
+  (it "reads choices keyed by id and a scoring map held in a hash table"
+    (let ((value (make-hash-table :test 'equal)))
+      (puthash "q1" "France" value)
+      (expect (org-canvas--new-quiz-pull-matching-lines
+               '((questions . [((id . "q1") (item_body . "Paris"))])
+                 (answers . ["France"]))
+               `((value . ,value)))
+              :to-equal '("- Paris = France"))
+      (expect (org-canvas--new-quiz-pull-object-get value 'q1) :to-equal "France")
+      (expect (org-canvas--new-quiz-pull-values value) :to-equal '("France"))
+      (expect (org-canvas--new-quiz-pull-values '(((id . 1)) ((id . 2))))
+              :to-equal '(((id . 1)) ((id . 2))))
+      (expect (org-canvas--new-quiz-answer-text 3) :to-equal "3")
+      (expect (org-canvas--new-quiz-pull-list '("a" "b")) :to-equal '("a" "b"))))
+
+  (it "puts a category the order does not name after those it does"
+    (expect (org-canvas--new-quiz-pull-categorization-lines
+             '((categories . ((a . ((id . "a") (item_body . "A")))
+                              (b . ((id . "b") (item_body . "B")))))
+               (distractors . ((x . ((id . "x") (item_body . "x1")))
+                               (y . ((id . "y") (item_body . "y1")))))
+               (category_order . ["b"]))
+             '((value . [((id . "a") (scoring_data . ((value . ["x"]))))
+                         ((id . "b") (scoring_data . ((value . ["y"]))))])))
+            :to-equal '("- B: y1" "- A: x1"))))

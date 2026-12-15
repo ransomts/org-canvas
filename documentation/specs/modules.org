@@ -150,8 +150,9 @@ When a module is pushed, its item headings must be sent in file order, every one
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items integration" › "syncs child items of a module"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-finalize (uses module-finalize)" › "saves CANVAS_ID for module item"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items edge cases (mocked)" › "increments fail count on item parse error"
+- Verified: =test/org-canvas-module-items-test.el= › "a content item whose drawer says PUBLISHED: false keeps its place (issue #682)" › "sends A and B at their Org positions, with no published flag, and nothing else touches them"
 - Untested (gap): no test pushes a module whose first item is pending and checks the positions sent for the rest.
-- Source: #105, #352
+- Source: #105, #352, #682
 
 *** MOD-11 An item that Canvas lost or that timed out is looked for in its module
 :PROPERTIES:
@@ -213,12 +214,13 @@ A module heading's =PUBLISHED= must decide only the module's own state on Canvas
 :CUSTOM_ID: mod-15
 :END:
 
-A SubHeader or ExternalUrl item must always send =published=: true unless its heading says =PUBLISHED: false=. An item pointing at an object (Assignment, Quiz, Page, Discussion, File, ExternalTool) must never send =published=, whether or not its own heading carries =PUBLISHED=: Canvas keeps the object's own state, which its own heading decides. Validation flags such an item's =PUBLISHED= (VAL-70).
+A SubHeader or ExternalUrl item must always send =published=: true unless its heading says =PUBLISHED: false=. An item pointing at an object (Assignment, Quiz, Page, Discussion, File, ExternalTool) must never send =published=, whether or not its own heading carries =PUBLISHED=: Canvas keeps the object's own state, which its own heading decides. An item whose drawer says =PUBLISHED: false= while its object is published on Canvas must therefore go out like any other, at its MOD-10 position, with no further request for it: when a push still sent that =false=, it was all that set two such items apart when Canvas moved them to the end of their module (#682). Validation flags such an item's =PUBLISHED= (VAL-70).
 
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-build-payload (published)"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-build-payload (published)" › "never sends published for a content item, even one its heading declares (issue #688)"
 - Verified: =test/org-canvas-module-items-test.el= › "module item publish state vs. the file that owns it (issue #47)" › "does not send published for a file item that files.org unpublishes"
-- Source: hard rule 17; #47, #688; [[file:push-pipeline.org::#push-43][PUSH-43]]; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+- Verified: =test/org-canvas-module-items-test.el= › "a content item whose drawer says PUBLISHED: false keeps its place (issue #682)" › "sends A and B at their Org positions, with no published flag, and nothing else touches them"
+- Source: hard rule 17; #47, #682, #688; [[file:push-pipeline.org::#push-43][PUSH-43]]; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
 
 *** MOD-16 A new header lands with the state it asked for
 :PROPERTIES:
@@ -487,5 +489,6 @@ None is open. OQ-1 to OQ-6, OQ-8 and OQ-9 were decided on 2026-12-02 and built i
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - MOD-10: no test checks the positions sent when an item before them is pending; the "no per-item conflict check" part is not tested either.
+- MOD-15: unprobed on a live course why Canvas moved the two items in #682 to the end of their module; the likely cause is a =published= false it could not apply to an assignment with submissions. The test holds what the push sends (positions in Org order, no =published=, no other request), not where Canvas then puts the item; =org-canvas-verify-headings= reads the order back.
 - MOD-13: no test runs =org-canvas-sync= end to end and checks that =org-canvas-sync-modules= alone does not retry.
 - MOD-30: the full pull's replacement of local item headings is tested through the single-module pull and the re-pull tests, not directly.

@@ -55,11 +55,13 @@ For a feature whose headings sit below the top level (assignment groups), when n
 :CUSTOM_ID: pull-03
 :END:
 
-A pull must set a matched heading's title to the item's title on Canvas. Sections are the exception: a section heading must keep the name the file gives it.
+A pull must set a matched heading's title to the item's title on Canvas. Sections are the exception: a section heading must keep the name the file gives it. A section no heading's =CANVAS_ID= names must be written into the first level-1 heading that has no =CANVAS_ID= and carries the section's name, before a new heading is appended for it, so the headings a semester rollover stripped are stamped again rather than doubled ([[file:course-lifecycle.org::#life-18][LIFE-18]]).
 
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-process-item" › "updates existing heading title"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "updates properties on existing headings without changing heading name"
-- Source: [[file:../architecture/pull-system.org::*Pull-Only: Sections][pull-system.org, "Pull-Only: Sections"]]
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "adopts an id-less heading carrying the section's name (issue #695)"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-pull-sections" › "never adopts a heading another section's id already claims (issue #695)"
+- Source: #695; [[file:../architecture/pull-system.org::*Pull-Only: Sections][pull-system.org, "Pull-Only: Sections"]]
 
 *** PULL-04 A pull never deletes a heading
 :PROPERTIES:
