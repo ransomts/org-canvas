@@ -124,13 +124,15 @@ The create or update request for a classic quiz must never carry =published=, wh
 :CUSTOM_ID: quiz-07
 :END:
 
-After the quiz's own request and its groups and questions (QUIZ-12), the push must compare the heading's =PUBLISHED= (true when absent) with Canvas's reply to the quiz request: wanted and unpublished must send one PUT of =published: true=; unwanted and published must send one PUT of =published: false=; otherwise nothing is sent for it. This must happen whether or not a child failed. A dry run must send neither.
+After the quiz's own request and its groups and questions (QUIZ-12), the push must compare the heading's =PUBLISHED= (true when absent) with Canvas's reply to the quiz request: wanted and unpublished must send one PUT of =published: true=; unwanted and published must send one PUT of =published: false=; otherwise nothing is sent for it. This must happen whether or not a question failed, but a quiz one of whose question groups failed in this push must not be published: the PUT of =published: true= must not be sent and one warning must name the quiz (QUIZ-13); an unpublish is still sent. A dry run must send neither.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "publishes a freshly created quiz once its questions exist"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "unpublishes a quiz whose heading turned PUBLISHED off"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "leaves an unpublished quiz alone when the heading says so"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-set-published" › "sends nothing during a dry run"
-- Source: hard rule 14; #59; [[file:../architecture/decisions/push-and-publish.org::*Quiz Publish Sequencing][push decisions, "Quiz Publish Sequencing"]]
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "is skipped and counted failed, and the quiz is not published"
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "still unpublishes a quiz whose heading says so when a group failed"
+- Source: hard rule 14; #59, #692; [[file:../architecture/decisions/push-and-publish.org::*Quiz Publish Sequencing][push decisions, "Quiz Publish Sequencing"]]
 
 *** QUIZ-08 A published quiz whose totals fell behind is republished only when it has no submissions
 :PROPERTIES:
@@ -194,15 +196,15 @@ Once Canvas has accepted the quiz, the push must send every question group under
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-finalize" › "signals error when no ID in response"
 - Source: #243
 
-*** QUIZ-13 A question under a group Canvas has not stamped is sent ungrouped
+*** QUIZ-13 A question under a group Canvas has not stamped is not sent
 :PROPERTIES:
 :CUSTOM_ID: quiz-13
 :END:
 
-A level-3 question whose group heading has no =CANVAS_ID= (its create failed, or it is not a group) must be sent without =quiz_group_id=, so Canvas holds it as a question of the quiz outside any group (OQ-4).
+A level-3 question whose =TYPE: group= heading has no =CANVAS_ID= (its create failed) must send nothing and fail, one error line naming it, so Canvas never holds a question of the pool outside its group; the quiz's other questions must still be sent, and the quiz must not be published (QUIZ-07). The next push, once the group is stamped, sends it into the group.
 
-- Untested (gap): no test pushes a level-3 question under an unstamped group.
-- Source: #243
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "is skipped and counted failed, and the quiz is not published"
+- Source: #243, #692
 
 *** QUIZ-14 A group sends its pick count and points, and its bank only on create
 :PROPERTIES:
@@ -234,7 +236,7 @@ When a question heading has no =CANVAS_ID=, the push must list the quiz's questi
 :CUSTOM_ID: quiz-16
 :END:
 
-When one group or question fails, the push must log one error line for it and go on to the next; the quiz heading must still count as pushed, and its publish state must still be applied (QUIZ-07).
+When one group or question fails, the push must log one error line for it and go on to the next; the quiz heading must still count as pushed, and its publish state must still be applied (QUIZ-07), except that a failed group holds back a publish.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--sync-quiz-questions (mocked)" › "continues after question failure"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--sync-quiz-groups (mocked)" › "continues after group failure"
@@ -749,7 +751,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-4. A question under an unstamped group is created outside the group* (QUIZ-13). When a group's create fails, its level-3 questions are created as ordinary questions of the quiz, and the quiz is still published (QUIZ-07): students see every question of the pool instead of a random pick. The next push, once the group exists, updates them into it. Reading A: skip the level-3 questions of an unstamped group, counted as failed, and hold back the publish when a group failed. Reading B: keep it; the next push repairs it. /Decided 2026-12-02, to be built in #692:/ The questions under an unstamped group must be skipped and counted as failed, and a quiz whose group failed must not be published.
 - *OQ-5. A question group is never adopted* (QUIZ-14). An unstamped group heading always POSTs, so a lost stamp makes a second group (and, with a bank, a second draw students see). The push decisions say groups are not adopted because Canvas has no list of a quiz's groups, but the pull now reads that list (#492). Reading A: adopt the unclaimed group of the same name from the groups list, as questions do, and create when the list cannot be read. Reading B: keep it; groups are rare and named by hand. /Decided 2026-12-02, to be built in #692:/ (default) An unstamped question group must adopt the unclaimed group of the same name from the quiz's groups list (hard rule 20).
 - *OQ-6. An unresolved accommodation row clears that student's extension* (QUIZ-20). A student renamed in =people.org=, or a typo in the name, makes the row unresolvable; the student then has no row, so their 30 extra minutes on Canvas are cleared to zero, after one warning. Reading A: a table with an unresolved row sends nothing for that quiz and fails it, as a bad number cell does. Reading B: keep it, since the warning names the row. /Decided 2026-12-02, to be built in #692:/ (default) An accommodations table with an unresolved row must send nothing for that quiz and fail it.
 - *OQ-7. Accommodation failures stop the run or vanish from the summary* (QUIZ-21, QUIZ-22). A non-numeric cell in the third quiz's table stops the run, so the fourth and later quizzes are not synced; a failed POST is logged but counted nowhere, so the summary reads as if everything was set. Reading A: a bad table fails its quiz and the run goes on, and each failed request counts as =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]], hard rule 15). Reading B: keep the stop as the safe default for a table that may grant the wrong thing, and count only the failed requests. /Decided 2026-12-02, to be built in #692:/ (default) A bad accommodations table must fail its quiz and the run must go on; each failed request counts as =:fail= (PUSH-38, hard rule 15).
@@ -763,13 +764,13 @@ OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-4
 OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
 OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
 OQ-3 (a written false is sent for every classic quiz boolean) was built in #692; QUIZ-05 now says so.
+OQ-4 (questions under an unstamped group are skipped, and the quiz is not published) was built in #692; QUIZ-07, QUIZ-13 and QUIZ-16 now say so.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
-- QUIZ-13: no test pushes a level-3 question under an unstamped group.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
 - QUIZ-20: no test syncs an unresolved row for a student Canvas holds an extension for.
 - QUIZ-21: no test checks that a bad cell stops the later quizzes.

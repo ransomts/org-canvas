@@ -1364,6 +1364,8 @@ taken, each worth =QUESTION_POINTS=.  It appears as a level 2 heading with
 Level 3 questions count toward the quiz total through the group
 (=PICK_COUNT= times =QUESTION_POINTS=), not one by one.
 
+When a group's create fails, its level 3 questions are not sent (each counts as failed), since without the group they would reach students as loose questions, and the quiz is left unpublished with a warning; the next push, once the group exists, sends them into it (#692).
+
 **** Pulling Groups
 
 =org-canvas-pull-quizzes= lists each quiz's groups once (a request

@@ -3392,6 +3392,73 @@ Write an essay.
              ;; Only 2 questions should be synced, not the group
              (expect question-posts :to-equal 2))))))))
 
+(describe "a question under an unstamped group (issue #692)"
+  (it "is skipped and counted failed, and the quiz is not published"
+    (with-test-course (dir :files
+                           '(("quizzes.org" . "* Test Quiz
+:PROPERTIES:
+:END:
+
+** Loose
+:PROPERTIES:
+:END:
+
+- [X] A
+
+** Pool
+:PROPERTIES:
+:TYPE: group
+:PICK_COUNT: 1
+:END:
+
+*** Pooled
+:PROPERTIES:
+:END:
+
+- [X] B
+")))
+      (let ((question-names nil)
+            (publishes nil)
+            (counts nil))
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest args)
+                       (let ((data (plist-get args :data)))
+                         (cond
+                          ((and (eq method 'POST) (string-match "quizzes$" url))
+                           '((id . 100) (title . "Test Quiz") (published . :json-false)))
+                          ((and (eq method 'POST) (string-match "groups$" url))
+                           (signal 'error '("group refused")))
+                          ((and (eq method 'POST) (string-match "questions$" url))
+                           (push (alist-get 'question_name (alist-get 'question data))
+                                 question-names)
+                           '((id . 200)))
+                          ((and (eq method 'PUT) (string-match "quizzes/100$" url))
+                           (push data publishes)
+                           nil)
+                          (t nil)))))
+                    ((symbol-function 'org-canvas--sync-children)
+                     (let ((real (symbol-function 'org-canvas--sync-children)))
+                       (lambda (&rest args)
+                         (let ((result (apply real args)))
+                           (push result counts)
+                           result)))))
+            (org-canvas-sync-quizzes)
+            (expect question-names :to-equal '("Loose"))
+            (expect publishes :to-be nil)
+            ;; Questions: Loose synced, Pooled failed.
+            (expect (plist-get (car counts) :fail) :to-equal 1)
+            (expect (plist-get (car counts) :success) :to-equal 1))))))
+
+  (it "still unpublishes a quiz whose heading says so when a group failed"
+    (let (states)
+      (cl-letf (((symbol-function 'org-canvas--quiz-set-published)
+                 (lambda (_id published) (push published states) nil)))
+        (org-canvas--quiz-settle-publish-state
+         '(:title "Q" :published nil) '((id . 100) (published . t))
+         '(:questions 1 :groups 0 :failed 1 :groups-failed 1)))
+      (expect states :to-equal '(nil)))))
+
 (describe "org-canvas-sync-quizzes with groups (mocked)"
   (it "syncs groups and questions together"
     (with-test-course (dir :files

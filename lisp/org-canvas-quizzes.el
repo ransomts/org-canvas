@@ -482,8 +482,8 @@ SCORING_POLICY Canvas replaced was otherwise reported synced."
 
 (defun org-canvas--quiz-sync-children (data response)
   "Sync question groups and questions for the quiz in DATA/RESPONSE.
-Returns a plist (:groups N :questions N :failed N) describing what was
-written, which `org-canvas--quiz-settle-publish-state\' uses to decide
+Returns a plist (:groups N :questions N :failed N :groups-failed N)
+describing what was written, which `org-canvas--quiz-settle-publish-state\' uses to decide
 whether Canvas\'s cached totals still reflect the quiz."
   (let ((quiz-id (or (alist-get 'id response)
                      (plist-get data :canvas-id)))
@@ -493,7 +493,8 @@ whether Canvas\'s cached totals still reflect the quiz."
             (questions (org-canvas--sync-quiz-questions marker quiz-id)))
         (list :groups (car groups)
               :questions (car questions)
-              :failed (+ (cdr groups) (cdr questions)))))))
+              :failed (+ (cdr groups) (cdr questions))
+              :groups-failed (cdr groups))))))
 
 ;;;; Publish Sequencing
 ;;
@@ -570,6 +571,17 @@ while nothing has been submitted, which `unpublishable' reports."
           title (alist-get 'question_count quiz) (alist-get 'points_possible quiz)
           (plist-get written :questions))))))
 
+(defun org-canvas--quiz-group-failed-p (title written)
+  "Return non-nil, with a warning, when a group of quiz TITLE failed.
+WRITTEN is the plist from `org-canvas--quiz-sync-children'.  A quiz
+whose question group failed lacks that group's pool, so publishing it
+would show students a quiz without it (issue #692)."
+  (when (> (or (plist-get written :groups-failed) 0) 0)
+    (org-canvas--log-warning org-canvas--logger
+      "[Publish] '%s' left unpublished: %d question group(s) failed"
+      title (plist-get written :groups-failed))
+    t))
+
 (defun org-canvas--quiz-settle-publish-state (data response written)
   "Apply DATA's PUBLISHED to the quiz in RESPONSE, now that its questions exist.
 WRITTEN is the plist from `org-canvas--quiz-sync-children', or nil when
@@ -585,6 +597,9 @@ already published and may now be carrying stale totals."
          (title (plist-get data :title)))
     (when quiz-id
       (cond
+       ((and desired (not was-published)
+             (org-canvas--quiz-group-failed-p title written))
+        nil)
        ((and desired (not was-published))
         (org-canvas--quiz-set-published quiz-id t))
        ((and (not desired) was-published)
@@ -667,6 +682,18 @@ to multiple choice pushed another question than the one written."
                             (org-canvas--safe-string-to-number
                              (plist-get props :group-id-raw) "CANVAS_ID"))))
 
+(defun org-canvas--question-require-group-stamp (raw name)
+  "Signal when question NAME sits under a group Canvas has not stamped.
+RAW is the question's raw plist from `org-canvas--question-read-props'.
+Sent without the group's id, the question would land outside any group
+and students would see every question of the pool (issue #692); the
+question fails instead, and the next push, once the group exists,
+sends it into the group."
+  (when (and (null (plist-get raw :group-id-raw))
+             (org-canvas--quiz-question-in-group-p))
+    (error "Question '%s' not sent: its question group has no CANVAS_ID"
+           name)))
+
 (defun org-canvas--question-parse-entry (quiz-canvas-id)
   "Extract question data from Org heading at point.
 QUIZ-CANVAS-ID is the Canvas ID of the parent quiz."
@@ -681,6 +708,7 @@ QUIZ-CANVAS-ID is the Canvas ID of the parent quiz."
 
     (org-canvas--log-debug org-canvas--logger "[Question Parse] '%s' type=%s"
       (plist-get data :name) q-type)
+    (org-canvas--question-require-group-stamp raw (plist-get data :name))
 
     (plist-put data :pom pom)
     (plist-put data :text-html text-html)
