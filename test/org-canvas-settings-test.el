@@ -828,14 +828,28 @@ Old syllabus.
         (expect (org-canvas-sync-settings) :to-throw 'error))))
 
   (it "logs error on sync failure"
+    ;; The stub takes the run context as the parser does, so the error
+    ;; caught is the one it raises, not an arity error (issue #736).
     (with-test-course
         (dir :files '(("settings.org" "#+TITLE: Settings\n* Course\n:PROPERTIES:\n:END:\n")))
-      (with-org-canvas-test-config
-        (with-sync-test-env
-          (cl-letf (((symbol-function 'org-canvas--settings-parse-entry)
-                     (lambda () (signal 'error '("Parse error")))))
-            ;; Should not throw (errors are caught and logged)
-            (org-canvas-sync-settings)))))))
+      (let ((errors nil)
+            (org-canvas--sync-global-counters
+             (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
+            (org-canvas--sync-global-feature-stats nil))
+        (with-org-canvas-test-config
+          (with-sync-test-env
+            (cl-letf (((symbol-function 'org-canvas--settings-parse-entry)
+                       (lambda (&optional _ctx) (signal 'error '("Parse error"))))
+                      ((symbol-function 'org-canvas--log-error)
+                       (lambda (_logger fmt &rest args)
+                         (push (apply #'format fmt args) errors)))
+                      ((symbol-function 'org-canvas--user-message) #'ignore))
+              ;; Caught and logged, never signalled
+              (expect (org-canvas-sync-settings) :to-be nil))))
+        (expect errors :to-equal '("[FAILED] Settings sync: Parse error"))
+        (let ((entry (car org-canvas--sync-global-feature-stats)))
+          (expect (plist-get entry :fail) :to-equal 1)
+          (expect (plist-get entry :failed-titles) :to-equal '("Settings")))))))
 
 (describe "org-canvas-pull-settings heading creation"
   (it "creates heading when file has no headings"
