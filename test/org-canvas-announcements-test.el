@@ -196,10 +196,15 @@ No comments allowed.
       (expect (org-canvas--sync-payload-hash first data nil)
               :to-equal (org-canvas--sync-payload-hash second data nil))))
 
-  (it "does not add lock_at when allow_discussion_comments is t"
+  (it "sends lock_at null when allow_discussion_comments is t (issue #711)"
+    ;; Sending no lock_at left a lock from an earlier push or the web UI
+    ;; in place; a null clears it, and is the same on every build.
     (let* ((data '(:title "Open" :message "" :published t :allow_discussion_comments t))
            (payload (org-canvas--announcement-build-payload data)))
-      (expect (alist-get 'lock_at payload) :to-be nil))))
+      (expect (assq 'lock_at payload) :to-equal '(lock_at))
+      (expect (org-canvas--sync-payload-hash payload data nil)
+              :to-equal (org-canvas--sync-payload-hash
+                         (org-canvas--announcement-build-payload data) data nil)))))
 
 ;;;; Stage 3: Push to API (mocked)
 
@@ -365,6 +370,40 @@ Hello class.
                             :to-equal "side_comment")
                     ;; PUBLISHED: false must map to the JSON-false sentinel.
                     (expect (alist-get 'published body) :to-be :json-false))))))
+        (delete-directory temp-dir t))))
+
+  (it "reopens replies with ALLOW_COMMENTS: true, and skips it on the second sync (issue #711)"
+    (let ((temp-dir (make-temp-file "announcements-test" t)))
+      (unwind-protect
+          (let* ((org-file (expand-file-name "announcements.org" temp-dir))
+                 (bodies nil)
+                 (posted nil))
+            (with-temp-file org-file
+              (insert "* Open Thread
+:PROPERTIES:
+:ALLOW_COMMENTS: true
+:END:
+
+Reply below.
+"))
+            (let ((org-canvas-announcements-file org-file)
+                  (org-canvas-base-url "https://test.canvas.example.com")
+                  (org-canvas-api-token "test-token")
+                  (org-canvas-course-id "99999"))
+              (with-test-sync-handler
+                  (lambda (method url &rest args)
+                    (cond
+                     ((and (memq method '(POST PUT)) (string-match "discussion_topics" url))
+                      (push (plist-get args :data) bodies)
+                      (setq posted t)
+                      '((id . 12345) (title . "Open Thread")))
+                     ((and (eq method 'GET) (string-match "discussion_topics" url))
+                      (if posted '(((id . 12345) (title . "Open Thread"))) '()))
+                     (t '((id . 99999)))))
+                (org-canvas-sync-announcements)
+                (org-canvas-sync-announcements)
+                (expect (length bodies) :to-equal 1)
+                (expect (assq 'lock_at (car bodies)) :to-equal '(lock_at)))))
         (delete-directory temp-dir t)))))
 
 ;;;; Delete All Announcements Tests

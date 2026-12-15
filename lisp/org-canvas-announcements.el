@@ -122,8 +122,11 @@ skips the announcement as unchanged.")
 DATA is the parsed plist, PAYLOAD is the alist so far."
   ;; Lock comments when ALLOW_COMMENTS is false/nil.  The timestamp is a
   ;; constant so the payload hash stays stable between syncs (issue #629).
-  (unless (plist-get data :allow_discussion_comments)
-    (push `(lock_at . ,org-canvas--announcement-comments-locked-at) payload))
+  ;; ALLOW_COMMENTS: true sends `lock_at' null, which clears a lock left
+  ;; by an earlier push or the web UI (issue #711).
+  (push (cons 'lock_at (unless (plist-get data :allow_discussion_comments)
+                         org-canvas--announcement-comments-locked-at))
+        payload)
   ;; Resolve section names to Canvas section IDs
   (when (plist-get data :specific_sections)
     (let ((resolved (org-canvas--resolve-section-names-to-ids

@@ -350,16 +350,16 @@ payload still carries the assignment Canvas hangs the checkpoints on."
           :checkpoints checkpoints
           :require_initial_post (org-canvas--interpret-boolean
                                  (plist-get raw :post-first-raw))
-          :pinned (org-canvas--interpret-boolean (plist-get raw :pinned-raw))
+          :pinned (org-canvas--interpret-tristate (plist-get raw :pinned-raw))
           :delayed_post_at (org-canvas-org-parse-timestamp
                             (plist-get raw :available-from-raw))
           :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw))
           :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw))
           :assignment_group_id (when agid (string-to-number agid))
-          :allow_rating (org-canvas--interpret-boolean (plist-get raw :allow-rating-raw))
-          :only_graders_can_rate (org-canvas--interpret-boolean
+          :allow_rating (org-canvas--interpret-tristate (plist-get raw :allow-rating-raw))
+          :only_graders_can_rate (org-canvas--interpret-tristate
                                   (plist-get raw :only-graders-can-rate-raw))
-          :sort_by_rating (org-canvas--interpret-boolean
+          :sort_by_rating (org-canvas--interpret-tristate
                            (plist-get raw :sort-by-rating-raw))
           :group_category_id (when gcid
                                (org-canvas--safe-string-to-number gcid "GROUP_CATEGORY"))
@@ -422,7 +422,8 @@ Returns an alist for the `assignment' key."
                   (discussion_type . ,(plist-get data :discussion_type))
                   (require_initial_post . ,(org-canvas--to-json-boolean (plist-get data :require_initial_post))))))
 
-      ;; Simple non-nil field pushes (booleans are t when truthy)
+      ;; Simple non-nil field pushes: an optional flag is t or
+      ;; `:json-false' as written, and absent when unwritten (issue #711)
       (setq base (org-canvas--push-non-nil-fields data
                    '((:pinned . pinned)
                      (:delayed_post_at . delayed_post_at)

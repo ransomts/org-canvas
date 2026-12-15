@@ -62,7 +62,22 @@
       (expect (plist-get result :published) :to-be nil)
       (expect (plist-get result :require_initial_post) :to-be t)
       (expect (plist-get result :pinned) :to-be t)
-      (expect (plist-get result :allow_rating) :to-be t))))
+      (expect (plist-get result :allow_rating) :to-be t)))
+
+  (it "keeps an optional flag written false, and leaves an unwritten one unset (issue #711)"
+    (let ((result (org-canvas--discussion-transform-props
+                   '(:title-raw "Test" :canvas-id nil
+                     :published-raw nil :discussion-type-raw nil
+                     :post-first-raw nil :pinned-raw "false" :available-from-raw nil
+                     :allow-rating-raw "false" :only-graders-can-rate-raw "false"
+                     :sort-by-rating-raw nil :specific-sections nil
+                     :grading-type-raw nil :points-raw nil :due-at-raw nil
+                     :lock-at-raw nil :assignment-group-id-raw nil
+                     :group-category-id-raw nil :rubric-id nil))))
+      (expect (plist-get result :pinned) :to-be :json-false)
+      (expect (plist-get result :allow_rating) :to-be :json-false)
+      (expect (plist-get result :only_graders_can_rate) :to-be :json-false)
+      (expect (plist-get result :sort_by_rating) :to-be nil))))
 
 ;;;; Stage 1: Parse Entry
 
@@ -463,7 +478,17 @@ Content.
                      :discussion_type "side_comment" :require_initial_post nil
                      :sort_by_rating t))
              (payload (org-canvas--discussion-build-payload data)))
-        (expect (alist-get 'sort_by_rating payload) :to-be t)))))
+        (expect (alist-get 'sort_by_rating payload) :to-be t)))
+
+    (it "sends each flag written false as false (issue #711)"
+      (let* ((data '(:title "Off" :message "" :published t
+                     :discussion_type "side_comment" :require_initial_post nil
+                     :pinned :json-false :allow_rating :json-false
+                     :only_graders_can_rate :json-false
+                     :sort_by_rating :json-false))
+             (payload (org-canvas--discussion-build-payload data)))
+        (dolist (key '(pinned allow_rating only_graders_can_rate sort_by_rating))
+          (expect (assq key payload) :to-equal (cons key :json-false)))))))
 
 ;;;; Stage 3: Push to API (mocked)
 
@@ -501,6 +526,34 @@ Content.
                     (expect (alist-get 'title body) :to-equal "Topic")
                     (expect (alist-get 'discussion_type body) :to-equal "threaded")
                     (expect (alist-get 'require_initial_post body) :to-be t))))))
+        (delete-directory temp-dir t))))
+
+  (it "sends a flag written false as false and leaves out one not written (issue #711)"
+    ;; A discussion pinned in the web UI could not be unpinned from Org:
+    ;; PINNED: false was dropped from the body, so Canvas kept its value.
+    (let ((temp-dir (make-temp-file "discussions-test" t)))
+      (unwind-protect
+          (let ((org-file (expand-file-name "discussions.org" temp-dir)))
+            (with-temp-file org-file
+              (insert "* Topic\n:PROPERTIES:\n:PINNED: false\n:ALLOW_RATING: false\n:ONLY_GRADERS_CAN_RATE: false\n:SORT_BY_RATING: false\n:END:\n\nDiscuss this.\n* Other\n:PROPERTIES:\n:END:\n\nMore.\n"))
+            (let ((org-canvas-discussions-file org-file)
+                  (org-canvas-base-url "https://test.canvas.example.com")
+                  (org-canvas-api-token "test-token")
+                  (org-canvas-course-id "99999"))
+              (with-sync-test-env
+                (with-mock-api
+                  (org-canvas-sync-discussions)
+                  (let ((bodies (mapcar (lambda (call) (nth 2 call))
+                                        (cl-remove-if-not
+                                         (lambda (call) (eq (car call) 'POST))
+                                         test-org-canvas-api-calls))))
+                    (let ((topic (cl-find "Topic" bodies :key (lambda (b) (alist-get 'title b))
+                                          :test #'equal))
+                          (other (cl-find "Other" bodies :key (lambda (b) (alist-get 'title b))
+                                          :test #'equal)))
+                      (dolist (key '(pinned allow_rating only_graders_can_rate sort_by_rating))
+                        (expect (assq key topic) :to-equal (cons key :json-false))
+                        (expect (assq key other) :to-be nil))))))))
         (delete-directory temp-dir t)))))
 
 ;;;; Stage 4: Finalize

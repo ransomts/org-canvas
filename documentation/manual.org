@@ -2233,6 +2233,8 @@ Discussion boards for student interaction.
 | =CHECKPOINT_REPLY_DUE_AT= | timestamp | Due date of the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLIES_REQUIRED= | number | Replies to peers required (default 1) |
 
+=PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= are sent as written: =true= turns the setting on and =false= turns it off, so a discussion pinned in the web UI is unpinned by writing =PINNED: false=. A flag left out of the drawer is not sent, and Canvas keeps whatever it holds.
+
 *** Checkpoints
 
 A checkpointed discussion grades the first post and the replies to
@@ -2309,6 +2311,8 @@ Course announcements.
 | =DELAYED_POST_AT= | timestamp | Scheduled post time            |
 | =ALLOW_COMMENTS= | boolean   | Allow student replies          |
 | =SPECIFIC_SECTIONS= | string | Comma-separated section names (resolved to IDs via sections.org) |
+
+Replies are closed unless =ALLOW_COMMENTS= is =true=: the push locks the announcement with a fixed lock date in the past. =ALLOW_COMMENTS: true= clears the lock date, so it also reopens replies on an announcement locked by an earlier push or in the web UI.
 
 *** Example
 
