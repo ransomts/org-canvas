@@ -825,9 +825,9 @@ page of discussions."
     (with-org-canvas-test-config
       (let ((sent (org-canvas-graphql-contract--capturing
                     (org-canvas--submissions-push-late-status
-                     (list :name "Adams, Alice" :late-status "extended" :submission-id "50001"))
+                     1001 (list :name "Adams, Alice" :late-status "extended" :submission-id "50001"))
                     (org-canvas--submissions-push-late-status
-                     (list :name "Beta, Bob" :late-status "none" :submission-id 50002)))))
+                     1001 (list :name "Beta, Bob" :late-status "none" :submission-id 50002)))))
         (expect (length sent) :to-equal 2)
         (dolist (call sent)
           (expect (car call) :to-be org-canvas--submissions-late-status-mutation)

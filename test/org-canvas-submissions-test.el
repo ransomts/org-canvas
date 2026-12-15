@@ -414,7 +414,8 @@
       (org-mode)
       (org-canvas--submissions-render-detail-entry
        (test-org-canvas-make-submission '((late . t) (seconds_late . 400000))))
-      (expect (buffer-string) :to-match ":DAYS_LATE: 5\n"))))
+      (expect (buffer-string) :to-match ":DAYS_LATE: 5\n")
+      (expect (buffer-string) :to-match ":CANVAS_DAYS_LATE: 5\n"))))
 
 (defvar test-org-canvas-subs--rubrics-file "/tmp/org-canvas-test-rubrics.org"
   "File variable a fake rubrics feature registration points at.")
