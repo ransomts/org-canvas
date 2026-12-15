@@ -1980,6 +1980,27 @@ for `outcome_style' full; otherwise abbreviated, as Canvas answers."
        (point) '((id . 10) (parent_outcome_group . ((id . 1)))))
       (expect (org-entry-get (point) "CANVAS_ROOT_GROUP") :to-be nil))))
 
+(describe "the orphan scan, adoption and counts hold outcome groups against group headings (issue #728)"
+  :var ((course "* Root\n:PROPERTIES:\n:CANVAS_ID: 1\n:CANVAS_ROOT_GROUP: true\n:END:\n* Week 1\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Reads closely\n:PROPERTIES:\n:CANVAS_ID: 900\n:END:\n"))
+  (it "selects the group headings for the Outcomes feature"
+    (expect (org-canvas--feature-heading-query "Outcomes") :to-equal "LEVEL=1"))
+
+  (it "names only the Canvas group no heading claims"
+    (with-test-course (dir :files `(("outcomes.org" . ,course)))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest _)
+                     (list '((id . 1) (title . "Root"))
+                             '((id . 5) (title . "Week 1")
+                               (parent_outcome_group . ((id . 1))))
+                             '((id . 6) (title . "Week 2")
+                               (parent_outcome_group . ((id . 1)))))))
+                  ((symbol-function 'org-canvas--log-info) #'ignore))
+          (expect (mapcar (lambda (i) (alist-get 'id i))
+                          (org-canvas--find-orphans-for-feature
+                           (org-canvas--registry-find-feature "outcomes")))
+                  :to-equal '(6)))))))
+
 (describe "an outcome's description is exported to HTML (issue #728)"
   (it "sends Org markup as HTML, never as Org text"
     (with-temp-org-buffer

@@ -238,11 +238,11 @@ the same entry (issue #572)."
 
 (defun org-canvas--diff-heading-query (props)
   "Return the Org match selecting the headings PROPS's report compares.
-PROPS is a feature's registry entry.  Its `:diff-query' when it
+PROPS is a feature's registry entry.  Its `:list-query' when it
 declares one, else the `:query' its property registration selects:
 outcomes.org's registration selects the outcomes, while the feature's
 list is the groups' (issue #728)."
-  (or (plist-get props :diff-query) (plist-get props :query)))
+  (or (plist-get props :list-query) (plist-get props :query)))
 
 (defun org-canvas--diff-feature-excluded-p (name)
   "Return non-nil when feature NAME is excluded from the drift report.

@@ -87,10 +87,11 @@ The root group alone has no parent group (issue #98)."
  ;; is not drift (issue #98).
  :skip-fn #'org-canvas--outcome-root-group-p
  :skip-reason "the course root outcome group"
- ;; The list is the groups', so the drift report holds it against the
- ;; group headings, not the outcomes the property registration selects
+ ;; The list is the groups', so the drift report, the orphan scan,
+ ;; adoption and the counts hold it against the group headings, not the
+ ;; outcomes the property registration selects
  ;; (issue #728).
- :diff-query "LEVEL=1")
+ :list-query "LEVEL=1")
 (org-canvas-register-properties "outcome-groups"
   :label "Outcome Groups"
   :file-var 'org-canvas-outcomes-file

@@ -265,14 +265,16 @@ When Canvas lists no group and =outcomes.org= holds no heading, the pull must wr
 
 ** The Drift Report and the Round Trip
 
-*** OUT-18 The drift report holds the group headings against the group list
+*** OUT-18 The group list is held against the group headings, in every reader
 :PROPERTIES:
 :CUSTOM_ID: out-18
 :END:
 
-The drift report's =Outcomes= section lists the course's =outcome_groups= and must compare them with the level-1 headings of =outcomes.org=, never the level-2 outcome headings: a stamped group Canvas lists is compared, a stamped outcome is never a MISSING row, and the root group is held back as [[file:drift-report.org::#diff-08][DIFF-08]] says. Outcomes are not compared; a child section read group by group is left for a later issue.
+The drift report's =Outcomes= section lists the course's =outcome_groups= and must compare them with the level-1 headings of =outcomes.org=, never the level-2 outcome headings: a stamped group Canvas lists is compared, a stamped outcome is never a MISSING row, and the root group is held back as [[file:drift-report.org::#diff-08][DIFF-08]] says. Outcomes are not compared; a child section read group by group is left for a later issue. The orphan scan, adoption and the status counts read the same level-1 headings (=org-canvas--feature-heading-query= prefers the feature's =:list-query=), so a group with its heading is never an orphan: before #728 they read the outcomes, and orphan cleanup offered every group for deletion.
 
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature on outcomes (issue #728)" › "compares the group headings with the group list, never the outcomes"
+- Verified: =test/org-canvas-outcomes-test.el= › "the orphan scan, adoption and counts hold outcome groups against group headings (issue #728)" › "selects the group headings for the Outcomes feature"
+- Verified: =test/org-canvas-outcomes-test.el= › "the orphan scan, adoption and counts hold outcome groups against group headings (issue #728)" › "names only the Canvas group no heading claims"
 - Source: #728
 
 *** OUT-19 A pull followed by a push leaves Canvas's outcomes as they were
