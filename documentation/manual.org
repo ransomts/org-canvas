@@ -3733,17 +3733,18 @@ does.  =create= also switches the lookup off.  =org-canvas-diff= reports the
 same situation from the other side, as *UNCLAIMED* (see [[*Drift Report][Drift Report]]).
 
 The same protection covers the levels that push outside the generic helper.
-A module item, a classic quiz question or a New Quiz item whose heading lost
+A module item, a classic quiz question or question group, or a New Quiz item whose heading lost
 its stamp adopts the matching item its parent already holds -- by content for
-module items, by name for questions, by the first paragraph of the body for
+module items, by name for questions and groups, by the first paragraph of the body for
 New Quiz items -- and updates it instead of creating a second; the parent's
 item list is read once, and only when a child lacks a stamp.  A New Quiz asks
 the same adopt/skip/create question as any other top-level item, listing the
-course's New Quizzes for it.  An outcome or outcome group is looked up under
+course's New Quizzes for it, and is skipped with the ids named when several carry its title (#692).  An outcome or outcome group is looked up under
 its parent before it is created.  And when an update finds its stamped id
 gone (a 404), the recovery looks the title up before it creates again, and
-updates the item that still carries it.  Classic quiz question groups are the
-one level with no protection: Canvas offers no endpoint that lists them.
+updates the item that still carries it.  Classic quiz question groups are
+listed through the route the quiz pull reads, which Canvas answers though its
+published API leaves it out (#692).
 
 ** Commands
 

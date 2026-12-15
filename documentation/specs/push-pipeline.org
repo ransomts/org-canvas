@@ -353,9 +353,10 @@ Before any POST, the title must be looked up on Canvas, unless =org-canvas-dupli
 :CUSTOM_ID: push-28
 :END:
 
-For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02). New Quizzes are an exception today: the guard looks only at the first New Quiz with the title and offers to adopt it (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-9).
+For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "skips an ambiguous title even under adopt, and says why"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "skips a title Canvas holds more than once, even under adopt, naming the ids (issue #692)"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
 - Source: #85
 

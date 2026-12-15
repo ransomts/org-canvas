@@ -3443,6 +3443,24 @@ URL as assignment_id, a POST with 900, and any GET with REMOTE."
             (expect (test-org-canvas-179-nq--request requests 'PATCH "quizzes/55$") :to-be-truthy)
             (expect (test-org-canvas-179-nq--request requests 'POST ".") :to-be nil))))))
 
+  (it "skips a title Canvas holds more than once, even under adopt, naming the ids (issue #692)"
+    (with-org-canvas-test-config
+      (let ((org-canvas-duplicate-title-strategy 'adopt)
+            (warnings nil))
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings))))
+          (test-org-canvas-179-nq--with-remote [((assignment_id . 55) (title . "Exam 1"))
+                                                ((assignment_id . 66) (title . "Exam 1"))]
+            (let* ((data (list :title "Exam 1" :canvas-id nil :pom (point-marker)))
+                   (response (org-canvas--new-quiz-push-to-api
+                              data (make-hash-table :test 'equal))))
+              (expect response :to-be 'duplicate)
+              (expect (plist-get data :canvas-id) :to-be nil)
+              (expect (test-org-canvas-179-nq--request requests 'PATCH ".") :to-be nil)
+              (expect (test-org-canvas-179-nq--request requests 'POST ".") :to-be nil))))
+        (expect (cl-some (lambda (w) (string-match-p "55, 66" w)) warnings)
+                :to-be-truthy))))
+
   (it "returns duplicate and writes nothing under skip"
     (with-org-canvas-test-config
       (let ((org-canvas-duplicate-title-strategy 'skip))

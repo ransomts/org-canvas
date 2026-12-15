@@ -464,26 +464,45 @@ what a push would send.  Returns \"\" for a quiz with no text."
 
 ;;;; Quiz Push to API
 
-(defun org-canvas--new-quiz-find-by-title (title)
-  "Return the New Quiz on Canvas under TITLE, or nil.
+(defun org-canvas--new-quiz-find-all-by-title (title)
+  "Return every New Quiz on Canvas under TITLE, in list order.
 One list request; a failed read is logged and counts as no match, so a
 create goes ahead as it did before the lookup existed."
   (condition-case err
-      (cl-find-if (lambda (quiz)
-                    (and (consp quiz) (consp (car quiz))
-                         (equal (alist-get 'title quiz) title)))
-                  (append (org-canvas-api-request-all-pages
-                           'GET (org-canvas--new-quiz-api-endpoint "quizzes"))
-                          nil))
+      (cl-remove-if-not (lambda (quiz)
+                          (and (consp quiz) (consp (car quiz))
+                               (equal (alist-get 'title quiz) title)))
+                        (append (org-canvas-api-request-all-pages
+                                 'GET (org-canvas--new-quiz-api-endpoint "quizzes"))
+                                nil))
     (error
      (org-canvas--log-warning org-canvas--logger
        "[New Quiz API] Could not list the course's New Quizzes (%s); '%s' is created without the duplicate check"
        (error-message-string err) title)
      nil)))
 
+(defun org-canvas--new-quiz-find-by-title (title)
+  "Return the first New Quiz on Canvas under TITLE, or nil.
+See `org-canvas--new-quiz-find-all-by-title'."
+  (car (org-canvas--new-quiz-find-all-by-title title)))
+
 (defun org-canvas--new-quiz-remote-id (quiz)
   "Return the id org-canvas stamps for remote New Quiz QUIZ, as a string."
   (format "%s" (or (alist-get 'assignment_id quiz) (alist-get 'id quiz))))
+
+(defun org-canvas--new-quiz-duplicate-action (title ids action)
+  "Return ACTION for TITLE, held on Canvas by IDS, or `skip' for several.
+Titles are not unique on Canvas; with more than one holder there is no
+one quiz to adopt, so an adopt becomes a skip naming them all, as
+`org-canvas--push-guard-duplicate' does for every other top-level
+feature (PUSH-28, issue #692)."
+  (if (and (eq action 'adopt) (cdr ids))
+      (progn
+        (org-canvas--log-warning org-canvas--logger
+          "[Duplicate] New Quiz '%s' is held by %d Canvas quizzes (%s); cannot adopt one, skipping"
+          title (length ids) (mapconcat #'identity ids ", "))
+        'skip)
+    action))
 
 (defun org-canvas--new-quiz-guard-duplicate (data title ctx)
   "Before creating TITLE, ask whether it is already on Canvas.
@@ -498,10 +517,12 @@ is the run context, whose capital answer applies."
   (unless (or (plist-get data :canvas-id)
               org-canvas--dry-run
               (eq org-canvas-duplicate-title-strategy 'create))
-    (let ((twin (org-canvas--new-quiz-find-by-title title)))
-      (when twin
-        (let* ((id (org-canvas--new-quiz-remote-id twin))
-               (action (org-canvas--resolve-duplicate title (list id) ctx)))
+    (let ((twins (org-canvas--new-quiz-find-all-by-title title)))
+      (when twins
+        (let* ((ids (mapcar #'org-canvas--new-quiz-remote-id twins))
+               (id (mapconcat #'identity ids ", "))
+               (action (org-canvas--new-quiz-duplicate-action
+                        title ids (org-canvas--resolve-duplicate title ids ctx))))
           (pcase action
             ('adopt
              (org-canvas--log-info org-canvas--logger
