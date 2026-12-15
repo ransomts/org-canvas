@@ -512,12 +512,15 @@ Return non-nil when found."
 
 (defun org-canvas--submissions-pending-count ()
   "Return how many typed score edits have not been pushed.
-Only the summary table asks: a re-pull of the grading file carries
+A row the push would refuse counts too (issue #706).  Only the
+summary table asks: a re-pull of the grading file carries
 typed scores, drafted comments, notes and Rubric rows over, and a
 score the rows derive comes back with them (issue #281)."
   (cl-count-if (lambda (ch)
-                 (and (not (plist-get ch :score-derived))
-                      (not (equal (plist-get ch :new-score) (plist-get ch :old-score)))))
+                 (or (plist-get ch :refused)
+                     (and (not (plist-get ch :score-derived))
+                          (not (equal (plist-get ch :new-score)
+                                      (plist-get ch :old-score))))))
                (org-canvas--submissions-collect-grade-changes)))
 
 (defun org-canvas--submissions-guard-unpushed (verb)
