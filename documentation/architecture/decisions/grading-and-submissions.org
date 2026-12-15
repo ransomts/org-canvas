@@ -512,3 +512,15 @@ Adding =SCORE_REASON= as one more case would have left the next property to be l
 
 - *=SCORE_REASON= is kept even once Canvas holds the score it explains.* The issue suggested dropping it then. It is not: GRADE-19 reads it on every later change of the rows, and without it a row edit after the push would put the rubric total back over the deliberate score.
 - *=FINAL_SCORE= is Canvas's.* It is the score after the late policy, written by the render when Canvas's =score= differs from =entered_score= and by the read-back after a late-status push. A refresh rewrites it from Canvas and drops it when the policy takes nothing off; carrying a typed one would show a number Canvas does not hold.
+
+* A Push Is Previewed From the Files Alone, Across Every Column (issue #707)
+
+Spec: [[file:../../specs/grading.org::#grade-55][GRADE-55]]
+
+Before the term-end push, the largest and least reversible of the term, a grader wants four answers across every column at once: which rows change on Canvas, which of those already have =POSTED_AT= and so show to the student the moment they land, which rows the push would refuse, and which carry a =CONFLICT=. The push answers them a column at a time; its dry run reads Canvas, prints totals without per-row reasons and is the path that once sent comments for real (#442). So a script walked 72 grading files with the network stubbed out. =org-canvas-submissions-push-preview= is that script.
+
+- *No request at all, so the conflicts are the file's.* The push's own conflict check reads the column, and the sent-comment check reads the comments; either would make the preview a read of Canvas, and the issue asked for none. The report says at its top that the conflicts are those the files record and that the push may find more.
+- *Each row is read as the push reads it.* The change comes from =org-canvas--submissions-detail-change-at-point=, with its =user-error= caught as the refusal (issue #706), without the warning the push logs; a student who left is passed over; a row marked =CONFLICT= sends nothing. A refused row's drafted comment is counted among the drafts because the push still posts it, which GRADE-52's "send nothing for that student" does not say; the preview shows what the push does.
+- *The report is shown, not saved.* The issue asked for a dated Org report; the date is in its title and it goes through =org-canvas--report-display=, a buffer interactively and standard output in batch, so nothing is written and the buffers visited stay unmodified. A grader who wants it on disk redirects the batch output.
+- *Sent-comment edits and the Comment Bank are left out.* Which of them can be sent depends on Canvas (the author check and the edited-since check of GRADE-41), and none of them is one of the four questions.
+- *The batch command exits 0.* The issue asked for no exit status, and the report is what a grader reads before deciding; =push-grades= is where a script learns whether anything was left behind.
