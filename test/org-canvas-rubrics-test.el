@@ -2596,4 +2596,124 @@ checks each request as the transport does."
             (org-canvas-detach-rubric-at-point))
           (expect (car warned) :to-match "next push attaches the rubric again"))))))
 
+;;;; Direct tests for the spec's gaps (issue #725)
+
+(defun test-725-rv--live-rubric ()
+  "Return `test-rubric--live' with no assignment grading with it."
+  (assq-delete-all 'associations (copy-tree test-rubric--live)))
+
+(defun test-725-rv--rubric-responder (live)
+  "Return a responder answering reads and writes of LIVE, a rubric."
+  (lambda (method url)
+    (cond ((memq method '(PUT POST)) `((rubric . ,live)))
+          ((string-match-p "rubrics/[0-9]+\\'" url) live)
+          ((string-match-p "rubrics\\'" url) (vector live))
+          (t nil))))
+
+(defmacro test-725-rv--with-rubrics-file (org &rest body)
+  "Run BODY in a course whose rubrics.org holds ORG, conflict detection on.
+The file's #+LAST_SYNCED baseline is long past, so a rubric that
+reported a time it changed would be newer than it."
+  (declare (indent 1))
+  `(with-test-course (dir :files (list (cons "rubrics.org"
+                                             (concat "#+LAST_SYNCED: 2000-01-01T00:00:00Z\n"
+                                                     ,org))))
+     (with-org-canvas-test-config
+       (with-sync-test-env
+         (let ((org-canvas-detect-conflicts t)
+               (org-canvas-conflict-strategy 'skip))
+           ,@body)))))
+
+(defun test-725-rv--rubrics-text ()
+  "Return the text of rubrics.org as it stands on disk."
+  (with-temp-buffer
+    (insert-file-contents org-canvas-rubrics-file)
+    (buffer-string)))
+
+(describe "a rubric heading's HIDE_SCORE_TOTAL (RUB-05)"
+  (it "is never sent by a push"
+    (test-725-rv--with-rubrics-file
+        (concat "* Essay Rubric\n:PROPERTIES:\n:HIDE_SCORE_TOTAL: true\n:END:\n"
+                "** Thesis :3pt:\n| Rating | Points | Description |\n"
+                "|--------+--------+-------------|\n| Full Marks | 3 | |\n")
+      (test-rubric--with-recording-api
+          (test-725-rv--rubric-responder (test-725-rv--live-rubric))
+        (org-canvas-sync-rubrics)
+        (let ((post (cl-find 'POST calls :key #'car)))
+          (expect post :to-be-truthy)
+          (expect (json-encode (nth 2 post)) :to-match "\"title\":\"Essay Rubric\"")
+          (expect (json-encode (nth 2 post)) :not :to-match "hide_score_total"))))))
+
+(describe "a rubric update with conflict detection on (RUB-09)"
+  (it "is sent, never stopped as a conflict, and writes no CANVAS_UPDATED_AT"
+    (test-725-rv--with-rubrics-file test-rubric--closer-org
+      (test-rubric--with-recording-api
+          (test-725-rv--rubric-responder (test-725-rv--live-rubric))
+        (org-canvas-sync-rubrics)
+        (expect (cl-find-if (lambda (c) (and (eq (car c) 'PUT)
+                                             (string-match-p "rubrics/138462\\'" (cadr c))))
+                            calls)
+                :to-be-truthy)
+        (let ((text (test-725-rv--rubrics-text)))
+          (expect text :to-match ":PAYLOAD_HASH: ")
+          (expect text :not :to-match "CANVAS_UPDATED_AT"))))))
+
+(describe "a rubric's payload hash and its criterion ids (RUB-14)"
+  (it "is the same on the run after the push stamped the ids, so that run skips it"
+    (test-725-rv--with-rubrics-file test-rubric--closer-org
+      (let ((responder (test-725-rv--rubric-responder (test-725-rv--live-rubric)))
+            first-hash)
+        (test-rubric--with-recording-api responder
+          (org-canvas-sync-rubrics)
+          (expect (cl-find 'PUT calls :key #'car) :to-be-truthy))
+        (let ((text (test-725-rv--rubrics-text)))
+          (expect text :to-match ":CANVAS_CRITERION_ID: _100")
+          (expect text :to-match ":CANVAS_CRITERION_ID: _200")
+          (string-match ":PAYLOAD_HASH: \\(.+\\)" text)
+          (setq first-hash (match-string 1 text)))
+        (test-rubric--with-recording-api responder
+          (org-canvas-sync-rubrics)
+          (expect (cl-remove 'GET calls :key #'car) :to-equal nil))
+        (let ((text (test-725-rv--rubrics-text)))
+          (string-match ":PAYLOAD_HASH: \\(.+\\)" text)
+          (expect (match-string 1 text) :to-equal first-hash))))))
+
+(describe "a rubric pull replaces the criteria wholesale (RUB-27)"
+  (it "empties the body when the reply carries an empty criteria list"
+    (with-temp-org-buffer
+     "* My Rubric
+:PROPERTIES:
+:CANVAS_ID: 1
+:END:
+Keep this body
+** Local :1pt:
+| Rating | Points | Description |
+|--------+--------+-------------|
+| Full Marks | 1 | |
+"
+     (org-back-to-heading)
+     (org-canvas--rubric-pull-item '((id . 1) (title . "My Rubric") (data . [])) (point))
+     (expect (buffer-string) :not :to-match "Keep this body")
+     (expect (buffer-string) :not :to-match "\\*\\* Local")))
+
+  (it "drops a local criterion heading Canvas does not list"
+    (with-temp-org-buffer
+     "* My Rubric
+:PROPERTIES:
+:CANVAS_ID: 1
+:END:
+** Local only :1pt:
+| Rating | Points | Description |
+|--------+--------+-------------|
+| Full Marks | 1 | |
+"
+     (org-back-to-heading)
+     (org-canvas--rubric-pull-item
+      '((id . 1) (title . "My Rubric")
+        (data . [((id . "_100") (description . "Thesis") (points . 3)
+                  (ratings . [((id . "_101") (description . "Full Marks") (points . 3))]))]))
+      (point))
+     (expect (buffer-string) :to-match "^\\*\\* Thesis :3pt:$")
+     (expect (buffer-string) :not :to-match "Local only"))))
+
 ;;; org-canvas-rubrics-test.el ends here

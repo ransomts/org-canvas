@@ -205,6 +205,79 @@ its responses, the zone UTC and the preflight check and echo stubbed."
             (expect (plist-get (car results) :title) :to-equal "Reminder")
             (expect (buffer-name shown) :to-equal "*canvas-verify-announcements*")))))))
 
+;;;; The connection check and the report (issue #725)
+
+(defmacro test-725-rv--aver-unchecked (&rest body)
+  "Run BODY in the `test-aver--file' course with the connection check real.
+The API is mocked with `test-aver--topics' and the echo stubbed, as
+`test-aver--with-course' does, but `org-canvas--preflight-check' runs."
+  (declare (indent 0))
+  `(with-test-course (dir :files (list (cons "announcements.org" test-aver--file)))
+     (let ((org-canvas-time-zone "UTC"))
+       (with-test-api
+         (setq test-org-canvas-api-responses (test-aver--topics))
+         (cl-letf (((symbol-function 'org-canvas--user-message) #'ignore))
+           ,@body)))))
+
+(describe "org-canvas-verify-announcements and the connection check (VAL-62)"
+  (it "reads the course before its first topic"
+    (test-725-rv--aver-unchecked
+      (with-output-to-string
+        (org-canvas-verify-announcements '(("announcements" . "Reminder"))))
+      (let ((urls (mapcar #'cadr (reverse test-org-canvas-api-calls))))
+        (expect (length urls) :to-equal 2)
+        (expect (car urls) :to-match "/courses/[0-9]+/\\'")
+        (expect (cadr urls) :to-match "discussion_topics/3001\\'"))))
+
+  (it "stops with the check's message when the connection fails"
+    (test-725-rv--aver-unchecked
+      (setq test-org-canvas-api-handler
+            (lambda (_method url &rest _)
+              (if (string-match-p "/courses/[0-9]+/\\'" url)
+                  (error "Could not resolve host")
+                (test-aver--topic 3001 "Reminder" "<p>Attention please.</p>"))))
+      (let ((caught nil))
+        (when (get-buffer "*canvas-verify-announcements*")
+          (kill-buffer "*canvas-verify-announcements*"))
+        (condition-case err
+            (with-output-to-string
+              (org-canvas-verify-announcements '(("announcements" . "Reminder"))))
+          (org-canvas-api-error (setq caught (error-message-string err))))
+        (expect caught :to-match "Connection failed: .*Could not resolve host")
+        (expect (length test-org-canvas-api-calls) :to-equal 1)
+        (expect (get-buffer "*canvas-verify-announcements*") :to-be nil)))))
+
+(describe "org-canvas-verify-announcements reaches its reader (VAL-64)"
+  (it "renders the report into its buffer, shows it, and echoes a line per heading"
+    (test-aver--with-course
+      (test-aver--respond 3001 'title "Renamed")
+      (let ((noninteractive nil) (shown nil) (echoed nil))
+        (cl-letf (((symbol-function 'display-buffer) (lambda (buf &rest _) (setq shown buf)))
+                  ((symbol-function 'org-canvas--user-message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) echoed))))
+          (org-canvas-verify-announcements
+           '(("announcements" . "Reminder") ("announcements" . "Unpushed")))
+          (expect (buffer-name shown) :to-equal "*canvas-verify-announcements*")
+          (let ((report (with-current-buffer shown (buffer-string))))
+            (expect report :to-match "^\\* Reminder (CANVAS_ID 3001): 1 difference(s)$")
+            (expect report :to-match "^- DIFFERS title +:: Org \"Reminder\"; Canvas \"Renamed\"$")
+            (expect report :to-match "^- ok +published +:: ")
+            (expect report :to-match "^\\* Unpushed: no CANVAS_ID; the heading was never pushed$"))
+          (expect (nreverse echoed)
+                  :to-equal
+                  '("Verify Reminder (CANVAS_ID 3001): 1 difference(s)"
+                    "Verify Unpushed: no CANVAS_ID; the heading was never pushed"))))))
+
+  (it "prints the report, the buffer's text, under noninteractive"
+    (test-aver--with-course
+      (let* ((noninteractive t)
+             (printed (with-output-to-string
+                        (org-canvas-verify-announcements '(("announcements" . "Reminder"))))))
+        (expect printed :to-match "^\\* Reminder (CANVAS_ID 3001): 0 difference(s)$")
+        (expect printed
+                :to-equal (with-current-buffer "*canvas-verify-announcements*"
+                            (buffer-string)))))))
+
 ;;;; The command line
 
 (describe "scripts/org-canvas verify announcements:TITLE (issue #502)"
