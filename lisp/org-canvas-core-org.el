@@ -32,6 +32,15 @@ VALUE may be nil (property not set)."
       (not (string-equal "false" value))
     (string-equal "true" value)))
 
+(defun org-canvas--interpret-tristate (value)
+  "Return t for \"true\", `:json-false' for \"false\", else nil.
+VALUE is a property string, nil when the property is not set.  An
+optional flag reads through this rather than a plain boolean so that
+one written false is sent as false while one left out of the drawer
+is not sent at all (issue #711)."
+  (cond ((equal value "true") t)
+        ((equal value "false") :json-false)))
+
 (defun org-canvas--interpret-number (value &optional default)
   "Interpret string VALUE as a number (pure, no buffer access).
 Returns DEFAULT (or 0) if VALUE is nil or empty."

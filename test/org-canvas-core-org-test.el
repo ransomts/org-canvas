@@ -103,6 +103,16 @@
      (expect (org-canvas-org-get-number-property (point) "POINTS" 42)
              :to-equal 42))))
 
+(describe "org-canvas--interpret-tristate (issue #711)"
+  (it "reads true as t, false as the JSON false and an unset value as nil"
+    (expect (org-canvas--interpret-tristate "true") :to-be t)
+    (expect (org-canvas--interpret-tristate "false") :to-be :json-false)
+    (expect (org-canvas--interpret-tristate nil) :to-be nil))
+
+  (it "reads any other value as unset, as a plain boolean reads it false"
+    (expect (org-canvas--interpret-tristate "yes") :to-be nil)
+    (expect (org-canvas--interpret-tristate "") :to-be nil)))
+
 (describe "org-canvas--require-title"
   (it "does nothing for non-empty title"
     (expect (org-canvas--require-title "My Title" 1 "Test") :not :to-throw))

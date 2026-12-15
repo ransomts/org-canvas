@@ -76,12 +76,12 @@ A discussion's create or update must always carry =title=, =message=, =published
 - Verified: =test/org-canvas-discussions-test.el= › "discussion push-to-api (mocked)" › "sends a payload whose body reflects the org input"
 - Source: hard rule 17
 
-*** DISC-04 A discussion's optional flags and values are sent only when written, and flags only as true
+*** DISC-04 A discussion's optional flags and values are sent only when written, and flags as written
 :PROPERTIES:
 :CUSTOM_ID: disc-04
 :END:
 
-=PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= must each be sent as =true= (as =pinned=, =allow_rating=, =only_graders_can_rate=, =sort_by_rating=) when the heading writes =true=, and left out when it writes =false= or nothing (see [[*Open Questions][OQ-1]]). =AVAILABLE_FROM= must be sent as =delayed_post_at= and =GROUP_CATEGORY= (a link to =group-categories.org= or a bare id) as =group_category_id=, each only when written. A property removed from the drawer leaves Canvas's value as it was.
+=PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= must each be sent (as =pinned=, =allow_rating=, =only_graders_can_rate=, =sort_by_rating=) as =true= when the heading writes =true= and as =false= when it writes =false=, so a flag set in the web UI can be turned off from Org; one the heading does not write, or writes as anything else, must be left out (#711, as the assignments spec decides for an assignment's flags, #704). =AVAILABLE_FROM= must be sent as =delayed_post_at= and =GROUP_CATEGORY= (a link to =group-categories.org= or a bare id) as =group_category_id=, each only when written. A property removed from the drawer leaves Canvas's value as it was.
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes pinned when true"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "does not include pinned when nil"
@@ -89,8 +89,13 @@ A discussion's create or update must always carry =title=, =message=, =published
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "does not include allow_rating when nil"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes only_graders_can_rate when true"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes sort_by_rating when true"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "sends each flag written false as false (issue #711)"
+- Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-transform-props" › "keeps an optional flag written false, and leaves an unwritten one unset (issue #711)"
+- Verified: =test/org-canvas-discussions-test.el= › "discussion push-to-api (mocked)" › "sends a flag written false as false and leaves out one not written (issue #711)"
+- Verified: =test/org-canvas-core-org-test.el= › "org-canvas--interpret-tristate (issue #711)"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes delayed_post_at at top level"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes group_category_id when present"
+- Source: #711
 
 *** DISC-05 A discussion with points is graded, its dates and group inside the assignment
 :PROPERTIES:
@@ -207,18 +212,19 @@ An announcement's create or update must always carry =title=, =message=, =is_ann
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-transform-props" › "defaults published to true when nil"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "sends a payload whose body reflects the org input"
 
-*** DISC-15 Replies are closed unless ALLOW_COMMENTS is true, by a fixed past lock date
+*** DISC-15 Replies are closed unless ALLOW_COMMENTS is true, by a fixed past lock date, and reopened when it is
 :PROPERTIES:
 :CUSTOM_ID: disc-15
 :END:
 
-An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send =lock_at= =1970-01-01T00:00:00Z=, the same instant on every push, so its payload hash does not change between syncs and an unchanged announcement is skipped on the next one. One whose =ALLOW_COMMENTS= is =true= must send no =lock_at=, which leaves a lock Canvas already holds in place (see [[*Open Questions][OQ-2]]).
+An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send =lock_at= =1970-01-01T00:00:00Z=, the same instant on every push, so its payload hash does not change between syncs and an unchanged announcement is skipped on the next one. One whose =ALLOW_COMMENTS= is =true= must send =lock_at= =null= on every push, which clears a lock left by an earlier push or the web UI and is likewise the same on every push. That =lock_at= =null= reopens replies rests on the OpenAPI file alone (see [[*Gaps][Gaps]]).
 
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "adds a fixed past lock_at when allow_discussion_comments is nil"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "builds the same payload hash on every run (issue #629)"
-- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "does not add lock_at when allow_discussion_comments is t"
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sends lock_at null when allow_discussion_comments is t (issue #711)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "skips an announcement without ALLOW_COMMENTS on the second sync (issue #629)"
-- Source: #629
+- Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "reopens replies with ALLOW_COMMENTS: true, and skips it on the second sync (issue #711)"
+- Source: #629, #711
 
 ** What a Pull Writes
 
@@ -293,13 +299,13 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1. A discussion flag written =false= is never sent* (DISC-04). =PINNED: false=, =ALLOW_RATING: false=, =ONLY_GRADERS_CAN_RATE: false= and =SORT_BY_RATING: false= are left out of the body, so a discussion pinned in the web UI cannot be unpinned from Org, and the drift report keeps the row. This is the assignments question (OQ-1 of the assignments spec, decided 2026-12-14 to send =false=, #704). One reading: the same decision applies, and a written =false= is sent. The other: these are opt-in, and validation says so. /Decided 2026-12-14, to be built in #711:/ as for assignments, a discussion flag the heading writes as =false= must be sent as =false=; only an absent property is left out.
-- *OQ-2. =ALLOW_COMMENTS: true= cannot reopen replies* (DISC-15). An announcement locked by an earlier push, or in the web UI, stays locked after a push with =ALLOW_COMMENTS: true=, since the push sends no =lock_at=; the pull then leaves =ALLOW_COMMENTS= out, and the drift report and verify call the heading different every time. One reading: =ALLOW_COMMENTS: true= must send =lock_at= =null= (or =locked= =false=), so the heading can reopen replies. The other: reopening is done in the web UI, and verify's difference is the prompt to do it. /Decided 2026-12-14, to be built in #711:/ =ALLOW_COMMENTS: true= must reopen replies on a locked announcement; which field Canvas honours for that (=lock_at= null or =locked= false) is to be settled by a live probe on a sandbox course before it is built.
+None at present.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
+- DISC-15: that =lock_at= =null= reopens replies on a locked announcement is not confirmed by a live probe; it rests on the OpenAPI file, whose discussion-topic PUT documents =lock_at= ("If the timestamp is in the past, the topic will be locked") and no =locked= parameter. #711 decided to probe a sandbox course before building, and the change was built without one. A probe should push an announcement locked by an earlier push with =ALLOW_COMMENTS: true= and read =locked= back; if it stays =true=, the push must send =locked= =false= as well, and this statement changes with it.
 - DISC-02: no test checks that =org-canvas-delete-all-discussions= leaves an announcement, nor that the announcements duplicate-title search carries =only_announcements=.
 - DISC-05: no test pushes an ungraded discussion that writes =DUE_AT= or =GROUP= and checks they are not sent, nor the date-order warning on a graded one.
 - DISC-06: no test checks the warning for a section name that does not resolve, nor that a pull never writes =SPECIFIC_SECTIONS=.
