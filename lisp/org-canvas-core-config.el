@@ -568,7 +568,7 @@ endpoint, so the orphan scan and the drift report never walk it."
 PLIST has keys :name :endpoint :file-var :id-field :id-property
 :title-field and optionally :list-params :item-params :skip-fn
 :skip-reason :delete-skip-fn :delete-skip-reason :modified-field
-:scheduled-dates-fn :pull-whole-entry.
+:scheduled-dates-fn :pull-whole-entry :diff-query.
 
 A feature that does not list under the course also names a
 `:list-url-fn' (no arguments) and an `:item-url-fn' (one argument,
@@ -601,6 +601,12 @@ pull macros are the ones that know it.
 orphan scan alone: an item the drift report still lists but no cleanup
 may delete, such as the assignment behind a New Quiz (issue #319).
 See `org-canvas--feature-delete-skip'.
+
+`:diff-query' is the Org match of the headings the drift report holds
+against the feature's list, where that list is not what the property
+registration's `:query' selects: outcomes.org's list is the groups',
+its registration the outcomes' (issue #728).  See
+`org-canvas--diff-heading-query'.
 
 `:web-pages' lists the rules that say where the feature's headings
 live in the Canvas web interface, for `org-canvas-browse-at-point'

@@ -130,9 +130,9 @@ naming the error, so the next heading is still checked."
              (marker (org-canvas--sync-find-heading
                       (org-canvas--heading-query
                        :file (and var (boundp var) (symbol-value var))
-                       :query (or (plist-get (org-canvas--diff-find-properties
-                                              (plist-get feature :name))
-                                             :query)
+                       :query (or (org-canvas--diff-heading-query
+                                   (org-canvas--diff-find-properties
+                                    (plist-get feature :name)))
                                   "LEVEL=1")
                        :target target :by by
                        :id-property (org-canvas--diff-heading-id-property feature)
