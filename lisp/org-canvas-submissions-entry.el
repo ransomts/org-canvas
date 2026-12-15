@@ -114,7 +114,7 @@ SCORE shown is the grader's and not what Canvas holds (issue #281)."
                        (format "score: Canvas has %s" (or fresh "no grade")))))))
 
 (defconst org-canvas--submissions-owned-properties
-  '("USER_ID" "SUBMISSION_ID" "STATUS" "DAYS_LATE" "DUE_AT"
+  '("USER_ID" "SUBMISSION_ID" "STATUS" "DAYS_LATE" "CANVAS_DAYS_LATE" "DUE_AT"
     "LATE_STATUS" "CANVAS_LATE_STATUS" "SCORE" "CANVAS_SCORE"
     "CANVAS_RUBRIC" "FINAL_SCORE" "ATTEMPT" "SUBMITTED_AT" "POSTED_AT"
     "SIMILARITY" "AI_WRITING" "CANVAS_COMMENTS"

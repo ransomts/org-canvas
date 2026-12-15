@@ -563,7 +563,25 @@
                                ":FINAL_SCORE: 1\n:ATTEMPT: 1\n:SUBMITTED_AT: x\n:POSTED_AT: x\n:SIMILARITY: 3%\n"
                                ":AI_WRITING: 0%\n:REPORT_OTHER: x\n:CANVAS_COMMENTS: x\n:CONFLICT: x\n"
                                ":GRADED_ATTEMPT: 1\n:SAME_AS: Beta, Bob\n:END:\n")
-      (expect (org-canvas--submissions-collect-carryover) :to-be nil))))
+      (expect (org-canvas--submissions-collect-carryover) :to-be nil)))
+
+  (it "owns every property the render writes on a student heading"
+    (with-temp-buffer
+      (org-mode)
+      (org-canvas--submissions-render-detail-entry
+       (test-org-canvas-make-submission
+        '((late . t) (seconds_late . 90000) (late_policy_status . "late")
+          (entered_score . 95) (score . 90) (attempt . 2)
+          (posted_at . "2026-02-16T10:00:00Z")))
+       "HW" "1001")
+      (goto-char (point-min))
+      (re-search-forward "^\\* ")
+      (let ((written (remove "CATEGORY" (mapcar #'car (org-entry-properties (point) 'standard)))))
+        (expect (member "CANVAS_DAYS_LATE" written) :to-be-truthy)
+        (expect (seq-remove (lambda (p) (or (member p org-canvas--submissions-owned-properties)
+                                            (string-prefix-p "REPORT_" p)))
+                            written)
+                :to-equal nil)))))
 
 (describe "the summary table still guards unpushed edits"
   (defun test-summary--buffer-with-edit ()
