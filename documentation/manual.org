@@ -789,6 +789,7 @@ All syncable headings support these properties:
 | =LAST_SYNCED=         | timestamp | Last sync time (auto-populated)           |
 | =CANVAS_UPDATED_AT=   | string    | Remote modification time (auto-populated) |
 | =CANVAS_DELETED=      | timestamp | Set by a pull when Canvas deleted the item; removed if it comes back |
+| =CANVAS_ROOT_GROUP=   | boolean   | Set by a pull on the course's root outcome group, which a push never sends |
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
 =CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
@@ -2193,7 +2194,10 @@ Learning outcomes organized hierarchically.
 
 - Level 1 headings = Outcome Groups (containers)
 - Level 2 headings = Outcomes (with mastery ratings)
+- Body text above the first rating = the outcome's description (exported to HTML, links resolved, as every body is)
 - List items under outcomes = Rating levels
+
+Canvas makes every course a root outcome group and never lets it go.  A pull writes it as a level-1 heading marked =CANVAS_ROOT_GROUP: true=, with the outcomes linked directly into it underneath; a push never sends that heading, and a push at point on it is refused.  The outcomes under it are pushed like any others.  Groups nested inside other groups are written at level 1 (#728).
 
 *** Outcome Properties
 
@@ -2203,9 +2207,11 @@ Learning outcomes organized hierarchically.
 | =CALCULATION_INT=    | number | Variable for calculation method              |
 | =MASTERY_POINTS=     | number | Points threshold for mastery                 |
 
+A push sends each of these only when the heading writes it; a heading that writes no =CALCULATION_METHOD= leaves Canvas's method as it is.  A pull writes all three from Canvas, so a pulled outcome pushes back unchanged (#728).
+
 *** Rating Format
 
-Ratings are parsed from list items with points in brackets:
+Ratings are parsed from list items with points in brackets (points may carry decimals, =- [1.5] Partial=).  A pull writes Canvas's ratings in this same form, after the description:
 
 #+begin_example
 - [5] Exceeds Expectations

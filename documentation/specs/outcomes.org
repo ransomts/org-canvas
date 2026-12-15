@@ -6,7 +6,7 @@ The rules for =outcomes.org=: the Org shape of an outcome group and an outcome, 
 
 * Problem
 
-Outcomes are the one content type that is two levels of one file, each a pipeline of its own: a level-1 heading is an outcome group, filed under the course's root group, and a level-2 heading is an outcome, filed under its group, which must therefore carry a =CANVAS_ID= first. Canvas makes the root group itself and never lets it go, so pushes, deletes and the drift report each hold it back (#98). An outcome is created inside a group but updated at its own, account-wide URL. A create path that skipped the duplicate-title guard made second copies (#179); a group whose outcomes could not be read used to look like a group with none (#623); and the pull marks a deleted group but never an outcome, since an outcome missing from a group's list may only be unlinked (#399). Those rules lived in the module's commentary, the registry entry and several decision entries; this file is the one list. Writing it down turned up a drift report that compares the wrong level and a pull whose output the push does not read back the same way, both under [[*Open Questions][Open Questions]].
+Outcomes are the one content type that is two levels of one file, each a pipeline of its own: a level-1 heading is an outcome group, filed under the course's root group, and a level-2 heading is an outcome, filed under its group, which must therefore carry a =CANVAS_ID= first. Canvas makes the root group itself and never lets it go, so pushes, deletes and the drift report each hold it back (#98). An outcome is created inside a group but updated at its own, account-wide URL. A create path that skipped the duplicate-title guard made second copies (#179); a group whose outcomes could not be read used to look like a group with none (#623); and the pull marks a deleted group but never an outcome, since an outcome missing from a group's list may only be unlinked (#399). Those rules lived in the module's commentary, the registry entry and several decision entries; this file is the one list. Writing it down turned up a drift report that compared the wrong level and a pull whose output the push did not read back the same way; #728 built the decisions, and OUT-18 and OUT-19 now hold them.
 
 * Reader
 
@@ -23,11 +23,11 @@ Not in scope, each specified elsewhere:
 - A rubric criterion's =OUTCOME=, which names an outcome heading of this file: [[file:rubrics.org][rubrics.org]], RUB-04 and RUB-28.
 - What validation reports about =CALCULATION_METHOD= and the numbers: [[file:validation.org][validation.org]].
 - The delete-all's confirmation, snapshot, per-item counting and stamp clearing, and its place in the course-wide delete: [[file:course-lifecycle.org][course-lifecycle.org]], LIFE-31 to LIFE-38. OUT-17 says only what is particular to outcomes.
-- What the drift report compares in general: [[file:drift-report.org][drift-report.org]]. How it reads this file is OQ-1 here.
+- What the drift report compares in general: [[file:drift-report.org][drift-report.org]]. Which headings of this file it compares is OUT-18 here.
 
 Outcomes have no delete at point and no prune; nothing here specifies them.
 
-Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+Non-goal: nesting. A group nested in another group is written at level 1 and, pushed to a new course, created under the root group; it stays flat until a course needs it.
 
 * Statements
 
@@ -52,10 +52,11 @@ A level-1 heading of =outcomes.org= must be read as an outcome group and a level
 :CUSTOM_ID: out-02
 :END:
 
-Under an outcome heading, each list item of the form =- [N] TEXT= must be read as a rating worth N points described by TEXT, in document order. The outcome's description must be the text between the property drawer and the first such item (or the end of the entry), trimmed, never the drawer.
+Under an outcome heading, each list item of the form =- [N] TEXT= must be read as a rating worth N points described by TEXT, in document order; N is a whole number or carries decimals (=- [1.5] Partial=). The outcome's description must be the text between the property drawer and the first such item (or the end of the entry), trimmed, never the drawer.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-ratings" › "parses rating list items"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-ratings" › "returns empty list when no ratings"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-ratings" › "reads points with decimals (issue #728)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-get-description" › "extracts description text"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-get-description" › "excludes property drawer"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-entry" › "extracts ratings"
@@ -71,30 +72,33 @@ The body of a group's create or update must be a JSON object carrying =title= an
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-group-build-payload"
 
-*** OUT-04 An outcome sends its title, description, method and, when written, mastery and ratings
+*** OUT-04 An outcome sends its title and description and, when written, its method, mastery and ratings
 :PROPERTIES:
 :CUSTOM_ID: out-04
 :END:
 
-The body of an outcome's create or update must carry =title=, =description= (the empty string when the entry has none) and =calculation_method=: =CALCULATION_METHOD= as written, or =highest= when the heading does not write it. =MASTERY_POINTS= must be sent as the number =mastery_points= only when written, and the ratings of OUT-02 as =ratings= (each with =points= and =description=) only when there is at least one. The description must be sent as the Org text of the entry exactly as written, never exported to HTML (OQ-4).
+The body of an outcome's create or update must carry =title= and =description=: the description of OUT-02 exported to HTML by the shared body exporter, links resolved as in every other body and Org markup never sent as it is written, or the empty string when the entry has none. =CALCULATION_METHOD= must be sent as =calculation_method= only when the heading writes it, so a heading silent on it leaves Canvas's method as it is. =MASTERY_POINTS= must be sent as the number =mastery_points= only when written, and the ratings of OUT-02 as =ratings= (each with =points= and =description=) only when there is at least one.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes description"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes calculation_method"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes calculation_method and calculation_int when the heading writes no method (issue #728)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes mastery_points"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes mastery_points when nil"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes ratings"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes ratings when empty"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "defaults description to empty string"
-- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-entry" › "parses calculation_method (default highest)"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-entry" › "leaves calculation_method nil when the heading writes none (issue #728)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-entry" › "parses custom calculation_method"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-sync-outcomes integration (mocked)" › "posts an outcome create body reflecting the org input"
+- Verified: =test/org-canvas-outcomes-test.el= › "an outcome's description is exported to HTML (issue #728)" › "sends Org markup as HTML, never as Org text"
+- Source: #728; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]
 
 *** OUT-05 CALCULATION_INT is sent only beside a known method
 :PROPERTIES:
 :CUSTOM_ID: out-05
 :END:
 
-=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent is one of =highest=, =latest=, =decaying_average= and =n_mastery=; beside any other method it must be left out. Canvas applies it only to =decaying_average= and =n_mastery= (=canvas-openapi3.yaml=), so beside =highest= or =latest= it is sent and ignored.
+=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent (OUT-04) is one of =highest=, =latest=, =decaying_average= and =n_mastery=; beside any other method, or none, it must be left out. Canvas applies it only to =decaying_average= and =n_mastery= (=canvas-openapi3.yaml=), so beside =highest= or =latest= it is sent and ignored.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes calculation_int when appropriate"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes calculation_int when nil"
@@ -102,18 +106,20 @@ The body of an outcome's create or update must carry =title=, =description= (the
 
 ** Where Each Level Goes
 
-*** OUT-06 Groups are pushed before outcomes, and a new group goes under the root group
+*** OUT-06 Groups are pushed before outcomes, a new group goes under the root group, and the root group is never sent
 :PROPERTIES:
 :CUSTOM_ID: out-06
 :END:
 
-=org-canvas-sync-outcomes= must push every group heading before any outcome heading; =org-canvas-sync-outcome-groups= pushes the groups alone, and =org-canvas-sync-outcome-group-at-point= and =org-canvas-sync-outcome-at-point= one heading of their level. Before the first group, the push must read the course's root outcome group once, and file every group it creates under it. When Canvas answers with no root group id, the command must signal before any write.
+=org-canvas-sync-outcomes= must push every group heading before any outcome heading; =org-canvas-sync-outcome-groups= pushes the groups alone, and =org-canvas-sync-outcome-group-at-point= and =org-canvas-sync-outcome-at-point= one heading of their level. Before the first group, the push must read the course's root outcome group once, and file every group it creates under it. When Canvas answers with no root group id, the command must signal before any write. A group heading marked =CANVAS_ROOT_GROUP: true= (OUT-11) must never be sent: a whole sync must not select it, and a push at point on it must signal a =user-error= before any write. The outcomes under it are pushed as OUT-07 says.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "outcomes on the sync macro" › "defines a sync per level and a push at point for each"
 - Verified: =test/org-canvas-outcomes-test.el= › "outcomes on the sync macro" › "files a group pushed at point under the root group it fetched first"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-get-root-group-id (mocked)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-sync-outcomes integration (mocked)" › "syncs groups and outcomes successfully"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-sync-outcomes integration (mocked)" › "errors when root group not found"
+- Verified: =test/org-canvas-outcomes-test.el= › "the root outcome group is never pushed (issue #728)" › "refuses a push at point on the marked heading before any request"
+- Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
 
 *** OUT-07 An outcome goes into the group its heading sits under, which must be stamped
 :PROPERTIES:
@@ -181,22 +187,25 @@ When a group's or an outcome's POST fails, timeouts included, the push must look
 :CUSTOM_ID: out-11
 :END:
 
-=org-canvas-pull-outcomes= must write each group the course's =outcome_groups= list returns as a level-1 heading, and each outcome that group's =outcomes= list links as a level-2 heading under it, each matched to an existing heading by =CANVAS_ID= (an outcome only among its own group's headings) and created at the end of its parent when none matches. Each heading's text must be set to Canvas's title and its =CANVAS_ID= written, and the echo area must show each group's place in the list as it is read. Groups nested below other groups are written at level 1, and the root group is written like any other (OQ-5).
+=org-canvas-pull-outcomes= must write each group the course's =outcome_groups= list returns as a level-1 heading, and each outcome that group's =outcomes= list links, read with =outcome_style=full= so each link carries the whole outcome, as a level-2 heading under it, each matched to an existing heading by =CANVAS_ID= (an outcome only among its own group's headings) and created at the end of its parent when none matches. Each heading's text must be set to Canvas's title and its =CANVAS_ID= written, and the echo area must show each group's place in the list as it is read. Groups nested below other groups are written at level 1. The root group (the one with no parent group) must be written like any other with =CANVAS_ROOT_GROUP: true= in its drawer, the outcomes linked directly into it under it, and no other group heading may carry that property.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-pull-outcomes" › "creates groups and outcomes"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-pull-outcomes" › "creates file when it does not exist"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-pull-process-group" › "fetches and inserts outcomes"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-pull-find-or-create-l2"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-pull-outcomes progress" › "shows per-group progress in echo area"
+- Verified: =test/org-canvas-outcomes-test.el= › "the root outcome group is never pushed (issue #728)" › "writes no mark on a group below the root"
+- Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
 
-*** OUT-12 An outcome's body is its description, then its ratings in a form of their own
+*** OUT-12 An outcome's body is its description, then its ratings as the push reads them, and its drawer holds the calculation
 :PROPERTIES:
 :CUSTOM_ID: out-12
 :END:
 
-A pull must write an outcome's description, converted from HTML to Org, as its heading's body. When that description is not empty and Canvas lists ratings, it must follow it with a line =Ratings:= and one item =- DESCRIPTION (N pts)= per rating, in Canvas's order; when the description is empty it must write no ratings. A pull must never write =CALCULATION_METHOD=, =CALCULATION_INT= or =MASTERY_POINTS= (OQ-2, OQ-3).
+A pull must write an outcome's description, converted from HTML to Org, as its heading's body. When Canvas lists ratings it must follow the description, after a blank line when the description is not empty, with one item =- [N] DESCRIPTION= per rating in Canvas's order, the form OUT-02 reads, and no other line; N is written without a trailing =.0=. When the outcome carries no description field at all, the heading's text and ratings must be left as they are. A pull must write =CALCULATION_METHOD=, =CALCULATION_INT= and =MASTERY_POINTS= from Canvas's fields, leaving out one Canvas holds as null or zero.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-pull-insert-ratings"
+- Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
 - Verified: =test/org-canvas-outcomes-test.el= › "An outcomes re-pull leaves the file as it was (issue #403)" › "writes the same groups, outcomes and ratings on every pull"
 
 *** OUT-13 A re-pull writes the file it wrote before
@@ -254,6 +263,28 @@ When Canvas lists no group and =outcomes.org= holds no heading, the pull must wr
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes cleanup paths"
 - Source: #98, #324, #550, #555
 
+** The Drift Report and the Round Trip
+
+*** OUT-18 The drift report holds the group headings against the group list
+:PROPERTIES:
+:CUSTOM_ID: out-18
+:END:
+
+The drift report's =Outcomes= section lists the course's =outcome_groups= and must compare them with the level-1 headings of =outcomes.org=, never the level-2 outcome headings: a stamped group Canvas lists is compared, a stamped outcome is never a MISSING row, and the root group is held back as [[file:drift-report.org::#diff-08][DIFF-08]] says. Outcomes are not compared; a child section read group by group is left for a later issue.
+
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature on outcomes (issue #728)" › "compares the group headings with the group list, never the outcomes"
+- Source: #728
+
+*** OUT-19 A pull followed by a push leaves Canvas's outcomes as they were
+:PROPERTIES:
+:CUSTOM_ID: out-19
+:END:
+
+Pushing =outcomes.org= right after a pull must send each outcome back as Canvas holds it: the same title, a description holding the same text, the same =calculation_method=, =calculation_int= and =mastery_points=, and the same ratings in the same order. It must create nothing, delete nothing, and send nothing to the root group.
+
+- Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
+- Source: #728; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -264,21 +295,14 @@ An implementer may choose any of these; no statement depends on them.
 
 * Open Questions
 
-Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
-
-- *OQ-1. Suspected bug: the drift report compares the outcome headings against the list of groups.* The report reads the =Outcomes= feature's list (=outcome_groups=) but collects the headings its property registration selects, =LEVEL=2=, the outcomes. So every stamped outcome is a MISSING row, and every group below the root is an EXTRA row no heading claims; neither a group nor an outcome is ever compared. (Confirmed by running =org-canvas--diff-feature= on a one-group, one-outcome file: the outcome came back MISSING and the group EXTRA.) Options: (a) compare the level-1 headings against the group list, and leave outcomes uncompared; (b) do (a) and add outcomes as a child section read group by group, as module items are; (c) exclude outcomes from the report. Recommendation: (a) now, since it removes every false row with a one-line change of what the report collects, and (b) as its own issue if outcome drift turns out to matter. /Decided 2026-12-15, to be built in #728:/ compare the level-1 outcome-group headings with the group list; outcomes as a child section can come later.
-- *OQ-2. Suspected bug: a pulled outcome does not push back as it came.* The pull writes ratings as =Ratings:= and =- TEXT (N pts)= (OUT-12), which OUT-02 does not read as ratings, so the next push sends no ratings and sends those lines as part of the description; the following pull writes the description, now holding the lines, and appends a fresh list, so each pull-and-push cycle adds another copy to Canvas's description. A pull also writes no ratings at all under an empty description. Options: (a) the pull writes =- [N] TEXT= with no =Ratings:= line, whatever the description; (b) the push also reads the pulled form. Recommendation: (a), so one form is both read and written. /Decided 2026-12-15, to be built in #728:/ the pull writes ratings as =- [N] TEXT=, the form the push reads, with no =Ratings:= line.
-- *OQ-3. Suspected bug: a pull and push reset every outcome's calculation method.* The pull writes none of =CALCULATION_METHOD=, =CALCULATION_INT= and =MASTERY_POINTS= (OUT-12), and the push sends =calculation_method= =highest= when the heading does not write one (OUT-04). An outcome set to =decaying_average= on Canvas is therefore switched to =highest= by the first push after a pull. Options: (a) the pull writes the three registered properties from Canvas's fields, and the push sends =calculation_method= only when the heading writes it; (b) only one of the two. Recommendation: (a): a property a heading does not write must not be sent, as every other content type does. /Decided 2026-12-15, to be built in #728:/ the pull writes =CALCULATION_METHOD=, =CALCULATION_INT= and =MASTERY_POINTS=, and the push sends a method only when the heading writes one.
-- *OQ-4. The description is sent as Org text, not HTML.* The push sends the entry's raw Org text (OUT-04), while the pull converts Canvas's HTML to Org. Org markup therefore reaches Canvas literally (=*bold*=, =[[link]]=), and links to course files are never resolved. Options: (a) export the description to HTML as every other body is, with links resolved; (b) keep plain text and say so in the manual. Recommendation: (a), done with OQ-2, since the export must stop at the first rating item. /Decided 2026-12-15, to be built in #728:/ export the description to HTML like every other body.
-- *OQ-5. The root group and nested groups are pulled as ordinary level-1 headings.* The pull writes every group Canvas lists (OUT-11): the root group, which the drift report, the delete-all and adoption hold back, becomes a level-1 heading that each push then PUTs its title to, and on a copied course its stale id is not found and a subgroup named like the root is created; a group nested in another is written at level 1, and when its heading is pushed to a new course it is created under the root. Options: (a) the pull leaves the root group out (its skip rule says why), and writes its directly linked outcomes nowhere; (b) the pull writes the root group under a marker the push never sends; (c) leave it as it is. Recommendation: (b) if courses link outcomes directly into the root, which the web UI does by default, else (a). Nesting stays flat either way until a course needs it. /Decided 2026-12-15, to be built in #728:/ the pull marks the root group and a push never sends it; nesting stays flat.
+None open. OQ-1 to OQ-5, settled on 2026-12-15, were built in #728: OUT-04, OUT-05, OUT-06, OUT-11, OUT-12, OUT-18 and OUT-19 now say what was decided.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- OUT-04: no test pushes a description holding Org markup and checks that it is sent verbatim.
+- OUT-04: no test pushes a description holding a link to a course file or heading and checks it is resolved; the shared exporter's own specs hold that.
 - OUT-05: that Canvas ignores =calculation_int= beside =highest= or =latest= rests on =canvas-openapi3.yaml=, not on a live probe.
 - OUT-08: no test checks the reply nesting beyond the create helper, nor that a group's PUT goes to the course's =outcome_groups/ID= and an outcome's to =/api/v1/outcomes/ID= in a whole sync.
-- OUT-11: no test lists the root group or a nested group and checks how each is written.
-- OUT-12: no test checks that a pull writes none of =CALCULATION_METHOD=, =CALCULATION_INT= and =MASTERY_POINTS=.
+- OUT-11: no test lists a nested group and checks it is written at level 1. That a group's outcome links carry the whole outcome under =outcome_style=full= rests on =canvas-openapi3.yaml=, not on a live probe.
 - OUT-17: no test checks that outcomes linked directly into the root group survive the delete-all; that Canvas deletes a group's descendants with it rests on =canvas-openapi3.yaml=.
