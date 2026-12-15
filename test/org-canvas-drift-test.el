@@ -265,6 +265,23 @@ A read may still be a GraphQL query, sent as a POST to /api/graphql."
         (let ((tail (substring before (string-match "#\\+NAME: overrides" before))))
           (expect (string-suffix-p tail after) :to-be t)))))
 
+  (it "never adopts a link, holding it with the reason and keeping the stamp (issue #694)"
+    (test-drift--with-file
+      (let ((outcome (with-mock-api
+                       (prog1 (org-canvas--drift-adopt-changed
+                               (org-canvas--diff-find-feature "Assignments")
+                               (test-drift--entry '("POINTS" "10" "12")
+                                                  '("GROUP" "Labs (id 77)" "78"))
+                               nil)
+                         (expect (test-org-canvas-api-call-count) :to-equal 0)))))
+        (expect (plist-get outcome :outcome) :to-be 'partial)
+        (expect (plist-get outcome :adopted) :to-equal '("POINTS"))
+        (expect (car (car (plist-get outcome :held))) :to-equal "GROUP")
+        (expect (cdr (car (plist-get outcome :held))) :to-match "never adopted")
+        (expect (test-drift--prop file "Lab 1" "GROUP") :to-be nil)
+        (expect (test-drift--prop file "Lab 1" "CANVAS_UPDATED_AT")
+                :to-equal "2026-09-01T00:00:00Z"))))
+
   (it "rehashes a heading that was what its last push sent"
     (test-drift--with-file
       (cl-letf (((symbol-function 'org-canvas--publish-heading-clean-p) (lambda (_) t))
@@ -802,6 +819,15 @@ NAMES are the columns the row names as differing."
                  '(:body-api-key "description") (point-marker)
                  '((id . 1) (description . "")))
                 :to-match "not compared"))))
+
+  (it "shows a link compared by its target's id, the rubric left to its own block (issue #694)"
+    (with-temp-org-buffer "* X\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"
+      (expect (org-canvas--drift-show-comparable-p
+               '(:org-prop "GROUP" :type link) (point) nil)
+              :to-be-truthy)
+      (expect (org-canvas--drift-show-comparable-p
+               '(:org-prop "RUBRIC_LINK" :type link) (point) nil)
+              :to-be nil)))
 
   (it "says so when there is no diff program"
     (cl-letf (((symbol-function 'executable-find) (lambda (_) nil)))

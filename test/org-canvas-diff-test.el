@@ -181,6 +181,39 @@
         (expect (org-canvas-diff)
                 :to-equal (length (org-canvas--diff-features)))))))
 
+(describe "a section the course report could not check (issue #694)"
+  (defun test-org-canvas-694--results ()
+    "One section that timed out and one clean one, as the report reads them."
+    (list (list :name "Assignments" :error "timed out")
+          (list :name "Pages")))
+
+  (it "counts the section once, so the report and its batch form are not clean"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas--diff-read) #'test-org-canvas-694--results)
+                ((symbol-function 'princ) #'ignore))
+        (expect (org-canvas-diff) :to-equal 1)
+        (expect (alist-get 'drift (org-canvas-diff-json-data)) :to-equal 1))))
+
+  (it "says in its closing line how many sections could not be checked"
+    (with-org-canvas-test-config
+      (let ((report (org-canvas--diff-render (test-org-canvas-694--results))))
+        (expect report :to-match "Assignments: could not check (timed out)")
+        (expect report :to-match "No drift in the sections checked")
+        (expect report :to-match "1 section could not be checked")
+        (expect report :not :to-match "Canvas matches the Org files"))
+      (let ((report (org-canvas--diff-render
+                     (list (list :name "Assignments" :error "timed out")
+                           (list :name "Pages" :error "refused")
+                           (list :name "Files"
+                                 :extra '((:kind extra :title "x.png" :id "9")))))))
+        (expect report :to-match "1 divergence(s) found")
+        (expect report :to-match "2 sections could not be checked"))))
+
+  (it "still says no drift when every section was read"
+    (with-org-canvas-test-config
+      (expect (org-canvas--diff-render (list (list :name "Pages")))
+              :to-match "No drift: Canvas matches the Org files"))))
+
 (describe "org-canvas--diff-feature skip-fn"
   (it "does not report an item the feature declares uninteresting"
     ;; Pages skip the front page, which cannot be managed as an ordinary page.

@@ -160,19 +160,53 @@ LOCAL is compared only for a `:canvas-owned' spec."
         (list (plist-get spec :org-prop) (or local "(unset)")
               (org-canvas--diff-format-remote type remote))))))
 
+(defun org-canvas--diff-pom-file (pom)
+  "Return the file POM, a marker or a position in the current buffer, is in."
+  (buffer-file-name (if (markerp pom) (marker-buffer pom) (current-buffer))))
+
+(defun org-canvas--diff-compare-link (spec pom item)
+  "Compare the link property SPEC at POM with Canvas ITEM, offline.
+The link is resolved to its target heading's id property, as a push
+resolves it, reading the target file and sending nothing; that id is
+compared with the field the spec names (its `:remote-fn', where
+Canvas nests it).  Returns (ORG-PROP LOCAL REMOTE) when they differ,
+LOCAL naming the target heading and its id, else nil.  A link that
+does not resolve to an id (a raw value, a missing heading, a target
+not yet created) and a field Canvas did not send are not compared:
+a push would send nothing for the one, and nothing answered for the
+other (issue #694)."
+  (let* ((prop (plist-get spec :org-prop))
+         (written (org-entry-get pom prop))
+         (target (and written
+                      (org-canvas--link-file-and-heading
+                       written (org-canvas--diff-pom-file pom))))
+         (id (and target
+                  (org-canvas--resolve-link-property
+                   written (or (plist-get spec :link-id-property) "CANVAS_ID")
+                   (org-canvas--diff-pom-file pom)))))
+    (when (and id (org-canvas--registry-remote-present-p spec item))
+      (let ((remote (org-canvas--diff-remote-field spec item)))
+        (unless (org-canvas--diff-values-equal-p 'string id remote)
+          (list prop (format "%s (id %s)" (cdr target) id)
+                (org-canvas--diff-format-remote 'string remote)))))))
+
 (defun org-canvas--diff-compare-field (spec pom item)
   "Compare one ordinary property SPEC at POM against Canvas ITEM.
 Returns (ORG-PROP LOCAL REMOTE) when they differ, else nil.  See
-`org-canvas--diff-compare-fields' for which specs take part."
-  (let ((compare-p (plist-get spec :compare-p)))
-    (when (and (memq (plist-get spec :type) org-canvas--diff-comparable-types)
-               (not (plist-get spec :local-only))
-               (or (null compare-p) (funcall compare-p pom item)))
+`org-canvas--diff-compare-fields' for which specs take part; a link
+is compared by its target's id (`org-canvas--diff-compare-link')."
+  (let ((type (plist-get spec :type))
+        (compare-p (plist-get spec :compare-p)))
+    (cond
+     ((plist-get spec :local-only) nil)
+     ((and compare-p (not (funcall compare-p pom item))) nil)
+     ((eq type 'link) (org-canvas--diff-compare-link spec pom item))
+     ((memq type org-canvas--diff-comparable-types)
       (let* ((written (org-entry-get pom (plist-get spec :org-prop)))
              (local (and written (not (string-empty-p written)) written)))
         (if (or local (plist-get spec :canvas-owned))
             (org-canvas--diff-compare-written spec local item)
-          (org-canvas--diff-compare-default spec item))))))
+          (org-canvas--diff-compare-default spec item)))))))
 
 (defun org-canvas--diff-compare-fields (specs pom item)
   "Compare the properties at POM against Canvas ITEM using SPECS.
@@ -194,7 +228,9 @@ default standing in for the silent heading, since the push sends it
 
 An `:intent-of' spec is compared against the observed property it
 names, not against a field of its own: WANT_DOCUMENT_PROCESSOR differs
-when Canvas holds no processor its text matches (issue #293)."
+when Canvas holds no processor its text matches (issue #293).  A link
+\(GROUP, RUBRIC_LINK, OUTCOME) is compared by the id of the heading it
+names, resolved offline (`org-canvas--diff-compare-link', #694)."
   (delq nil
         (mapcar (lambda (spec)
                   (if (plist-get spec :intent-of)
