@@ -115,18 +115,18 @@ silently misread accommodation would clear or grant the wrong thing."
   (and cell (member (downcase (string-trim cell)) '("yes" "true" "x")) t))
 
 (defun org-canvas--accommodation-parse-row (row columns)
-  "Parse one table ROW with COLUMNS into an accommodation plist, or nil.
-Nil, with one warning, when the student resolves to nothing."
+  "Parse one table ROW with COLUMNS into an accommodation plist.
+A student who resolves to nothing signals `org-canvas-config-error':
+skipping the row would leave that student without one, and the sync
+would clear the extension Canvas holds for them (issue #692)."
   (let* ((cell (lambda (col) (and col (nth col row))))
          (student (string-trim (or (nth 0 row) "")))
          (user-id (and (not (string-empty-p student))
                        (org-canvas--accommodation-resolve-student student))))
     (if (not user-id)
-        (progn
-          (org-canvas--log-warning org-canvas--logger
-            "[Accommodations] Could not resolve student '%s' (pull people first, or write #id)"
-            student)
-          nil)
+        (org-canvas--signal 'org-canvas-config-error
+          "Could not resolve student '%s' (pull people first, or write #id)"
+          student)
       (list :user-id user-id
             :extra-attempts (org-canvas--accommodation-number-cell (funcall cell (nth 0 columns)))
             :extra-time (org-canvas--accommodation-number-cell (funcall cell (nth 1 columns)))
@@ -136,13 +136,13 @@ Nil, with one warning, when the student resolves to nothing."
   "Parse an accommodations TABLE (from `org-table-to-lisp') into plists.
 Each plist carries :user-id (a string), :extra-attempts, :extra-time
 \(integers, 0 when blank) and :unlocked (a boolean).  A row whose
-student resolves to nothing is skipped with a warning."
+student resolves to nothing, or a cell that is not a whole number,
+signals `org-canvas-config-error', so nothing is sent for the quiz."
   (let ((columns (org-canvas--accommodation-columns (car table)))
         (rows nil))
     (dolist (row (cdr table))
       (unless (eq row 'hline)
-        (when-let* ((parsed (org-canvas--accommodation-parse-row row columns)))
-          (push parsed rows))))
+        (push (org-canvas--accommodation-parse-row row columns) rows)))
     (nreverse rows)))
 
 ;;;; Fetching

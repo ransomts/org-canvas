@@ -89,17 +89,33 @@ Read the syllabus first.
                 '((:user-id "1" :extra-attempts 1 :extra-time 30 :unlocked nil)
                   (:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked t))))))
 
-  (it "finds the columns by header and skips an unresolved student with a warning"
+  (it "finds the columns by header"
     (test-accommodations--with-course nil
-      (let ((warned nil))
-        (cl-letf (((symbol-function 'org-canvas--log-warning)
-                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
-          (expect (org-canvas--accommodation-parse-table
-                   '(("Student" "Unlocked" "Extra time") hline
+      (expect (org-canvas--accommodation-parse-table
+               '(("Student" "Unlocked" "Extra time") hline
+                 ("Beta, Bob" "x" "20")))
+              :to-equal '((:user-id "2" :extra-attempts 0 :extra-time 20 :unlocked t)))))
+
+  (it "refuses a table with a student it cannot resolve, naming the row (issue #692)"
+    (test-accommodations--with-course nil
+      (let ((table '(("Student" "Unlocked" "Extra time") hline
                      ("Beta, Bob" "x" "20")
-                     ("Nobody, Nell" "" "5")))
-                  :to-equal '((:user-id "2" :extra-attempts 0 :extra-time 20 :unlocked t))))
-        (expect (car warned) :to-match "Nobody, Nell"))))
+                     ("Nobody, Nell" "" "5"))))
+        (expect (org-canvas--accommodation-parse-table table)
+                :to-throw 'org-canvas-config-error)
+        (expect (condition-case err (org-canvas--accommodation-parse-table table)
+                  (org-canvas-config-error (error-message-string err)))
+                :to-match "Nobody, Nell"))))
+
+  (it "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+    (test-accommodations--with-course
+        (list (test-accommodations--submission 2 0 30 nil))
+      (with-temp-buffer
+        (org-mode)
+        (insert "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| Bob Renamed | 30 |\n| #9 | 5 |\n")
+        (goto-char (point-min))
+        (expect (org-canvas--accommodation-sync-entry) :to-throw 'org-canvas-config-error)
+        (expect test-accommodations--posts :to-be nil))))
 
   (it "falls back to positions 1, 2 and 3 when the header names no column"
     (expect (org-canvas--accommodation-columns '("Who" "A" "B" "C")) :to-equal '(1 2 3))

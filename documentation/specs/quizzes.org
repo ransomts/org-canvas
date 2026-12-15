@@ -266,7 +266,7 @@ A quiz push must never delete a question or group Canvas holds, whether or not a
 A quiz's accommodations are the first =#+NAME: accommodations= table anywhere under its heading. The first column must name a student, by the title of a level-2 heading in =people.org= (its =USER_ID=) or as a literal =#id=. The Extra attempts, Extra time (minutes) and Unlocked columns must be found by their header titles, case aside, or at positions 1, 2 and 3 when the header names none. A blank number must be 0; Unlocked must be true for =yes=, =true= or =x= and false otherwise.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "resolves a name through people.org and a literal #id, with blanks as zeros"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header and skips an unresolved student with a warning"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "falls back to positions 1, 2 and 3 when the header names no column"
 - Source: #230
 
@@ -283,16 +283,16 @@ A quiz's accommodations are the first =#+NAME: accommodations= table anywhere un
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers nil"
 - Source: #230, #509; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
 
-*** QUIZ-20 A row whose student cannot be found is skipped, and that student's extension cleared
+*** QUIZ-20 A row whose student cannot be found refuses the whole table
 :PROPERTIES:
 :CUSTOM_ID: quiz-20
 :END:
 
-A row whose student resolves to no user must be skipped with one warning saying to pull people or write =#id=. Since that student then has no row, an extension Canvas holds for them must be cleared under QUIZ-19 (OQ-6).
+A row whose student resolves to no user must signal an =org-canvas-config-error= naming the student and saying to pull people or write =#id=, and nothing must be sent for that quiz, as for a bad number cell (QUIZ-21): no row is sent and no extension cleared, so a renamed or misspelled student never has an extension Canvas holds cleared.
 
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header and skips an unresolved student with a warning"
-- Untested (gap): no test syncs an unresolved row for a student Canvas holds an extension for.
-- Source: #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "refuses a table with a student it cannot resolve, naming the row (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+- Source: #230, #692
 
 *** QUIZ-21 A cell that is not a whole number stops the accommodations sync
 :PROPERTIES:
@@ -754,7 +754,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-6. An unresolved accommodation row clears that student's extension* (QUIZ-20). A student renamed in =people.org=, or a typo in the name, makes the row unresolvable; the student then has no row, so their 30 extra minutes on Canvas are cleared to zero, after one warning. Reading A: a table with an unresolved row sends nothing for that quiz and fails it, as a bad number cell does. Reading B: keep it, since the warning names the row. /Decided 2026-12-02, to be built in #692:/ (default) An accommodations table with an unresolved row must send nothing for that quiz and fail it.
 - *OQ-7. Accommodation failures stop the run or vanish from the summary* (QUIZ-21, QUIZ-22). A non-numeric cell in the third quiz's table stops the run, so the fourth and later quizzes are not synced; a failed POST is logged but counted nowhere, so the summary reads as if everything was set. Reading A: a bad table fails its quiz and the run goes on, and each failed request counts as =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]], hard rule 15). Reading B: keep the stop as the safe default for a table that may grant the wrong thing, and count only the failed requests. /Decided 2026-12-02, to be built in #692:/ (default) A bad accommodations table must fail its quiz and the run must go on; each failed request counts as =:fail= (PUSH-38, hard rule 15).
 - *OQ-8. An emptied description is not pulled over a Description child* (QUIZ-26). When the description is cleared in Canvas, a quiz whose file keeps it in a =** Description= child keeps the old text, and the next push sends it back. A quiz kept inline is emptied. Reading A: empty the Description child's body, keeping the heading. Reading B: remove the child. /Decided 2026-12-02, to be built in #692:/ (default) An emptied description must empty a Description child's body, keeping the heading.
 - *OQ-9. A New Quiz title Canvas holds twice is adopted, not skipped* (QUIZ-40). For any other top-level feature several twins mean the heading is skipped with their ids named ([[file:push-pipeline.org::#push-28][PUSH-28]]); the New Quiz guard looks at the first quiz of the title only and offers to adopt it. Reading A: list every New Quiz of the title and skip with their ids when there are several, as PUSH-28 says. Reading B: keep it and amend PUSH-28 to name the exception. /Decided 2026-12-02, to be built in #692:/ (default) A New Quiz title Canvas holds more than once must be skipped with the ids named, as PUSH-28 says.
@@ -768,6 +767,7 @@ OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUI
 OQ-3 (a written false is sent for every classic quiz boolean) was built in #692; QUIZ-05 now says so.
 OQ-4 (questions under an unstamped group are skipped, and the quiz is not published) was built in #692; QUIZ-07, QUIZ-13 and QUIZ-16 now say so.
 OQ-5 (an unstamped question group adopts its twin) was built in #692; QUIZ-14 and QUIZ-15 now say so.
+OQ-6 (an accommodations table with an unresolved row sends nothing for its quiz) was built in #692; QUIZ-20 now says so.
 
 * Gaps
 
@@ -775,7 +775,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
-- QUIZ-20: no test syncs an unresolved row for a student Canvas holds an extension for.
 - QUIZ-21: no test checks that a bad cell stops the later quizzes.
 - QUIZ-26: no test pulls an empty description over a Description child.
 - QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
