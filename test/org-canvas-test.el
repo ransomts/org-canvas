@@ -133,6 +133,41 @@
 
 ;;;; org-canvas-delete-all orchestration
 
+(defun test-push-53--type (label)
+  "Run as one type of a course sync: clear the log, then write LABEL's line.
+Every sync command run on its own clears the log first, so a type
+faked this way clears it as the real ones do."
+  (org-canvas-clear-log)
+  (write-region (format "[%s] synced\n" label) nil org-canvas-log-file t 'quiet))
+
+(describe "org-canvas-sync keeps one log (PUSH-53)"
+  (it "keeps an early type's lines through the types after it"
+    (let* ((log-file (make-temp-file "push-53-" nil ".log"))
+           (org-canvas-log-destination 'file)
+           (org-canvas-log-file log-file)
+           ;; `org-canvas-clear-log' repoints the logger at the file; this
+           ;; binding keeps that out of every spec after this one.
+           (org-canvas--logger org-canvas--logger))
+      (unwind-protect
+          (progn
+            ;; A previous run's log, which the course sync clears once.
+            (write-region "[old run]\n" nil log-file nil 'quiet)
+            ;; Not `with-sync-test-env', which stubs out the clearing
+            ;; this spec is about.
+            (with-mocked-sync-fns
+                (:overrides ((settings . (lambda () (test-push-53--type "Settings")))
+                             (modules . (lambda () (test-push-53--type "Modules")))))
+              (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                        ((symbol-function 'org-canvas--log-info) #'ignore)
+                        ((symbol-function 'message) #'ignore))
+                (org-canvas-sync)))
+            (let ((text (with-temp-buffer
+                          (insert-file-contents log-file)
+                          (buffer-string))))
+              (expect text :not :to-match "old run")
+              (expect text :to-equal "[Settings] synced\n[Modules] synced\n")))
+        (when (file-exists-p log-file) (delete-file log-file))))))
+
 (describe "org-canvas-delete-all"
   (it "calls all delete functions in reverse dependency order"
     (let ((call-order nil))
@@ -169,7 +204,14 @@
         ;; modules should be first (reverse of sync)
         (expect (car call-order) :to-equal 'modules)
         ;; calendar-events should be last
-        (expect (car (last call-order)) :to-equal 'calendar-events)))))
+        (expect (car (last call-order)) :to-equal 'calendar-events)
+        ;; Every type in between, in the order LIFE-38 names, and no other.
+        (expect call-order
+                :to-equal '(modules
+                            assignments quizzes new-quizzes
+                            files announcements discussions pages
+                            assignment-groups group-categories rubrics
+                            outcomes calendar-events))))))
 
   (it "aborts on first confirmation refusal"
     (let ((delete-called nil))
@@ -333,6 +375,25 @@
             (expect (buffer-string) :to-match "org-canvas Sync Status")
             (expect (buffer-string) :to-match "99999"))
           (kill-buffer "*canvas-status*")))))
+
+  (it "sends no request to Canvas"
+    (let ((temp-file (make-temp-file "status-test" nil ".org"))
+          (org-canvas-course-id "99999")
+          (org-canvas-base-url "https://test.canvas.example.com"))
+      (unwind-protect
+          (cl-letf (((symbol-function 'display-buffer) (lambda (_) nil)))
+            (with-temp-file temp-file
+              (insert "* Synced\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n* Pending\n"))
+            (with-nonexistent-canvas-files
+              (let ((org-canvas-pages-file temp-file))
+                (test-org-canvas-recording-requests sent
+                  (org-canvas-status)
+                  (expect sent :to-be nil))))
+            (with-current-buffer "*canvas-status*"
+              (expect (buffer-string) :to-match "99999"))
+            (kill-buffer "*canvas-status*"))
+        (let ((buf (find-buffer-visiting temp-file))) (when buf (kill-buffer buf)))
+        (delete-file temp-file))))
 
   (it "reports synced and pending counts for existing files"
     (let ((temp-file (make-temp-file "status-test" nil ".org"))
@@ -3081,7 +3142,30 @@ FAKE receives the type's label."
           (let ((org-canvas--dry-run t))
             (expect (org-canvas-delete-all) :to-be nil))))
       (expect (length ran) :to-equal (length (apply #'append org-canvas--delete-tiers)))
-      (expect (car said) :to-match "dry run: nothing sent"))))
+      (expect (car said) :to-match "dry run: nothing sent")))
+
+  (it "runs each generated delete-all without its own question, the course-wide one asked"
+    (let ((ran nil) (asked 0))
+      ;; The hand-written delete-alls go their own way past the question;
+      ;; the generated ones run for real up to the listing.
+      (dolist (fn '(org-canvas-delete-all-files org-canvas-delete-all-outcomes
+                    org-canvas-delete-all-rubrics org-canvas-delete-all-new-quizzes))
+        (spy-on fn))
+      (spy-on 'org-canvas--delete-all-runtime
+              :and-call-fake (lambda (spec) (push (plist-get spec :feature) ran)))
+      (with-sync-test-env
+        (with-delete-snapshot-dir
+          (cl-letf (((symbol-function 'yes-or-no-p)
+                     (lambda (&rest _) (setq asked (1+ asked)) t))
+                    ((symbol-function 'y-or-n-p)
+                     (lambda (&rest _) (error "A delete-all the course-wide delete runs must not ask")))
+                    ((symbol-function 'message) #'ignore))
+            (expect (org-canvas-delete-all) :to-be nil))))
+      ;; The course-wide delete's own two questions, and no other.
+      (expect asked :to-equal 2)
+      (expect (length ran) :to-equal 9)
+      (expect ran :to-contain "pages")
+      (expect ran :to-contain "modules"))))
 
 (defconst test-695--pages-feature
   '(:name "Pages" :endpoint "pages" :file-var test-695--pages-file

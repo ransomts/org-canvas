@@ -1040,6 +1040,31 @@ Hello world.
        (expect (org-canvas--sync-warn-stale-headings markers (buffer-file-name))
                :to-throw 'user-error))))
 
+  (it "warns without asking in batch, and lets the sync go on"
+    (with-temp-org-buffer
+     "* Stale One
+:PROPERTIES:
+:LAST_SYNCED: [2025-01-01 Wed 10:00]
+:END:
+* Stale Two
+:PROPERTIES:
+:LAST_SYNCED: [2025-01-01 Wed 10:00]
+:END:
+"
+     (let ((said nil))
+       (cl-letf (((symbol-function 'message)
+                  (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
+                 ((symbol-function 'org-canvas--log-warning) #'ignore)
+                 ((symbol-function 'y-or-n-p)
+                  (lambda (&rest _) (error "A batch sync must not ask"))))
+         (let ((noninteractive t)
+               (markers (org-map-entries (lambda () (point-marker)) nil 'file)))
+           (expect (org-canvas--sync-warn-stale-headings markers (buffer-file-name))
+                   :not :to-throw)))
+       ;; One warning, naming both headings.
+       (expect (length said) :to-equal 1)
+       (expect (car said) :to-match "2 heading(s) will create duplicates on Canvas: 'Stale One', 'Stale Two'"))))
+
   (it "does not warn for normal heading with CANVAS_ID"
     (with-temp-org-buffer
      "* Normal Item
@@ -2222,6 +2247,45 @@ LOG is a list of (LEVEL . LINE), the lines the run logged."
                  (lambda () (cl-incf checks))))
         (org-canvas--sync-preflight)
         (expect checks :to-equal 0)))))
+
+;;;; Every Counter the Pipeline Records Is a Stat Key (PUSH-52)
+
+(defun test-push-52--pipeline-counter-keys ()
+  "Return every counter key the push pipeline's source writes.
+Read from lisp/org-canvas-core-sync.el: the keys the pipeline's
+counters start with and every key it `plist-put's into them, the title
+lists (which are names, not counts) left out."
+  (let ((file (locate-library "org-canvas-core-sync.el" t))
+        (keys nil))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (dolist (re '("(plist-put counters \\(:[a-z-]+\\)"
+                    "(plist-put (org-canvas--ctx-get ctx :counters) \\(:[a-z-]+\\)"))
+        (goto-char (point-min))
+        (while (re-search-forward re nil t)
+          (push (intern (match-string 1)) keys)))
+      (goto-char (point-min))
+      (while (re-search-forward "(counters (list \\(:[^)]*\\))" nil t)
+        (let ((init (match-string 1)))
+          (dolist (word (split-string init "[ \t\n]+" t))
+            (when (string-prefix-p ":" word)
+              (push (intern word) keys))))))
+    (cl-remove-if (lambda (k) (string-suffix-p "-titles" (symbol-name k)))
+                  (delete-dups keys))))
+
+(describe "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)"
+  (it "holds every counter the pipeline records"
+    (let ((keys (test-push-52--pipeline-counter-keys)))
+      ;; The scan found the pipeline's counters at all.
+      (expect keys :to-contain :success)
+      (expect keys :to-contain :dry-run-conflict)
+      (expect (cl-set-difference keys org-canvas--sync-stat-keys) :to-be nil)))
+
+  (it "holds every counter PUSH-52 names"
+    (dolist (key '(:success :skip :fail :deferred :dry-run :dry-run-conflict
+                   :conflict :pulled :refused))
+      (expect (cons key (and (memq key org-canvas--sync-stat-keys) t))
+              :to-equal (cons key t)))))
 
 (provide 'org-canvas-core-sync-test)
 ;;; org-canvas-core-sync-test.el ends here

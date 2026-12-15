@@ -355,7 +355,25 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
                                                         (org-canvas--delete-at-point-options :endpoint "pages/%s"))
                       :to-be 'deleted)
               (expect (test-org-canvas-api-called-p 'DELETE "pages/7")
-                      :to-be-truthy))))))))
+                      :to-be-truthy)))))))
+
+  (it "refuses a delete at point on a read-only course, though the allowlist names the file"
+    (with-org-canvas-test-config
+      (test-write-scope--with-course-file
+          "pages.org" "* A Page\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n"
+        (let ((org-canvas-write-allowlist '("pages.org"))
+              (org-canvas-read-only t)
+              (org-canvas-delete-confirmed t))
+          (with-sync-test-env
+            (with-mock-api
+              ;; The transport guard refuses before the snapshot read; the
+              ;; delete at point logs the refusal and deletes nothing.
+              (cl-letf (((symbol-function 'message) #'ignore))
+                (expect (org-canvas--delete-item-at-point "page"
+                                                          (org-canvas--delete-at-point-options :endpoint "pages/%s"))
+                        :to-be nil))
+              (expect test-org-canvas-api-calls :to-be nil)
+              (expect (org-entry-get (point-min) "CANVAS_ID") :to-equal "7"))))))))
 
 ;;;; Publishing and the drift report
 

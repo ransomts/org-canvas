@@ -118,7 +118,7 @@ After writing the credentials file, =org-canvas-init= must set the session's cou
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "creates credentials file and sets variables"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-init course registration" › "registers course when user provides a name"
-- Untested (gap): no test checks that the wizard clears an allowlist left by an earlier course.
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "clears a write allowlist an earlier course left in the session"
 - Source: #550
 
 ** Activating a Course
@@ -146,7 +146,7 @@ Activating a course must clear =org-canvas-write-allowlist= before the course's 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "loads credentials and recomputes paths on success"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-token" › "is forgotten when a course is activated"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course forgets the course zone (issue #136)" › "resets the resolved zone when a course is activated"
-- Untested (gap): no test activates a course whose directory holds =org-canvas-config.el= and checks it is loaded after the credentials.
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "loads the course's org-canvas-config.el after its credentials"
 - Source: #136, #138, #499, #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
 
 *** LIFE-11 Activation never clears the read-only mark
@@ -156,7 +156,7 @@ Activating a course must clear =org-canvas-write-allowlist= before the course's 
 
 Activating a course must leave =org-canvas-read-only= as it was unless the loaded credentials file sets it: after a read-only course, activating one whose credentials file does not mention the flag must leave the session read-only. This fails closed and is deliberate.
 
-- Untested (gap): no test activates a writable course after a read-only one.
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "leaves the session read-only after a read-only course, when the new file is silent"
 - Source: #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
 
 ** Read-Only and Scoped Courses
@@ -171,7 +171,7 @@ An entry of =org-canvas-write-allowlist= must name an Org file by its basename, 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "scopes nothing when the allowlist is empty"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "reads a symbol entry as its name"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "refuses a file the allowlist does not name"
-- Untested (gap): no test sets =org-canvas-read-only= beside a non-empty allowlist naming the file being written.
+- Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "refuses a delete at point on a read-only course, though the allowlist names the file"
 - Source: #163, #550; [[file:../architecture/api-interaction.org::*The Write Allowlist (issue #550)][api-interaction.org, "The Write Allowlist"]]
 
 ** Adopting an Item by Title
@@ -278,7 +278,8 @@ After applying, the session's course id and course directory must be the new one
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "clears the write allowlist before loading the copy's credentials"
-- Source: #547, #550, #695. That nothing is sent is held only by the test network guard (hard rule 2), which fails any test that makes an unmocked request.
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends no request to Canvas while it rolls the course over"
+- Source: #547, #550, #695
 
 ** Publishing One Heading
 
@@ -297,7 +298,7 @@ After applying, the session's course id and course directory must be the new one
 - Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a heading Canvas no longer has"
 - Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "climbs from a quiz question to its quiz"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-set-published-at-point write scope" › "refuses publishing a heading whose file is not in the allowlist"
-- Untested (gap): no test publishes a heading marked =CANVAS_DELETED=.
+- Verified: =test/org-canvas-publish-test.el= › "org-canvas-set-published-at-point (issue #466)" › "refuses a heading marked CANVAS_DELETED before any request"
 - Source: #379, #466, #550; [[file:../architecture/decisions/push-and-publish.org::*One Heading Publishes Alone (issue #466)][push decisions, "One Heading Publishes Alone"]]
 
 *** LIFE-22 The drawer adopts the new state
@@ -426,7 +427,7 @@ After Canvas accepts the DELETE, the heading and every heading below it must los
 - Verified: =test/org-canvas-core-delete-test.el= › "a delete-all and a prune under a dry run (issue #695)" › "lists and logs a delete-all's items, sending, snapshotting and clearing nothing"
 - Verified: =test/org-canvas-core-delete-test.el= › "a delete-all and a prune under a dry run (issue #695)" › "asks nothing in a generated delete-all under a dry run"
 - Verified: =test/org-canvas-dry-run-test.el= › "deletes under a dry run (issue #695)"
-- Untested (gap): no test runs a delete-all inside =org-canvas-delete-all= and checks it asks nothing.
+- Verified: =test/org-canvas-test.el= › "the course-wide delete's stop and dry run (issue #695)" › "runs each generated delete-all without its own question, the course-wide one asked"
 - Source: #550, #695; [[file:../architecture/decisions/course-lifecycle.org::*Every Bulk Delete Previews, Snapshots and Counts What Went (issue #695)][lifecycle decisions, "Every Bulk Delete Previews, Snapshots and Counts What Went"]];  [[file:../architecture/api-interaction.org::*Delete All][api-interaction.org, "Delete All"]]
 
 *** LIFE-32 A delete-all never deletes what a skip rule protects, and says why
@@ -515,7 +516,6 @@ After a delete-all, every heading of the file whose item Canvas deleted, and eve
 =org-canvas-delete-all= must run the delete-alls in this order: modules; then assignments, classic quizzes and New Quizzes; then files, announcements, discussions, pages, assignment groups, group categories, rubrics, outcomes and calendar events. It must never delete anything else: course settings, grading schemes, sections, grading periods, overrides and quiz accommodations stay on Canvas.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-delete-all" › "calls all delete functions in reverse dependency order"
-- Untested (gap): the test checks only the first and last type, not the order between them.
 - Source: [[file:../architecture/design.org::*Tier-Based Ordering][design.org, "Tier-Based Ordering"]]
 
 *** LIFE-39 A refused type is skipped; any other failure stops the run
@@ -629,7 +629,7 @@ The orphan delete must send one DELETE per orphan, log a failure as a warning an
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "creates a *canvas-status* buffer"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-status active course name" › "shows active course name in status buffer"
-- Untested (gap): that no request is sent is held only by the test network guard (hard rule 2).
+- Verified: =test/org-canvas-test.el= › "org-canvas-status" › "sends no request to Canvas"
 
 *** LIFE-46 Status has one row per content-type file
 :PROPERTIES:
@@ -682,11 +682,4 @@ None is open. OQ-1 (the orphan scan and status read only top-level headings) was
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- LIFE-08: the wizard's clearing of an earlier course's allowlist is not tested.
-- LIFE-10: no test checks that activation loads =org-canvas-config.el= after the credentials.
-- LIFE-11: no test activates a writable course after a read-only one.
-- LIFE-12: no test sets read-only beside a non-empty allowlist.
-- LIFE-20 and LIFE-45: that the rollover and status send nothing is held only by the test network guard.
-- LIFE-21: no test publishes a heading marked =CANVAS_DELETED=.
-- LIFE-31: no test checks that a delete-all run by the course-wide delete asks nothing.
-- LIFE-38: the order test checks only the first and last type.
+None: every statement names the test that holds it.

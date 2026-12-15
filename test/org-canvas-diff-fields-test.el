@@ -806,6 +806,17 @@ specs; returns the differing fields."
             ;; No groups file, no Org total to set against Canvas's.
             (expect (plist-get (nth 1 results) :weight-totals) :to-be nil)))))
 
+    (it "adds no request to the report's reads"
+      (let ((org-canvas-assignment-groups-file "/nonexistent/groups.org"))
+        (test-org-canvas-recording-requests sent
+          (let ((results (org-canvas--diff-apply-extra-details
+                          (list (funcall assignments) (funcall groups)))))
+            (expect (plist-get (car (plist-get (nth 0 results) :extra)) :details)
+                    :to-match "^group 'Extra Credit'")
+            (expect (plist-get (car (plist-get (nth 1 results) :extra)) :details)
+                    :to-equal "weight 10%, 2 assignments"))
+          (expect sent :to-be nil))))
+
     (it "names the group by id and leaves the count out when the other list was not read"
       (let* ((results (org-canvas--diff-apply-extra-details
                        (list (funcall assignments)
