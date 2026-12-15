@@ -35,6 +35,17 @@
 ;; =======
 ;; MASTERY_POINTS sets the threshold for "mastery" status.
 ;;
+;; A heading that writes none of the three leaves Canvas's values as
+;; they are: a push sends only what the heading writes, and a pull
+;; writes all three (issue #728).
+;;
+;; THE ROOT GROUP
+;; ==============
+;; Canvas makes every course a root outcome group and never lets it go.
+;; A pull writes it as a level-1 heading marked CANVAS_ROOT_GROUP: true,
+;; with the outcomes linked directly into it below, and a push never
+;; sends that heading; the outcomes under it are pushed as any others.
+;;
 ;; API NOTES
 ;; =========
 ;; Outcomes have a two-level hierarchy in Canvas.  Groups are synced first,
@@ -52,6 +63,19 @@
   :type 'file
   :group 'org-canvas)
 (org-canvas-register-file-var 'org-canvas-outcomes-file "outcomes.org")
+
+(defconst org-canvas--prop-root-outcome-group "CANVAS_ROOT_GROUP"
+  "Org property marking the heading of the course's root outcome group.
+A pull writes it \"true\" on that heading, and a push never sends a
+heading carrying it: Canvas makes the root group itself and never lets
+it go (issue #728).")
+
+(defun org-canvas--outcome-root-group-p (group)
+  "Return non-nil when the Canvas outcome GROUP is the course's root group.
+The root group alone has no parent group (issue #98)."
+  (let ((parent (alist-get 'parent_outcome_group group)))
+    (or (null parent) (eq parent :null))))
+
 (org-canvas-register-feature
  :name "Outcomes" :endpoint "outcome_groups"
  :file-var 'org-canvas-outcomes-file
@@ -61,10 +85,13 @@
               (:level 2 :id-property "CANVAS_ID" :path "outcomes/%s"))
  ;; Every course has exactly one root group; it cannot be claimed and
  ;; is not drift (issue #98).
- :skip-fn (lambda (item)
-            (let ((parent (alist-get 'parent_outcome_group item)))
-              (or (null parent) (eq parent :null))))
- :skip-reason "the course root outcome group")
+ :skip-fn #'org-canvas--outcome-root-group-p
+ :skip-reason "the course root outcome group"
+ ;; The list is the groups', so the drift report, the orphan scan,
+ ;; adoption and the counts hold it against the group headings, not the
+ ;; outcomes the property registration selects
+ ;; (issue #728).
+ :list-query "LEVEL=1")
 (org-canvas-register-properties "outcome-groups"
   :label "Outcome Groups"
   :file-var 'org-canvas-outcomes-file
@@ -95,14 +122,17 @@ Canvas creates a root group automatically for each course."
 (defun org-canvas--outcome-parse-ratings ()
   "Parse ratings from list items under the current heading.
 Expects format: - [N] Description (e.g., \"- [5] Exceeds Expectations\").
-Returns a list of alists, each with \\='points (integer) and
+N may carry decimals (\"- [2.5] Partial\"), as Canvas's points may.
+Returns a list of alists, each with \\='points (a number) and
 \\='description (string) keys, in document order."
   (save-excursion
     (save-restriction
       (org-narrow-to-subtree)
       (goto-char (point-min))
       (let ((ratings nil))
-        (while (re-search-forward "^[ \t]*-[ \t]+\\[\\([0-9]+\\)\\][ \t]+\\(.+\\)$" nil t)
+        (while (re-search-forward
+                "^[ \t]*-[ \t]+\\[\\([0-9]+\\(?:\\.[0-9]+\\)?\\)\\][ \t]+\\(.+\\)$"
+                nil t)
           (let ((points (string-to-number (match-string 1)))
                 (description (string-trim (match-string 2))))
             (push `((points . ,points)
@@ -129,6 +159,25 @@ rating list item (- [N] ...).  Skips the :PROPERTIES: drawer."
           (setq end (point)))
         (string-trim (buffer-substring-no-properties start end))))))
 
+(defun org-canvas--outcome-description-html ()
+  "Return the description of the outcome at point exported to HTML.
+The text `org-canvas--outcome-get-description' reads, exported by the
+shared body exporter, `org-canvas--export-subtree-body-to-html', so
+Org markup reaches Canvas as HTML and links to course files and
+headings are resolved as in every other body (issue #728).  The
+export runs on a copy holding the text alone, since the ratings below
+it are not description.  Returns \"\" when there is no text."
+  (let ((text (org-canvas--outcome-get-description))
+        (dir default-directory))
+    (if (string-empty-p text)
+        ""
+      (with-temp-buffer
+        (setq default-directory dir)
+        (insert "* Description\n" text "\n")
+        (org-mode)
+        (goto-char (point-min))
+        (org-canvas--export-subtree-body-to-html)))))
+
 ;;;; 1. Stage: Extraction
 
 (defun org-canvas--outcome-group-read-props ()
@@ -145,8 +194,15 @@ Strips statistics cookies from :title-raw to produce :title."
         :canvas-id (plist-get raw :canvas-id)))
 
 (defun org-canvas--outcome-group-parse-entry ()
-  "Extract outcome group data from a level-1 Org heading at point."
+  "Extract outcome group data from a level-1 Org heading at point.
+The course's root group, marked `org-canvas--prop-root-outcome-group',
+is Canvas's and never sent: a push at point on it is refused here, and
+a whole sync never selects it (issue #728)."
   (org-back-to-heading t)
+  (when (equal (org-entry-get (point) org-canvas--prop-root-outcome-group)
+               "true")
+    (user-error "'%s' is the course's root outcome group, which Canvas owns; it is never pushed"
+                (org-get-heading t t t t)))
   (org-canvas--log-debug org-canvas--logger "[Stage 1: Parse] Parsing outcome group at point %d" (point))
 
   (let* ((pom (point))
@@ -171,10 +227,10 @@ Returns a plist with raw string values from the buffer, including
   (let ((pom (point)))
     (list :title-raw (org-get-heading t t t t)
           :canvas-id (org-entry-get pom "CANVAS_ID")
-          :calculation-method (or (org-entry-get pom "CALCULATION_METHOD") "highest")
+          :calculation-method (org-entry-get pom "CALCULATION_METHOD")
           :calculation-int-raw (org-entry-get pom "CALCULATION_INT")
           :mastery-points-raw (org-entry-get pom "MASTERY_POINTS")
-          :description (org-canvas--outcome-get-description)
+          :description (org-canvas--outcome-description-html)
           :ratings (org-canvas--outcome-parse-ratings)
           :parent-group-id-raw (save-excursion
                                  (org-up-heading-safe)
@@ -244,7 +300,12 @@ ID via `string-to-number'.  Pass-through keys: :canvas-id,
 
     (let ((payload `((title . ,title)
                      (description . ,(or (plist-get data :description) ""))
-                     (calculation_method . ,(plist-get data :calculation_method)))))
+                     ;; A method the heading does not write is Canvas's
+                     ;; to keep: a default here reset every pulled
+                     ;; outcome's (issue #728).
+                     ,@(when (plist-get data :calculation_method)
+                         `((calculation_method
+                            . ,(plist-get data :calculation_method)))))))
 
       ;; Add calculation_int if method requires it
       (when (and (plist-get data :calculation_int)
@@ -451,7 +512,8 @@ sent.  The result is the run context's `:prepared'."
 ;; runs the groups' pipeline before its own through `:first'.
 (org-canvas-define-sync outcome-groups
   :file org-canvas-outcomes-file
-  :query "LEVEL=1"
+  ;; The root group's heading is Canvas's, never sent (issue #728).
+  :query (concat "LEVEL=1-" org-canvas--prop-root-outcome-group "=\"true\"")
   :parse #'org-canvas--outcome-group-parse-entry
   :build #'org-canvas--outcome-group-build-payload
   :prepare #'org-canvas--outcome-sync-prepare
@@ -551,15 +613,37 @@ parent L1 heading.  Returns the position of the L2 heading."
         (setq opos (point))))
     opos))
 
+(defun org-canvas--outcome-points-text (points)
+  "Return POINTS, a rating's value, as a rating item writes it.
+A whole number loses Canvas's \".0\"; none is 0."
+  (cond ((null points) "0")
+        ((= points (truncate points)) (format "%d" (truncate points)))
+        (t (format "%s" points))))
+
 (defun org-canvas--outcome-pull-insert-ratings (desc ratings)
-  "Insert RATINGS list after the body, if DESC is non-empty.
-RATINGS is a vector/list of alists with \\='description and \\='points keys."
-  (when (and desc (not (string-empty-p desc)) ratings)
-    (insert "\nRatings:\n")
+  "Insert RATINGS as \"- [N] TEXT\" items after the body DESC.
+RATINGS is a vector/list of alists with \\='description and \\='points
+keys.  The items are the form `org-canvas--outcome-parse-ratings'
+reads, so a pulled outcome pushes back the ratings it came with
+\(issue #728); a blank line parts them from a description.  Nothing is
+written when DESC is nil: the item carried no body, so the heading's
+text was left as it was."
+  (when (and desc (> (length ratings) 0))
+    (unless (string-empty-p desc) (insert "\n"))
     (dolist (r (append ratings nil))
-      (insert (format "- %s (%s pts)\n"
-                      (or (alist-get 'description r) "")
-                      (or (alist-get 'points r) 0))))))
+      (insert (format "- [%s] %s\n"
+                      (org-canvas--outcome-points-text (alist-get 'points r))
+                      (or (alist-get 'description r) ""))))))
+
+(defun org-canvas--outcome-pull-mark-root (pos group)
+  "Mark the heading at POS when GROUP is the course's root group.
+The mark, `org-canvas--prop-root-outcome-group', keeps every push off
+the heading; the outcomes linked directly into the root group are
+written under it (issue #728).  A heading of any other group carries
+no mark."
+  (if (org-canvas--outcome-root-group-p group)
+      (org-canvas-org-set-property pos org-canvas--prop-root-outcome-group "true")
+    (org-entry-delete pos org-canvas--prop-root-outcome-group)))
 
 (defun org-canvas--outcome-pull-process-group (gid)
   "Fetch and insert outcomes for group GID as L2 headings.
@@ -571,7 +655,10 @@ its zero is not read as a group holding no outcomes (issue #623)."
     (condition-case err
         (let* ((outcomes-url (org-canvas-api-course-endpoint
                               "outcome_groups/%s/outcomes" gid))
-               (outcomes (org-canvas-api-request-all-pages 'GET outcomes-url)))
+               ;; Abbreviated links carry no description, ratings
+               ;; or calculation (issue #728).
+               (outcomes (org-canvas-api-request-all-pages
+                          'GET outcomes-url '(("outcome_style" . "full")))))
           (dolist (link outcomes)
             (let* ((outcome (alist-get 'outcome link))
                    (oid (alist-get 'id outcome))
@@ -583,6 +670,7 @@ its zero is not read as a group holding no outcomes (issue #623)."
               (when otitle (org-edit-headline otitle))
               (org-canvas-org-save-sync-state opos oid)
               (org-canvas--pull-stamp-baseline opos outcome)
+              (org-canvas--pull-item-from-registry "outcomes" outcome opos)
               (org-canvas--pull-insert-body desc)
               (org-canvas--outcome-pull-insert-ratings desc ratings)
               (cl-incf count)))
@@ -635,6 +723,7 @@ its zero is not read as a group holding no outcomes (issue #623)."
             (when gtitle (org-edit-headline gtitle))
             (org-canvas-org-save-sync-state pos gid)
             (org-canvas--pull-stamp-baseline pos group)
+            (org-canvas--outcome-pull-mark-root pos group)
             (cl-incf outcome-count
                      (org-canvas--outcome-pull-process-group gid))))
         ;; Groups only: a group's own read answers for it, while an

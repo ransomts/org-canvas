@@ -52,7 +52,7 @@ An assignment must be read from a level-1 heading in =assignments.org=. Its titl
 :CUSTOM_ID: asgn-02
 :END:
 
-The body of an assignment's create or update must be one JSON object under the key =assignment=, and must always carry =name=, =description=, =published=, =submission_types= and =grading_type=. =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included. =grading_type= must be =points= when =GRADING_TYPE= is absent.
+The body of an assignment's create or update must be one JSON object under the key =assignment=, and must always carry =name=, =description=, =published=, =submission_types= and =grading_type=, except that a =GRADING_TYPE= not allowed sends no =grading_type= (ASGN-03). =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included. =grading_type= must be =points= when =GRADING_TYPE= is absent.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "wraps in assignment key"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes name in payload"
@@ -63,15 +63,16 @@ The body of an assignment's create or update must be one JSON object under the k
 - Verified: =test/org-canvas-assignments-test.el= › "assignment push-to-api (mocked)" › "sends a payload whose body reflects the org input"
 - Source: hard rule 17
 
-*** ASGN-03 An unknown GRADING_TYPE warns and is sent as points
+*** ASGN-03 An unknown GRADING_TYPE warns and sends nothing for it
 :PROPERTIES:
 :CUSTOM_ID: asgn-03
 :END:
 
-A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning naming the value, and the push must send =points= in its place. The push must go on.
+A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning naming the value, and the push must send no =grading_type=, so Canvas keeps what it holds (on a create, its own default); no other value is ever sent in its place. The push must go on, and validation still reports the value.
 
 - Verified: =test/org-canvas-assignments-test.el= › "GRADING_TYPE validation" › "accepts valid grading types"
-- Verified: =test/org-canvas-assignments-test.el= › "GRADING_TYPE validation" › "falls back to default for invalid grading type"
+- Verified: =test/org-canvas-assignments-test.el= › "GRADING_TYPE validation" › "sends nothing for an invalid grading type (issue #730)"
+- Source: #730, #732; [[file:../architecture/decisions/push-and-publish.org::*An Enum Value Not Allowed Sends Nothing (issues #730, #732)][push decisions, "An Enum Value Not Allowed Sends Nothing"]]
 
 *** ASGN-04 SUBMISSION is a list, absent means none, and an unknown value warns
 :PROPERTIES:

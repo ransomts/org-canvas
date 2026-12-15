@@ -2158,7 +2158,7 @@ Quiz description.
 ;;;; Validation Tests
 
 (describe "QUIZ_TYPE validation"
-  (it "falls back to default for invalid quiz type"
+  (it "sends nothing for an invalid quiz type (issue #730)"
     (with-temp-org-buffer
      "* Quiz
 :PROPERTIES:
@@ -2168,8 +2168,12 @@ Quiz description.
 Content.
 "
      (org-back-to-heading)
+     (spy-on 'message)
      (let ((data (org-canvas--quiz-parse-entry)))
-       (expect (plist-get data :quiz_type) :to-equal "assignment"))))
+       (expect (plist-get data :quiz_type) :to-be nil)
+       (expect (assq 'quiz_type
+                     (alist-get 'quiz (org-canvas--quiz-build-payload data)))
+               :to-be nil))))
 
   (it "accepts valid quiz types"
     (with-temp-org-buffer
@@ -2920,7 +2924,7 @@ Content.
 ;;;; Validation Tests for New Properties
 
 (describe "quiz property validation"
-  (it "falls back to first valid for invalid HIDE_RESULTS"
+  (it "sends nothing for an invalid HIDE_RESULTS (issue #730)"
     (with-temp-org-buffer
      "* Quiz
 :PROPERTIES:
@@ -2930,11 +2934,11 @@ Content.
 Content.
 "
      (org-back-to-heading)
+     (spy-on 'message)
      (let ((data (org-canvas--quiz-parse-entry)))
-       ;; validate-property falls back to (car allowed) when default is nil
-       (expect (plist-get data :hide_results) :to-equal "always"))))
+       (expect (plist-get data :hide_results) :to-be nil))))
 
-  (it "falls back to first valid for invalid SCORING_POLICY"
+  (it "sends nothing for an invalid SCORING_POLICY (issue #730)"
     (with-temp-org-buffer
      "* Quiz
 :PROPERTIES:
@@ -2944,8 +2948,9 @@ Content.
 Content.
 "
      (org-back-to-heading)
+     (spy-on 'message)
      (let ((data (org-canvas--quiz-parse-entry)))
-       (expect (plist-get data :scoring_policy) :to-equal "keep_highest"))))
+       (expect (plist-get data :scoring_policy) :to-be nil))))
 
   (it "returns nil for absent HIDE_RESULTS"
     (with-temp-org-buffer

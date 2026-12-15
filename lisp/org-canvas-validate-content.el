@@ -562,6 +562,23 @@ effect and can never round-trip (issue #93).  LOC is a
              'warning loc "ALL_DAY"
              "ALL_DAY: true has no effect on a multi-day event — Canvas keeps the times and stores all_day as false; the flag applies to single-day events only")))))
 
+(defun org-canvas--validate-calendar-event-structure (loc)
+  "Check the calendar event heading at point, at LOC.
+An event without START_AT is an error, since its push fails before
+any request (issue #731); it is push-only, as a read-only course
+makes no push.  ALL_DAY over a span is
+`org-canvas--validate-all-day-span'.  LOC is a (:file :line :heading)
+plist."
+  (let ((start (org-entry-get (point) "START_AT")))
+    (append
+     (when (or (null start) (string-empty-p (string-trim start)))
+       (list (org-canvas--validate-push-only
+              (org-canvas--validate-make-issue
+               'error loc "START_AT"
+               (format "Calendar event '%s' has no START_AT; its push fails until one is written"
+                       (plist-get loc :heading))))))
+     (org-canvas--validate-all-day-span loc))))
+
 (defun org-canvas--validate-page-structure (loc)
   "Check page-level structural constraints at point.
 Canvas rejects FRONT_PAGE: true combined with PUBLISHED: false with

@@ -85,10 +85,10 @@ A heading with =CONTEXT: account= must be skipped with no request at all, whatev
 :CUSTOM_ID: scheme-05
 :END:
 
-A push of a heading with a =CANVAS_ID= Canvas still has must send no write. In a file or course sync the scheme must be read from the run's list of schemes; at point, with one GET of =grading_standards/ID=. It is the same scheme when the title, the points flag, the scaling factor (points-based schemes only) and every row agree, row by row, the grade exactly and the cutoff within a hundredth of a percent. The same scheme must be counted a skip and get its =PAYLOAD_HASH= (except under a dry run). A different one must be counted a skip, named among the run's skipped titles, and logged as a warning saying Canvas cannot edit a scheme in place and what to do: delete it, clear =CANVAS_ID=, sync again, and point =GRADING_STANDARD_ID= at the new id; it must get no hash.
+A push of a heading with a =CANVAS_ID= Canvas still has must send no write. In a file or course sync the scheme must be read from the run's list of schemes; at point, with one GET of =grading_standards/ID=. It is the same scheme when the title, the points flag, the scaling factor (points-based schemes only) and every row agree, row by row, the grade exactly and the cutoff within a hundredth of a percent. The same scheme must be counted a skip. A different one must be counted a skip, named among the run's skipped titles, and logged as a warning saying Canvas cannot edit a scheme in place and what to do: delete it, clear =CANVAS_ID=, sync again, and point =GRADING_STANDARD_ID= at the new id. Neither gets a =PAYLOAD_HASH= (SCHEME-08).
 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-same-p"
-- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "skips a stamped scheme that matches Canvas and records the hash"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "skips a stamped scheme that matches Canvas and records no hash"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "skips a stamped scheme that differs, with a warning that says what to do"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "reads a stamped scheme from the run's snapshot instead of asking Canvas"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "leaves a differing stamped scheme alone and names it in the summary"
@@ -99,11 +99,12 @@ A push of a heading with a =CANVAS_ID= Canvas still has must send no write. In a
 :CUSTOM_ID: scheme-06
 :END:
 
-When the stamped id is not in the run's list, or the GET at point answers 404, the push must log a warning naming the heading and the id and create the scheme as SCHEME-07 says, without asking. Any other failure of that GET must fail the heading's push. A heading whose =PAYLOAD_HASH= matches never reaches this comparison (OQ-1).
+When the stamped id is not in the run's list, or the GET at point answers 404, the push must log a warning naming the heading and the id and create the scheme as SCHEME-07 says, without asking. Any other failure of that GET must fail the heading's push. Every sync of a stamped course scheme reaches this check, whatever =PAYLOAD_HASH= the heading carries (SCHEME-08), so a scheme deleted on Canvas is created again on the next sync.
 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "creates a stamped scheme afresh when Canvas no longer has its id"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "re-signals a GET failure that is not a 404"
-- Source: #213
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "creates a scheme deleted on Canvas again on the next sync (issue #729)"
+- Source: #213, #729
 
 *** SCHEME-07 A create adopts the same scheme, and stops at a different one of the same title
 :PROPERTIES:
@@ -117,21 +118,23 @@ Before a scheme is created, the push must look for schemes of the heading's titl
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "asks the search function for a twin outside a run"
 - Source: #213; hard rule 20; [[file:push-pipeline.org::#push-30][PUSH-30]]
 
-*** SCHEME-08 A created scheme is stamped and skipped while its table is unchanged
+*** SCHEME-08 A created scheme is stamped with its id, never a hash, and compared on every sync
 :PROPERTIES:
 :CUSTOM_ID: scheme-08
 :END:
 
-After a create, the heading must carry the new =CANVAS_ID= and a =PAYLOAD_HASH=, and the next sync must send nothing for it while its title, table and properties are unchanged. A push never writes the file's =#+LAST_SYNCED= header, since a grading standard carries no =updated_at=.
+After a create, the heading must carry the new =CANVAS_ID= and no =PAYLOAD_HASH=, and the next sync must send nothing for it while Canvas holds the same scheme (SCHEME-05). A push of a scheme must never write =PAYLOAD_HASH=, and must never skip a heading on one it carries: each sync compares the heading with the run's list of schemes (SCHEME-05, SCHEME-06). A push never writes the file's =#+LAST_SYNCED= header, since a grading standard carries no =updated_at=.
 
-- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "creates the scheme, stamps its id and hash, and skips it on the next run"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "creates the scheme, stamps its id and no hash, and sends nothing while Canvas holds it"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "creates a scheme deleted on Canvas again on the next sync (issue #729)"
+- Source: #729
 
 *** SCHEME-09 A dry run reads and sends nothing else
 :PROPERTIES:
 :CUSTOM_ID: scheme-09
 :END:
 
-Under a dry run a scheme push must send no request other than a read, and write no id or hash; a heading that would be created or adopted must report the dry run ([[file:push-pipeline.org::#push-10][PUSH-10]]).
+Under a dry run a scheme push must send no request other than a read, and write no id; a heading that would be created or adopted must report the dry run ([[file:push-pipeline.org::#push-10][PUSH-10]]).
 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "previews a create under a dry run without a request or a stamp"
 - Source: hard rule 1
@@ -159,14 +162,17 @@ Under a dry run a scheme push must send no request other than a read, and write 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-format-cutoff"
 - Source: #213
 
-*** SCHEME-12 A re-pull replaces the body, never adds to it
+*** SCHEME-12 A re-pull replaces the scheme table and nothing else
 :PROPERTIES:
 :CUSTOM_ID: scheme-12
 :END:
 
-A pull of a scheme whose heading exists must replace everything under the heading after its drawer, to the end of its subtree, with the table of SCHEME-11, so the file never holds two headings or two tables for one scheme (OQ-2).
+A pull of a scheme whose heading exists must replace the first =#+NAME: scheme= table in the heading's subtree (the one a push reads) with the table of SCHEME-11, and leave every other line under the heading, text and sub-headings alike, as it was. A heading with no such table must get it right under its drawer, its other text kept below it. The file never holds two headings or two tables for one scheme.
 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-pull-grading-schemes" › "rewrites the table on a re-pull without duplicating anything"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-pull-grading-schemes" › "replaces only the scheme table and keeps the notes and sub-headings around it (issue #729)"
+- Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-pull-grading-schemes" › "writes the table under the drawer of a heading that has none, and keeps its text"
+- Source: #729
 
 *** SCHEME-13 An empty course writes the note
 :PROPERTIES:
@@ -200,8 +206,7 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1. Suspected bug: a scheme deleted on Canvas is never recreated while its hash matches.* SCHEME-05 stamps =PAYLOAD_HASH= on a matching scheme and SCHEME-08 on a created one. The pipeline's skip leaves the unchanged path only when the run's snapshot shows a newer =updated_at= ([[file:push-pipeline.org::#push-16][PUSH-16]]), and a grading standard carries none, so a hashed heading whose scheme was deleted on Canvas is skipped as unchanged on every sync and SCHEME-06's recreate is never reached. The test behind SCHEME-08 shows it: its second run answers every list with nothing and still sends nothing. Options: (a) stamp no =PAYLOAD_HASH= on a scheme, so every sync compares it against the run's list, which costs no request; (b) make the skip leave the unchanged path when the stamped id is absent from the run's list, for every content type whose list is read whole; (c) leave it, since =org-canvas-pull-grading-schemes= marks the heading =CANVAS_DELETED=. Recommendation: (a), local to this module and free. /Decided 2026-12-15, to be built in #729:/ stop stamping =PAYLOAD_HASH= on schemes and compare with the run's own list.
-- *OQ-2. A pull replaces everything under a scheme heading.* SCHEME-12 deletes to the end of the subtree, so a note or a sub-heading an instructor writes under a scheme (why the cutoffs are what they are) is lost on every pull, and a push never reads either. Options: (a) replace only the =#+NAME: scheme= table and keep the rest, as the settings pull keeps the course heading's sub-headings (#277); (b) keep replacing the whole body, and have validation warn about text beside the table. Recommendation: (a). /Decided 2026-12-15, to be built in #729:/ a pull replaces only the =#+NAME: scheme= table.
+None open.
 
 * Gaps
 

@@ -20,7 +20,7 @@ Not in scope, each specified elsewhere:
 
 - Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, the payload-hash skip, dry run, summary counts, the course sync's order, where calendar events come in Tier 0): [[file:push-pipeline.org][push-pipeline.org]]. Where an event behavior is a case of one of its statements, the statement here links to it rather than restating it.
 - Pipeline-wide pull behavior (matching headings, properties written only from fields Canvas sent, the empty-file note, marking deletions, the question before overwriting): [[file:pull.org][pull.org]].
-- What validation reports about an event: the multi-day =ALL_DAY= warning is [[file:validation.org::#val-49][VAL-49]], timestamps and booleans VAL-22 and VAL-26.
+- What validation reports about an event: the multi-day =ALL_DAY= warning is [[file:validation.org::#val-49][VAL-49]], the missing =START_AT= error [[file:validation.org::#val-71][VAL-71]], timestamps and booleans VAL-22 and VAL-26.
 - What the drift report compares, beyond the =ALL_DAY= rule in CAL-09: [[file:drift-report.org][drift-report.org]].
 - Delete-all, prune, the orphan scan and the drift report's delete in general (questions, snapshots, stamps cleared): [[file:course-lifecycle.org][course-lifecycle.org]] and [[file:drift-report.org][drift-report.org]]; CAL-12 says only what an event's DELETE carries.
 - Assignment due dates, which Canvas shows on the same calendar: [[file:assignments.org][assignments.org]]. The list reads ask for =type=event= and never see them.
@@ -47,9 +47,11 @@ An event must be read from a level-1 heading in =calendar.org=. Its title is the
 :CUSTOM_ID: cal-02
 :END:
 
-A heading that writes no =START_AT= must fail its push with a validation error naming the event before any request is sent; the other headings go on ([[file:push-pipeline.org::#push-38][PUSH-38]]).
+A heading that writes no =START_AT= must fail its push with a validation error naming the event before any request is sent; the other headings go on ([[file:push-pipeline.org::#push-38][PUSH-38]]). =org-canvas-validate= must report the same heading as an error before any push ([[file:validation.org::#val-71][VAL-71]]).
 
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "errors on missing START_AT"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "runs from org-canvas-validate on calendar.org"
+- Source: #731
 
 ** Where an Event Lives
 
@@ -118,16 +120,21 @@ The body of an event's create or update must be one JSON object under the key =c
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes location_address when set"
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "returns nil for absent END_AT"
 
-*** CAL-07 ALL_DAY is sent only when true
+*** CAL-07 ALL_DAY is sent as written, and left out only when absent
 :PROPERTIES:
 :CUSTOM_ID: cal-07
 :END:
 
-=ALL_DAY: true= (any letter case) must send =all_day= =true=. =ALL_DAY: false=, any other value, and no =ALL_DAY= must send no =all_day= key, so a push never turns an all-day event into a timed one ([[*Open Questions][OQ-1]]).
+=ALL_DAY: true= (any letter case) must send =all_day= =true=, and =ALL_DAY: false= (any letter case) must send =all_day= =false=. No =ALL_DAY=, or any other value, must send no =all_day= key, so a push leaves Canvas's flag as it was when the heading says nothing, as [[file:assignments.org::#asgn-06][ASGN-06]] and [[file:discussions.org::#disc-04][DISC-04]] decided for their flags.
 
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "includes all_day when true"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "sends all_day false when the heading writes ALL_DAY: false (issue #731)"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-build-payload" › "sends no all_day key when the heading writes no ALL_DAY (issue #731)"
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses ALL_DAY=true"
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses ALL_DAY=false"
+- Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses an absent ALL_DAY as nil"
+- Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--parse-gen-transform-form" › "reads a tristate through org-canvas--interpret-tristate (issue #731)"
+- Source: #731
 
 *** CAL-08 A lost or timed-out event is looked for among all of the course's events
 :PROPERTIES:
@@ -223,8 +230,7 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-1 (suspected bug): =ALL_DAY: false= is never sent (CAL-07).* An event made all-day on Canvas, or by an earlier push, stays all-day when the heading is changed to =ALL_DAY: false= or the property is removed: =all_day= is a plain boolean that sends only =true=. Assignments (ASGN-06, #704) and discussions (DISC-04, #711) were decided the other way for their flags. Options: (a) read =ALL_DAY= as written, sending =false= when the heading writes =false= and nothing when it writes nothing, as ASGN-06 does; (b) keep it. Recommendation: (a), after a probe on a sandbox course that =all_day= =false= with times turns an all-day event back into a timed one; the drift report already compares =ALL_DAY= on a single-day heading (CAL-09), so it would show the mismatch (a) fixes. /Decided 2026-12-15, to be built in #731:/ =ALL_DAY: false= is sent as false, as ASGN-06 and DISC-04 decided; a live probe stays in Gaps.
-- *OQ-2: validation does not report a missing =START_AT= (CAL-02).* The registry declares =START_AT= required and the push fails the heading without it, but =org-canvas-validate= says nothing, so the first sign is a failed push. Options: (a) an error from validation for an event heading with no =START_AT=, since the push fails ([[file:validation.org::#val-04][VAL-04]]); (b) keep it to the push. Recommendation: (a). /Decided 2026-12-15, to be built in #731:/ validate reports a missing =START_AT= as an error.
+None open.
 
 * Gaps
 
@@ -233,7 +239,7 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - CAL-02: no test syncs a file holding a heading without =START_AT= beside a good one and checks the good one is still sent.
 - CAL-03: delete at point's URL is asserted only by the snapshot's file name and the cleared stamps; no test checks the DELETE's URL at point.
 - CAL-06: no test checks that a heading without =LOCATION_NAME= or =LOCATION_ADDRESS= sends neither key.
-- CAL-07: no payload test checks that =ALL_DAY: false= sends no =all_day= key; the parse test only shows it reads as nil.
+- CAL-07: =all_day= =false= has not been sent to a live course. That it turns an all-day event back into a timed one, keeping =START_AT= and =END_AT=, rests on =canvas-openapi3.yaml=; probe it on a sandbox course before relying on it (#731).
 - CAL-08: the create path's duplicate-title guard ([[file:push-pipeline.org::#push-27][PUSH-27]]) is not tested for calendar events on its own; it rests on the shared tests and on CAL-04's search.
 - CAL-11: no test checks the "(untitled)" heading written for an event Canvas returns without a title.
 - CAL-12: no test checks the body of a DELETE sent by delete at point, delete-all or a prune.

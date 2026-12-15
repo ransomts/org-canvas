@@ -775,7 +775,7 @@ The =org-canvas-sync= function syncs files in proper dependency order:
 18. Per-section overrides and quiz accommodations (Tier 1.75)
 19. =modules.org= (Tier 2)
 
-*Note*: Assignment groups are synced twice because Canvas rejects drop rules for groups with no assignments; the second pass is skipped when the first deferred nothing. Per-section overrides require both sections and assignments/quizzes to exist.
+*Note*: Assignment groups are synced twice because Canvas rejects drop rules for groups with no assignments; a new group's create leaves its rules out and counts as deferred, and the second pass is skipped when the first deferred nothing. Per-section overrides require both sections and assignments/quizzes to exist.
 
 * File Formats
 
@@ -789,6 +789,7 @@ All syncable headings support these properties:
 | =LAST_SYNCED=         | timestamp | Last sync time (auto-populated)           |
 | =CANVAS_UPDATED_AT=   | string    | Remote modification time (auto-populated) |
 | =CANVAS_DELETED=      | timestamp | Set by a pull when Canvas deleted the item; removed if it comes back |
+| =CANVAS_ROOT_GROUP=   | boolean   | Set by a pull on the course's root outcome group, which a push never sends |
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
 =CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
@@ -798,6 +799,10 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 ** settings.org
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
+
+=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+
+A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
 
 *** Structure
 
@@ -837,7 +842,7 @@ Course-level settings such as timezone, homepage view, grading scheme, license, 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-Invalid enum values are replaced with the first valid option and a warning is logged.
+An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
 
 *** Time zone
 
@@ -1236,6 +1241,10 @@ A pull reads and writes groups at level 2.  It moves a level-1 heading holding a
 :WEIGHT: 30
 :END:
 #+end_src
+
+A group is read only from a level-2 heading that writes =WEIGHT=; write =WEIGHT: 0= for a group that should not count.  =org-canvas-validate= notes a level-2 heading without =WEIGHT=, since the push skips it (#733).
+
+Canvas rejects a drop rule on a group that holds no assignments yet, so the push that creates a group leaves its drop rules out and counts the group as deferred; =org-canvas-sync= then pushes the groups a second time, after the assignments, and that update sends the rules.  A group pushed alone gets its rules on its next push.  An update sends every rule the heading writes as one object, and an empty one when it writes none, so a rule removed from the heading is removed from Canvas too (#733).
 
 =org-canvas-validate= warns when a weighted group's =DROP_LOWEST= plus =DROP_HIGHEST= would drop every assignment it holds. It counts the assignments whose =GROUP= link names the group's heading exactly, or whose plain-text =GROUP= is its title, as the push resolves it: a group =Quiz= does not count the assignments of =Quizzes= (#693).
 
@@ -2193,7 +2202,10 @@ Learning outcomes organized hierarchically.
 
 - Level 1 headings = Outcome Groups (containers)
 - Level 2 headings = Outcomes (with mastery ratings)
+- Body text above the first rating = the outcome's description (exported to HTML, links resolved, as every body is)
 - List items under outcomes = Rating levels
+
+Canvas makes every course a root outcome group and never lets it go.  A pull writes it as a level-1 heading marked =CANVAS_ROOT_GROUP: true=, with the outcomes linked directly into it underneath; a push never sends that heading, and a push at point on it is refused.  The outcomes under it are pushed like any others.  Groups nested inside other groups are written at level 1 (#728).
 
 *** Outcome Properties
 
@@ -2203,9 +2215,11 @@ Learning outcomes organized hierarchically.
 | =CALCULATION_INT=    | number | Variable for calculation method              |
 | =MASTERY_POINTS=     | number | Points threshold for mastery                 |
 
+A push sends each of these only when the heading writes it; a heading that writes no =CALCULATION_METHOD= leaves Canvas's method as it is.  A pull writes all three from Canvas, so a pulled outcome pushes back unchanged (#728).
+
 *** Rating Format
 
-Ratings are parsed from list items with points in brackets:
+Ratings are parsed from list items with points in brackets (points may carry decimals, =- [1.5] Partial=).  A pull writes Canvas's ratings in this same form, after the description:
 
 #+begin_example
 - [5] Exceeds Expectations
@@ -2689,6 +2703,8 @@ Group sets for group assignments and group discussions.
 | =AUTO_LEADER=        | enum   | first, random        | How to assign group leaders               |
 | =CREATE_GROUP_COUNT= | number | integer              | Number of groups to create automatically  |
 
+=CREATE_GROUP_COUNT= is sent only when org-canvas creates the category, never on a later update, since Canvas reads it as an order to make that many groups again; to add groups to an existing category, do it in Canvas. A =SELF_SIGNUP= or =AUTO_LEADER= value not in the list sends nothing for that field, with a warning, so Canvas keeps what it has.
+
 *** Example
 
 #+begin_src org
@@ -2726,6 +2742,8 @@ made by Canvas -- from a category's =CREATE_GROUP_COUNT=, by student
 self-signup, or by hand in the web UI -- and membership is decided
 there, so nothing in this file is pushed and nothing local is deleted
 for being absent on Canvas.
+
+A category or group Canvas no longer lists is read on its own; when Canvas says it was deleted, its heading is kept, members and all, and marked =CANVAS_DELETED= with the date of the pull that found it gone, and the closing line and pull summary name it. When Canvas lists no category at all, a =groups.org= that already holds headings is kept and checked the same way; only a file with no heading gets the "Canvas returned 0 items" note. Run alone, =org-canvas-pull-groups= (like =org-canvas-pull-people=) checks the connection first and prints its pull summary at the end.
 
 *** Structure
 
@@ -3170,11 +3188,10 @@ change a scheme: delete it on Canvas (=org-canvas-delete-grading-scheme-at-point
 on the heading, or the web UI), remove =CANVAS_ID=, sync again to
 create it afresh, then point =GRADING_STANDARD_ID= in =settings.org= or
 =assignments.org= at the new id.  A scheme that Canvas no longer has
-under its stamped id is created afresh without asking.
+under its stamped id is created afresh without asking. A scheme heading carries no =PAYLOAD_HASH=: every sync compares it with the course's list of schemes, which costs no extra request, so a scheme deleted on Canvas comes back on the next sync. A =PAYLOAD_HASH= an older version wrote on a scheme heading is ignored.
 
 =org-canvas-pull-grading-schemes= writes every scheme available to
-the course, account-level ones included, and rewrites the table
-under each heading.
+the course, account-level ones included, and rewrites only the =#+NAME: scheme= table under each heading: a note or a sub-heading you write beside the table stays. A heading without the table gets one under its drawer.
 
 *** Validation
 
@@ -3502,7 +3519,7 @@ Non-assignment calendar events such as office hours, holidays, and review sessio
 |------------------+-----------+---------------------------------------|
 | =START_AT=         | timestamp | Event start time (required)           |
 | =END_AT=           | timestamp | Event end time                        |
-| =ALL_DAY=          | boolean   | All-day event (default: false)        |
+| =ALL_DAY=          | boolean   | All-day event; =false= is sent too, an absent property leaves Canvas's flag alone |
 | =LOCATION_NAME=    | string    | Location name                         |
 | =LOCATION_ADDRESS= | string    | Location address                      |
 
@@ -3549,6 +3566,10 @@ therefore treats a span's =ALL_DAY= as expressing no comparable opinion:
 =org-canvas-validate= warns about =ALL_DAY: true= on a span, and the drift
 report does not compare the flag for spans -- it used to report such events
 as changed on every run, forever (#93).
+
+=ALL_DAY: false= is sent as false, so a heading changed from =true= to =false= turns the event back into a timed one on Canvas; a heading without =ALL_DAY= sends nothing, and leaves the flag as Canvas holds it (#731).
+
+=org-canvas-validate= reports an event heading without =START_AT= as an error, since its push fails until one is written (#731).
 
 * Link Resolution
 
@@ -5867,6 +5888,10 @@ The following items are never treated as orphans:
   discussion: deleting it deletes the quiz or the discussion, so
   =org-canvas-prune-assignments= and =org-canvas-delete-all-assignments=
   leave it alone too, naming why (#319)
+- The stock =Assignments= assignment group every course ships with:
+  =org-canvas-prune-assignment-groups= and
+  =org-canvas-delete-all-assignment-groups= keep it too, the delete-all
+  even when a heading claims it (#733)
 
 Skipped items are named in the log, and the prune tally counts them
 as =protected=, so nothing is held back silently.
@@ -6857,7 +6882,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 |----------+------+----------------+---------+-------------|
 | =START_AT= | timestamp |  |  | Event start time (required) |
 | =END_AT= | timestamp |  |  | Event end time |
-| =ALL_DAY= | boolean | true, false |  | All-day event (default: false; single-day events only — Canvas drops the flag on a multi-day span) |
+| =ALL_DAY= | boolean | true, false |  | All-day event: true or false is sent as written, nothing when absent (single-day events only — Canvas drops the flag on a multi-day span) |
 | =LOCATION_NAME= | string |  |  | Location name |
 | =LOCATION_ADDRESS= | string |  |  | Location address |
 

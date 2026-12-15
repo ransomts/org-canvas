@@ -516,9 +516,11 @@ the one the feature's property registration declares (the one its sync
 reads), else \"LEVEL=1\".  Adoption, the orphan scan and the status
 overview all read a file through it, so a type whose headings sit below
 the top level, assignment groups under their container, counts as
-local in each of them (issue #695)."
-  (or (plist-get (org-canvas--registry-entry feature) :query)
-      "LEVEL=1"))
+local in each of them (issue #695).  A `:list-query' comes first: the
+Outcomes feature lists the groups, so its group headings are what the
+list is held against, never the outcomes (issue #728)."
+  (let ((entry (org-canvas--registry-entry feature)))
+    (or (plist-get entry :list-query) (plist-get entry :query) "LEVEL=1")))
 
 (defun org-canvas--feature-container-heading-p (feature)
   "Return FEATURE's predicate for a container heading, or nil.
@@ -568,7 +570,7 @@ endpoint, so the orphan scan and the drift report never walk it."
 PLIST has keys :name :endpoint :file-var :id-field :id-property
 :title-field and optionally :list-params :item-params :skip-fn
 :skip-reason :delete-skip-fn :delete-skip-reason :modified-field
-:scheduled-dates-fn :pull-whole-entry.
+:scheduled-dates-fn :pull-whole-entry :list-query.
 
 A feature that does not list under the course also names a
 `:list-url-fn' (no arguments) and an `:item-url-fn' (one argument,
@@ -601,6 +603,13 @@ pull macros are the ones that know it.
 orphan scan alone: an item the drift report still lists but no cleanup
 may delete, such as the assignment behind a New Quiz (issue #319).
 See `org-canvas--feature-delete-skip'.
+
+`:list-query' is the Org match of the headings that stand for the
+feature's Canvas list, where that list is not what the property
+registration's `:query' selects: outcomes.org's list is the groups',
+its registration the outcomes' (issue #728).  The drift report, the
+orphan scan, adoption and the counts all read it through
+`org-canvas--feature-heading-query'.
 
 `:web-pages' lists the rules that say where the feature's headings
 live in the Canvas web interface, for `org-canvas-browse-at-point'

@@ -15,7 +15,8 @@
 ;; ==========
 ;; START_AT         - Event start time (Org timestamp, required)
 ;; END_AT           - Event end time (Org timestamp, optional)
-;; ALL_DAY          - All-day event ("true"/"false", default false).
+;; ALL_DAY          - All-day event: "true" sends true, "false" sends
+;;                    false, and no ALL_DAY sends nothing (issue #731).
 ;;                    Single-day events only: Canvas keeps the times but
 ;;                    drops the flag on a multi-day span (issue #93)
 ;; LOCATION_NAME    - Location name (optional)
@@ -37,7 +38,7 @@
 (require 'ox-html)
 (require 'cl-lib)
 
-(declare-function org-canvas--validate-all-day-span "org-canvas-validate-content")
+(declare-function org-canvas--validate-calendar-event-structure "org-canvas-validate-content")
 
 ;;;; Configuration
 
@@ -109,14 +110,14 @@ the same state at validation time."
     (:org-prop "ALL_DAY" :data-key :all_day :type boolean
      :api-key "all_day"
      :compare-p org-canvas--calendar-all-day-comparable-p
-     :doc "All-day event (default: false; single-day events only — Canvas drops the flag on a multi-day span)")
+     :doc "All-day event: true or false is sent as written, nothing when absent (single-day events only — Canvas drops the flag on a multi-day span)")
     (:org-prop "LOCATION_NAME" :data-key :location_name :type string
      :api-key "location_name"
      :doc "Location name")
     (:org-prop "LOCATION_ADDRESS" :data-key :location_address :type string
      :api-key "location_address"
      :doc "Location address"))
-  :structural-fn #'org-canvas--validate-all-day-span)
+  :structural-fn #'org-canvas--validate-calendar-event-structure)
 
 ;;;; 1. Stage: Extraction
 
@@ -133,7 +134,7 @@ the same state at validation time."
   :properties
   (("START_AT"         :start_at         :type timestamp)
    ("END_AT"           :end_at           :type timestamp)
-   ("ALL_DAY"          :all_day          :type boolean)
+   ("ALL_DAY"          :all_day          :type tristate)
    ("LOCATION_NAME"    :location_name    :type string)
    ("LOCATION_ADDRESS" :location_address :type string)))
 

@@ -38,7 +38,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: agrp-01
 :END:
 
-A group must be read from a level-2 heading of =assignment-groups.org= that writes a non-empty =WEIGHT=; its name is the heading text with any statistics cookie removed. The level-1 heading above the groups is a container: it must never be pushed, compared, counted in the status overview or called an orphan. A level-2 heading without =WEIGHT= must be read by none of the push, validation, the status overview and the orphan scan ([[*Open Questions][OQ-1]]).
+A group must be read from a level-2 heading of =assignment-groups.org= that writes a non-empty =WEIGHT=; its name is the heading text with any statistics cookie removed. The level-1 heading above the groups is a container: it must never be pushed, compared, counted in the status overview or called an orphan. A level-2 heading without =WEIGHT= must be read as a group by none of the push, validation, the status overview and the orphan scan, and validation must note it, push-only, at its line, saying the push skips it; a heading Canvas deleted is not noted.
 
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-transform-props" › "strips statistics cookie from name"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-parse-entry" › "extracts name from heading"
@@ -46,7 +46,10 @@ A group must be read from a level-2 heading of =assignment-groups.org= that writ
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "calls no assignment group under the container an orphan"
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the groups under the container in the status row"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate drop-rules integration" › "flags excess drop rules on level-2 groups through the full validate run"
-- Source: #638, #695; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-unweighted-groups (issue #733)" › "notes, push-only, a level-2 heading that writes no WEIGHT"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-unweighted-groups (issue #733)" › "leaves out the container and a group Canvas deleted"
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-unweighted-groups (issue #733)" › "runs as part of the assignment-groups file check"
+- Source: #638, #695, #733; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
 
 ** What a Push Sends
 
@@ -66,12 +69,12 @@ The body of a group's create or update must be a flat JSON object carrying =name
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group push-to-api (mocked)" › "sends a POST body reflecting the org input (real pipeline)"
 - Verified: =test/org-canvas-contract-test.el= › "Canvas request-body contract" › "assignment-groups build-payload conforms to create_assignment_group"
 
-*** AGRP-03 Drop rules are sent as one rules object, on an update only
+*** AGRP-03 Drop rules are sent as one rules object, on an update only, empty when none is written
 :PROPERTIES:
 :CUSTOM_ID: agrp-03
 :END:
 
-=DROP_LOWEST=, =DROP_HIGHEST= and =NEVER_DROP= must be sent together as one =rules= object (=drop_lowest= and =drop_highest= as numbers, =never_drop= as an array of the comma-separated assignment ids as numbers), holding only the rules the heading writes. They must be sent only when the heading carries a =CANVAS_ID=, so a create (POST) never carries =rules=. A heading that writes no drop rule must send no =rules= key, which leaves Canvas's rules as they were.
+=DROP_LOWEST=, =DROP_HIGHEST= and =NEVER_DROP= must be sent together as one =rules= object (=drop_lowest= and =drop_highest= as numbers, =never_drop= as an array of the comma-separated assignment ids as numbers), holding only the rules the heading writes. They must be sent only when the heading carries a =CANVAS_ID=, so a create (POST) never carries =rules=. An update of a heading that writes no drop rule must send an empty =rules= object (={}=), so a rule removed from the file is removed from Canvas; a create that writes none sends no =rules= key.
 
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-transform-props" › "builds drop rules"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-transform-props" › "parses never-drop comma list"
@@ -79,8 +82,11 @@ The body of a group's create or update must be a flat JSON object carrying =name
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "excludes rules for new groups (POST)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "includes rules for existing groups (PUT)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload (never_drop)"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "sends an empty rules object on an update writing no rule (issue #733)"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "sends no rules key on a create writing no rule (issue #733)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group push-to-api (mocked)" › "sends a POST body reflecting the org input (real pipeline)"
-- Source: [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
+- Verified: manual, live course: not yet probed; set two rules on a group, push it with one, then with none, and read the group back each time, to see whether Canvas replaces the =rules= object on a PUT (an empty object clears every rule) or merges it (Gaps).
+- Source: #733; [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
 
 *** AGRP-04 A drop rule larger than the group's assignments is deferred, not failed
 :PROPERTIES:
@@ -93,23 +99,26 @@ When Canvas rejects an update because a drop rule is higher than the number of a
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-log-summary deferred count" › "logs a Deferred line when counters include :deferred"
 - Source: [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
 
-*** AGRP-05 The course sync pushes the groups again only after a deferral
+*** AGRP-05 A create that held rules back is deferred, and the course sync sends them on its second pass
 :PROPERTIES:
 :CUSTOM_ID: agrp-05
 :END:
 
-=org-canvas-sync= must push the assignment groups before the quizzes and assignments, and must push them a second time, after the assignments, only when the first pass counted a deferral (AGRP-04). A group the first pass created carries no drop rules on Canvas after that pass (AGRP-03) and is not a deferral, so when nothing was deferred its rules must wait for the next push of the group ([[*Open Questions][OQ-2]]).
+A push that creates a group, or adopts its twin (AGRP-06), from a heading writing drop rules sends none of them (AGRP-03), so it must count the heading =:deferred= as well as synced, with a warning naming it. =org-canvas-sync= must push the assignment groups before the quizzes and assignments, and must push them a second time, after the assignments, only when the first pass counted a deferral (this one or AGRP-04); the second pass then sends the new group's rules in its PUT. A dry run creates nothing and counts no such deferral.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "calls all sync functions in dependency order"
 - Verified: =test/org-canvas-test.el= › "org-canvas-sync" › "re-syncs assignment groups when the first pass deferred a drop rule"
-- Source: #635; [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync sends a new group's drop rules on its second pass (issue #733)" › "creates the group without rules, defers, and PUTs the rules after the assignments"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync sends a new group's drop rules on its second pass (issue #733)" › "counts no deferral for a create that writes no rule"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync sends a new group's drop rules on its second pass (issue #733)" › "logs the held-back rules even outside a run"
+- Source: #635, #733; [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
 
 *** AGRP-06 A create adopts the group Canvas holds under the name
 :PROPERTIES:
 :CUSTOM_ID: agrp-06
 :END:
 
-A push of a heading without =CANVAS_ID=, at point as in a whole-file sync, must look for a group Canvas holds under the heading's name, and when one is found update it by PUT to =assignment_groups/ID= and stamp its id, sending no POST ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-30][PUSH-30]]). The adopted group's PUT carries no =rules=, since the payload was built for a create (AGRP-03).
+A push of a heading without =CANVAS_ID=, at point as in a whole-file sync, must look for a group Canvas holds under the heading's name, and when one is found update it by PUT to =assignment_groups/ID= and stamp its id, sending no POST ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-30][PUSH-30]]). The adopted group's PUT carries no =rules=, since the payload was built for a create (AGRP-03), and is counted a deferral like a create (AGRP-05).
 
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync-assignment-group-at-point duplicate guard (issue #179)" › "adopts the item Canvas holds under the title instead of creating a second"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group push-to-api (mocked)"
@@ -193,21 +202,24 @@ After its upserts, a pull must read each stamped level-2 group the list did not 
 :CUSTOM_ID: agrp-12
 :END:
 
-A group named exactly =Assignments= that no heading claims must never be an EXTRA row in the drift report ([[file:drift-report.org::#diff-08][DIFF-08]]) or an orphan in =org-canvas-cleanup-orphans=, and must be named with the reason "the stock Assignments group every course ships with". A group named =Assignments= that a heading claims must be compared like any other. The unmanaged check (AGRP-07) still reports the stock group.
+A group named exactly =Assignments= that no heading claims must never be an EXTRA row in the drift report ([[file:drift-report.org::#diff-08][DIFF-08]]) or an orphan in =org-canvas-cleanup-orphans=, and must be named with the reason "the stock Assignments group every course ships with". A group named =Assignments= that a heading claims must be compared like any other. The unmanaged check (AGRP-07) still reports the stock group. Delete-all and prune use the same rule and reason (AGRP-13).
 
 - Verified: =test/org-canvas-diff-test.el= › "scaffolding skip-fns (issue #98)" › "suppresses the stock Assignments group"
 - Verified: =test/org-canvas-diff-test.el= › "scaffolding skip-fns (issue #98)" › "names a reason for each"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature skip-fn" › "does not count a skipped item the Org file already claims"
 - Source: #98; hard rule 12; [[file:../architecture/decisions/drift-report.org::*By-Design Extras (issue #98)][drift decisions, "By-Design Extras"]]
 
-*** AGRP-13 Delete-all and prune hold no group back
+*** AGRP-13 Delete-all and prune keep the stock Assignments group
 :PROPERTIES:
 :CUSTOM_ID: agrp-13
 :END:
 
-=org-canvas-delete-all-assignment-groups= must send a DELETE for every group Canvas lists, the stock =Assignments= group included, and =org-canvas-prune-assignment-groups= must count it an orphan when no heading claims it; Canvas's refusal to delete the course's last group is a failed DELETE like any other ([[file:course-lifecycle.org::#life-34][LIFE-34]]) ([[*Open Questions][OQ-3]]).
+=org-canvas-delete-all-assignment-groups= must send a DELETE for every group Canvas lists but one named exactly =Assignments=, and =org-canvas-prune-assignment-groups= must never count that group an orphan; both must name it held back with the reason AGRP-12 gives, from the same rule. Delete-all holds the stock group back even when a heading claims it. Canvas's refusal to delete the course's last group is a failed DELETE like any other ([[file:course-lifecycle.org::#life-34][LIFE-34]]).
 
-- Untested (gap): no test runs either command on assignment groups; the behavior follows from their registering no skip rule of their own.
+- Verified: =test/org-canvas-assignment-groups-test.el= › "delete-all and prune keep the stock Assignments group (issue #733)" › "delete-all deletes every group but the stock one"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "delete-all and prune keep the stock Assignments group (issue #733)" › "prune calls only the unclaimed non-stock group an orphan"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "delete-all and prune keep the stock Assignments group (issue #733)" › "uses the same rule and reason as the drift report"
+- Source: #733; hard rule 12
 
 ** Deleting a Group
 
@@ -230,23 +242,17 @@ An implementer may choose any of these; no statement depends on them.
 
 * Open Questions
 
-Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
-
-- *OQ-1: a level-2 heading without =WEIGHT= is silently not a group (AGRP-01).* The push, validation, the status overview and the orphan scan all select =LEVEL=2+WEIGHT={.}=, so a group written without a weight is never created, never checked and never counted, and nothing says so; the parser's default of a 0 weight cannot be reached. A pulled group always carries =WEIGHT= (AGRP-10), so only a hand-written one is affected. Options: (a) select every level-2 heading under the container, sending no =group_weight= when =WEIGHT= is absent; (b) keep the selection and have validation note a level-2 heading without =WEIGHT= that the push will skip; (c) keep it. Recommendation: (b), which makes the skip visible without changing what a push sends. /Decided 2026-12-15, to be built in #733:/ validate notes the heading.
-- *OQ-2 (suspected bug): a new group's drop rules wait for the next sync (AGRP-05).* design.org's two passes exist so that a group created in the first pass gets its rules in the second, after the assignments are in it. Since #635 the second pass runs only after a deferral, and a create holds its rules back without deferring, so =org-canvas-sync= on a new course creates the groups without their rules and skips the pass that would apply them; the rules arrive on the following sync. Options: (a) count a create that held rules back as a deferral, so the second pass runs; (b) have the second pass's condition also look for groups created with rules held back; (c) keep it and say so in the manual. Recommendation: (a), the smallest change that restores what design.org describes. /Decided 2026-12-15, to be built in #733:/ a held-back create counts as deferred.
-- *OQ-3: delete-all and prune take the stock =Assignments= group (AGRP-13).* The drift report and the orphan scan hold it back (AGRP-12), but delete-all and prune register no skip rule, so a prune calls an unclaimed stock group an orphan and deletes it, and a delete-all tries every group, failing only on the course's last one. Options: (a) give delete-all and prune the same skip rule and reason the drift report and orphan scan use; (b) keep it, since Canvas keeps at least one group anyway. Recommendation: (a), so the four commands agree about what org-canvas manages. /Decided 2026-12-15, to be built in #733:/ delete-all and prune keep the stock group.
-- *OQ-4: removing drop rules is not sent (AGRP-03).* A heading that stops writing every drop rule sends no =rules= key, so Canvas keeps the old rules, as ASGN-05 decided for absent values. But the rules travel as one object, and if Canvas replaces the whole object on a PUT, removing one of two rules clears it on Canvas while removing the last clears nothing. Which Canvas does is not known: neither the OpenAPI file nor a probe says. Options: (a) after a probe confirms Canvas replaces the object, send an empty =rules= object on an update of a stamped heading that writes no rule, so the file's rules are Canvas's; (b) keep absence meaning "leave Canvas's rules", and document that removing one of several does clear it. Recommendation: probe a sandbox course first, then (a). /Decided 2026-12-15, to be built in #733:/ an update that writes no drop rules sends an empty =rules= object; the replace-or-merge probe stays in Gaps.
+None is open. OQ-1 to OQ-4 were decided on 2026-12-15 and built in #733: AGRP-01 (validation notes a level-2 heading without =WEIGHT=), AGRP-05 and AGRP-06 (a create that held drop rules back counts as deferred, so the course sync's second pass sends them), AGRP-12 and AGRP-13 (delete-all and prune keep the stock =Assignments= group) and AGRP-03 (an update that writes no drop rules sends an empty =rules= object) now say what was decided. Whether Canvas replaces or merges that object is still unprobed (Gaps).
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- AGRP-01: no test pushes a file holding a level-2 heading without =WEIGHT= and checks that it is not sent, or a stamped container and checks that it is not pushed.
-- AGRP-03: no test checks that a heading writing no drop rule sends no =rules= key on an update; whether Canvas replaces the whole =rules= object on a PUT or merges it is unknown (OQ-4).
+- AGRP-01: no test pushes a file holding a level-2 heading without =WEIGHT= and checks that it is not sent, or a stamped container and checks that it is not pushed; validation's note is tested.
+- AGRP-03: unprobed on a live course: whether Canvas replaces the whole =rules= object on a PUT or merges it. If it merges, the empty object an update sends when the heading writes no rule clears nothing, and removing one of two rules leaves it on Canvas; a sandbox probe (set two rules, PUT one, then PUT ={}=, reading the group back each time) settles it.
 - AGRP-04: the deferral is tested with a synthetic error message on the shared counter; no test runs an assignment-group push whose PUT Canvas rejects with the drop-rule message.
-- AGRP-05: no test runs a course sync that creates a group with drop rules and checks when its rules are sent.
 - AGRP-07: no test checks the echo-area line, or whether the check runs under a dry run and after a push at point.
 - AGRP-10: no test pulls a group with =group_weight= 0 and checks that =WEIGHT: 0= is written.
 - AGRP-12: no test runs the orphan scan on a course holding an unclaimed =Assignments= group.
-- AGRP-13: untested, as the statement says.
+- AGRP-13: no test runs the course-wide =org-canvas-delete-all= over assignment groups.
 - AGRP-14: no test checks that a failed DELETE at point keeps the stamps; the shared delete-at-point tests cover it.

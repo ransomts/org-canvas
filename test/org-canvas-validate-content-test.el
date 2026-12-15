@@ -770,6 +770,52 @@ Inline @@html:<b>bold</b>@@ snippet.
                  '(:file "f" :line 1 :heading "E"))
                 :to-be nil)))))
 
+(describe "org-canvas--validate-calendar-event-structure (issue #731)"
+  (it "reports an event without START_AT as a push-only error"
+    (dolist (content '("* Office Hours\n" "* Office Hours\n:PROPERTIES:\n:START_AT:  \n:END:\n"))
+      (with-temp-org-buffer content
+        (org-back-to-heading)
+        (let ((issues (org-canvas--validate-calendar-event-structure
+                       '(:file "calendar.org" :line 1 :heading "Office Hours"))))
+          (expect (length issues) :to-equal 1)
+          (expect (plist-get (car issues) :severity) :to-equal 'error)
+          (expect (plist-get (car issues) :property) :to-equal "START_AT")
+          (expect (plist-get (car issues) :push-only) :to-be t)
+          (expect (plist-get (car issues) :message) :to-match "Office Hours")))))
+
+  (it "is quiet for an event with START_AT, and still warns about an all-day span"
+    (with-temp-org-buffer "* E\n:PROPERTIES:\n:START_AT: <2026-10-12 Mon 09:00>\n:END:\n"
+      (org-back-to-heading)
+      (expect (org-canvas--validate-calendar-event-structure
+               '(:file "f" :line 1 :heading "E"))
+              :to-be nil))
+    (with-temp-org-buffer "* Break\n:PROPERTIES:\n:START_AT: <2026-11-25 Wed 00:00>\n:END_AT: <2026-11-27 Fri 23:59>\n:ALL_DAY: true\n:END:\n"
+      (org-back-to-heading)
+      (let ((issues (org-canvas--validate-calendar-event-structure
+                     '(:file "f" :line 1 :heading "Break"))))
+        (expect (length issues) :to-equal 1)
+        (expect (plist-get (car issues) :property) :to-equal "ALL_DAY"))))
+
+  (it "runs from org-canvas-validate on calendar.org"
+    (let* ((dir (make-temp-file "validate-cal-731" t))
+           (org-canvas-calendar-events-file (expand-file-name "calendar.org" dir)))
+      (unwind-protect
+          (progn
+            (with-temp-file org-canvas-calendar-events-file
+              (insert "* No Start\n:PROPERTIES:\n:LOCATION_NAME: Room 1\n:END:\n"))
+            (let ((issues (org-canvas--validate-spec
+                           (cl-find "Calendar Events"
+                                    (org-canvas--get-validate-specs-from-registry)
+                                    :key (lambda (spec) (plist-get spec :label))
+                                    :test #'equal))))
+              (expect (cl-some (lambda (i) (and (eq (plist-get i :severity) 'error)
+                                                (equal (plist-get i :property) "START_AT")))
+                               issues)
+                      :to-be-truthy)))
+        (let ((buf (find-buffer-visiting org-canvas-calendar-events-file)))
+          (when buf (kill-buffer buf)))
+        (delete-directory dir t)))))
+
 (describe "org-canvas--validate-rubric-criterion-outcome"
   (it "reports a criterion whose OUTCOME link has no CANVAS_ID"
     (let* ((temp-dir (make-temp-file "validate-criterion-outcome" t))

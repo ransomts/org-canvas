@@ -47,6 +47,18 @@ Description text.
        (expect (alist-get 'description (nth 0 ratings)) :to-equal "Exceeds Expectations")
        (expect (alist-get 'points (nth 3 ratings)) :to-equal 1))))
 
+  (it "reads points with decimals (issue #728)"
+    (with-temp-org-buffer
+     "* Group
+** Outcome
+- [2.5] Partial
+"
+     (search-forward "Outcome")
+     (org-back-to-heading)
+     (let ((ratings (org-canvas--outcome-parse-ratings)))
+       (expect (alist-get 'points (car ratings)) :to-equal 2.5)
+       (expect (alist-get 'description (car ratings)) :to-equal "Partial"))))
+
   (it "returns empty list when no ratings"
     (with-temp-org-buffer
      "* Group
@@ -311,7 +323,7 @@ Content.
      (let ((data (org-canvas--outcome-parse-entry)))
        (expect (plist-get data :canvas-id) :to-equal "22222"))))
 
-  (it "parses calculation_method (default highest)"
+  (it "leaves calculation_method nil when the heading writes none (issue #728)"
     (with-temp-org-buffer
      "* Group
 :PROPERTIES:
@@ -326,7 +338,7 @@ Content.
      (search-forward "Outcome")
      (org-back-to-heading)
      (let ((data (org-canvas--outcome-parse-entry)))
-       (expect (plist-get data :calculation_method) :to-equal "highest"))))
+       (expect (plist-get data :calculation_method) :to-be nil))))
 
   (it "parses custom calculation_method"
     (with-temp-org-buffer
@@ -521,6 +533,12 @@ Content.
     (let* ((data '(:title "Test" :description "" :calculation_method "decaying_average"))
            (payload (org-canvas--outcome-build-payload data)))
       (expect (alist-get 'calculation_method payload) :to-equal "decaying_average")))
+
+  (it "excludes calculation_method and calculation_int when the heading writes no method (issue #728)"
+    (let* ((data '(:title "Test" :description "" :calculation_int 65))
+           (payload (org-canvas--outcome-build-payload data)))
+      (expect (assoc 'calculation_method payload) :to-be nil)
+      (expect (assoc 'calculation_int payload) :to-be nil)))
 
   (it "includes calculation_int when appropriate"
     (let* ((data '(:title "Test" :description "" :calculation_method "decaying_average" :calculation_int 65))
@@ -1471,7 +1489,7 @@ Description B.
        (expect (org-get-heading t t t t) :to-equal "New Outcome")))))
 
 (describe "org-canvas--outcome-pull-insert-ratings"
-  (it "inserts formatted ratings"
+  (it "writes the items the push reads, after a blank line (issue #728)"
     (with-temp-org-buffer
      "* Group
 :PROPERTIES:
@@ -1480,11 +1498,23 @@ Description B.
      (goto-char (point-max))
      (org-canvas--outcome-pull-insert-ratings
       "Has description"
-      [((description . "Excellent") (points . 4))
+      [((description . "Excellent") (points . 4.0))
+       ((description . "Partial") (points . 1.5))
        ((description . "Good") (points . 3))])
-     (expect (buffer-string) :to-match "Ratings:")
-     (expect (buffer-string) :to-match "Excellent (4 pts)")
-     (expect (buffer-string) :to-match "Good (3 pts)")))
+     (expect (buffer-string) :not :to-match "Ratings:")
+     (expect (buffer-string)
+             :to-match "\n\n- \\[4\\] Excellent\n- \\[1.5\\] Partial\n- \\[3\\] Good\n\\'")))
+
+  (it "writes the ratings under an empty description (issue #728)"
+    (with-temp-org-buffer
+     "* Group
+:PROPERTIES:
+:END:
+"
+     (goto-char (point-max))
+     (org-canvas--outcome-pull-insert-ratings
+      "" [((description . "Good") (points . 3)) ((description . "None"))])
+     (expect (buffer-string) :to-match ":END:\n- \\[3\\] Good\n- \\[0\\] None\n\\'")))
 
   (it "does nothing for nil description"
     (with-temp-org-buffer
@@ -1498,7 +1528,7 @@ Description B.
         nil [((description . "Good") (points . 3))])
        (expect (buffer-string) :to-equal before))))
 
-  (it "does nothing for empty description"
+  (it "does nothing without ratings"
     (with-temp-org-buffer
      "* Group
 :PROPERTIES:
@@ -1506,8 +1536,7 @@ Description B.
 "
      (let ((before (buffer-string)))
        (goto-char (point-max))
-       (org-canvas--outcome-pull-insert-ratings
-        "" [((description . "Good") (points . 3))])
+       (org-canvas--outcome-pull-insert-ratings "Has description" [])
        (expect (buffer-string) :to-equal before)))))
 
 (describe "org-canvas--outcome-pull-process-group"
@@ -1807,6 +1836,182 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
         (expect (plist-get pushed :title) :to-equal "Outcome A")
         (expect (format "%s" (plist-get pushed :parent-group-id)) :to-equal "100")))))
 
+;;;; A Pulled Outcome Pushes Back as Canvas Holds It (issue #728)
+
+(defconst test-outcome-728--root
+  '((id . 1) (title . "DS 101") (parent_outcome_group . nil))
+  "The course's root outcome group, as the group list answers it.")
+
+(defconst test-outcome-728--groups
+  `(,test-outcome-728--root
+    ((id . 10) (title . "Communication")
+     (parent_outcome_group . ((id . 1) (title . "DS 101")))))
+  "The course's outcome groups: the root group and one below it.")
+
+(defconst test-outcome-728--outcomes
+  '((10 . (((id . 201) (title . "Written Communication")
+            (description . "<p>Students <strong>write</strong> clearly for a technical reader.</p>")
+            (calculation_method . "decaying_average") (calculation_int . 65)
+            (mastery_points . 3.0) (points_possible . 4.0)
+            (ratings . [((description . "Exceeds") (points . 4.0))
+                        ((description . "Meets") (points . 3.0))
+                        ((description . "Partial") (points . 1.5))
+                        ((description . "Does Not Meet") (points . 0.0))]))))
+    (1 . (((id . 300) (title . "Data Literacy")
+           (description . "")
+           (calculation_method . "latest") (calculation_int . nil)
+           (mastery_points . 2.0) (points_possible . 3.0)
+           (ratings . [((description . "Fluent") (points . 3.0))
+                       ((description . "Not Yet") (points . 0.0))])))))
+  "Each group's id and the outcomes linked into it, in full style.")
+
+(defun test-outcome-728--canvas (_method url &optional params)
+  "Answer a read of URL with PARAMS as Canvas holds the course.
+A group's outcome links carry the outcome in full only when PARAMS ask
+for `outcome_style' full; otherwise abbreviated, as Canvas answers."
+  (cond
+   ((string-match-p "outcome_groups\\'" url) test-outcome-728--groups)
+   ((string-match "outcome_groups/\\([0-9]+\\)/outcomes\\'" url)
+    (let ((full (equal (cdr (assoc "outcome_style" params)) "full")))
+      (mapcar (lambda (o)
+                `((outcome . ,(if full o
+                                (list (assq 'id o) (assq 'title o))))))
+              (cdr (assq (string-to-number (match-string 1 url))
+                         test-outcome-728--outcomes)))))
+   (t nil)))
+
+(defun test-outcome-728--text (html)
+  "Return the words of HTML, its tags dropped and its spaces collapsed."
+  (string-trim (replace-regexp-in-string
+                "[ \t\n]+" " " (replace-regexp-in-string "<[^>]+>" " " html))))
+
+(describe "a pulled outcome pushes back as Canvas holds it (issue #728)"
+  (it "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
+    (let* ((dir (make-temp-file "outcomes-728-" t))
+           (file (expand-file-name "outcomes.org" dir))
+           (sent nil))
+      (unwind-protect
+          (let ((org-canvas-outcomes-file file))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                           #'test-outcome-728--canvas)
+                          ((symbol-function 'message) #'ignore))
+                  (org-canvas-pull-outcomes))
+                (cl-letf (((symbol-function 'org-canvas-api-request)
+                           (lambda (method url &rest args)
+                             (push (list method url (plist-get args :data)) sent)
+                             (cond ((string-match-p "root_outcome_group" url)
+                                    test-outcome-728--root)
+                                   ((string-match "/\\([0-9]+\\)\\'" url)
+                                    `((id . ,(string-to-number (match-string 1 url))))))))
+                          ((symbol-function 'org-canvas-api-request-all-pages)
+                           #'test-outcome-728--canvas)
+                          ((symbol-function 'message) #'ignore))
+                  (org-canvas-sync-outcomes))))
+            ;; The root group is pulled, marked, and never sent.
+            (with-temp-buffer
+              (insert-file-contents file)
+              (expect (buffer-string)
+                      :to-match "^\\* DS 101\n:PROPERTIES:\n\\(?::.*\n\\)*:CANVAS_ROOT_GROUP: true\n"))
+            (expect (cl-remove-if-not
+                     (lambda (r) (string-match-p "outcome_groups/1\\'" (nth 1 r)))
+                     sent)
+                    :to-be nil)
+            (expect (cl-remove-if-not
+                     (lambda (r) (memq (car r) '(POST DELETE))) sent)
+                    :to-be nil)
+            (dolist (group test-outcome-728--outcomes)
+              (dolist (canvas (cdr group))
+                (let* ((put (cl-find-if
+                             (lambda (r)
+                               (and (eq (car r) 'PUT)
+                                    (string-match-p
+                                     (format "/api/v1/outcomes/%s\\'" (alist-get 'id canvas))
+                                     (nth 1 r))))
+                             sent))
+                       (payload (nth 2 put))
+                       (ratings (append (alist-get 'ratings payload) nil)))
+                  (expect put :to-be-truthy)
+                  (expect (alist-get 'title payload) :to-equal (alist-get 'title canvas))
+                  (expect (test-outcome-728--text (alist-get 'description payload))
+                          :to-equal (test-outcome-728--text (alist-get 'description canvas)))
+                  (expect (alist-get 'calculation_method payload)
+                          :to-equal (alist-get 'calculation_method canvas))
+                  (expect (alist-get 'calculation_int payload)
+                          :to-equal (alist-get 'calculation_int canvas))
+                  (expect (= (alist-get 'mastery_points payload)
+                             (alist-get 'mastery_points canvas))
+                          :to-be t)
+                  (expect (mapcar (lambda (r) (alist-get 'description r)) ratings)
+                          :to-equal (mapcar (lambda (r) (alist-get 'description r))
+                                            (alist-get 'ratings canvas)))
+                  (expect (cl-every (lambda (mine theirs)
+                                      (= (alist-get 'points mine)
+                                         (alist-get 'points theirs)))
+                                    ratings (alist-get 'ratings canvas))
+                          :to-be t)))))
+        (let ((buf (find-buffer-visiting file)))
+          (when buf
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf)))
+        (delete-directory dir t)))))
+
+(describe "the root outcome group is never pushed (issue #728)"
+  (it "refuses a push at point on the marked heading before any request"
+    (with-temp-org-buffer
+        "* DS 101\n:PROPERTIES:\n:CANVAS_ID: 1\n:CANVAS_ROOT_GROUP: true\n:END:\n"
+      (org-back-to-heading)
+      (let ((requests nil))
+        (with-org-canvas-test-config
+          (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                    ((symbol-function 'org-canvas--outcome-get-root-group-id)
+                     (lambda () 1))
+                    ((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _) (push (list method url) requests))))
+            (expect (org-canvas-sync-outcome-group-at-point) :to-throw 'user-error)))
+        (expect requests :to-be nil))))
+
+  (it "writes no mark on a group below the root"
+    (with-temp-org-buffer
+        "* Communication\n:PROPERTIES:\n:CANVAS_ROOT_GROUP: true\n:END:\n"
+      (org-back-to-heading)
+      (org-canvas--outcome-pull-mark-root
+       (point) '((id . 10) (parent_outcome_group . ((id . 1)))))
+      (expect (org-entry-get (point) "CANVAS_ROOT_GROUP") :to-be nil))))
+
+(describe "the orphan scan, adoption and counts hold outcome groups against group headings (issue #728)"
+  :var ((course "* Root\n:PROPERTIES:\n:CANVAS_ID: 1\n:CANVAS_ROOT_GROUP: true\n:END:\n* Week 1\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Reads closely\n:PROPERTIES:\n:CANVAS_ID: 900\n:END:\n"))
+  (it "selects the group headings for the Outcomes feature"
+    (expect (org-canvas--feature-heading-query "Outcomes") :to-equal "LEVEL=1"))
+
+  (it "names only the Canvas group no heading claims"
+    (with-test-course (dir :files `(("outcomes.org" . ,course)))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest _)
+                     (list '((id . 1) (title . "Root"))
+                             '((id . 5) (title . "Week 1")
+                               (parent_outcome_group . ((id . 1))))
+                             '((id . 6) (title . "Week 2")
+                               (parent_outcome_group . ((id . 1)))))))
+                  ((symbol-function 'org-canvas--log-info) #'ignore))
+          (expect (mapcar (lambda (i) (alist-get 'id i))
+                          (org-canvas--find-orphans-for-feature
+                           (org-canvas--registry-find-feature "outcomes")))
+                  :to-equal '(6)))))))
+
+(describe "an outcome's description is exported to HTML (issue #728)"
+  (it "sends Org markup as HTML, never as Org text"
+    (with-temp-org-buffer
+        "* Group\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n** Outcome\n\nStudents *write* clearly.\n\n- [4] Exceeds\n"
+      (search-forward "Outcome")
+      (org-back-to-heading)
+      (let ((description (plist-get (org-canvas--outcome-parse-entry) :description)))
+        (expect description :to-match "<b>write</b>")
+        (expect description :not :to-match "\\*write\\*")
+        (expect description :not :to-match "Exceeds")))))
+
 ;;;; A Re-pull Writes What the First Pull Wrote (issue #403)
 
 (describe "An outcomes re-pull leaves the file as it was (issue #403)"
@@ -1822,7 +2027,7 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
                                   (ratings . [((description . "ok") (points . 3))])))
                         ((outcome (id . 51) (title . "O2") (description . "")))))))
                   nil 3)))
-      (expect (car texts) :to-match "^- ok (3 pts)$")
+      (expect (car texts) :to-match "^- \\[3\\] ok$")
       (expect (nth 1 texts) :to-equal (car texts))
       (expect (nth 2 texts) :to-equal (car texts)))))
 

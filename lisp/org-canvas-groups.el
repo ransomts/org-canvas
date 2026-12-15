@@ -74,6 +74,31 @@ repository (issue #549)."
     (:org-prop "MEMBERS_COUNT" :data-key :members_count :type number
      :doc "Number of members Canvas reports for the group (pull-only)")))
 
+;;;; Where a Category or Group Lives
+
+(defun org-canvas--groups-unscoped-url (kind id)
+  "Return the unscoped URL of the KIND item ID, e.g. groups/ID.
+KIND is \"groups\" or \"group_categories\"; Canvas serves both
+outside the course.  A trailing slash on `org-canvas-base-url' is
+dropped, so the path never doubles it."
+  (format "%s/api/v1/%s/%s"
+          (replace-regexp-in-string "/+\\'" "" org-canvas-base-url) kind id))
+
+(defconst org-canvas--groups-category-gone-feature
+  (list :name "Group Categories"
+        :item-url-fn (lambda (id)
+                       (org-canvas--groups-unscoped-url "group_categories" id)))
+  "The entry the unlisted check reads one category of groups.org through.
+The groups pull does not load the group-categories module, so it
+names the unscoped item URL itself (issue #732).")
+
+(defconst org-canvas--groups-group-gone-feature
+  (list :name "Groups"
+        :item-url-fn (lambda (id) (org-canvas--groups-unscoped-url "groups" id)))
+  "The entry the unlisted check reads one group of groups.org through.
+Groups are pull-only and stay out of the feature registry; GET
+/groups/:id answers whether Canvas still holds one (issue #732).")
+
 ;;;; Category Link Resolution
 
 (defun org-canvas--group-category-heading (category-id)
@@ -200,8 +225,9 @@ which case the existing list stays and the count is 0."
         (length users)))))
 
 (defun org-canvas--group-pull-category (file category)
-  "Upsert CATEGORY and its groups into FILE; return (GROUPS . MEMBERS) counts.
-The current buffer must visit FILE."
+  "Upsert CATEGORY and its groups into FILE; return (GROUPS . MEMBERS).
+GROUPS is the list of groups Canvas returned for CATEGORY, MEMBERS the
+number of members written.  The current buffer must visit FILE."
   (let* ((cid (alist-get 'id category))
          (name (or (alist-get 'name category) "Unnamed category"))
          (title (org-canvas--group-category-title cid name))
@@ -217,48 +243,96 @@ The current buffer must visit FILE."
     (dolist (group (org-canvas--pull-sort-items groups))
       (goto-char pos)
       (cl-incf members (org-canvas--group-pull-one group)))
-    (cons (length groups) members)))
+    (cons groups members)))
 
 ;;;###autoload
 (defun org-canvas-pull-groups ()
   "Pull every group category's groups and members into groups.org.
 Categories become level-1 headings, groups level-2, and each group's
 members a list of names in its body.  Read-only: nothing is pushed,
-and nothing local is deleted for being absent on Canvas.  The file
-holds student names afterwards; the pull keeps it out of a course
-repository (issue #549)."
+and nothing local is deleted for being absent on Canvas: a category
+or group Canvas no longer lists is read on its own and marked
+CANVAS_DELETED only when Canvas says it was deleted, and a list that
+comes back empty leaves a file with headings in place (issue #732).
+The file holds student names afterwards; the pull keeps it out of a
+course repository (issue #549)."
   (interactive)
   (org-canvas--start-operation "PULLING GROUPS")
+  (org-canvas--pull-run #'org-canvas--groups-pull-run))
+
+(defun org-canvas--groups-pull-run ()
+  "Pull the groups, inside the pull command's run (issue #732)."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-groups-file))
          (categories (append (org-canvas-api-request-all-pages
                               'GET (org-canvas-api-course-endpoint "group_categories"))
                              nil))
-         (total (length categories))
-         (category-count 0) (group-count 0) (member-count 0)
-         (was-fresh (org-canvas--pull-was-fresh-p file)))
+         (was-fresh (org-canvas--pull-was-fresh-p file))
+         (result nil))
     (org-canvas--pull-confirm-unsaved file "groups")
     ;; The member lists are student names: the pull keeps them out of
     ;; git itself rather than by a comment (issue #549).
     (org-canvas--student-data-ignore file)
-    (if (zerop total)
+    ;; An empty list never replaces a file holding headings (#732).
+    (if (and (null categories)
+             (not (org-canvas--pull-file-has-headings-p file)))
         (org-canvas--pull-emit-empty-file file (org-canvas--pull-label-for "groups"))
       (org-canvas--create-file file)
       (with-current-buffer (org-canvas--find-file-noselect file)
-        (dolist (category (org-canvas--pull-sort-items categories))
-          (cl-incf category-count)
-          (message "Groups [%d/%d] Pulling category '%s'..."
-                   category-count total (or (alist-get 'name category) ""))
-          (let ((counts (org-canvas--group-pull-category file category)))
-            (cl-incf group-count (car counts))
-            (cl-incf member-count (cdr counts))))
+        (setq result (org-canvas--groups-write file categories))
         (org-canvas--pull-write-file-header)
         (org-canvas--save-buffer)))
     (org-canvas--pull-kill-fresh-buffer file was-fresh)
+    (org-canvas--groups-pull-report result)))
+
+(defun org-canvas--groups-write (file categories)
+  "Upsert CATEGORIES and their groups into FILE; mark what Canvas deleted.
+The current buffer must visit FILE.  Returns a plist of the counts,
+:categories, :groups and :members, and :unlisted, what the unlisted
+check found as `org-canvas--pull-mark-unlisted' returns it."
+  (let ((total (length categories))
+        (category-count 0) (members 0) (groups nil))
+    (dolist (category (org-canvas--pull-sort-items categories))
+      (cl-incf category-count)
+      (message "Groups [%d/%d] Pulling category '%s'..."
+               category-count total (or (alist-get 'name category) ""))
+      (let ((counts (org-canvas--group-pull-category file category)))
+        (setq groups (append groups (car counts)))
+        (cl-incf members (cdr counts))))
+    (list :categories category-count :groups (length groups) :members members
+          :unlisted (org-canvas--groups-mark-unlisted file categories groups))))
+
+(defun org-canvas--groups-mark-unlisted (file categories groups)
+  "Mark the headings of FILE that CATEGORIES and GROUPS lack, if deleted.
+A category heading is read at its unscoped URL, a group heading at
+/groups/:id; only Canvas's word that one was deleted marks it
+CANVAS_DELETED (PULL-15, issue #732).  Returns the merged
+\(:gone ENTRIES :kept TITLES) of both checks."
+  (let ((found
+         (mapcar
+          (lambda (check)
+            (org-canvas--pull-mark-unlisted
+             (org-canvas--pull-gone-request
+              :file file :feature (nth 0 check) :remote (nth 1 check)
+              :id-field 'id :id-property "CANVAS_ID" :query (nth 2 check))))
+          (list (list org-canvas--groups-category-gone-feature categories "LEVEL=1")
+                (list org-canvas--groups-group-gone-feature groups "LEVEL=2")))))
+    (list :gone (apply #'append (mapcar (lambda (r) (plist-get r :gone)) found))
+          :kept (apply #'append (mapcar (lambda (r) (plist-get r :kept)) found)))))
+
+(defun org-canvas--groups-pull-report (result)
+  "Log and say what the groups pull found, as RESULT records it.
+RESULT is `org-canvas--groups-write''s plist, or nil when the course
+has no category and the file held no heading."
+  (let ((note (org-canvas--pull-gone-suffix (plist-get result :unlisted)))
+        (categories (or (plist-get result :categories) 0))
+        (groups (or (plist-get result :groups) 0))
+        (members (or (plist-get result :members) 0)))
     (org-canvas--log-info org-canvas--logger
-      "Groups pull complete: %d categories, %d groups, %d members"
-      category-count group-count member-count)
-    (message "Groups pull complete: %d categories, %d groups, %d members."
-             category-count group-count member-count)))
+      "Groups pull complete: %d categories, %d groups, %d members%s"
+      categories groups members note)
+    (message "Groups pull complete: %d categories, %d groups, %d members%s."
+             categories groups members note)))
 
 (provide 'org-canvas-groups)
 ;;; org-canvas-groups.el ends here

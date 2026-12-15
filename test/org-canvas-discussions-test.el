@@ -586,7 +586,7 @@ Content.
 ;;;; Validation Tests
 
 (describe "DISCUSSION_TYPE validation"
-  (it "falls back to default for invalid discussion type"
+  (it "sends nothing for an invalid discussion type (issue #730)"
     (with-temp-org-buffer
      "* Discussion
 :PROPERTIES:
@@ -597,8 +597,12 @@ Content.
 Content.
 "
      (org-back-to-heading)
+     (spy-on 'message)
      (let ((data (org-canvas--discussion-parse-entry)))
-       (expect (plist-get data :discussion_type) :to-equal "side_comment")))))
+       (expect (plist-get data :discussion_type) :to-be nil)
+       (expect (assq 'discussion_type
+                     (org-canvas--discussion-build-payload data))
+               :to-be nil)))))
 
 ;;;; Pull Function Tests
 

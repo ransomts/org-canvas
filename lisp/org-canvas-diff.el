@@ -236,6 +236,14 @@ the same entry (issue #572)."
   (let ((entry (org-canvas--registry-entry feature-name)))
     (and (plist-member entry :properties) entry)))
 
+(defun org-canvas--diff-heading-query (props)
+  "Return the Org match selecting the headings PROPS's report compares.
+PROPS is a feature's registry entry.  Its `:list-query' when it
+declares one, else the `:query' its property registration selects:
+outcomes.org's registration selects the outcomes, while the feature's
+list is the groups' (issue #728)."
+  (or (plist-get props :list-query) (plist-get props :query)))
+
 (defun org-canvas--diff-feature-excluded-p (name)
   "Return non-nil when feature NAME is excluded from the drift report.
 Consults `org-canvas-diff-excluded-features', matching names the way
@@ -607,7 +615,8 @@ after this one (issue #177)."
                               nil))
                (index (org-canvas--diff-remote-index items id-field))
                (local (org-canvas--diff-collect-local
-                       file (plist-get props :query) id-property))
+                       file (org-canvas--diff-heading-query props)
+                       id-property))
                (claimed (delq nil (mapcar (lambda (e) (plist-get e :id)) local)))
                divergences notes)
           (dolist (entry local)

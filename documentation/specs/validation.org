@@ -704,14 +704,15 @@ A scheme heading with no =#+NAME: scheme= table or no grade rows, a cutoff that 
 :CUSTOM_ID: val-59
 :END:
 
-When at least one assignment group carries =WEIGHT=, weights summing to more than 0.01 away from 100 must be one warning, at the first weighted group, naming the total and whether every grade is inflated or deflated. A weighted group whose =DROP_LOWEST= plus =DROP_HIGHEST= is positive and not less than the number of assignments whose =GROUP= names that group exactly (the link's heading, or the plain text, equal to the group's title, letter case included) must be a warning; a group =Quiz= must not count the assignments of =Quizzes=. Only level-2 group headings carrying =WEIGHT= are checked.
+When at least one assignment group carries =WEIGHT=, weights summing to more than 0.01 away from 100 must be one warning, at the first weighted group, naming the total and whether every grade is inflated or deflated. A weighted group whose =DROP_LOWEST= plus =DROP_HIGHEST= is positive and not less than the number of assignments whose =GROUP= names that group exactly (the link's heading, or the plain text, equal to the group's title, letter case included) must be a warning; a group =Quiz= must not count the assignments of =Quizzes=. Only level-2 group headings carrying =WEIGHT= are checked; a level-2 heading without =WEIGHT= must be a push-only note at its line saying the push skips it ([[file:assignment-groups.org::#agrp-01][AGRP-01]]).
 
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-weight-sum"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-drop-rules"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--count-assignments-in-group" › "counts only the assignments whose GROUP names the group exactly (issue #693)"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate drop-rules integration"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate weight-sum integration"
-- Source: #37, #402, #693
+- Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-unweighted-groups (issue #733)"
+- Source: #37, #402, #693, #733
 
 ** Reading a Pushed Heading Back
 
@@ -848,6 +849,20 @@ A module item heading that declares =PUBLISHED= and is neither a SubHeader nor a
 
 - Verified: =test/org-canvas-module-items-test.el= › "a module item that links content carries no publish state (issue #688)" › "is flagged by validation when its heading declares PUBLISHED"
 - Source: hard rule 17; #688; [[file:modules.org::#mod-15][MOD-15]]
+
+** Calendar Events
+
+*** VAL-71 A calendar event without START_AT is an error
+:PROPERTIES:
+:CUSTOM_ID: val-71
+:END:
+
+A level-1 heading of =calendar.org= that writes no =START_AT=, or a blank one, must be a push-only error on =START_AT= naming the event, since its push fails before any request ([[file:calendar-events.org::#cal-02][CAL-02]]). A heading with =START_AT= must not be flagged for it.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "reports an event without START_AT as a push-only error"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "is quiet for an event with START_AT, and still warns about an all-day span"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "runs from org-canvas-validate on calendar.org"
+- Source: #731; [[file:validation.org::#val-04][VAL-04]]
 
 * Left Open
 

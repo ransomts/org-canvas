@@ -1,0 +1,7 @@
+* Fixed
+- #733 =org-canvas-sync= on a course with new assignment groups now sends their drop rules in the same sync: the create that leaves them out counts as deferred, so the second assignment-group pass runs and sends them.
+- #733 Removing every drop rule from an assignment group heading now removes them from Canvas: an update that writes no rule sends an empty =rules= object.
+* Changed
+- #733 =org-canvas-delete-all-assignment-groups= and =org-canvas-prune-assignment-groups= keep the stock =Assignments= group, as the drift report and the orphan scan do.
+- #733 =org-canvas-validate= notes a level-2 heading in =assignment-groups.org= that writes no =WEIGHT=, since the push skips it.
+- #733 After =org-canvas-sync=, the closing message counts as deferred only what is still pending: drop rules its second Assignment Groups pass sent are no longer reported as "will apply on a future sync".

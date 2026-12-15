@@ -68,14 +68,14 @@ An announcement push must send =is_announcement= =true=; a discussion push never
 :CUSTOM_ID: disc-03
 :END:
 
-A discussion's create or update must always carry =title=, =message=, =published=, =discussion_type= and =require_initial_post=. =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise. =require_initial_post= must be =true= only when =POST_FIRST= is =true=, and =false= otherwise. =discussion_type= must be =side_comment= when =DISCUSSION_TYPE= is absent; a value that is neither =side_comment= nor =threaded= must log a warning and send =side_comment=.
+A discussion's create or update must always carry =title=, =message=, =published=, =discussion_type= and =require_initial_post=. =published= must be =false= only when =PUBLISHED= is =false=, and =true= otherwise. =require_initial_post= must be =true= only when =POST_FIRST= is =true=, and =false= otherwise. =discussion_type= must be =side_comment= when =DISCUSSION_TYPE= is absent; a value that is neither =side_comment= nor =threaded= must log a warning and send no =discussion_type=, so Canvas keeps what it holds (#730).
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes title in payload"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes message in payload"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes discussion_type"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes require_initial_post"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-transform-props" › "defaults discussion_type to side_comment"
-- Verified: =test/org-canvas-discussions-test.el= › "DISCUSSION_TYPE validation" › "falls back to default for invalid discussion type"
+- Verified: =test/org-canvas-discussions-test.el= › "DISCUSSION_TYPE validation" › "sends nothing for an invalid discussion type (issue #730)"
 - Verified: =test/org-canvas-discussions-test.el= › "discussion push-to-api (mocked)" › "sends a payload whose body reflects the org input"
 - Source: hard rule 17
 

@@ -60,6 +60,10 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/push-and-publish.org::*Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)][Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)]]
 - [[file:decisions/push-and-publish.org::*A Rubric Keeps Its Outcome and Its Text, and Delete at Point Asks Its Assignments First (issue #689)][A Rubric Keeps Its Outcome and Its Text, and Delete at Point Asks Its Assignments First (issue #689)]]
 - [[file:decisions/push-and-publish.org::*A Rubric Comes Off One Assignment Only When Asked (issue #683)][A Rubric Comes Off One Assignment Only When Asked (issue #683)]]
+- [[file:decisions/push-and-publish.org::*Assignment Groups Send Their Drop Rules on the Second Pass, and Clear Them When Removed (issue #733)][Assignment Groups Send Their Drop Rules on the Second Pass, and Clear Them When Removed (issue #733)]]
+- [[file:decisions/push-and-publish.org::*An Enum Value Not Allowed Sends Nothing (issues #730, #732)][An Enum Value Not Allowed Sends Nothing (issues #730, #732)]]
+- [[file:decisions/push-and-publish.org::*A Settings Part That Fails Counts the Push as Failed (issue #730)][A Settings Part That Fails Counts the Push as Failed (issue #730)]]
+- [[file:decisions/push-and-publish.org::*Group Categories: a Count on Create Only, URLs From the Registry, and groups.org Keeps What Canvas Deleted (issue #732)][Group Categories: a Count on Create Only, URLs From the Registry, and groups.org Keeps What Canvas Deleted (issue #732)]]
 
 ** Drift Report
 [[file:decisions/drift-report.org][decisions/drift-report.org]]
@@ -168,6 +172,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/pulls-and-batch.org::*A Heading Opens Its Canvas Page from Rules Its Module Declares (issue #292)][A Heading Opens Its Canvas Page from Rules Its Module Declares (issue #292)]]
   - [[file:decisions/pulls-and-batch.org::*Every Address Checked Against Canvas's Routes (issue #300)][Every Address Checked Against Canvas's Routes (issue #300)]]
 - [[file:decisions/pulls-and-batch.org::*A Pull Moves a Shallow Heading Down Rather Than Copying It (issue #671)][A Pull Moves a Shallow Heading Down Rather Than Copying It (issue #671)]]
+- [[file:decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)]]
 
 ** Course Lifecycle
 [[file:decisions/course-lifecycle.org][decisions/course-lifecycle.org]]
@@ -180,3 +185,4 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/course-lifecycle.org::*Student Data Is Kept Out of Git by the Pull That Writes It (issue #549)][Student Data Is Kept Out of Git by the Pull That Writes It (issue #549)]]
 - [[file:decisions/course-lifecycle.org::*A Delete-All Snapshots What It Is About to Delete (issue #555)][A Delete-All Snapshots What It Is About to Delete (issue #555)]]
 - [[file:decisions/course-lifecycle.org::*The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)][The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)]]
+- [[file:decisions/course-lifecycle.org::*Every Bulk Delete Previews, Snapshots and Counts What Went (issue #695)][Every Bulk Delete Previews, Snapshots and Counts What Went (issue #695)]]

@@ -219,7 +219,7 @@ A push runs in the file's own buffer, as the pipeline runs it."
               :to-be 'skip)
       (expect (test-org-canvas-api-call-count) :to-equal 0)))
 
-  (it "skips a stamped scheme that matches Canvas and records the hash"
+  (it "skips a stamped scheme that matches Canvas and records no hash"
     (test-gs--with-file test-gs--letters-org
       (with-mock-api
         (push (cons "grading_standards/4321" test-gs--letters) test-org-canvas-api-responses)
@@ -229,7 +229,7 @@ A push runs in the file's own buffer, as the pipeline runs it."
           (expect (test-org-canvas-api-called-p 'GET "grading_standards/4321") :to-be-truthy)
           (expect (test-org-canvas-api-called-p 'POST "grading_standards") :to-be nil)
           (expect (org-entry-get (plist-get data :pom) org-canvas--prop-payload-hash)
-                  :to-be-truthy))))))
+                  :to-be nil))))))
 
   (it "skips a stamped scheme that differs, with a warning that says what to do"
     (test-gs--with-file (replace-regexp-in-string "94" "93" test-gs--letters-org)
@@ -353,24 +353,49 @@ A push runs in the file's own buffer, as the pipeline runs it."
 
 ;;;; The Sync Command
 
+(defun test-gs--created (id)
+  "Return `test-gs--letters' as Canvas holds it under ID."
+  (cons (cons 'id id) (assq-delete-all 'id (copy-alist test-gs--letters))))
+
 (describe "org-canvas-sync-grading-schemes"
-  (it "creates the scheme, stamps its id and hash, and skips it on the next run"
+  (it "creates the scheme, stamps its id and no hash, and sends nothing while Canvas holds it"
     (test-gs--with-file (replace-regexp-in-string ":CANVAS_ID: 4321\n" "" test-gs--letters-org)
       (let ((posts 0))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (method _url &rest _args)
                      (pcase method
                        ('POST (cl-incf posts) '((id . 5000)))
-                       (_ [])))))
+                       (_ (if (zerop posts) [] (vector (test-gs--created 5000))))))))
           (org-canvas-sync-grading-schemes)
           (expect posts :to-equal 1)
           ;; No #+LAST_SYNCED header: a grading standard carries no
           ;; updated_at, and the header is stamped from Canvas's clock.
           (let ((text (test-gs--file-text file)))
             (expect text :to-match ":CANVAS_ID: +5000")
-            (expect text :to-match ":PAYLOAD_HASH:"))
+            (expect text :not :to-match "PAYLOAD_HASH"))
           (org-canvas-sync-grading-schemes)
           (expect posts :to-equal 1)))))
+
+  (it "creates a scheme deleted on Canvas again on the next sync (issue #729)"
+    (test-gs--with-file test-gs--letters-org
+      (let ((posts 0))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _args)
+                     (pcase method
+                       ('POST (cl-incf posts) '((id . 5000)))
+                       (_ [])))))
+          ;; A PAYLOAD_HASH an earlier version stamped, matching what
+          ;; the heading would send now: it must not stand for Canvas.
+          (with-current-buffer (org-canvas--find-file-noselect file)
+            (let* ((data (test-gs--first-entry file))
+                   (hash (org-canvas--sync-payload-hash
+                          (org-canvas--grading-scheme-build-payload data) data nil)))
+              (org-canvas-org-set-property (plist-get data :pom)
+                                           org-canvas--prop-payload-hash hash)
+              (save-buffer)))
+          (org-canvas-sync-grading-schemes)
+          (expect posts :to-equal 1)
+          (expect (test-gs--file-text file) :to-match ":CANVAS_ID: +5000")))))
 
   (it "leaves a differing stamped scheme alone and names it in the summary"
     (test-gs--with-file (replace-regexp-in-string "94" "93" test-gs--letters-org)
@@ -433,6 +458,32 @@ A push runs in the file's own buffer, as the pipeline runs it."
         (expect (length (split-string text "^#\\+NAME: scheme" t)) :to-equal 2)
         (expect text :to-match "| A +| +90 +|\n| F +| +0 +|\n")
         (expect text :not :to-match "| B "))))
+
+  (it "replaces only the scheme table and keeps the notes and sub-headings around it (issue #729)"
+    (test-gs--with-file (concat "* Letter Grades\n:PROPERTIES:\n:CANVAS_ID: 4321\n:END:\n\n"
+                                "Why these cutoffs: the department's policy.\n\n"
+                                "#+NAME: scheme\n| Grade | Cutoff |\n|-------+--------|\n"
+                                "| A | 93 |\n| F | 0 |\n\n"
+                                "Revisit after the fall term.\n"
+                                "** History\nThe old scale had a D.\n")
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (vector test-gs--letters))))
+        (org-canvas-pull-grading-schemes)
+        (org-canvas-pull-grading-schemes))
+      (let ((text (test-gs--file-text file)))
+        (expect text :to-match "^Why these cutoffs: the department's policy\\.\n\n#\\+NAME: scheme\n")
+        (expect text :to-match "| C +| +74 +|\n| F +| +0 +|\n\nRevisit after the fall term\\.\n\\*\\* History\nThe old scale had a D\\.\n")
+        (expect (length (split-string text "^#\\+NAME: scheme" t)) :to-equal 2)
+        (expect text :not :to-match "| 93 "))))
+
+  (it "writes the table under the drawer of a heading that has none, and keeps its text"
+    (test-gs--with-file (concat "* Letter Grades\n:PROPERTIES:\n:CANVAS_ID: 4321\n:END:\n\n"
+                                "A note without a table.\n")
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (vector test-gs--letters))))
+        (org-canvas-pull-grading-schemes))
+      (expect (test-gs--file-text file)
+              :to-match ":END:\n\n#\\+NAME: scheme\n\\(|.*\n\\)+\nA note without a table\\.\n")))
 
   (it "writes the empty-file note when the course has no scheme"
     (test-gs--with-file nil

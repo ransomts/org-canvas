@@ -257,6 +257,31 @@
         (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
         (delete-file file)))))
 
+(describe "org-canvas--diff-feature on outcomes (issue #728)"
+  (it "compares the group headings with the group list, never the outcomes"
+    (let ((file (make-temp-file "diff-outcomes-" nil ".org")))
+      (unwind-protect
+          (progn
+            (with-temp-file file
+              (insert "* Communication\n:PROPERTIES:\n:CANVAS_ID: 10\n:END:\n"
+                      "** Written Communication\n:PROPERTIES:\n:CANVAS_ID: 201\n:END:\n"))
+            (let ((org-canvas-outcomes-file file))
+              (with-org-canvas-test-config
+                (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                           (lambda (&rest _)
+                             '(((id . 1) (title . "DS 101") (parent_outcome_group))
+                               ((id . 10) (title . "Communication")
+                                (parent_outcome_group . ((id . 1))))))))
+                  (let ((result (org-canvas--diff-feature
+                                 (org-canvas--registry-find-feature "outcomes"))))
+                    ;; Before #728 the outcome came back MISSING and the
+                    ;; group EXTRA.
+                    (expect (plist-get result :divergences) :to-be nil)
+                    (expect (plist-get result :extra) :to-be nil)
+                    (expect (plist-get result :suppressed) :to-equal 1))))))
+        (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
+        (delete-file file)))))
+
 (describe "org-canvas-diff interactive output"
   (it "renders into a buffer when not running in batch"
     (with-org-canvas-test-config
