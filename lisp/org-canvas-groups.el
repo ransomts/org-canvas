@@ -85,19 +85,29 @@ dropped, so the path never doubles it."
           (replace-regexp-in-string "/+\\'" "" org-canvas-base-url) kind id))
 
 (defconst org-canvas--groups-category-gone-feature
-  (list :name "Group Categories"
+  (list :name "Group Categories" :endpoint "group_categories"
         :item-url-fn (lambda (id)
                        (org-canvas--groups-unscoped-url "group_categories" id)))
-  "The entry the unlisted check reads one category of groups.org through.
-The groups pull does not load the group-categories module, so it
-names the unscoped item URL itself (issue #732).")
+  "The entry for every category URL of the groups pull.
+The course's list, one category's groups and the unlisted check's read
+of one category.  The groups pull does not load the group-categories
+module, so it names the endpoint and the unscoped item URL itself
+\(issues #732, #736).")
 
 (defconst org-canvas--groups-group-gone-feature
   (list :name "Groups"
         :item-url-fn (lambda (id) (org-canvas--groups-unscoped-url "groups" id)))
-  "The entry the unlisted check reads one group of groups.org through.
-Groups are pull-only and stay out of the feature registry; GET
-/groups/:id answers whether Canvas still holds one (issue #732).")
+  "The entry for every group URL of the groups pull.
+A group's members and the unlisted check's read of one group.  Groups
+are pull-only and stay out of the feature registry; GET /groups/:id
+answers whether Canvas still holds one (issues #732, #736).")
+
+(defun org-canvas--groups-child-url (feature id child)
+  "Return the URL of the CHILD list under FEATURE's item ID.
+E.g. groups/ID/users: the item URL comes from FEATURE's entry, as a
+module's items URL does, never from `org-canvas-base-url' spelled out
+\(hard rule 13, issue #736)."
+  (concat (org-canvas--feature-item-url feature id) "/" child))
 
 ;;;; Category Link Resolution
 
@@ -162,7 +172,8 @@ skip, and answered with `failed' so the caller leaves that group's
 member list as it was; it does not stop the pull (issue #171)."
   (condition-case err
       (append (org-canvas-api-request-all-pages
-               'GET (format "%s/api/v1/groups/%s/users" org-canvas-base-url group-id))
+               'GET (org-canvas--groups-child-url
+                     org-canvas--groups-group-gone-feature group-id "users"))
               nil)
     (org-canvas-api-error
      (org-canvas--log-warning org-canvas--logger
@@ -233,8 +244,8 @@ number of members written.  The current buffer must visit FILE."
          (title (org-canvas--group-category-title cid name))
          (pos (org-canvas--pull-upsert-heading file cid title))
          (groups (append (org-canvas-api-request-all-pages
-                          'GET (format "%s/api/v1/group_categories/%s/groups"
-                                       org-canvas-base-url cid))
+                          'GET (org-canvas--groups-child-url
+                                org-canvas--groups-category-gone-feature cid "groups"))
                          nil))
          (members 0))
     (goto-char pos)
@@ -265,7 +276,8 @@ course repository (issue #549)."
   (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-groups-file))
          (categories (append (org-canvas-api-request-all-pages
-                              'GET (org-canvas-api-course-endpoint "group_categories"))
+                              'GET (org-canvas--feature-list-url
+                                    org-canvas--groups-category-gone-feature))
                              nil))
          (was-fresh (org-canvas--pull-was-fresh-p file))
          (result nil))

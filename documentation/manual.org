@@ -2205,7 +2205,7 @@ Learning outcomes organized hierarchically.
 - Body text above the first rating = the outcome's description (exported to HTML, links resolved, as every body is)
 - List items under outcomes = Rating levels
 
-Canvas makes every course a root outcome group and never lets it go.  A pull writes it as a level-1 heading marked =CANVAS_ROOT_GROUP: true=, with the outcomes linked directly into it underneath; a push never sends that heading, and a push at point on it is refused.  The outcomes under it are pushed like any others.  Groups nested inside other groups are written at level 1 (#728).
+Canvas makes every course a root outcome group and never lets it go.  A pull writes it as a level-1 heading marked =CANVAS_ROOT_GROUP: true=, with the outcomes linked directly into it underneath; a push never sends that heading, and a push at point on it is refused.  Every groups push reads the root group's id first and stamps it as the marked heading's =CANVAS_ID= (not under a dry run), so the outcomes under it find their group even after =org-canvas-new-semester= stripped the stamps (#736).  The outcomes under it are pushed like any others.  Groups nested inside other groups are written at level 1 (#728).
 
 *** Outcome Properties
 
@@ -2570,8 +2570,9 @@ The first cell says who the override is for, in one of three forms:
 In the last two a literal =#id= stands in for a title (=Group: #55=,
 =Students: #1234=), so a row can name someone who is not in the pulled
 files.  A row that resolves to nothing is skipped with a warning and
-=org-canvas-validate= reports it beforehand.  The date columns are
-found by their headers, so a pulled table that dropped an empty column
+=org-canvas-validate= reports it beforehand, as it does a row naming a
+group the groups pull marked =CANVAS_DELETED= (#736).  The date
+columns are found by their headers, so a pulled table that dropped an empty column
 still parses; empty date cells are omitted from the override.
 =org-canvas-validate= checks each row's dates as it checks a heading's,
 reading them as the push does: a row whose Unlock At comes after its

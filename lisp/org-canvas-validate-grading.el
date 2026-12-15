@@ -48,23 +48,40 @@ push-only.  ROW-LOC locates the row."
         (format "Override student(s) %s no longer enrolled according to people.org"
                 (org-canvas--validate-name-list departed))))))))
 
+(defun org-canvas--validate-override-group (title row-loc)
+  "Check TITLE, the group of a `Group:' override row; return an issue or nil.
+A group groups.org does not hold is reported, unless written as a
+literal #id; so is one a groups pull marked CANVAS_DELETED, since the
+override would reach none of the students it was written for (issue
+#736).  Both push-only.  ROW-LOC locates the row."
+  (cond
+   ((not (org-canvas--resolve-title-or-id
+          title 'org-canvas-groups-file "CANVAS_ID" "LEVEL=2"))
+    (org-canvas--validate-push-only
+     (org-canvas--validate-make-issue
+      'warning row-loc nil
+      (format "Override group '%s' is not in groups.org (pull groups first, or write #id)"
+              title))))
+   ((org-canvas--validate-override-lookup
+     'org-canvas-groups-file title org-canvas--prop-canvas-deleted)
+    (org-canvas--validate-push-only
+     (org-canvas--validate-make-issue
+      'warning row-loc nil
+      (format "Override group '%s' was deleted on Canvas according to groups.org"
+              title))))))
+
 (defun org-canvas--validate-override-target (target row-loc)
   "Check TARGET, the first cell of an override row, and return an issue or nil.
 A section link is checked elsewhere; `Group: <title>' must name a
-group heading in groups.org and `Students: <name>; <name>' person
-headings in people.org, unless written as a literal #id (issue #224).
+group heading in groups.org that Canvas has not deleted (see
+`org-canvas--validate-override-group') and `Students: <name>; <name>'
+person headings in people.org, unless written as a literal #id (issue
+#224).
 Push-only: a row that resolves to nothing is skipped by the sync and
 touches nothing on Canvas.  ROW-LOC locates the row."
   (cond
    ((string-match "\\`Group:[ \t]*\\(.+?\\)[ \t]*\\'" target)
-    (let ((title (match-string 1 target)))
-      (unless (org-canvas--resolve-title-or-id
-               title 'org-canvas-groups-file "CANVAS_ID" "LEVEL=2")
-        (org-canvas--validate-push-only
-         (org-canvas--validate-make-issue
-          'warning row-loc nil
-          (format "Override group '%s' is not in groups.org (pull groups first, or write #id)"
-                  title))))))
+    (org-canvas--validate-override-group (match-string 1 target) row-loc))
    ((string-match "\\`Students?:[ \t]*\\(.+?\\)[ \t]*\\'" target)
     (org-canvas--validate-override-students (match-string 1 target) row-loc))
    ((not (string-match "\\[\\[file:" target))
