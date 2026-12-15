@@ -527,7 +527,7 @@ A checked heading a pull marked =CANVAS_DELETED= must be a warning, never push-o
 When =modules.org= exists and at least one of its item links resolves, each heading of the files =org-canvas-validate-module-coverage= names (assignments, pages, classic quizzes and discussions by default) that no live module item links to must be a note, never push-only, unless it has =PUBLISHED: false=, =FRONT_PAGE: true=, =HIDDEN: true= or =NO_MODULE: true=, or Canvas deleted it. A link whose directory is wrong must be followed to the file of that name beside =modules.org=. With =org-canvas-files-file= in the option, only file headings are checked, and a link to the heading or straight to its file counts. With the option nil, no =modules.org=, or no item linking anything, the check must say nothing.
 
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)"
-- Source: #413; [[file:../architecture/decisions/validation-and-verify.org::*A Published Heading No Module Holds Is a Validate Note (issue #413)][validation decisions, "A Published Heading No Module Holds Is a Validate Note"]]
+- Source: #413, #722; [[file:../architecture/decisions/validation-and-verify.org::*A Published Heading No Module Holds Is a Validate Note (issue #413)][validation decisions, "A Published Heading No Module Holds Is a Validate Note"]]
 
 *** VAL-43 A column its module keeps locked until its due date is a warning
 :PROPERTIES:

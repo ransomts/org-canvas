@@ -1,0 +1,3 @@
+* Fixed
+
+- #723 The close-linked-issues workflow closes only the issues a merged pull request names with a closing keyword at the start of a line, as the template writes =Closes #N=; a keyword in the middle of a sentence no longer closes anything.
