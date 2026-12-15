@@ -474,7 +474,7 @@ names both count."
                        (list :file file :line (line-number-at-pos)
                              :heading heading)
                        nil
-                       (format "'%s' is published but in no module: no modules.org item links to it (add one, or set NO_MODULE: t if it is kept out on purpose)"
+                       (format "'%s' is published but in no module: no modules.org item links to it (add one, or set NO_MODULE: true if it is kept out on purpose)"
                                heading))
                       issues)))))
         (org-canvas--validate-module-query file-var) 'file)))

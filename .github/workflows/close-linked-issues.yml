@@ -61,9 +61,12 @@ jobs:
 
           # GitHub's own keywords, in the forms its parser accepts:
           # close/closes/closed, fix/fixes/fixed, resolve/resolves/resolved,
-          # an optional colon, then #N.
+          # an optional colon, then #N.  Only at the start of a line (after
+          # an optional list marker), as the template writes `Closes #N`:
+          # #720's "this PR doesn't close #683" closed #683 again after it
+          # was reopened.
           numbers=$(printf '%s\n' "${BODY:-}" \
-            | grep -oiE '(close[sd]?|fix(es|ed)?|resolve[sd]?):?[[:space:]]+#[0-9]+' \
+            | grep -oiE '^[[:space:]]*([-*][[:space:]]+)?(close[sd]?|fix(es|ed)?|resolve[sd]?):?[[:space:]]+#[0-9]+' \
             | grep -oE '[0-9]+' \
             | sort -un || true)
 

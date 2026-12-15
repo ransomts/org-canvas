@@ -1998,11 +1998,11 @@ notes every published heading in =assignments.org=, =pages.org=,
 links to:
 
 #+begin_example
-assignments.org:212: note: 'Journal 07' is published but in no module: no modules.org item links to it (add one, or set NO_MODULE: t if it is kept out on purpose)
+assignments.org:212: note: 'Journal 07' is published but in no module: no modules.org item links to it (add one, or set NO_MODULE: true if it is kept out on purpose)
 #+end_example
 
 Unpublished headings, the front page, headings Canvas deleted and
-headings carrying =NO_MODULE: t= are left out, so a column parked
+headings carrying =NO_MODULE: true= are left out, so a column parked
 unpublished, or a page reached only from another page, validates
 silently.  =NO_MODULE= is local: it is never pushed, pulled or
 compared.  An item under a deleted module, or deleted itself, holds

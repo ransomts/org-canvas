@@ -1,0 +1,3 @@
+* Fixed
+
+- #722 The validate note for a published heading no module holds now says to set =NO_MODULE: true=, a value the reader accepts; it said =NO_MODULE: t=, which left the note in place. The manual says =true= too.

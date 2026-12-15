@@ -990,6 +990,19 @@ history and not a finding at all.")
         (expect (plist-get (car issues) :push-only) :to-be nil))
       (test-validate-413-headings dir)))
 
+  (it "advises a NO_MODULE value the reader accepts (issue #722)"
+    (with-validate-test-dir dir
+      (test-validate-413-write
+       dir `(("modules.org" . ,test-validate-413-modules)
+             ("assignments.org" . "* Journal 01\n* Journal 07\n")
+             ("pages.org" . "* Syllabus\n")))
+      (let* ((message (plist-get (car (org-canvas--validate-module-coverage))
+                                 :message))
+             (advised (and (string-match "NO_MODULE: \\([^ )]+\\)" message)
+                           (match-string 1 message))))
+        (expect advised :to-equal "true")
+        (expect (org-canvas--interpret-boolean advised) :to-be t))))
+
   (it "leaves out unpublished, NO_MODULE, deleted and front-page headings"
     (with-validate-test-dir dir
       (test-validate-413-write
