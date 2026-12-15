@@ -211,22 +211,22 @@ docs: update manual for new quiz properties
 
 ## Releasing
 
-Releases follow semantic versioning from 0.x: pre-1.0, a breaking change bumps the minor version and everything else the patch. Cut a release before each term starts, plus a patch release for field fixes.
+Releases follow semantic versioning: from 1.0.0 on, a breaking change bumps the major version, a new feature the minor, and a fix the patch. Cut a release before each term starts, plus a patch release for field fixes.
 
 Only the maintainer cuts a release, and only from a clean `main`:
 
 ```bash
-python3 scripts/release.py 0.2.0 --dry-run   # see what would change
-python3 scripts/release.py 0.2.0             # fold the changelog, bump Version
+python3 scripts/release.py 1.0.0 --dry-run   # see what would change
+python3 scripts/release.py 1.0.0             # fold the changelog, bump Version
 git add CHANGELOG.org lisp/org-canvas.el changelog.d
-git commit -m "release: 0.2.0"
+git commit -m "release: 1.0.0"
 git push origin main
-git tag -a v0.2.0 -m "org-canvas 0.2.0"
-git push origin v0.2.0
-gh release create v0.2.0 --title "org-canvas 0.2.0" --notes-from-tag
+git tag -a v1.0.0 -m "org-canvas 1.0.0"
+git push origin v1.0.0
+gh release create v1.0.0 --title "org-canvas 1.0.0" --notes-from-tag
 ```
 
-`scripts/release.py` folds every `changelog.d/` fragment into a dated `* 0.2.0 (YYYY-MM-DD)` section of `CHANGELOG.org`, leaves `* Unreleased` empty for the next PR, and rewrites the `;; Version:` header in `lisp/org-canvas.el`, which `org-canvas-version` reads at runtime. It refuses a dirty tree, a branch other than `main`, a version that is not newer than the last release, and a version or date it cannot parse. `--commit` and `--tag` run the two git steps; pushing and creating the GitHub release stay yours, and the script prints those commands last. `python3 scripts/release.py --check` refuses a `Version` header that disagrees with the newest release section (CI runs it in the `generated-artifacts` job).
+`scripts/release.py` folds every `changelog.d/` fragment into a dated `* 1.0.0 (YYYY-MM-DD)` section of `CHANGELOG.org`, leaves `* Unreleased` empty for the next PR, and rewrites the `;; Version:` header in `lisp/org-canvas.el`, which `org-canvas-version` reads at runtime. It refuses a dirty tree, a branch other than `main`, a version that is not newer than the last release, and a version or date it cannot parse. `--commit` and `--tag` run the two git steps; pushing and creating the GitHub release stay yours, and the script prints those commands last. `python3 scripts/release.py --check` refuses a `Version` header that disagrees with the newest release section (CI runs it in the `generated-artifacts` job).
 
 ## Pre-push Hook
 

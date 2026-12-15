@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Cut a versioned release of org-canvas.
 
-org-canvas follows semantic versioning from 0.x: while the package is
-pre-1.0 a breaking change bumps the minor version and everything else
-bumps the patch, and the maintainer cuts a release before each term
+org-canvas follows semantic versioning: from 1.0.0 on a breaking
+change bumps the major version, a new feature the minor and a fix the
+patch (issue #737), and the maintainer cuts a release before each term
 starts plus a patch release for field fixes (issue #627).
 
-    scripts/release.py 0.2.0 --dry-run        print what a release would do
-    scripts/release.py 0.2.0                  fold the changelog, bump Version
-    scripts/release.py 0.2.0 --commit --tag   and commit and tag it
+    scripts/release.py 1.0.0 --dry-run        print what a release would do
+    scripts/release.py 1.0.0                  fold the changelog, bump Version
+    scripts/release.py 1.0.0 --commit --tag   and commit and tag it
     scripts/release.py --check                is Version the newest release?
 
 A release folds every `changelog.d/` fragment into a dated
@@ -69,7 +69,7 @@ def released_versions():
 def parse_version(text):
     """Return TEXT as a (major, minor, patch) tuple, refusing anything else."""
     if not VERSION.match(text):
-        raise ReleaseError(f"'{text}' is not a version like 0.2.0")
+        raise ReleaseError(f"'{text}' is not a version like 1.0.0")
     return tuple(int(part) for part in text.split("."))
 
 
@@ -125,7 +125,7 @@ def bump_header(version, dry_run=False):
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("version", nargs="?", help="the version to cut, e.g. 0.2.0")
+    parser.add_argument("version", nargs="?", help="the version to cut, e.g. 1.0.0")
     parser.add_argument("--date", metavar="YYYY-MM-DD",
                         help="the release date (default: today)")
     parser.add_argument("--dry-run", action="store_true",
@@ -141,7 +141,7 @@ def main():
         if args.check:
             return check()
         if not args.version:
-            raise ReleaseError("name the version to cut, e.g. 0.2.0")
+            raise ReleaseError("name the version to cut, e.g. 1.0.0")
         version = parse_version(args.version)
         if args.tag and not args.commit:
             raise ReleaseError("--tag needs --commit")
