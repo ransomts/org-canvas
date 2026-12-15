@@ -202,7 +202,7 @@ After an upload lands, the heading must carry =CANVAS_ID= from the file object a
 
 When the visibility write after an upload fails, the heading must fail, must keep the =CANVAS_ID= it was given (so the next push never uploads a second copy beside it), and must not be given its new =PAYLOAD_HASH=, so the next push sees it changed and sends it again.
 
-- Untested (gap): no test makes the visibility PUT fail after an upload and reads the heading.
+- Verified: =test/org-canvas-files-test.el= › "a failed visibility write after an upload (FILE-15, issue #725)" › "fails the heading, keeps its new CANVAS_ID and withholds its PAYLOAD_HASH"
 - Source: #50
 
 ** Visibility and Usage Rights
@@ -227,7 +227,9 @@ A file's visibility must be sent as =locked= (true exactly when =PUBLISHED= is f
 
 Wherever a file's published state is read back from Canvas (the drift report, a conflict's pull), it must be the inverse of the file object's =locked=; the object's =published= field must never be read. Usage rights must be read from the nested =usage_rights= object (hard rule 18).
 
-- Untested (gap): no test reads a Canvas file object through the files registry's remote readers.
+- Verified: =test/org-canvas-files-test.el= › "the files registry's remote readers (FILE-17, issue #725)" › "reads PUBLISHED as the inverse of locked, never from published"
+- Verified: =test/org-canvas-files-test.el= › "the files registry's remote readers (FILE-17, issue #725)" › "reads the usage rights from the nested usage_rights object"
+- Verified: =test/org-canvas-files-test.el= › "the files registry's remote readers (FILE-17, issue #725)" › "reads no usage rights from a file that has none"
 - Source: #61, #62; hard rule 18
 
 *** FILE-18 Usage rights are sent only with a justification, and their failure is a warning
@@ -449,6 +451,8 @@ A files push must count each heading exactly once, as =:success= (uploaded or up
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-get-all-folders ordering"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-delete-all-folders (mocked)" › "continues on delete errors"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files reported count" › "counts only the deletions that succeeded"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files write scope (FILE-32, issue #725)" › "is refused for an identity whose allowlist does not name files.org, sending nothing"
+- Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files write scope (FILE-32, issue #725)" › "goes on when the allowlist names files.org"
 - Source: #324, #550, #555
 
 *** FILE-33 A files push never deletes a file because files.org lacks it
@@ -458,7 +462,7 @@ A files push must count each heading exactly once, as =:success= (uploaded or up
 
 A files push must never delete or overwrite a Canvas file that no heading of =files.org= names, and a file a new heading adopts (FILE-22), which it then owns. There must be no command that deletes only the files no heading claims: a course copy carries many files nobody lists, and deleting them would break links in bodies nothing checks (decided 2026-12-02).
 
-- Untested (gap): no test runs a files push against a course holding files =files.org= does not name and checks that no DELETE is sent.
+- Verified: =test/org-canvas-files-test.el= › "a files push and the files no heading names (FILE-33, issue #725)" › "sends no DELETE and touches no file files.org does not name"
 - Source: hard rule 16
 
 ** Images in Bodies
@@ -502,6 +506,7 @@ An image the push uploads must go into the folder =org-canvas-image-folder= at t
 
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-image-links" › "uploads image on cache miss when file exists"
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--image-ensure-folder"
+- Verified: =test/org-canvas-core-html-test.el= › "a body export whose image folder read is refused (FILE-36, issue #725)" › "fails the image, sends it as text, and creates no folder"
 - Source: #623, #624; [[file:../architecture/design.org::*Image Resolution][design.org, "Image Resolution"]]
 
 *** FILE-37 An image the folder already holds by name is never uploaded again
@@ -634,6 +639,7 @@ When =settings.org= gives =COURSE_IMAGE= as a local file, a settings push that i
 - Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "sends nothing for an image whose hash the heading already holds"
 - Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "says a dry run would upload a changed image, and uploads nothing"
 - Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "stamps no hash when nothing was uploaded"
+- Verified: =test/org-canvas-settings-test.el= › "a URL course image through a whole settings push (FILE-46, issue #725)" › "sends the URL unchanged as image_url and uploads nothing"
 
 * Left Open
 
@@ -680,10 +686,4 @@ OQ-12 (the course card image is uploaded on every settings push) was built in #6
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- FILE-15: no test makes the visibility write fail after an upload and checks the heading keeps its id and loses no hash.
-- FILE-17: the files registry's remote readers (=locked=, the nested usage rights) are not tested directly.
-- FILE-32: the write-scope refusal is tested on the generic delete-all runtime, not on =org-canvas-delete-all-files=, which has its own body.
-- FILE-33: no test checks that a files push sends no DELETE for a Canvas file no heading names.
-- FILE-36: no test runs a body export whose image upload meets a refused read of the image folder end to end.
-- FILE-46: no test checks that a URL =COURSE_IMAGE= reaches the payload unchanged through a whole settings push.
 - FILE-22, FILE-37: built to the OpenAPI file, not probed on a live course: that a course files list and a folder's list carry =folder_id=, =size= and =modified_at=, that =folders/by_path= answers 404 for an absent folder, and that an image upload without =on_duplicate= overwrites a same-named file (the documented default).

@@ -22,6 +22,9 @@
 (require 'org-canvas-calendar)
 (require 'org-canvas-grading-periods)
 (require 'org-canvas-settings)
+(require 'org-canvas-assignment-groups)
+(require 'org-canvas-grading-schemes)
+(require 'org-canvas-group-categories)
 
 (describe "file-level LAST_SYNCED"
   (it "writes #+LAST_SYNCED to the buffer header"
@@ -3012,6 +3015,49 @@ single-item URLs read."
       (expect text :to-match "^\\* Slides\n\\*\\* ")
       (expect (test-org-canvas-gone--count text) :to-equal 1)
       (expect closing :to-match "0 refreshed; 1 heading no longer on Canvas: b.pdf"))))
+
+(describe "the generated pulls mark the headings Canvas deleted, each by its own (PULL-17, issue #725)"
+  (it "marks an announcement at its discussion topic URL"
+    (test-org-canvas-gone--with-custom-pull org-canvas-announcements-file
+        "* Welcome\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n* Week 2\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n"
+        #'org-canvas-pull-announcements
+      (expect (sort (copy-sequence reads) #'string<)
+              :to-equal (list (concat test-org-canvas-base-url
+                                      "/api/v1/courses/99999/discussion_topics/100")
+                              (concat test-org-canvas-base-url
+                                      "/api/v1/courses/99999/discussion_topics/200")))
+      (expect text :not :to-match "Canvas returned 0 items")
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect closing :to-match "1 heading no longer on Canvas: Welcome")))
+
+  (it "marks an assignment group under its container heading"
+    (test-org-canvas-gone--with-custom-pull org-canvas-assignment-groups-file
+        "* Assignment Groups\n** Labs\n:PROPERTIES:\n:WEIGHT: 30.0\n:CANVAS_ID: 100\n:END:\n"
+        #'org-canvas-pull-assignment-groups
+      (expect reads :to-equal
+              (list (concat test-org-canvas-base-url
+                            "/api/v1/courses/99999/assignment_groups/100")))
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect closing :to-match "1 heading no longer on Canvas: Labs")))
+
+  (it "marks a grading scheme at its grading standard URL"
+    (test-org-canvas-gone--with-custom-pull org-canvas-grading-schemes-file
+        "* Letter\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+        #'org-canvas-pull-grading-schemes
+      (expect reads :to-equal
+              (list (concat test-org-canvas-base-url
+                            "/api/v1/courses/99999/grading_standards/100")))
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect closing :to-match "1 heading no longer on Canvas: Letter")))
+
+  (it "marks a group category at its unscoped URL"
+    (test-org-canvas-gone--with-custom-pull org-canvas-group-categories-file
+        "* Project Teams\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+        #'org-canvas-pull-group-categories
+      (expect reads :to-equal
+              (list (concat test-org-canvas-base-url "/api/v1/group_categories/100")))
+      (expect (test-org-canvas-gone--count text) :to-equal 1)
+      (expect closing :to-match "1 heading no longer on Canvas: Project Teams"))))
 
 (describe "org-canvas--pull-unlisted-headings with several id fields (issue #399)"
   (it "takes an item as listed under any of them"

@@ -151,7 +151,7 @@ When a module is pushed, its item headings must be sent in file order, every one
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-finalize (uses module-finalize)" › "saves CANVAS_ID for module item"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-sync-items edge cases (mocked)" › "increments fail count on item parse error"
 - Verified: =test/org-canvas-module-items-test.el= › "a content item whose drawer says PUBLISHED: false keeps its place (issue #682)" › "sends A and B at their Org positions, with no published flag, and nothing else touches them"
-- Untested (gap): no test pushes a module whose first item is pending and checks the positions sent for the rest.
+- Verified: =test/org-canvas-module-items-test.el= › "a module whose first item is pending (MOD-10, issue #725)" › "sends the rest from position 1, with no per-item conflict check"
 - Source: #105, #352, #682
 
 *** MOD-11 An item that Canvas lost or that timed out is looked for in its module
@@ -194,6 +194,8 @@ After every tier of =org-canvas-sync=, each item skipped under MOD-12 or left pe
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-pending-items" › "reclassifies healed items and hints about the rest"
 - Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "writes nothing during a dry run and counts the item as would-sync"
 - Verified: =test/org-canvas-module-items-test.el= › "an unreadable item list creates nothing (issue #688)" › "lets the retry pass create a pending SubHeader once the list reads"
+- Verified: =test/org-canvas-module-items-test.el= › "the module item retry pass runs only in the course sync (MOD-13, issue #725)" › "org-canvas-sync hands the modules run's pending items to the retry pass"
+- Verified: =test/org-canvas-module-items-test.el= › "the module item retry pass runs only in the course sync (MOD-13, issue #725)" › "org-canvas-sync-modules alone leaves a pending item pending, with no retry"
 - Source: #308, #688; [[file:../architecture/decisions/push-and-publish.org::*The Module Item Retry Pass Adopts a Twin Too (issue #308)][push decisions, "The Module Item Retry Pass Adopts a Twin Too"]]
 
 ** Publish State
@@ -413,6 +415,7 @@ Under each module Canvas lists, the pull must replace everything below the modul
 - Verified: =test/org-canvas-modules-test.el= › "A modules re-pull leaves the file as it was (issue #403)"
 - Verified: =test/org-canvas-module-items-test.el= › "a module pull keeps what Canvas cannot hold (issue #688)" › "keeps an item's PUBLISH_AT and every unstamped item heading, byte-stable on a re-pull"
 - Verified: =test/org-canvas-module-items-test.el= › "a module pull keeps what Canvas cannot hold (issue #688)" › "keeps an unstamped item heading under a module heading with no drawer"
+- Verified: =test/org-canvas-modules-test.el= › "a full modules pull replaces the item headings (MOD-30, issue #725)" › "writes Canvas's items in position order, keeping only what Canvas cannot hold"
 - Source: #133, #403, #688
 
 *** MOD-31 A pulled item is written in the shape its push reads
@@ -488,7 +491,4 @@ None is open. OQ-1 to OQ-6, OQ-8 and OQ-9 were decided on 2026-12-02 and built i
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- MOD-10: no test checks the positions sent when an item before them is pending; the "no per-item conflict check" part is not tested either.
 - MOD-15: unprobed on a live course why Canvas moved the two items in #682 to the end of their module; the likely cause is a =published= false it could not apply to an assignment with submissions. The test holds what the push sends (positions in Org order, no =published=, no other request), not where Canvas then puts the item; =org-canvas-verify-headings= reads the order back.
-- MOD-13: no test runs =org-canvas-sync= end to end and checks that =org-canvas-sync-modules= alone does not retry.
-- MOD-30: the full pull's replacement of local item headings is tested through the single-module pull and the re-pull tests, not directly.
