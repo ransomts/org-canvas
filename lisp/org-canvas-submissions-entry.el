@@ -29,6 +29,8 @@
 
 ;; Defined below this file (a sibling split off the same module), so
 ;; declared rather than required: requiring would be a cycle.
+(declare-function org-canvas--submissions-attached-label "org-canvas-submissions-render"
+                  (names))
 (declare-function org-canvas--submissions-bank-carryover "org-canvas-submissions-comment-items"
                   ())
 (declare-function org-canvas--submissions-comment-edits-by-student "org-canvas-submissions-comment-items"
@@ -601,26 +603,49 @@ comment is only named (hard rule 1, issue #690)."
           (when buffer-file-name (org-canvas--save-visited-file))
           (message "Comment posted for %s" user-name)))))))
 
-(defun org-canvas--submissions-post-comment (assignment-id user-id text)
+(defun org-canvas--submissions-upload-comment-file (assignment-id user-id file)
+  "Upload FILE for a comment on USER-ID's submission; return its file id.
+FILE is a (:path :name :size) of `org-canvas--submissions-draft-parts'.
+The upload is Canvas's three steps, notified at the submission's
+comment files on ASSIGNMENT-ID (issue #701)."
+  (let ((reply (org-canvas--upload-file
+                (plist-get file :path)
+                (org-canvas-api-course-endpoint
+                 "assignments/%s/submissions/%s/comments/files" assignment-id user-id))))
+    (or (org-canvas--alist-get-non-null 'id reply)
+        (org-canvas--signal 'org-canvas-api-error
+          "Canvas answered no file id for %s" (plist-get file :name)))))
+
+(defun org-canvas--submissions-post-comment (assignment-id user-id text &optional files)
   "Post TEXT as a comment on USER-ID's submission to ASSIGNMENT-ID.
 Canvas addresses a submission by the student's user id, not by the
-submission's own id; the latter is a 404 (#125)."
+submission's own id; the latter is a 404 (#125).  FILES, each a
+\(:path :name :size), are uploaded first and sent as the comment's
+file ids; TEXT may then be nil (issue #701).  A failed upload signals
+before the comment is sent."
   (let ((url (org-canvas-api-course-endpoint
-              "assignments/%s/submissions/%s" assignment-id user-id)))
+              "assignments/%s/submissions/%s" assignment-id user-id))
+        (ids (mapcar (lambda (file)
+                       (org-canvas--submissions-upload-comment-file assignment-id user-id file))
+                     files)))
     (org-canvas-api-request 'PUT url
-      :data `((comment . ((text_comment . ,text)))))))
+      :data `((comment . (,@(and text `((text_comment . ,text)))
+                          ,@(and ids `((file_ids . ,(vconcat ids))))))))))
 
-(defun org-canvas--submissions-append-comment-to-buffer (_user-name text)
+(defun org-canvas--submissions-append-comment-to-buffer (_user-name text &optional names)
   "Record posted comment TEXT under the Comments heading of the entry at point.
 A Comments heading is created when missing, ahead of the Comment to post
 heading so the record reads in order.  Newlines in TEXT become spaces in
-the one-line record; Canvas keeps the original.  The record goes after
-the last item, a comment's indented paragraphs included, and carries no
-id, so it is read-only until a refresh renders it with one (#419)."
+the one-line record; Canvas keeps the original.  NAMES, the files the
+comment carries, follow the time as (attached: ...) (issue #701).  The
+record goes after the last item, a comment's indented paragraphs
+included, and carries no id, so it is read-only until a refresh renders
+it with one (#419)."
   (let ((inhibit-read-only t)
-        (line (format "- *You* %s :: %s\n"
+        (line (format "- *You* %s%s ::%s\n"
                       (format-time-string "<%Y-%m-%d %a %H:%M>")
-                      (replace-regexp-in-string "\n+" " " text))))
+                      (org-canvas--submissions-attached-label names)
+                      (if text (concat " " (replace-regexp-in-string "\n+" " " text)) ""))))
     (save-excursion
       (org-back-to-heading t)
       (let ((end (save-excursion (org-end-of-subtree t) (point)))

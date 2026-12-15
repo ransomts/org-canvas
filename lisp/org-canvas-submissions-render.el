@@ -889,6 +889,8 @@ as the refresh reported them before."
 
 (defun org-canvas--submissions-collect-comment-drafts ()
   "Return (:user-id :name :text) for every heading with a drafted comment.
+A draft naming attachments carries :files and, when one cannot be
+sent, :refused too (`org-canvas--submissions-draft-parts', issue #701).
 A student who left the course is skipped: their draft stays under the
 kept heading, since Canvas has nowhere to post it (issue #282)."
   (let ((drafts nil))
@@ -899,12 +901,112 @@ kept heading, since Canvas has nowhere to post it (issue #282)."
         (let ((text (org-canvas--submissions-comment-draft))
               (user-id (org-entry-get (point) "USER_ID")))
           (when (and text user-id (not (org-canvas--submissions-left-p)))
-            (push (list :user-id (string-to-number user-id)
-                        :name (org-get-heading t t t t)
-                        :text text)
+            (push (append (list :user-id (string-to-number user-id)
+                                :name (org-get-heading t t t t))
+                          (org-canvas--submissions-draft-parts text))
                   drafts)))
         (forward-line 1)))
     (nreverse drafts)))
+
+;;;; Drafted Attachments (issue #701)
+
+;; Paper work scanned by the grader goes back to its student as a file
+;; on a submission comment.  A draft names each file on a line of its
+;; own, as an Org file link, read against the grading file's directory;
+;; the other lines are the comment's text.  A file outside the course
+;; and submissions directories, or one that is not there, refuses the
+;; whole draft, which stays drafted.  The push uploads each file to the
+;; submission's comment files, then sends the comment with their ids.
+
+(defconst org-canvas--submissions-draft-file-regexp
+  "\\`[ \t]*\\[\\[file:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\][ \t]*\\'"
+  "Match a draft line holding a file link alone, an attachment (issue #701).
+Group 1 is the link's path.")
+
+(defun org-canvas--submissions-split-draft (draft)
+  "Return DRAFT, a drafted comment's text, as (TEXT . PATHS).
+A line holding a file link alone names an attachment: PATHS are those
+links' paths in order, and TEXT the other lines, normalized as a draft
+is, or nil when nothing else is written."
+  (let ((paths nil) (kept nil))
+    (dolist (line (split-string draft "\n"))
+      (if (string-match org-canvas--submissions-draft-file-regexp line)
+          (push (match-string 1 line) paths)
+        (push line kept)))
+    (cons (org-canvas--submissions-section-normalize
+           (string-join (nreverse kept) "\n"))
+          (nreverse paths))))
+
+(defun org-canvas--submissions-attachment-roots ()
+  "Return the directories a drafted attachment may lie in, as truenames.
+They are `org-canvas-directory', when set, and the submissions
+directory, which may lie outside it."
+  (mapcar (lambda (dir) (file-name-as-directory (file-truename dir)))
+          (delq nil (list (and (stringp org-canvas-directory)
+                               (not (string-empty-p org-canvas-directory))
+                               org-canvas-directory)
+                          (org-canvas--submissions-dir)))))
+
+(defun org-canvas--submissions-draft-file (path roots)
+  "Return PATH, a drafted attachment's link, as (:path :name :size).
+PATH is read against the grading file's directory.  One outside ROOTS
+or naming no file is returned as (:refused WHY) instead."
+  (let ((abs (file-truename (expand-file-name path))))
+    (cond ((not (seq-some (lambda (root) (file-in-directory-p abs root)) roots))
+           (list :refused (format "attachment %s is outside the course directory" path)))
+          ((not (file-regular-p abs))
+           (list :refused (format "attachment %s is missing" path)))
+          (t (list :path abs :name (file-name-nondirectory abs)
+                   :size (file-attribute-size (file-attributes abs)))))))
+
+(defun org-canvas--submissions-draft-parts (draft)
+  "Return DRAFT, a drafted comment's text, as a plist for the push.
+It holds :text, the comment's text or nil; with attachment links, also
+:files, each (:path :name :size), and :refused, the reasons a link
+cannot be sent joined by \"; \", or nil."
+  (let* ((split (org-canvas--submissions-split-draft draft))
+         (paths (cdr split)))
+    (if (null paths)
+        (list :text (car split))
+      (let* ((roots (org-canvas--submissions-attachment-roots))
+             (files (mapcar (lambda (p) (org-canvas--submissions-draft-file p roots))
+                            paths))
+             (refused (delq nil (mapcar (lambda (f) (plist-get f :refused)) files))))
+        (list :text (car split)
+              :files (seq-remove (lambda (f) (plist-get f :refused)) files)
+              :refused (and refused (string-join refused "; ")))))))
+
+(defun org-canvas--submissions-describe-draft-files (files)
+  "Return \" with NAME (SIZE), ...\" for FILES, or \"\" without any."
+  (if files
+      (concat " with "
+              (mapconcat (lambda (f)
+                           (format "%s (%s)" (plist-get f :name)
+                                   (file-size-human-readable (plist-get f :size))))
+                         files ", "))
+    ""))
+
+(defun org-canvas--submissions-describe-draft (draft)
+  "Return what DRAFT would send, as a dry run names it, or nil without one."
+  (let ((text (plist-get draft :text))
+        (why (plist-get draft :refused)))
+    (cond (why (format "comment refused: %s" why))
+          ((or text (plist-get draft :files))
+           (concat "comment"
+                   (and text (format " %S" (replace-regexp-in-string "\n+" " " text)))
+                   (org-canvas--submissions-describe-draft-files
+                    (plist-get draft :files)))))))
+
+(defun org-canvas--submissions-comment-attachment-names (comment)
+  "Return the names of the files COMMENT, a submission comment, carries."
+  (delq nil (mapcar (lambda (att)
+                      (or (org-canvas--alist-get-non-null 'display_name att)
+                          (org-canvas--alist-get-non-null 'filename att)))
+                    (append (org-canvas--alist-get-non-null 'attachments comment) nil))))
+
+(defun org-canvas--submissions-attached-label (names)
+  "Return \" (attached: NAME, ...)\" for a Comments label, or \"\" without NAMES."
+  (if names (format " (attached: %s)" (string-join names ", ")) ""))
 
 (defun org-canvas--submissions-render-attachments (attachments &optional assignment-name student-name)
   "Render ATTACHMENTS as a sub-heading with links.
@@ -950,16 +1052,20 @@ under it, indented, so its paragraphs survive (issue #264)."
 
 (defun org-canvas--submissions-comment-item (comment)
   "Return the Comments item for COMMENT, a submission comment alist.
-The label is the author in bold and the timestamp, then the comment's
-id in brackets, which is what lets a push edit or delete it (issue
-#419); a one-line comment follows it on the same line, and one with
+The label is the author in bold and the timestamp, the names of the
+files the comment carries as (attached: ...) (issue #701), then the
+comment's id in brackets, which is what lets a push edit or delete it
+\(issue #419); a one-line comment follows it on the same line, and one with
 more lines starts under it, indented, so its paragraphs survive where
 the inline conversion flattened them to one line (issue #264)."
   (org-canvas--submissions-comment-line
-   (string-trim-right
-    (format "*%s* %s"
-            (or (alist-get 'author_name comment) "Unknown")
-            (or (org-canvas--iso8601-to-org-timestamp (alist-get 'created_at comment)) "")))
+   (concat
+    (string-trim-right
+     (format "*%s* %s"
+             (or (alist-get 'author_name comment) "Unknown")
+             (or (org-canvas--iso8601-to-org-timestamp (alist-get 'created_at comment)) "")))
+    (org-canvas--submissions-attached-label
+     (org-canvas--submissions-comment-attachment-names comment)))
    (org-canvas--alist-get-non-null 'id comment)
    (org-canvas--submissions-comment-org-text comment)))
 

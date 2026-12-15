@@ -119,6 +119,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/grading-and-submissions.org::*A Hurdle Is Checked for the Class, on the Student's Own Dates (issue #674)][A Hurdle Is Checked for the Class, on the Student's Own Dates (issue #674)]]
 - [[file:decisions/grading-and-submissions.org::*Final Grade Overrides Ride the Gradebook's Own Mutation (issue #556)][Final Grade Overrides Ride the Gradebook's Own Mutation (issue #556)]]
 - [[file:decisions/grading-and-submissions.org::*The Rubric Is Read Back, Not Only Written (issue #567)][The Rubric Is Read Back, Not Only Written (issue #567)]]
+- [[file:decisions/grading-and-submissions.org::*A Draft Carries Its Attachments as File Links (issue #701)][A Draft Carries Its Attachments as File Links (issue #701)]]
 
 ** Quizzes
 [[file:decisions/quizzes.org][decisions/quizzes.org]]
