@@ -13,7 +13,11 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'subr-x)
 (require 'org-canvas-core)
+
+;; The snapshot directory belongs to the drift report's delete (#345).
+(declare-function org-canvas--diff-snapshot-dir "org-canvas-diff-verbs" ())
 
 ;;;; Orphan Cleanup
 
@@ -65,7 +69,10 @@ filters out items before the orphan check."
   "Find orphaned Canvas items for FEATURE.
 FEATURE is a plist from `org-canvas--feature-entries'.
 Returns a list of orphaned items (alists from the Canvas API),
-or nil if no orphans found."
+or nil if no orphans found.  Returns `no-file', reading nothing from
+Canvas, when the feature's file does not exist: with no file to claim
+them every item would read as an orphan, so the scan skips the type
+and names it, as a prune refuses (issue #695)."
   (let* ((name (plist-get feature :name))
          (file-var (plist-get feature :file-var))
          (id-field (plist-get feature :id-field))
@@ -76,6 +83,10 @@ or nil if no orphans found."
     (unless file
       (org-canvas--log-info org-canvas--logger "[Orphan] %s: file var not set, skipping" name)
       (cl-return-from org-canvas--find-orphans-for-feature nil))
+    (unless (file-exists-p (expand-file-name file))
+      (org-canvas--log-info org-canvas--logger
+        "[Orphan] %s: %s does not exist, skipping" name file)
+      (cl-return-from org-canvas--find-orphans-for-feature 'no-file))
     (let ((local-ids (org-canvas--collect-local-ids
                       file id-property
                       (org-canvas--feature-heading-query feature))))
@@ -92,9 +103,16 @@ or nil if no orphans found."
            name (error-message-string err))
          nil)))))
 
-(defun org-canvas--orphan-format-buffer (all-orphans)
+(defun org-canvas--orphan-skipped-note (skipped)
+  "Return the sentence naming the types SKIPPED for want of a file, or \"\"."
+  (if skipped
+      (format "Skipped, no file: %s." (string-join skipped ", "))
+    ""))
+
+(defun org-canvas--orphan-format-buffer (all-orphans &optional skipped)
   "Format orphan results into the *canvas-orphans* buffer.
 ALL-ORPHANS is an alist of (feature-plist . orphan-list) pairs.
+SKIPPED names the types whose file does not exist (issue #695).
 Returns the buffer."
   (let ((buf (get-buffer-create "*canvas-orphans*")))
     (with-current-buffer buf
@@ -119,47 +137,117 @@ Returns the buffer."
               (setq total (+ total (length orphans)))
               (insert "\n")))
           (insert (make-string 60 ?=))
-          (insert (format "\nTotal orphans: %d\n" total)))
+          (insert (format "\nTotal orphans: %d\n" total))
+          (when skipped
+            (insert (org-canvas--orphan-skipped-note skipped) "\n")))
         (special-mode)))
     buf))
 
+(defun org-canvas--orphan-refused-p (feature)
+  "Return non-nil when this identity may not write FEATURE's file (#550)."
+  (org-canvas--write-scope-refused-p
+   (file-name-nondirectory (or (org-canvas--feature-file feature) ""))))
+
+(defun org-canvas--orphan-snapshot-all (all-orphans)
+  "Snapshot the orphans of ALL-ORPHANS the delete will send for.
+One <time>-FEATURE-orphans.json per type the write allowlist names,
+written before the first DELETE of the run, as a delete-all writes its
+own (issue #695).  Return how many files were written."
+  (let ((written 0))
+    (dolist (entry all-orphans)
+      (unless (org-canvas--orphan-refused-p (car entry))
+        (when (org-canvas--delete-all-snapshot
+               (plist-get (car entry) :name) (cdr entry) "orphans")
+          (cl-incf written))))
+    written))
+
+(defun org-canvas--orphan-delete-feature (feature orphans)
+  "Delete ORPHANS, FEATURE's orphans, one DELETE each.
+Return (DELETED . FAILED): a DELETE that errors is logged, never an
+abort, and the next orphan still runs."
+  (let ((deleted 0)
+        (failed 0)
+        (name (plist-get feature :name))
+        (delete-data (plist-get feature :delete-data))
+        (id-field (plist-get feature :id-field)))
+    (dolist (item orphans)
+      (let ((id (alist-get id-field item)))
+        (condition-case err
+            (progn
+              (apply #'org-canvas-api-request 'DELETE
+                     (org-canvas--feature-item-url feature id)
+                     (and delete-data (list :data delete-data)))
+              (cl-incf deleted)
+              (org-canvas--log-info org-canvas--logger
+                "[Orphan] Deleted %s #%s" name id))
+          (error
+           (cl-incf failed)
+           (org-canvas--log-warning org-canvas--logger
+             "[Orphan] Failed to delete %s #%s: %s"
+             name id (error-message-string err))))))
+    (cons deleted failed)))
+
 (defun org-canvas--orphan-delete-all (all-orphans)
   "Delete all orphaned items in ALL-ORPHANS from Canvas.
-ALL-ORPHANS is a list of (FEATURE . ITEMS) pairs.  Return how many
-deletes failed: an item whose DELETE errors is logged, never an abort,
-and the next item still runs; a feature this identity may not write is
-skipped whole and counts nothing, as a sync skips its file (#550)."
-  (let ((failed 0))
+ALL-ORPHANS is a list of (FEATURE . ITEMS) pairs.  Each type's
+orphans are snapshotted before the first DELETE goes out
+\(`org-canvas--orphan-snapshot-all', issue #695).  An item whose
+DELETE errors is logged, never an abort, and the next item still runs;
+a feature this identity may not write is skipped whole, its orphans
+left, as a sync skips its file (#550).  Return a plist: :deleted the
+count Canvas accepted, :failed the count that errored, :left the
+orphans of refused types and :left-names their type names, and
+:snapshots how many snapshot files were written."
+  (let ((snapshots (org-canvas--orphan-snapshot-all all-orphans))
+        (deleted 0) (failed 0) (left 0) (left-names nil))
     (dolist (entry all-orphans)
-      (let* ((feature (car entry))
-             (orphans (cdr entry))
-             (name (plist-get feature :name))
-             (delete-data (plist-get feature :delete-data))
-             (id-field (plist-get feature :id-field)))
-        (if (org-canvas--write-scope-refused-p
-             (file-name-nondirectory
-              (or (org-canvas--feature-file feature) "")))
+      (let ((feature (car entry))
+            (orphans (cdr entry)))
+        (if (org-canvas--orphan-refused-p feature)
             ;; A feature whose file this identity may not write keeps its
             ;; orphans, named here rather than failed, as a sync skips
             ;; the file (issue #550).
-            (org-canvas--log-warning org-canvas--logger
-              "[Orphan] Left %d %s orphan(s) alone: outside this credentials file's write allowlist"
-              (length orphans) name)
-          (dolist (item orphans)
-            (let* ((id (alist-get id-field item))
-                   (url (org-canvas--feature-item-url feature id)))
-              (condition-case err
-                  (progn
-                    (apply #'org-canvas-api-request 'DELETE url
-                           (and delete-data (list :data delete-data)))
-                    (org-canvas--log-info org-canvas--logger
-                      "[Orphan] Deleted %s #%s" name id))
-                (error
-                 (cl-incf failed)
-                 (org-canvas--log-warning org-canvas--logger
-                   "[Orphan] Failed to delete %s #%s: %s"
-                   name id (error-message-string err)))))))))
-    failed))
+            (progn
+              (org-canvas--log-warning org-canvas--logger
+                "[Orphan] Left %d %s orphan(s) alone: outside this credentials file's write allowlist"
+                (length orphans) (plist-get feature :name))
+              (cl-incf left (length orphans))
+              (push (plist-get feature :name) left-names))
+          (let ((result (org-canvas--orphan-delete-feature feature orphans)))
+            (cl-incf deleted (car result))
+            (cl-incf failed (cdr result))))))
+    (list :deleted deleted :failed failed :left left
+          :left-names (nreverse left-names) :snapshots snapshots)))
+
+(defun org-canvas--orphan-closing-message (result)
+  "Say how the orphan delete RESULT came out, counting only what went.
+RESULT is the plist `org-canvas--orphan-delete-all' returns: the
+deleted count is what Canvas accepted, and the orphans a refused type
+kept are named as left, never counted as deleted (issue #695)."
+  (message "Orphan cleanup complete: %d deleted, %d failed%s.%s"
+           (plist-get result :deleted) (plist-get result :failed)
+           (if (> (plist-get result :left) 0)
+               (format ", %d left (outside the write allowlist: %s)"
+                       (plist-get result :left)
+                       (string-join (plist-get result :left-names) ", "))
+             "")
+           (if (> (plist-get result :snapshots) 0)
+               (format "  Snapshots of what went are under %s."
+                       (org-canvas--diff-snapshot-dir))
+             "")))
+
+(defun org-canvas--orphan-dry-run (all-orphans)
+  "Log the DELETE each orphan in ALL-ORPHANS would get; send nothing.
+Return 0, the number of deletes that failed (issue #695)."
+  (dolist (entry all-orphans)
+    (let ((feature (car entry)))
+      (org-canvas--delete-dry-run-preview
+       (plist-get feature :name) (cdr entry)
+       (plist-get feature :id-field) (plist-get feature :title-field))))
+  (message "Orphan cleanup dry run: %d orphan(s) would be deleted; nothing sent."
+           (apply #'+ (mapcar (lambda (entry) (length (cdr entry)))
+                              all-orphans)))
+  0)
 
 (defvar org-canvas-orphans-confirmed nil
   "When non-nil, answer yes to the orphan cleanup confirmation alone.
@@ -197,42 +285,59 @@ file).
 The delete asks first, unless `org-canvas-orphans-confirmed' is bound
 non-nil, which answers that question and no other; in batch, where
 there is nobody to ask, an unconfirmed run deletes nothing and the
-report stands (issue #554).  Return how many deletes failed, 0 when
-none were tried or all succeeded."
+report stands (issue #554).  A type whose file does not exist is
+skipped and named, and a dry run asks nothing and logs what would go;
+each type's orphans are snapshotted before the first DELETE, and the
+closing message counts only what Canvas deleted (issue #695).  Return
+how many deletes failed, 0 when none were tried or all succeeded."
   (interactive)
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (org-canvas--log-info org-canvas--logger "========================================")
   (org-canvas--log-info org-canvas--logger ">>> SCANNING FOR ORPHANED ITEMS")
   (org-canvas--log-info org-canvas--logger "========================================")
+  (let* ((scan (org-canvas--orphan-scan))
+         (all-orphans (car scan))
+         (skipped (cdr scan))
+         (total-orphans (apply #'+ (mapcar (lambda (entry) (length (cdr entry)))
+                                           all-orphans))))
+    ;; Display results
+    (if (= total-orphans 0)
+        (progn
+          (org-canvas--log-info org-canvas--logger "[Orphan] No orphans found.")
+          (message "No orphaned items found.%s"
+                   (if skipped
+                       (concat "  " (org-canvas--orphan-skipped-note skipped))
+                     ""))
+          0)
+      (display-buffer (org-canvas--orphan-format-buffer all-orphans skipped))
+      (cond
+       (org-canvas--dry-run (org-canvas--orphan-dry-run all-orphans))
+       ((org-canvas--orphan-confirm total-orphans)
+        (let ((result (org-canvas--orphan-delete-all all-orphans)))
+          (org-canvas--orphan-closing-message result)
+          (plist-get result :failed)))
+       (t 0)))))
+
+(defun org-canvas--orphan-scan ()
+  "Scan every registered type for orphans.
+Return (ALL-ORPHANS . SKIPPED): ALL-ORPHANS a list of (FEATURE .
+ORPHANS) for each type with any, in registry order, and SKIPPED the
+names of the types whose file does not exist (issue #695)."
   (let ((all-orphans nil)
-        (total-orphans 0))
-    ;; Scan each feature
+        (skipped nil))
     (dolist (feature (org-canvas--feature-entries))
       (let ((name (plist-get feature :name)))
         (message "Scanning %s..." name)
         (org-canvas--log-info org-canvas--logger "[Orphan] Scanning %s..." name)
         (let ((orphans (org-canvas--find-orphans-for-feature feature)))
-          (when orphans
+          (cond
+           ((eq orphans 'no-file) (push name skipped))
+           (orphans
             (push (cons feature orphans) all-orphans)
-            (setq total-orphans (+ total-orphans (length orphans)))
             (org-canvas--log-info org-canvas--logger
-              "[Orphan] %s: found %d orphan(s)" name (length orphans))))))
-    (setq all-orphans (nreverse all-orphans))
-    ;; Display results
-    (if (= total-orphans 0)
-        (progn
-          (org-canvas--log-info org-canvas--logger "[Orphan] No orphans found.")
-          (message "No orphaned items found.")
-          0)
-      (let ((buf (org-canvas--orphan-format-buffer all-orphans)))
-        (display-buffer buf)
-        (if (org-canvas--orphan-confirm total-orphans)
-            (let ((failed (org-canvas--orphan-delete-all all-orphans)))
-              (message "Orphan cleanup complete: %d deleted, %d failed."
-                       (- total-orphans failed) failed)
-              failed)
-          0)))))
+              "[Orphan] %s: found %d orphan(s)" name (length orphans)))))))
+    (cons (nreverse all-orphans) (nreverse skipped))))
 
 (provide 'org-canvas-orphans)
 ;;; org-canvas-orphans.el ends here

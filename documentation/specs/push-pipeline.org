@@ -138,12 +138,13 @@ A feature's per-heading follow-up (an assignment's overrides table is the one to
 :CUSTOM_ID: push-10
 :END:
 
-With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). Deletes are outside this statement today (open in [[file:course-lifecycle.org::*Open Questions][course-lifecycle.org]], OQ-4).
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). Deletes hold to it too: a delete at point, a delete-all, a prune, the course-wide delete and the orphan scan send no DELETE and write no file or snapshot under a dry run ([[file:course-lifecycle.org::#life-31][LIFE-31]], [[file:course-lifecycle.org::#life-41][LIFE-41]], [[file:course-lifecycle.org::#life-43][LIFE-43]]).
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
 - Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing at point, and says dry-run"
-- Source: hard rule 1; #34, #630, #692; [[file:../architecture/api-interaction.org::*Dry-Run Mode][api-interaction.org, "Dry-Run Mode"]]
+- Verified: =test/org-canvas-dry-run-test.el= › "deletes under a dry run (issue #695)" › "covers every bulk-delete command but the module items prune (MOD-28)"
+- Source: hard rule 1; #34, #630, #692, #695; [[file:../architecture/api-interaction.org::*Dry-Run Mode][api-interaction.org, "Dry-Run Mode"]]
 
 *** PUSH-11 A dry run counts what it would send apart from what was sent
 :PROPERTIES:

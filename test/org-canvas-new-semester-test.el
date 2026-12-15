@@ -177,16 +177,19 @@ afterwards."
            ,@body)
        (test-org-canvas-course-cleanup tmp))))
 
-(defun test-new-semester--run (directory course-id)
+(defun test-new-semester--run (directory course-id &optional unconfirmed)
   "Run `org-canvas-new-semester' on DIRECTORY with COURSE-ID, return its report.
-The prompts answer themselves; under `noninteractive' the confirmation
-is assumed yes, which is what applies the rollover."
+The prompts answer themselves, and `org-canvas-new-semester-confirmed'
+confirms the strip, which is what applies the rollover; with
+UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
+#695)."
   (cl-letf (((symbol-function 'read-directory-name)
              (lambda (&rest _) directory))
             ((symbol-function 'read-string)
              (lambda (&rest _) course-id))
             ((symbol-function 'message) #'ignore))
-    (org-canvas-new-semester)))
+    (let ((org-canvas-new-semester-confirmed (not unconfirmed)))
+      (org-canvas-new-semester))))
 
 ;;;; The Stamp Set
 
@@ -243,8 +246,7 @@ is assumed yes, which is what applies the rollover."
     (test-new-semester--with-course dir
       (let ((before (test-new-semester--checksums dir))
             (report nil))
-        (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) nil)))
-          (setq report (test-new-semester--run dir "88888")))
+        (setq report (test-new-semester--run dir "88888" 'unconfirmed))
         (expect report :to-match "88888")
         (dolist (title '("Homework 1" "Homework 1 quiz item" "Homework 2"
                          "Syllabus" "Welcome thread"))
@@ -338,8 +340,7 @@ is assumed yes, which is what applies the rollover."
             (with-temp-file (expand-file-name "midterm.org" dir)
               (insert "#+TITLE: Midterm\n\n* Midterm item\n:PROPERTIES:\n:TYPE: essay\n:CANVAS_ITEM_ID: 55\n:END:\n"))
             (let ((report nil))
-              (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) nil)))
-                (setq report (test-new-semester--run dir "88888")))
+              (setq report (test-new-semester--run dir "88888" 'unconfirmed))
               (expect report :to-match (regexp-quote "Midterm item: CANVAS_ITEM_ID"))
               (expect report :to-match "drop 0 #\\+LAST_SYNCED header")))
         (delete-directory tmp t))))
@@ -353,14 +354,60 @@ is assumed yes, which is what applies the rollover."
             (with-temp-file (expand-file-name "fresh.org" dir)
               (insert "#+TITLE: Fresh\n\n* New item\n:PROPERTIES:\n:POINTS: 10\n:END:\n"))
             (let ((report nil))
-              (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) nil)))
-                ;; An empty `org-canvas-directory' takes the prompt's
-                ;; default from `default-directory' instead.
-                (let ((org-canvas-directory ""))
-                  (setq report (test-new-semester--run dir "88888"))))
+              ;; An empty `org-canvas-directory' takes the prompt's
+              ;; default from `default-directory' instead.
+              (let ((org-canvas-directory ""))
+                (setq report (test-new-semester--run dir "88888" 'unconfirmed)))
               (expect report :to-match "Nothing to strip")
               (expect report :to-match "only the credentials retarget")))
         (delete-directory tmp t)))))
+
+;;;; The Confirmation and the Allowlist (issue #695)
+
+(describe "the rollover's confirmation and allowlist (issue #695)"
+  (it "writes nothing in batch without its own confirmation, saying how to"
+    (test-new-semester--with-course dir
+      (let ((before (test-new-semester--checksums dir))
+            (said nil))
+        (cl-letf (((symbol-function 'read-directory-name)
+                   (lambda (&rest _) dir))
+                  ((symbol-function 'read-string) (lambda (&rest _) "88888"))
+                  ((symbol-function 'yes-or-no-p)
+                   (lambda (&rest _) (error "A batch Emacs cannot ask")))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args)
+                     (push (apply #'format fmt args) said))))
+          ;; The general yes no longer confirms a rollover.
+          (let ((noninteractive t)
+                (org-canvas-assume-yes t)
+                (org-canvas-new-semester-confirmed nil))
+            (org-canvas-new-semester)))
+        (expect (test-new-semester--checksums dir) :to-equal before)
+        (expect (cl-some (lambda (m)
+                           (string-match-p
+                            "confirm with org-canvas-new-semester-confirmed" m))
+                         said)
+                :to-be-truthy))))
+
+  (it "asks outside batch, a no writing nothing"
+    (test-new-semester--with-course dir
+      (let ((before (test-new-semester--checksums dir))
+            (asked nil))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (question) (setq asked question) nil)))
+          (let ((noninteractive nil))
+            (test-new-semester--run dir "88888" 'unconfirmed)))
+        (expect asked :to-match "Strip the sync state of 5 heading(s).*88888")
+        (expect (test-new-semester--checksums dir) :to-equal before))))
+
+  (it "clears the write allowlist before loading the copy's credentials"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (let ((org-canvas-write-allowlist '("assignments.org")))
+          (test-new-semester--run dir "88888")
+          ;; The copy's file sets no allowlist, so none survives from
+          ;; the course the session was scoped for.
+          (expect org-canvas-write-allowlist :to-be nil))))))
 
 (provide 'org-canvas-new-semester-test)
 ;;; org-canvas-new-semester-test.el ends here

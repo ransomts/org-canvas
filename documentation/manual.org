@@ -5789,9 +5789,12 @@ This command:
 
 1. Scans all pushable content types (assignments, pages, quizzes, new quizzes, discussions, announcements, files, rubrics, assignment groups, outcomes, modules, group categories)
 2. For each type, fetches all items from Canvas and compares them against the ids of the headings the type's sync reads (its registered heading query, so the assignment groups under their container count as local, as =org-canvas-status= counts them; #695)
-3. Items on Canvas with no corresponding Org heading are reported as orphans
+3. Items on Canvas with no corresponding Org heading are reported as orphans; a type whose Org file does not exist is skipped, its items never read, and named in the report (=Skipped, no file: Pages.=), since with no file every item would read as an orphan (#695)
 4. Displays an orphan report in a =*canvas-orphans*= buffer
 5. Prompts whether to delete the orphaned items from Canvas
+6. Before the first DELETE, writes each type's orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, as a delete-all does, and closes with a message counting only what Canvas deleted and naming any orphans left because the credentials file's write allowlist does not name their file (#695)
+
+Under a dry run (=org-canvas--dry-run=) it asks nothing and logs each orphan it would delete, sending nothing.
 
 From the shell, =scripts/org-canvas cleanup-orphans= prints the same
 report on standard output and deletes nothing; =--yes= (=-y=) deletes
@@ -6073,7 +6076,7 @@ sync only warns about the orphaned =CANVAS_ID=.  Prune commands close
 that gap: they list the Canvas items whose ID appears nowhere in the
 org file (i.e. headings you deleted locally), show you their names, and
 delete them only after you confirm.  Items still present in the file
-are never touched.
+are never touched.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
 
 | Command                                | Description                      |
 |----------------------------------------+----------------------------------|
@@ -6362,7 +6365,7 @@ Reusing last semester's Org files for a new section.
 
 1. *Copy the directory.*  Duplicate your course folder, leaving the original as the record of the semester that ended.
 
-2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester= and answer the prompt with the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, and the credentials retarget — and writes nothing until you confirm.  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's:
+2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester= and answer the prompt with the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, and the credentials retarget — and writes nothing until you confirm.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
 
    #+begin_src elisp
    M-x org-canvas-new-semester
@@ -6370,7 +6373,7 @@ Reusing last semester's Org files for a new section.
 
 3. *Update dates.*  Search for Org timestamps (=<2025-...>=) and update them to the new semester.  Per-section overrides in =assignments.org= need updated dates too.
 
-4. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.
+4. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.  The rollover strips its =CANVAS_ID= stamps with the rest; the first sync's sections pull writes each new section into the heading that carries its name and no id, rather than adding a second heading, so the overrides tables' links to those headings keep working (#695).
 
 5. *Validate and push.*  Run =M-x org-canvas-validate=, then =M-x org-canvas-sync=.  Everything is created as new items in the new course.
 
@@ -6408,7 +6411,7 @@ Deleting items that are no longer needed.
 
 1. Navigate to the heading in the =.org= file.
 2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).
-3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again.
+3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again, and saves the file (#695).
 4. Optionally remove the heading from the Org file, and any =modules.org= item linking to it: Canvas removes the module item with the item it points at, and nothing removes the Org side for you.
 
 A script names the headings instead of visiting them (#525):
@@ -6442,7 +6445,9 @@ scripts/org-canvas delete --yes "assignment:Journal 06" "assignment#2497507"
 1. Run =M-x org-canvas-delete-all-assignments= (or the equivalent for another type).
 2. Confirm the deletion.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
 
-The completion message names the snapshot's path.  =M-x org-canvas-delete-all=, which deletes every type in reverse dependency order after its two confirmations, writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.
+The completion message names the snapshot's path.  =M-x org-canvas-delete-all=, which deletes every type in reverse dependency order after its two confirmations, writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
+
+Under a dry run (=org-canvas--dry-run=) a delete-all, the course-wide delete and every prune ask nothing, read their listings and log each item they would delete (=[DRY-RUN] Would delete …=), and send no DELETE, write no snapshot and clear no stamp; the rubric delete-all does not dissociate its rubrics either (#695).
 
 *** Finding and Removing Orphans
 
