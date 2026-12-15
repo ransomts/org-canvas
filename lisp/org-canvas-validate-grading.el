@@ -686,6 +686,34 @@ configuration rather than a mistake."
                      (org-canvas--validate-format-weight total)
                      (if (< total 100) "inflated" "deflated")))))))
 
+(defun org-canvas--validate-unweighted-groups (file)
+  "Note each level-2 heading of FILE that writes no WEIGHT.
+The push, validation, the status overview and the orphan scan read a
+group only from a level-2 heading carrying WEIGHT, so one written
+without it is silently no group at all (issue #733).  A note, since the
+layout is questionable rather than broken, and push-only: it warns of
+a push that skips the heading.  Headings Canvas deleted are left out."
+  (with-current-buffer (org-canvas--find-file-noselect file)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (delq nil
+           (org-map-entries
+            (lambda ()
+              (unless (org-canvas--sync-deleted-stamp)
+                (org-canvas--validate-push-only
+                 (org-canvas--validate-make-issue
+                  'note
+                  (list :file file :line (line-number-at-pos)
+                        :heading (org-get-heading t t t t))
+                  "WEIGHT"
+                  "No WEIGHT, so this is not an assignment group: a push skips it and nothing counts it; write WEIGHT (0 for an unweighted group)"))))
+            "LEVEL=2-WEIGHT={.}" 'file)))))
+
+(defun org-canvas--validate-assignment-groups-file (file)
+  "Return the file-level findings for the assignment groups FILE."
+  (nconc (org-canvas--validate-weight-sum file)
+         (org-canvas--validate-unweighted-groups file)))
+
 (defun org-canvas--validate-format-weight (weight)
   "Format WEIGHT without a trailing .0 for whole numbers."
   (if (= weight (floor weight))

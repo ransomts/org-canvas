@@ -184,6 +184,19 @@
       (expect (alist-get 'rules payload) :to-be-truthy)
       (expect (alist-get 'drop_lowest (alist-get 'rules payload)) :to-equal 2)))
 
+  (it "sends an empty rules object on an update writing no rule (issue #733)"
+    (let* ((data '(:name "Test" :group_weight 20.0 :canvas-id "123"
+                   :rules nil))
+           (payload (org-canvas--assignment-group-build-payload data)))
+      (expect (assq 'rules payload) :to-be-truthy)
+      (expect (json-encode (alist-get 'rules payload)) :to-equal "{}")))
+
+  (it "sends no rules key on a create writing no rule (issue #733)"
+    (let* ((data '(:name "Test" :group_weight 20.0 :canvas-id nil
+                   :rules nil))
+           (payload (org-canvas--assignment-group-build-payload data)))
+      (expect (assq 'rules payload) :to-be nil)))
+
   (it "includes position in payload when set"
     (let* ((data '(:name "Test" :group_weight 20.0 :canvas-id nil
                    :rules nil :position 3))
@@ -670,5 +683,112 @@
             (search-forward "Homework")
             (org-back-to-heading t)
             (expect (org-entry-get (point) "CANVAS_ID") :to-equal "77")))))))
+
+;;;; Decided spec changes (issue #733)
+
+(defun test-733--handler (method url &rest _)
+  "Answer the assignment-group requests of a course holding no group.
+A list read answers empty and a create or update answers group 777."
+  (cond ((and (eq method 'GET) (string-match-p "assignment_groups\\'" url)) [])
+        ((memq method '(POST PUT)) '((id . 777) (name . "Homework")))
+        (t nil)))
+
+(describe "org-canvas-sync sends a new group's drop rules on its second pass (issue #733)"
+  (it "creates the group without rules, defers, and PUTs the rules after the assignments"
+    (with-test-course (dir :files '(("assignment-groups.org" . "* Assignment Groups\n** Homework\n:PROPERTIES:\n:WEIGHT: 30\n:DROP_LOWEST: 1\n:END:\n")))
+      (with-org-canvas-test-config
+        (let ((real (symbol-function 'org-canvas-sync-assignment-groups))
+              (order nil))
+          (with-sync-test-env
+            (with-mock-api
+              (setq test-org-canvas-api-handler #'test-733--handler)
+              (with-mocked-sync-fns
+                  (:overrides
+                   ((assignment-groups
+                     . (lambda ()
+                         (push (length (cl-remove-if-not
+                                        (lambda (c) (memq (car c) '(POST PUT)))
+                                        test-org-canvas-api-calls))
+                               order)
+                         (funcall real)))
+                    (assignments . (lambda () (push 'assignments order)))))
+                (cl-letf (((symbol-function 'message) #'ignore))
+                  (org-canvas-sync)))
+              (let* ((writes (reverse
+                              (cl-remove-if-not
+                               (lambda (c) (memq (car c) '(POST PUT)))
+                               test-org-canvas-api-calls)))
+                     (post (nth 0 writes))
+                     (put (nth 1 writes)))
+                ;; Two passes, the second after the assignments.
+                (expect (reverse order) :to-equal '(0 assignments 1))
+                (expect (length writes) :to-equal 2)
+                (expect (car post) :to-equal 'POST)
+                (expect (assq 'rules (nth 2 post)) :to-be nil)
+                (expect (car put) :to-equal 'PUT)
+                (expect (cadr put) :to-match "assignment_groups/777\\'")
+                (expect (alist-get 'drop_lowest (alist-get 'rules (nth 2 put)))
+                        :to-equal 1))))))))
+
+  (it "counts no deferral for a create that writes no rule"
+    (let ((counters (list :success 0 :skip 0 :fail 0)))
+      (org-canvas--assignment-group-defer-held-rules
+       '(:name "Plain" :canvas-id nil :rules nil) nil
+       (org-canvas--sync-make-ctx :counters counters))
+      (expect (plist-get counters :deferred) :to-be nil)))
+
+  (it "logs the held-back rules even outside a run"
+    (let ((warned nil))
+      (cl-letf (((symbol-function 'org-canvas--log-warning)
+                 (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
+        (org-canvas--assignment-group-defer-held-rules
+         '(:name "Labs" :canvas-id nil :rules ((drop_lowest . 1))) nil nil))
+      (expect (car warned) :to-match "'Labs' was created without its drop rules"))))
+
+(defconst test-733--remote
+  '(((id . 1) (name . "Assignments")) ((id . 2) (name . "Old Labs")))
+  "A course's groups: the stock one and an orphan.")
+
+(defmacro test-733--with-course (&rest body)
+  "Run BODY over an empty assignment-groups.org and `test-733--remote'.
+Binds `deleted' to the DELETE URLs sent."
+  (declare (indent 0))
+  `(with-test-course (dir :files '(("assignment-groups.org" . "* Assignment Groups\n")))
+     (with-delete-snapshot-dir
+       (with-org-canvas-test-config
+         (let ((deleted nil))
+           (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                      (lambda (&rest _) test-733--remote))
+                     ((symbol-function 'org-canvas-api-request)
+                      (lambda (method url &rest _)
+                        (when (eq method 'DELETE) (push url deleted))
+                        nil))
+                     ((symbol-function 'y-or-n-p) (lambda (_) t))
+                     ((symbol-function 'display-buffer) #'ignore)
+                     ((symbol-function 'message) #'ignore)
+                     ((symbol-function 'org-canvas--log-info) #'ignore)
+                     ((symbol-function 'org-canvas--log-warning) #'ignore))
+             ,@body))))))
+
+(describe "delete-all and prune keep the stock Assignments group (issue #733)"
+  (it "delete-all deletes every group but the stock one"
+    (test-733--with-course
+      (let ((org-canvas--inhibit-log-clear t))
+        (org-canvas-delete-all-assignment-groups))
+      (expect (length deleted) :to-equal 1)
+      (expect (car deleted) :to-match "/assignment_groups/2\\'")))
+
+  (it "prune calls only the unclaimed non-stock group an orphan"
+    (test-733--with-course
+      (expect (org-canvas-prune-assignment-groups) :to-equal 1)
+      (expect (length deleted) :to-equal 1)
+      (expect (car deleted) :to-match "/assignment_groups/2\\'")))
+
+  (it "uses the same rule and reason as the drift report"
+    (let ((feature (org-canvas--registry-find-feature "assignment-groups")))
+      (expect (plist-get feature :skip-fn)
+              :to-be #'org-canvas--assignment-group-stock-p)
+      (expect (plist-get feature :skip-reason)
+              :to-equal org-canvas--assignment-group-stock-reason))))
 
 ;;; org-canvas-assignment-groups-test.el ends here

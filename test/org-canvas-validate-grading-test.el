@@ -747,6 +747,39 @@ Other findings (date order, targets) are left out."
         ;; Line 2 is "** Group 1"; line 1 is the container heading.
         (expect (plist-get issue :line) :to-equal 2)))))
 
+(describe "org-canvas--validate-unweighted-groups (issue #733)"
+  (it "notes, push-only, a level-2 heading that writes no WEIGHT"
+    (with-validate-test-dir dir
+      (with-temp-file (expand-file-name "assignment-groups.org" dir)
+        (insert "* Assignment Groups\n** Essays\n:PROPERTIES:\n:WEIGHT: 100\n:END:\n** Exams\n"))
+      (let ((issues (org-canvas--validate-unweighted-groups
+                     (expand-file-name "assignment-groups.org" dir))))
+        (expect (length issues) :to-equal 1)
+        (expect (plist-get (car issues) :severity) :to-equal 'note)
+        (expect (plist-get (car issues) :heading) :to-equal "Exams")
+        (expect (plist-get (car issues) :line) :to-equal 6)
+        (expect (plist-get (car issues) :push-only) :to-be-truthy)
+        (expect (plist-get (car issues) :message) :to-match "push skips it"))))
+
+  (it "leaves out the container and a group Canvas deleted"
+    (with-validate-test-dir dir
+      (with-temp-file (expand-file-name "assignment-groups.org" dir)
+        (insert "* Assignment Groups\n** Gone\n:PROPERTIES:\n:CANVAS_DELETED: 2026-12-01\n:END:\n"))
+      (expect (org-canvas--validate-unweighted-groups
+               (expand-file-name "assignment-groups.org" dir))
+              :to-be nil)))
+
+  (it "runs as part of the assignment-groups file check"
+    (with-validate-test-dir dir
+      (with-temp-file (expand-file-name "assignment-groups.org" dir)
+        (insert "* Assignment Groups\n** Labs\n:PROPERTIES:\n:WEIGHT: 60\n:END:\n** Quizzes\n"))
+      (let ((issues (funcall (plist-get (gethash "assignment-groups"
+                                                 org-canvas--registry)
+                                        :file-fn)
+                             (expand-file-name "assignment-groups.org" dir))))
+        (expect (mapcar (lambda (i) (plist-get i :severity)) issues)
+                :to-equal '(warning note))))))
+
 (describe "override rows for a group or students (issue #224)"
   (defmacro test-validate-override-target-with-files (&rest body)
     "Run BODY with groups.org (Team A = 55) and people.org (Adams, Alice = 1)."
