@@ -1980,6 +1980,68 @@ for `outcome_style' full; otherwise abbreviated, as Canvas answers."
        (point) '((id . 10) (parent_outcome_group . ((id . 1)))))
       (expect (org-entry-get (point) "CANVAS_ROOT_GROUP") :to-be nil))))
 
+(defun test-outcome-736--sync (text &optional dry-run)
+  "Sync outcomes.org holding TEXT against a course whose root group is 1000.
+DRY-RUN binds `org-canvas--dry-run'.  Return (FILE-TEXT . REQUESTS),
+REQUESTS each (METHOD URL), oldest first."
+  (let* ((dir (make-temp-file "outcomes-736-" t))
+         (file (expand-file-name "outcomes.org" dir))
+         (requests nil))
+    (with-temp-file file (insert text))
+    (unwind-protect
+        (let ((org-canvas-outcomes-file file)
+              (org-canvas--dry-run dry-run))
+          (with-org-canvas-test-config
+            (with-sync-test-env
+              (cl-letf (((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _)
+                           (push (list method url) requests)
+                           (cond ((string-match-p "root_outcome_group" url) '((id . 1000)))
+                                 ((eq method 'POST)
+                                  '((outcome . ((id . 3000) (title . "Reads closely")))))
+                                 (t nil))))
+                        ((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (&rest _) nil))
+                        ((symbol-function 'message) #'ignore))
+                (org-canvas-sync-outcomes))))
+          (cons (with-temp-buffer (insert-file-contents file) (buffer-string))
+                (nreverse requests)))
+      (let ((buf (find-buffer-visiting file)))
+        (when buf
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf)))
+      (delete-directory dir t))))
+
+(describe "the groups sync stamps the root group it fetched (issue #736)"
+  (it "stamps the marked heading, so an outcome under it is filed there"
+    (let* ((result (test-outcome-736--sync
+                    (concat "* DS 101\n:PROPERTIES:\n:CANVAS_ROOT_GROUP: true\n:END:\n"
+                            "** Reads closely\n\nStudents read closely.\n\n"
+                            "* Writing\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n")))
+           (text (car result)))
+      (expect text :to-match
+              "^\\* DS 101\n:PROPERTIES:\n\\(?::.*\n\\)*:CANVAS_ID: 1000\n")
+      ;; Only the marked heading takes the root id
+      (expect text :to-match "^\\* Writing\n:PROPERTIES:\n:CANVAS_ID: 5\n")
+      (expect (cl-count-if (lambda (line) (string-match-p ":CANVAS_ID: 1000" line))
+                           (split-string text "\n"))
+              :to-equal 1)
+      ;; The outcome under it is created in the root group, not refused
+      (expect (cdr result) :to-contain
+              (list 'POST (org-canvas-api-course-endpoint "outcome_groups/1000/outcomes")))))
+
+  (it "replaces a stale id on the marked heading"
+    (let ((text (car (test-outcome-736--sync
+                      "* DS 101\n:PROPERTIES:\n:CANVAS_ID: 7\n:CANVAS_ROOT_GROUP: true\n:END:\n"))))
+      (expect text :to-match ":CANVAS_ID: 1000\n")
+      (expect text :not :to-match ":CANVAS_ID: 7\n")))
+
+  (it "writes nothing under a dry run"
+    (let* ((original "* DS 101\n:PROPERTIES:\n:CANVAS_ROOT_GROUP: true\n:END:\n")
+           (result (test-outcome-736--sync original t)))
+      (expect (car result) :to-equal original)
+      (expect (cl-remove-if (lambda (r) (eq (car r) 'GET)) (cdr result)) :to-be nil))))
+
 (describe "the orphan scan, adoption and counts hold outcome groups against group headings (issue #728)"
   :var ((course "* Root\n:PROPERTIES:\n:CANVAS_ID: 1\n:CANVAS_ROOT_GROUP: true\n:END:\n* Week 1\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Reads closely\n:PROPERTIES:\n:CANVAS_ID: 900\n:END:\n"))
   (it "selects the group headings for the Outcomes feature"

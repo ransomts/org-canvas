@@ -503,7 +503,31 @@ sent.  The result is the run context's `:prepared'."
       (org-canvas--signal 'org-canvas-api-error
         "Could not get root outcome group for course"))
     (org-canvas--log-info org-canvas--logger "[Pre-flight] Root group ID: %s" root-group-id)
+    (org-canvas--outcome-stamp-root-group root-group-id)
     root-group-id))
+
+(defun org-canvas--outcome-stamp-root-group (root-group-id)
+  "Stamp ROOT-GROUP-ID on each heading marked as the course's root group.
+The root group's heading is never pushed, so its CANVAS_ID used to be
+refreshed only by a pull: after `org-canvas-new-semester' stripped
+the stamps, every outcome under it failed with \"sync the group
+first\".  A heading not marked `org-canvas--prop-root-outcome-group'
+is never touched, and a dry run writes nothing (issue #736)."
+  (unless org-canvas--dry-run
+    (let ((id (format "%s" root-group-id)))
+      (with-current-buffer (org-canvas--find-file-noselect
+                            (expand-file-name org-canvas-outcomes-file))
+        (dolist (marker (org-map-entries
+                         #'point-marker
+                         (concat "LEVEL=1+" org-canvas--prop-root-outcome-group "=\"true\"")
+                         'file))
+          (unless (equal (org-entry-get marker "CANVAS_ID") id)
+            (org-canvas--log-info org-canvas--logger
+              "[Pre-flight] Stamping root group ID %s on '%s'"
+              id (org-with-point-at marker (org-get-heading t t t t)))
+            (org-canvas-org-set-property marker "CANVAS_ID" id))
+          (set-marker marker nil))
+        (org-canvas--save-buffer)))))
 
 ;; Outcomes are two levels of one file.  A level-1 heading is a group,
 ;; filed under the course root group; a level-2 heading is an outcome,

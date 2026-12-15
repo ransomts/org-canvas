@@ -1,3 +1,4 @@
 * Fixed
 - #736 The groups pull reads a category's groups and a group's members through the same URL entries as the rest of the pull, so a base URL ending in a slash no longer sends =//api= requests.
 - #736 Validation warns about an override row whose =Group:= names a group =groups.org= marks =CANVAS_DELETED=, since the override would reach none of its students.
+- #736 A groups push stamps the root outcome group's id on the heading marked =CANVAS_ROOT_GROUP=, so the outcomes under it push after =org-canvas-new-semester= strips the stamps instead of failing with "sync the group first".

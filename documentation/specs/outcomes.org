@@ -111,7 +111,7 @@ The body of an outcome's create or update must carry =title= and =description=: 
 :CUSTOM_ID: out-06
 :END:
 
-=org-canvas-sync-outcomes= must push every group heading before any outcome heading; =org-canvas-sync-outcome-groups= pushes the groups alone, and =org-canvas-sync-outcome-group-at-point= and =org-canvas-sync-outcome-at-point= one heading of their level. Before the first group, the push must read the course's root outcome group once, and file every group it creates under it. When Canvas answers with no root group id, the command must signal before any write. A group heading marked =CANVAS_ROOT_GROUP: true= (OUT-11) must never be sent: a whole sync must not select it, and a push at point on it must signal a =user-error= before any write. The outcomes under it are pushed as OUT-07 says.
+=org-canvas-sync-outcomes= must push every group heading before any outcome heading; =org-canvas-sync-outcome-groups= pushes the groups alone, and =org-canvas-sync-outcome-group-at-point= and =org-canvas-sync-outcome-at-point= one heading of their level. Before the first group, the push must read the course's root outcome group once, and file every group it creates under it. When Canvas answers with no root group id, the command must signal before any write. A group heading marked =CANVAS_ROOT_GROUP: true= (OUT-11) must never be sent: a whole sync must not select it, and a push at point on it must signal a =user-error= before any write. Once the root group is read, and before the first group, the push must write its id as the =CANVAS_ID= of each level-1 heading so marked whose stamp differs, and of no other heading; a dry run must write nothing. The outcomes under it are pushed as OUT-07 says, so they find their group even after =org-canvas-new-semester= stripped the stamps.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "outcomes on the sync macro" › "defines a sync per level and a push at point for each"
 - Verified: =test/org-canvas-outcomes-test.el= › "outcomes on the sync macro" › "files a group pushed at point under the root group it fetched first"
@@ -120,6 +120,10 @@ The body of an outcome's create or update must carry =title= and =description=: 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-sync-outcomes integration (mocked)" › "errors when root group not found"
 - Verified: =test/org-canvas-outcomes-test.el= › "the root outcome group is never pushed (issue #728)" › "refuses a push at point on the marked heading before any request"
 - Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
+- Verified: =test/org-canvas-outcomes-test.el= › "the groups sync stamps the root group it fetched (issue #736)" › "stamps the marked heading, so an outcome under it is filed there"
+- Verified: =test/org-canvas-outcomes-test.el= › "the groups sync stamps the root group it fetched (issue #736)" › "replaces a stale id on the marked heading"
+- Verified: =test/org-canvas-outcomes-test.el= › "the groups sync stamps the root group it fetched (issue #736)" › "writes nothing under a dry run"
+- Source: #728, #736; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]
 
 *** OUT-07 An outcome goes into the group its heading sits under, which must be stamped
 :PROPERTIES:
