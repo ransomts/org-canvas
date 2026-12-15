@@ -1,0 +1,3 @@
+* Fixed
+- #731 A calendar event's =ALL_DAY: false= is sent as false, so an event made all-day by an earlier push or in the web UI becomes a timed event again; an event without =ALL_DAY= still sends nothing and keeps Canvas's flag.
+- #731 =org-canvas-validate= reports a calendar event without =START_AT= as an error, instead of leaving it to fail at the push.

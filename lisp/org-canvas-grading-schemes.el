@@ -40,6 +40,10 @@
 ;; There is no update: a scheme with a CANVAS_ID whose table differs
 ;; from Canvas's is skipped with a warning that says what to do (delete
 ;; it, clear CANVAS_ID, sync again, re-point GRADING_STANDARD_ID).
+;; No PAYLOAD_HASH is stamped: a grading standard carries no
+;; `updated_at', so a stored hash could never notice a scheme deleted
+;; on Canvas, and every sync compares the heading with the run's list
+;; instead, which costs no request (issue #729).
 ;; Canvas answers `grading_scheme' values as fractions (0.94); the
 ;; create request takes percents (94), which is also what the table
 ;; holds.
@@ -272,16 +276,6 @@ flag and, for a points-based scheme, the scaling factor."
                           (< (abs (- (float (cdr mine)) (cdr yours))) 0.005)))
                    local theirs))))
 
-(defun org-canvas--grading-scheme-stamp-hash (data payload ctx)
-  "Record PAYLOAD's hash on DATA's heading so the next sync skips it unasked.
-CTX supplies the hash owner.  Nothing is written under a dry run."
-  (unless org-canvas--dry-run
-    (let ((hash (org-canvas--sync-entry-hash payload data ctx)))
-      (when hash
-        (org-canvas-org-set-property (plist-get data :pom)
-                                     org-canvas--prop-payload-hash hash)
-        (org-canvas--save-buffer)))))
-
 (defun org-canvas--grading-scheme-note-skip (ctx title why)
   "Name TITLE among the run's skipped entries in CTX, with WHY."
   (let ((counters (org-canvas--ctx-get ctx :counters)))
@@ -290,17 +284,14 @@ CTX supplies the hash owner.  Nothing is written under a dry run."
                  (cons (format "%s (%s)" title why)
                        (plist-get counters :skipped-titles))))))
 
-(defun org-canvas--grading-scheme-push-existing (data payload remote ctx)
+(defun org-canvas--grading-scheme-push-existing (data remote ctx)
   "Settle the push of DATA, stamped with an id, against Canvas's REMOTE.
-The same scheme is a skip, with PAYLOAD's hash stamped so the next run
-does not ask again.  A different one is a skip with a warning: Canvas
-cannot edit a scheme in place.  CTX is the run context."
+The same scheme is a skip.  A different one is a skip with a warning:
+Canvas cannot edit a scheme in place.  CTX is the run context."
   (let ((title (plist-get data :title)))
     (if (org-canvas--grading-scheme-same-p data remote)
-        (progn
-          (org-canvas--log-info org-canvas--logger
-            "[Skip] '%s' matches Canvas (id %s)" title (alist-get 'id remote))
-          (org-canvas--grading-scheme-stamp-hash data payload ctx))
+        (org-canvas--log-info org-canvas--logger
+          "[Skip] '%s' matches Canvas (id %s)" title (alist-get 'id remote))
       (org-canvas--log-warning org-canvas--logger
         "[Skip] '%s' differs from Canvas (id %s), and Canvas cannot edit a grading scheme in place: delete it there (org-canvas-delete-grading-scheme-at-point, or the web UI), clear CANVAS_ID, sync again to create it afresh, then point GRADING_STANDARD_ID in settings.org or assignments.org at the new id"
         title (alist-get 'id remote))
@@ -356,7 +347,7 @@ scheme is created, unless Canvas already holds one of its title."
      (id
       (let ((remote (org-canvas--grading-scheme-remote id ctx)))
         (if remote
-            (org-canvas--grading-scheme-push-existing data payload remote ctx)
+            (org-canvas--grading-scheme-push-existing data remote ctx)
           (org-canvas--log-warning org-canvas--logger
             "[Execute] '%s' carries CANVAS_ID %s but Canvas has no such scheme; creating it afresh"
             title id)
@@ -366,12 +357,17 @@ scheme is created, unless Canvas already holds one of its title."
 
 ;;;; Main Sync Function
 
+;; `:hash push': the push is the change detection.  The runner neither
+;; skips a heading on a stored PAYLOAD_HASH nor stamps one, so a scheme
+;; deleted on Canvas is created again on the next sync, and a hash an
+;; older version stamped is ignored (issue #729).
 (org-canvas-define-sync grading-schemes
   :file org-canvas-grading-schemes-file
   :parse #'org-canvas--grading-scheme-parse-entry
   :build #'org-canvas--grading-scheme-build-payload
   :push #'org-canvas--grading-scheme-push
   :endpoint "grading_standards"
+  :hash 'push
   :dry-run 'push
   :pull-item-fn #'org-canvas--grading-scheme-pull-item)
 
@@ -380,22 +376,51 @@ scheme is created, unless Canvas already holds one of its title."
 
 ;;;; Pull
 
+(defun org-canvas--grading-scheme-table-bounds (end)
+  "Return (BEG . STOP) of the `#+NAME: scheme' table between point and END.
+BEG is the start of the `#+NAME:' line, STOP the start of the line
+after the table.  Nil when there is no such table; the push reads the
+same first one (`org-canvas--grading-scheme-find-table')."
+  (save-excursion
+    (when (re-search-forward
+           (org-canvas--named-table-line-regexp
+            org-canvas--grading-scheme-table-name)
+           end t)
+      (let ((beg (line-beginning-position)))
+        (forward-line 1)
+        (while (and (not (eobp)) (looking-at-p org-table-line-regexp))
+          (forward-line 1))
+        (cons beg (point))))))
+
+(defun org-canvas--grading-scheme-insert-under-drawer (entries)
+  "Insert the table of ENTRIES under the drawer of the heading at point.
+The blank lines there give way to one before the table and one after
+it; any text below stays where it was."
+  (let ((start (save-excursion
+                 (org-end-of-meta-data t)
+                 (skip-chars-backward " \t\n")
+                 (point))))
+    (goto-char start)
+    (delete-region start (progn (skip-chars-forward " \t\n") (point)))
+    (insert "\n\n")
+    (org-canvas--grading-scheme-insert-table entries)
+    (insert "\n")))
+
 (defun org-canvas--grading-scheme-write-table (item pos)
-  "Replace the body of the heading at POS with ITEM's scheme table."
+  "Write ITEM's scheme table under the heading at POS.
+Only the `#+NAME: scheme' table is replaced: a note or a sub-heading
+the instructor wrote beside it stays (issue #729).  A heading without
+the table gets one under its drawer."
   (org-with-point-at pos
     (org-back-to-heading t)
-    (let* ((meta-end (save-excursion (org-end-of-meta-data t) (point)))
-           (body-end (save-excursion (org-end-of-subtree t t) (point)))
-           (body-start (save-excursion
-                         (goto-char (min meta-end body-end))
-                         (skip-chars-backward " \t\n")
-                         (point))))
-      (delete-region body-start body-end)
-      (goto-char body-start)
-      (insert "\n\n")
-      (org-canvas--grading-scheme-insert-table
-       (org-canvas--grading-scheme-remote-entries item))
-      (insert "\n"))))
+    (let* ((end (save-excursion (org-end-of-subtree t t) (point)))
+           (bounds (org-canvas--grading-scheme-table-bounds end))
+           (entries (org-canvas--grading-scheme-remote-entries item)))
+      (if (not bounds)
+          (org-canvas--grading-scheme-insert-under-drawer entries)
+        (delete-region (car bounds) (cdr bounds))
+        (goto-char (car bounds))
+        (org-canvas--grading-scheme-insert-table entries)))))
 
 (org-canvas-define-pull-item grading-scheme
   :registry-key "grading-schemes"

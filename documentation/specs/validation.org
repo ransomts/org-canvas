@@ -850,6 +850,20 @@ A module item heading that declares =PUBLISHED= and is neither a SubHeader nor a
 - Verified: =test/org-canvas-module-items-test.el= › "a module item that links content carries no publish state (issue #688)" › "is flagged by validation when its heading declares PUBLISHED"
 - Source: hard rule 17; #688; [[file:modules.org::#mod-15][MOD-15]]
 
+** Calendar Events
+
+*** VAL-71 A calendar event without START_AT is an error
+:PROPERTIES:
+:CUSTOM_ID: val-71
+:END:
+
+A level-1 heading of =calendar.org= that writes no =START_AT=, or a blank one, must be a push-only error on =START_AT= naming the event, since its push fails before any request ([[file:calendar-events.org::#cal-02][CAL-02]]). A heading with =START_AT= must not be flagged for it.
+
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "reports an event without START_AT as a push-only error"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "is quiet for an event with START_AT, and still warns about an all-day span"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "runs from org-canvas-validate on calendar.org"
+- Source: #731; [[file:validation.org::#val-04][VAL-04]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

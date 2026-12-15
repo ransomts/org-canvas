@@ -125,6 +125,17 @@ Description.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--calendar-event-parse-entry)))
+       (expect (plist-get data :all_day) :to-be :json-false))))
+
+  (it "parses an absent ALL_DAY as nil"
+    (with-temp-org-buffer
+     "* Meeting
+:PROPERTIES:
+:START_AT: <2026-09-01 Tue 14:00>
+:END:
+"
+     (org-back-to-heading)
+     (let ((data (org-canvas--calendar-event-parse-entry)))
        (expect (plist-get data :all_day) :to-be nil))))
 
   (it "parses LOCATION_NAME"
@@ -234,6 +245,27 @@ This is the event description.
            (payload (org-canvas--calendar-event-build-payload data))
            (event (gethash "calendar_event" payload)))
       (expect (gethash "all_day" event) :to-be t)))
+
+  (it "sends all_day false when the heading writes ALL_DAY: false (issue #731)"
+    (let ((org-canvas-course-id "99999"))
+      (with-temp-org-buffer
+       "* Meeting\n:PROPERTIES:\n:START_AT: <2026-09-01 Tue 14:00>\n:ALL_DAY: FALSE\n:END:\n"
+       (org-back-to-heading)
+       (let* ((payload (org-canvas--calendar-event-build-payload
+                        (org-canvas--calendar-event-parse-entry)))
+              (event (gethash "calendar_event" payload)))
+         (expect (gethash "all_day" event) :to-be :json-false)
+         (expect (json-encode payload) :to-match "\"all_day\":false")))))
+
+  (it "sends no all_day key when the heading writes no ALL_DAY (issue #731)"
+    (let ((org-canvas-course-id "99999"))
+      (with-temp-org-buffer
+       "* Meeting\n:PROPERTIES:\n:START_AT: <2026-09-01 Tue 14:00>\n:END:\n"
+       (org-back-to-heading)
+       (let* ((payload (org-canvas--calendar-event-build-payload
+                        (org-canvas--calendar-event-parse-entry)))
+              (event (gethash "calendar_event" payload)))
+         (expect (gethash "all_day" event 'absent) :to-be 'absent)))))
 
   (it "includes location_name when set"
     (let* ((org-canvas-course-id "99999")
@@ -878,7 +910,7 @@ Drop by.
       (expect (plist-get all-day :compare-p)
               :to-be 'org-canvas--calendar-all-day-comparable-p)
       (expect (plist-get props :structural-fn)
-              :to-be #'org-canvas--validate-all-day-span)))
+              :to-be #'org-canvas--validate-calendar-event-structure)))
 
   (it "keeps a span out of the drift report even when Canvas holds all_day false"
     (let ((file (make-temp-file "cal-93-" nil ".org"))
