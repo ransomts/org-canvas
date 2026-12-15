@@ -310,7 +310,7 @@ field alone; a written false is sent as false (issue #349)."
 	  :time_limit (when time-limit-raw
 			(org-canvas--safe-string-to-number time-limit-raw "TIME_LIMIT"))
 	  :published (org-canvas--interpret-boolean (plist-get props :published-raw) t)
-	  :shuffle_answers (org-canvas--interpret-boolean (plist-get props :shuffle-raw))
+	  :shuffle_answers (org-canvas--interpret-tristate (plist-get props :shuffle-raw))
 	  :allowed_attempts (when attempts-raw
 			      (org-canvas--safe-string-to-number attempts-raw "ALLOWED_ATTEMPTS"))
 	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw))
@@ -330,15 +330,15 @@ field alone; a written false is sent as false (issue #349)."
 			   (plist-get props :scoring-policy-raw)
 			   '("keep_highest" "keep_latest")
 			   "SCORING_POLICY" nil)
-	  :one_question_at_a_time (org-canvas--interpret-boolean
+	  :one_question_at_a_time (org-canvas--interpret-tristate
 				   (plist-get props :one-question-raw))
-	  :cant_go_back (org-canvas--interpret-boolean (plist-get props :cant-go-back-raw))
+	  :cant_go_back (org-canvas--interpret-tristate (plist-get props :cant-go-back-raw))
 	  :ip_filter (plist-get props :ip_filter)
-	  :show_correct_answers_last_attempt (org-canvas--interpret-boolean
+	  :show_correct_answers_last_attempt (org-canvas--interpret-tristate
 					      (plist-get props :show-correct-last-raw))
-	  :one_time_results (org-canvas--interpret-boolean
+	  :one_time_results (org-canvas--interpret-tristate
 			     (plist-get props :one-time-results-raw))
-	  :only_visible_to_overrides (org-canvas--interpret-boolean
+	  :only_visible_to_overrides (org-canvas--interpret-tristate
 				      (plist-get props :only-visible-raw))
 	  :anonymous_submissions (org-canvas--quiz-explicit-boolean
 				  (plist-get props :anonymous-raw))
@@ -381,6 +381,15 @@ Returns \"\" for a quiz with none."
     (plist-put data :pom pom)
     data))
 
+(defmacro org-canvas--quiz-push-boolean (data key place)
+  "Push KEY's value in DATA onto the alist at PLACE when the heading set it.
+The value is t, `:json-false' or nil: a written false is sent as false,
+so a setting turned off in the file turns off on Canvas (issues #349,
+#692), and an absent one is not sent at all."
+  (let ((value (make-symbol "value")))
+    `(when-let* ((,value (plist-get ,data ,key)))
+       (push (cons ',(intern (substring (symbol-name key) 1)) ,value) ,place))))
+
 (defun org-canvas--quiz-build-payload (data)
   "Convert quiz DATA to Canvas payload."
   ;; No `published' here: it is applied after the questions exist, by
@@ -396,8 +405,7 @@ Returns \"\" for a quiz with none."
     (when-let* ((limit (plist-get data :time_limit)))
       (push `(time_limit . ,limit) quiz-obj))
 
-    (when (plist-get data :shuffle_answers)
-      (push `(shuffle_answers . t) quiz-obj))
+    (org-canvas--quiz-push-boolean data :shuffle_answers quiz-obj)
 
     (when-let* ((attempts (plist-get data :allowed_attempts)))
       (push `(allowed_attempts . ,attempts) quiz-obj))
@@ -434,26 +442,16 @@ Returns \"\" for a quiz with none."
     (when-let* ((scoring (plist-get data :scoring_policy)))
       (push `(scoring_policy . ,scoring) quiz-obj))
 
-    (when (plist-get data :one_question_at_a_time)
-      (push `(one_question_at_a_time . t) quiz-obj))
-
-    (when (plist-get data :cant_go_back)
-      (push `(cant_go_back . t) quiz-obj))
+    (org-canvas--quiz-push-boolean data :one_question_at_a_time quiz-obj)
+    (org-canvas--quiz-push-boolean data :cant_go_back quiz-obj)
 
     (when-let* ((ip (plist-get data :ip_filter)))
       (push `(ip_filter . ,ip) quiz-obj))
 
-    (when (plist-get data :show_correct_answers_last_attempt)
-      (push '(show_correct_answers_last_attempt . t) quiz-obj))
-
-    (when (plist-get data :one_time_results)
-      (push '(one_time_results . t) quiz-obj))
-
-    (when (plist-get data :only_visible_to_overrides)
-      (push '(only_visible_to_overrides . t) quiz-obj))
-
-    (when-let* ((anonymous (plist-get data :anonymous_submissions)))
-      (push `(anonymous_submissions . ,anonymous) quiz-obj))
+    (org-canvas--quiz-push-boolean data :show_correct_answers_last_attempt quiz-obj)
+    (org-canvas--quiz-push-boolean data :one_time_results quiz-obj)
+    (org-canvas--quiz-push-boolean data :only_visible_to_overrides quiz-obj)
+    (org-canvas--quiz-push-boolean data :anonymous_submissions quiz-obj)
 
     `((quiz . ,quiz-obj))))
 

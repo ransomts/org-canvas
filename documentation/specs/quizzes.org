@@ -93,19 +93,21 @@ A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey
 
 ** What a Classic Quiz Push Sends
 
-*** QUIZ-05 A setting is sent when the heading sets it, and most booleans only when true
+*** QUIZ-05 A setting is sent when the heading sets it, a boolean written false included
 :PROPERTIES:
 :CUSTOM_ID: quiz-05
 :END:
 
-The quiz payload must always carry =title= and =quiz_type=, and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS= must be sent whenever the heading sets it, =false= included, and left out when it does not. =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must be sent as =true= when true and never sent when false or absent (OQ-3). Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
+The quiz payload must always carry =title= and =quiz_type=, and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS=, =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must each be sent whenever the heading writes it, =false= included, and left out when it does not; for all but =ANONYMOUS_SUBMISSIONS=, a value other than =true= or =false= (case aside) must be left out too. Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload" › "does not include shuffle_answers when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload new properties" › "includes show_correct_answers json-false when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload boolean properties" › "excludes one_time_results when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "ANONYMOUS_SUBMISSIONS on a classic quiz" › "sends the flag whenever the heading sets it, false included"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz boolean written false (issue #692)" › "sends false for every boolean the heading writes false, and nothing when absent"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz boolean written false (issue #692)" › "still sends true for a boolean written true"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload" › "excludes assignment_group_id when nil"
-- Source: #349; [[file:../architecture/decisions/push-and-publish.org::*A Push Compares What Canvas Stored With What It Sent (issue #349)][push decisions, "A Push Compares What Canvas Stored With What It Sent"]]
+- Source: #349, #692; [[file:../architecture/decisions/push-and-publish.org::*A Push Compares What Canvas Stored With What It Sent (issue #349)][push decisions, "A Push Compares What Canvas Stored With What It Sent"]]
 
 *** QUIZ-06 The quiz payload never carries published
 :PROPERTIES:
@@ -747,7 +749,6 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-3. A classic boolean written false is never sent* (QUIZ-05). =SHUFFLE_ANSWERS: false= on a quiz Canvas holds shuffled sends nothing, so Canvas stays shuffled and the drift report shows the difference after every push; the same holds for =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK= and three more. =ANONYMOUS_SUBMISSIONS= was changed to send =false= (#349) and New Quiz settings were too (#321). Reading A: send a written =false= for every classic boolean, absence still sending nothing. Reading B: keep it, since these settings default to false on Canvas and only a hand edit in Canvas makes them true. /Decided 2026-12-02, to be built in #692:/ A written =false= must be sent for every classic quiz boolean; an absent property still sends nothing.
 - *OQ-4. A question under an unstamped group is created outside the group* (QUIZ-13). When a group's create fails, its level-3 questions are created as ordinary questions of the quiz, and the quiz is still published (QUIZ-07): students see every question of the pool instead of a random pick. The next push, once the group exists, updates them into it. Reading A: skip the level-3 questions of an unstamped group, counted as failed, and hold back the publish when a group failed. Reading B: keep it; the next push repairs it. /Decided 2026-12-02, to be built in #692:/ The questions under an unstamped group must be skipped and counted as failed, and a quiz whose group failed must not be published.
 - *OQ-5. A question group is never adopted* (QUIZ-14). An unstamped group heading always POSTs, so a lost stamp makes a second group (and, with a bank, a second draw students see). The push decisions say groups are not adopted because Canvas has no list of a quiz's groups, but the pull now reads that list (#492). Reading A: adopt the unclaimed group of the same name from the groups list, as questions do, and create when the list cannot be read. Reading B: keep it; groups are rare and named by hand. /Decided 2026-12-02, to be built in #692:/ (default) An unstamped question group must adopt the unclaimed group of the same name from the quiz's groups list (hard rule 20).
 - *OQ-6. An unresolved accommodation row clears that student's extension* (QUIZ-20). A student renamed in =people.org=, or a typo in the name, makes the row unresolvable; the student then has no row, so their 30 extra minutes on Canvas are cleared to zero, after one warning. Reading A: a table with an unresolved row sends nothing for that quiz and fails it, as a bad number cell does. Reading B: keep it, since the warning names the row. /Decided 2026-12-02, to be built in #692:/ (default) An accommodations table with an unresolved row must send nothing for that quiz and fail it.
@@ -761,6 +762,7 @@ Each needs the user's decision. Until then the statement it names says what the 
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
 OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
 OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
+OQ-3 (a written false is sent for every classic quiz boolean) was built in #692; QUIZ-05 now says so.
 
 * Gaps
 

@@ -4753,6 +4753,50 @@ Unpushed wording.
 
 ;;;; ANONYMOUS_SUBMISSIONS and the push echo check (issue #349)
 
+(describe "a classic quiz boolean written false (issue #692)"
+  (it "sends false for every boolean the heading writes false, and nothing when absent"
+    (with-temp-org-buffer
+     "* Written
+:PROPERTIES:
+:SHUFFLE_ANSWERS: false
+:ONE_QUESTION_AT_A_TIME: false
+:CANT_GO_BACK: false
+:SHOW_CORRECT_ANSWERS_LAST_ATTEMPT: false
+:ONE_TIME_RESULTS: false
+:ONLY_VISIBLE_TO_OVERRIDES: false
+:END:
+* Silent
+:PROPERTIES:
+:END:
+"
+     (goto-char (point-min))
+     (org-back-to-heading t)
+     (let ((keys '(shuffle_answers one_question_at_a_time cant_go_back
+                   show_correct_answers_last_attempt one_time_results
+                   only_visible_to_overrides))
+           (written (alist-get 'quiz (org-canvas--quiz-build-payload
+                                      (org-canvas--quiz-parse-entry)))))
+       (org-next-visible-heading 1)
+       (let ((silent (alist-get 'quiz (org-canvas--quiz-build-payload
+                                       (org-canvas--quiz-parse-entry)))))
+         (dolist (key keys)
+           (expect (cons key (alist-get key written)) :to-equal (cons key :json-false))
+           (expect (assq key silent) :to-be nil))))))
+
+  (it "still sends true for a boolean written true"
+    (with-temp-org-buffer
+     "* Written
+:PROPERTIES:
+:SHUFFLE_ANSWERS: true
+:CANT_GO_BACK: TRUE
+:END:
+"
+     (org-back-to-heading t)
+     (let ((quiz (alist-get 'quiz (org-canvas--quiz-build-payload
+                                   (org-canvas--quiz-parse-entry)))))
+       (expect (alist-get 'shuffle_answers quiz) :to-be t)
+       (expect (alist-get 'cant_go_back quiz) :to-be t)))))
+
 (describe "ANONYMOUS_SUBMISSIONS on a classic quiz"
   (it "parses a written true as t and a written false as :json-false"
     (with-temp-org-buffer
