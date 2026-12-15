@@ -698,7 +698,8 @@ A list read answers empty and a create or update answers group 777."
     (with-test-course (dir :files '(("assignment-groups.org" . "* Assignment Groups\n** Homework\n:PROPERTIES:\n:WEIGHT: 30\n:DROP_LOWEST: 1\n:END:\n")))
       (with-org-canvas-test-config
         (let ((real (symbol-function 'org-canvas-sync-assignment-groups))
-              (order nil))
+              (order nil)
+              (result nil))
           (with-sync-test-env
             (with-mock-api
               (setq test-org-canvas-api-handler #'test-733--handler)
@@ -713,7 +714,9 @@ A list read answers empty and a create or update answers group 777."
                          (funcall real)))
                     (assignments . (lambda () (push 'assignments order)))))
                 (cl-letf (((symbol-function 'message) #'ignore))
-                  (org-canvas-sync)))
+                  (setq result (org-canvas-sync))))
+              ;; The second pass sent the rules: nothing is left deferred.
+              (expect (plist-get result :deferred) :to-equal 0)
               (let* ((writes (reverse
                               (cl-remove-if-not
                                (lambda (c) (memq (car c) '(POST PUT)))
@@ -729,6 +732,25 @@ A list read answers empty and a create or update answers group 777."
                 (expect (cadr put) :to-match "assignment_groups/777\\'")
                 (expect (alist-get 'drop_lowest (alist-get 'rules (nth 2 put)))
                         :to-equal 1))))))))
+
+  (it "keeps as deferred only what the second pass deferred again"
+    (let ((org-canvas--sync-global-counters (list :success 3 :deferred 3))
+          (first (org-canvas--sync-make-ctx :counters (list :deferred 2)))
+          (second (org-canvas--sync-make-ctx :counters (list :deferred 1))))
+      (org-canvas--sync-settle-deferred
+       `((org-canvas-sync-assignment-groups . ,first)
+         (org-canvas-sync-assignments . nil)
+         (org-canvas-sync-assignment-groups . ,second)))
+      (expect (plist-get org-canvas--sync-global-counters :deferred)
+              :to-equal 1)))
+
+  (it "leaves the count alone when the second pass did not run"
+    (let ((org-canvas--sync-global-counters (list :deferred 0))
+          (first (org-canvas--sync-make-ctx :counters (list :deferred 0))))
+      (org-canvas--sync-settle-deferred
+       `((org-canvas-sync-assignment-groups . ,first)))
+      (expect (plist-get org-canvas--sync-global-counters :deferred)
+              :to-equal 0)))
 
   (it "counts no deferral for a create that writes no rule"
     (let ((counters (list :success 0 :skip 0 :fail 0)))

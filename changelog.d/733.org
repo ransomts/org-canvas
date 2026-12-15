@@ -4,3 +4,4 @@
 * Changed
 - #733 =org-canvas-delete-all-assignment-groups= and =org-canvas-prune-assignment-groups= keep the stock =Assignments= group, as the drift report and the orphan scan do.
 - #733 =org-canvas-validate= notes a level-2 heading in =assignment-groups.org= that writes no =WEIGHT=, since the push skips it.
+- #733 After =org-canvas-sync=, the closing message counts as deferred only what is still pending: drop rules its second Assignment Groups pass sent are no longer reported as "will apply on a future sync".

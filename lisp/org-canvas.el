@@ -282,6 +282,25 @@ RESULTS is what `org-canvas--run-tier' returned for the earlier tiers."
                                     :deferred))
                     0)))))
 
+(defun org-canvas--sync-settle-deferred (results)
+  "Count as deferred only what is still pending after the RESULTS run.
+When Assignment Groups ran twice, the second pass sent what the first
+deferred, so the first pass's deferrals leave the run's count and the
+closing message says \"will apply on a future sync\" only of what the
+second pass deferred again (issue #733)."
+  (let ((passes (seq-filter (lambda (entry)
+                              (eq (car entry) 'org-canvas-sync-assignment-groups))
+                            results)))
+    (when (cdr passes)
+      (let ((first (or (plist-get (org-canvas--ctx-get (cdar passes) :counters)
+                                  :deferred)
+                       0)))
+        (setq org-canvas--sync-global-counters
+              (plist-put org-canvas--sync-global-counters :deferred
+                         (max 0 (- (plist-get org-canvas--sync-global-counters
+                                              :deferred)
+                                   first))))))))
+
 (defun org-canvas--run-tier (tier wrapper-fn)
   "Run each (FUNCTION LABEL) entry in TIER through WRAPPER-FN.
 Returns an alist of FUNCTION to what WRAPPER-FN returned for it, so
@@ -392,6 +411,7 @@ and :deferred, so a batch caller can set its exit status."
       (alist-get 'org-canvas-sync-modules results) :module-items-pending))
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--log-info org-canvas--logger ">>> GLOBAL SYNC COMPLETE")
+    (org-canvas--sync-settle-deferred results)
     (org-canvas--sync-log-global-summary)
     (org-canvas--log-info org-canvas--logger "========================================")
     ;; Clear session-scoped caches
