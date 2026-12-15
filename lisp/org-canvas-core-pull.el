@@ -492,12 +492,23 @@ Returns the empty string for nil or empty HTML."
 
 ;;;; Heading Upsert and Body Insertion
 
+(defun org-canvas--pull-body-field (field item)
+  "Return ITEM's body FIELD as `org-canvas--pull-insert-body' takes it.
+The HTML when ITEM carries text there; \"\" when ITEM carries FIELD
+empty or null, since Canvas then holds no body; nil when ITEM lacks
+FIELD altogether, as a partial object does (issue #687)."
+  (let ((cell (assq field item)))
+    (when cell
+      (if (stringp (cdr cell)) (cdr cell) ""))))
+
 (defun org-canvas--pull-insert-body (body-html)
   "Replace current heading's body with Org-converted BODY-HTML.
-Point must be at a heading.  Does nothing if BODY-HTML is nil or empty.
+Point must be at a heading.  Does nothing if BODY-HTML is nil: the
+item did not carry its body.  An empty BODY-HTML empties the heading's
+text, since Canvas holds no body (issue #687).
 Canvas file URLs in the converted body are rewritten to local
 `[[file:...]]' links via `org-canvas--rewrite-canvas-file-urls'."
-  (when (and body-html (not (string-empty-p body-html)))
+  (when body-html
     ;; Anchor the deletion at the end of the metadata's last non-blank line
     ;; (the `:END:' of the drawer, or the heading line when there is no
     ;; drawer).  `org-end-of-meta-data' lands in a different spot depending on
@@ -515,10 +526,12 @@ Canvas file URLs in the converted body are rewritten to local
                          (goto-char (min meta-end body-end))
                          (skip-chars-backward " \t\n")
                          (point)))
-           (rewritten (org-canvas--html-to-org-with-rewrite body-html)))
+           (rewritten (unless (string-empty-p body-html)
+                        (org-canvas--html-to-org-with-rewrite body-html))))
       (delete-region body-start body-end)
       (goto-char body-start)
-      (insert "\n" rewritten "\n"))))
+      (insert "\n")
+      (when rewritten (insert rewritten "\n")))))
 
 (defun org-canvas--pull-clear-entry-contents ()
   "Delete all text and child headings below the heading at point's metadata.
@@ -1090,7 +1103,7 @@ ITEM is the API response alist, POS is the heading position."
        ,@(when body-field
            `((org-with-point-at pos
                (org-canvas--pull-insert-body
-                (alist-get ',body-field item)))))
+                (org-canvas--pull-body-field ',body-field item)))))
        ,@(when after-pull
            `((funcall ,after-pull item pos))))))
 
@@ -1111,12 +1124,74 @@ opposed to everything the Canvas course happens to hold."
   (let ((id (alist-get id-field item)))
     (and id (member (format "%s" id) known-ids) t)))
 
+(defun org-canvas--pull-stamp-baseline (pos item)
+  "Reset the push baseline of the heading at POS to Canvas's ITEM.
+CANVAS_UPDATED_AT is set from ITEM's `updated_at' when it carries
+one, and PAYLOAD_HASH is removed, as a pull of one heading does
+\(`org-canvas--conflict-pull-local').  Every whole-file pull stamps each
+heading it writes this way, so the next push raises no conflict about
+a change the file already holds (issue #687)."
+  (let ((updated-at (org-canvas--alist-get-non-null 'updated_at item)))
+    (when updated-at
+      (org-canvas-org-set-property pos "CANVAS_UPDATED_AT" updated-at)))
+  (org-entry-delete pos org-canvas--prop-payload-hash))
+
+(defvar org-canvas--pull-overwrite-asked nil
+  "Non-nil once the running command has asked to overwrite local headings.
+`org-canvas-pull-all' binds it after its one question, so the per-type
+pulls it runs do not ask again (issue #687).")
+
+(defvar org-canvas--pull-run-owned nil
+  "Non-nil inside a pull command that owns the pull summary.
+Bound by `org-canvas--pull-run' and by `org-canvas-pull-all', so a pull
+run inside another starts no summary of its own and prints none.")
+
+(defun org-canvas--pull-preflight ()
+  "Prove the connection before a pull's first read, once per run.
+Calls `org-canvas--preflight-check' unless the running command already
+has, and records that it has; `org-canvas--pull-run' and
+`org-canvas-pull-all' bind `org-canvas--preflight-passed', so the record
+ends with the command (issue #687)."
+  (unless org-canvas--preflight-passed
+    (org-canvas--preflight-check)
+    (setq org-canvas--preflight-passed t)))
+
+(defun org-canvas--pull-summary-show ()
+  "Render the pull summary where its reader can see it; nil when empty.
+Into `*org-canvas-pull-summary*' interactively, to standard output
+under `noninteractive' (issue #155)."
+  (unless (org-canvas--pull-summary-empty-p)
+    (if noninteractive
+        (org-canvas--pull-summary-print)
+      (with-output-to-temp-buffer "*org-canvas-pull-summary*"
+        (org-canvas--pull-summary-print)))
+    t))
+
+(defun org-canvas--pull-run (fn)
+  "Call FN as one pull command; return its value.
+The outermost pull starts an empty pull summary and prints it at the
+end, whatever FN does, as `org-canvas-pull-all' prints its own; a pull
+inside another adds its records to the outer one's (issue #687).  The
+preflight record of `org-canvas--pull-preflight' is bound here, so one
+command checks once."
+  (if org-canvas--pull-run-owned
+      (funcall fn)
+    (org-canvas--pull-summary-reset)
+    (let ((org-canvas--pull-run-owned t)
+          (org-canvas--preflight-passed org-canvas--preflight-passed))
+      (unwind-protect
+          (funcall fn)
+        (org-canvas--pull-summary-show)))))
+
 (defun org-canvas--pull-confirm-overwrite (file feature-name)
   "Prompt user to confirm overwrite if FILE already has content.
 Signals `user-error' with FEATURE-NAME if aborted.  Uses
 `org-canvas--confirm', so a batch run proceeds instead of blocking on a
-prompt that fires for every pull whose file already exists."
-  (when (and (file-exists-p file)
+prompt that fires for every pull whose file already exists.  Asks
+nothing when the running command already asked
+\(`org-canvas--pull-overwrite-asked')."
+  (when (and (not org-canvas--pull-overwrite-asked)
+             (file-exists-p file)
              (> (file-attribute-size (file-attributes file)) 0)
              (not (org-canvas--confirm
                    (format "%s already exists.  Pull will overwrite headings.  Continue? "
@@ -1251,6 +1326,7 @@ PULL-CONFIG is a plist with :id-field :title-field :id-property
     (goto-char pos)
     (when title (org-edit-headline title))
     (org-canvas-org-save-sync-state pos id id-property)
+    (org-canvas--pull-stamp-baseline pos item)
     ;; Listed again, so back: a deletion a previous pull marked is over.
     (org-entry-delete pos org-canvas--prop-canvas-deleted)
     (funcall item-fn item pos)))
@@ -1734,7 +1810,10 @@ wholesale (issue #67)." feature-name)
                (interactive "P")
                (org-canvas--start-operation
                 ,(format "PULLING %s" (plist-get spec :op-label)))
-               ,(org-canvas--pull-gen-body spec)))))))
+               (org-canvas--pull-run
+                (lambda ()
+                  (org-canvas--pull-preflight)
+                  ,(org-canvas--pull-gen-body spec)))))))))
 
 
 ;;;; Pull Summary Accumulator

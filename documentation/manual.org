@@ -5363,6 +5363,8 @@ Each content type can be pulled individually:
 | =org-canvas-pull-files=               | Pull file metadata and download files |
 | =org-canvas-pull-calendar-events=      | Pull calendar events                  |
 
+Each of them, and each pull of one heading, works as =org-canvas-pull-all= does in three ways.  It runs the preflight check (see [[*Preflight Check][Preflight Check]]) before it reads anything.  A pull of a whole file asks before overwriting a file that already holds content (classic quizzes, New Quizzes, modules, outcomes and files included); in batch, or with =org-canvas-assume-yes=, the answer is yes, and inside =org-canvas-pull-all= the one question it asks covers every type.  And it keeps its own pull summary: anything it skipped or could not write, and any heading it found deleted on Canvas, is printed at the end into =*org-canvas-pull-summary*= (to standard output in batch), not only named in the closing line.  A pull also resets the push baseline of each heading it writes: =CANVAS_UPDATED_AT= takes Canvas's =updated_at= and =PAYLOAD_HASH= is dropped, so the next push raises no conflict about a change the file already holds.  An item whose description or body Canvas holds empty empties the heading's text; only an item that does not carry the field at all leaves the text alone.
+
 ** Pulling One Heading
 
 =org-canvas-diff= names the items Canvas changed behind your back.  To accept
@@ -5496,7 +5498,7 @@ coming back, and its heading would otherwise sit in your file with a
 =CANVAS_ID= Canvas no longer has.  Every whole-file pull notices -- those of
 assignments, pages, discussions, announcements, rubrics, assignment groups,
 group categories, grading schemes, classic and New Quizzes, modules, outcome
-groups, files and calendar events: each stamped heading the list did not return is read
+groups, files, calendar events, sections and grading periods: each stamped heading the list did not return is read
 from Canvas on its own (one request each), and when Canvas answers "not
 found" the heading is marked with =CANVAS_DELETED=, the time of the pull
 that first found it so.  The heading stays, text and all -- your file may be
@@ -6328,7 +6330,7 @@ Adopting org-canvas for a course that already has content on Canvas.
 
 2. *Install pandoc.*  HTML content (page bodies, assignment descriptions) requires [[https://pandoc.org/][pandoc]] for conversion to Org format.  Without it, HTML is stored as raw markup.
 
-3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives its Canvas id (=CANVAS_ID=, or =CANVAS_URL= for a page) so org-canvas treats it as an existing item on future syncs, and each file gets a =#+LAST_SYNCED= header. A whole-file pull writes no per-heading =LAST_SYNCED= or =CANVAS_UPDATED_AT=; only a pull of one heading (=org-canvas-pull-at-point=) stamps =CANVAS_UPDATED_AT= (open: specs/pull.org, OQ-1).
+3. *Pull everything.*  Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order, creating one =.org= file per type.  Each heading receives its Canvas id (=CANVAS_ID=, or =CANVAS_URL= for a page) so org-canvas treats it as an existing item on future syncs, and each file gets a =#+LAST_SYNCED= header. A whole-file pull writes no per-heading =LAST_SYNCED=; like a pull of one heading (=org-canvas-pull-at-point=) it stamps each heading it writes with Canvas's =CANVAS_UPDATED_AT= and drops its =PAYLOAD_HASH=, so the next push raises no conflict about a change the file already holds.
 
 4. *Review the import.*  Open each =.org= file and verify the converted content.  Fix any pandoc conversion artifacts (e.g., stray HTML tags in complex formatting).
 
@@ -6634,13 +6636,13 @@ emacs --batch -l ~/.emacs.d/init.el \
 
 ** Preflight Check
 
-Every command that pushes runs a preflight check before its first write: =org-canvas-sync=, each one-type sync (=org-canvas-sync-pages= and the rest, settings, overrides and accommodations included), each push at point or by title, and =org-canvas-sync-headings=. It validates:
+Every command that pushes runs a preflight check before its first write: =org-canvas-sync=, each one-type sync (=org-canvas-sync-pages= and the rest, settings, overrides and accommodations included), each push at point or by title, and =org-canvas-sync-headings=. Every pull command runs it before its first read: =org-canvas-pull-all=, each one-type pull of a course file, =org-canvas-pull-at-point= (after you answer yes), the pulls by name and =org-canvas-pull-headings=; a dry run of a pull by name reads nothing and checks nothing. It validates:
 
 1. An API token resolves: =org-canvas-api-token= is non-empty, or =auth-source= has an entry for the host (see "Keeping the Token in authinfo")
 2. =org-canvas-course-id= is set and non-empty
 3. The API connection works (fetches course name)
 
-If any check fails, the command stops with one actionable error message before anything is sent or written to your files. =org-canvas-sync= checks once for the whole course and =org-canvas-sync-headings= once for its whole list, not once per type or per heading.
+If any check fails, the command stops with one actionable error message before anything is sent or written to your files. =org-canvas-sync= and =org-canvas-pull-all= check once for the whole course, and =org-canvas-sync-headings= and =org-canvas-pull-headings= once for their whole list, not once per type or per heading.
 
 ** Logging
 

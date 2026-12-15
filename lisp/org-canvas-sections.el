@@ -126,6 +126,7 @@ Returns the symbol `created' or `updated'."
         (progn
           (goto-char (marker-position marker))
           (org-canvas--section-set-properties (point) id start-at end-at restrict)
+          (org-canvas--pull-sections-stamp (point) section)
           (org-canvas--log-info org-canvas--logger
                      "[Pull] Updated existing section '%s' (ID: %s)"
                      (org-get-heading t t t t) id)
@@ -135,23 +136,35 @@ Returns the symbol `created' or `updated'."
       (insert (format "* %s\n" name))
       (org-back-to-heading t)
       (org-canvas--section-set-properties (point) id start-at end-at restrict)
+      (org-canvas--pull-sections-stamp (point) section)
       (org-canvas--log-info org-canvas--logger
                  "[Pull] Created new section '%s' (ID: %s)" name id)
       'created)))
 
-(defun org-canvas--pull-sections-warn-stale (remote-ids)
-  "Warn about local headings whose CANVAS_ID is not in REMOTE-IDS.
-Must be called in the sections file buffer."
-  (org-map-entries
-   (lambda ()
-     (let ((local-id (org-entry-get (point) "CANVAS_ID")))
-       (when (and local-id (not (member local-id remote-ids)))
-         (org-canvas--log-warning org-canvas--logger
-                       "[Pull] Stale section '%s' (ID: %s) — no longer on Canvas"
-                       (org-get-heading t t t t) local-id)
-         (message "Warning: Stale section '%s' (ID: %s) not found on Canvas"
-                  (org-get-heading t t t t) local-id))))
-   "LEVEL=1" 'file))
+(defun org-canvas--pull-sections-stamp (pos section)
+  "Stamp the heading at POS as a pull of SECTION stamps it.
+Canvas listed it, so a CANVAS_DELETED mark is over, and the push
+baseline is reset to SECTION (issue #687)."
+  (org-entry-delete pos org-canvas--prop-canvas-deleted)
+  (org-canvas--pull-stamp-baseline pos section))
+
+(defconst org-canvas--sections-gone-feature
+  '(:name "Sections" :endpoint "sections")
+  "The entry the unlisted check reads one section through.
+Sections are pull-only and stay out of the feature registry; this names
+the item URL, GET /courses/:id/sections/:id, that answers whether
+Canvas still holds a section (issue #687).")
+
+(defun org-canvas--pull-sections-mark-unlisted (file remote)
+  "Mark the section headings of FILE that REMOTE lacks and Canvas deleted.
+Return the closing line's tail naming them, as every list pull's check
+does (`org-canvas--pull-mark-unlisted'): a section is marked
+CANVAS_DELETED only on Canvas's word (issue #687)."
+  (org-canvas--pull-gone-suffix
+   (org-canvas--pull-mark-unlisted
+    (org-canvas--pull-gone-request
+     :file file :feature org-canvas--sections-gone-feature :remote remote
+     :id-field 'id :id-property "CANVAS_ID" :query "LEVEL=1"))))
 
 (defun org-canvas--pull-sections-preflight ()
   "Validate sections file directory and confirm overwrite.
@@ -178,37 +191,45 @@ local headings whose CANVAS_ID no longer exists on Canvas."
   (interactive)
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
+  (org-canvas--pull-run #'org-canvas--pull-sections-run))
+
+(defun org-canvas--pull-sections-run ()
+  "Pull the sections, inside the pull command's run."
   (let* ((sections-file (org-canvas--pull-sections-preflight))
-         (endpoint (org-canvas-api-course-endpoint "sections"))
-           (remote-sections (org-canvas-api-request-all-pages 'GET endpoint))
-           (remote-ids nil)
-           (created 0) (updated 0)
-           (was-fresh (org-canvas--pull-was-fresh-p sections-file)))
-
-      (org-canvas--pull-confirm-unsaved sections-file "sections")
-      (org-canvas--log-info org-canvas--logger "[Pull] Fetched %d sections from Canvas"
-                 (length remote-sections))
-
+         (remote-sections
+          (progn (org-canvas--pull-preflight)
+                 (org-canvas-api-request-all-pages
+                  'GET (org-canvas-api-course-endpoint "sections"))))
+         (counts (list 0 0))
+         (note "")
+         (was-fresh (org-canvas--pull-was-fresh-p sections-file)))
+    (org-canvas--pull-confirm-unsaved sections-file "sections")
+    (org-canvas--log-info org-canvas--logger "[Pull] Fetched %d sections from Canvas"
+      (length remote-sections))
+    ;; An empty list never replaces a file holding headings (#687).
+    (if (and (zerop (length remote-sections))
+             (not (org-canvas--pull-file-has-headings-p sections-file)))
+        (org-canvas--pull-emit-empty-file
+         sections-file (org-canvas--pull-label-for "sections"))
       (org-canvas--create-file sections-file)
       (with-current-buffer (org-canvas--find-file-noselect sections-file)
         (dolist (section remote-sections)
-          (push (number-to-string (alist-get 'id section)) remote-ids)
-          (let ((result (org-canvas--pull-sections-upsert section)))
-            (if (eq result 'updated)
-                (setq updated (1+ updated))
-              (setq created (1+ created)))))
-
-        (org-canvas--pull-sections-warn-stale remote-ids)
+          (cl-incf (nth (if (eq (org-canvas--pull-sections-upsert section)
+                                'updated)
+                            1 0)
+                        counts)))
+        (setq note (org-canvas--pull-sections-mark-unlisted
+                    sections-file remote-sections))
         (org-canvas--pull-write-file-header)
-        (org-canvas--save-buffer))
-
-      (org-canvas--pull-kill-fresh-buffer sections-file was-fresh)
-      (org-canvas--log-info org-canvas--logger "========================================")
-      (org-canvas--log-info org-canvas--logger ">>> SECTION PULL COMPLETE")
-      (org-canvas--log-info org-canvas--logger "Created: %d | Updated: %d | Total remote: %d"
-                 created updated (length remote-sections))
-      (org-canvas--log-info org-canvas--logger "========================================")
-      (message "Section pull: %d created, %d updated." created updated)))
+        (org-canvas--save-buffer)))
+    (org-canvas--pull-kill-fresh-buffer sections-file was-fresh)
+    (org-canvas--log-info org-canvas--logger "========================================")
+    (org-canvas--log-info org-canvas--logger ">>> SECTION PULL COMPLETE")
+    (org-canvas--log-info org-canvas--logger "Created: %d | Updated: %d | Total remote: %d%s"
+      (nth 0 counts) (nth 1 counts) (length remote-sections) note)
+    (org-canvas--log-info org-canvas--logger "========================================")
+    (message "Section pull: %d created, %d updated%s."
+             (nth 0 counts) (nth 1 counts) note)))
 
 ;;;; ================================================================
 ;;;; Assignment Overrides

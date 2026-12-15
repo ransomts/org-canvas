@@ -141,23 +141,23 @@
               (expect (length headings) :to-equal 2)
               (expect (member "New Section" headings) :to-be-truthy)))))))
 
-  (it "warns about stale local headings"
+  (it "marks a stamped heading Canvas deleted instead of only warning (issue #687)"
     (with-test-course
         (dir :files '(("sections.org"
                        "* Stale Section\n:PROPERTIES:\n:CANVAS_ID: 999\n:END:\n")))
-      (let ((warning-messages nil))
-        (with-sync-test-env
-          (cl-letf (((symbol-function 'org-canvas-api-request)
-                     (lambda (_method _url &rest _args) []))
-                    ((symbol-function 'message)
-                     (lambda (fmt &rest args)
-                       (push (apply #'format fmt args) warning-messages)))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
-            (org-canvas-pull-sections)
-            (expect (cl-some (lambda (msg)
-                               (string-match-p "Stale section" msg))
-                             warning-messages)
-                    :to-be-truthy))))))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (&rest _) nil))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (_method _url &rest _args)
+                     (signal 'org-canvas-api-error
+                             (list "The specified resource does not exist. (HTTP 404)"))))
+                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+          (org-canvas-pull-sections)
+          (with-current-buffer (find-file-noselect org-canvas-sections-file)
+            (goto-char (point-min))
+            (re-search-forward "^\\* Stale Section")
+            (expect (org-entry-get (point) "CANVAS_DELETED") :to-be-truthy))))))
 
   (it "handles empty API response gracefully"
     (with-test-course (dir :files '(("sections.org" . nil)))
@@ -1104,7 +1104,8 @@ Returns the final message string."
                                          upsert-results))))
                             ((symbol-function 'org-canvas--pull-sections-upsert)
                              (lambda (_section) (pop remaining)))
-                            ((symbol-function 'org-canvas--pull-sections-warn-stale) #'ignore)
+                            ((symbol-function 'org-canvas--pull-sections-mark-unlisted)
+                             (lambda (&rest _) ""))
                             ((symbol-function 'org-canvas--pull-write-file-header) #'ignore)
                             ((symbol-function 'message)
                              (lambda (fmt &rest args)
@@ -1247,51 +1248,6 @@ Returns the final message string."
              '((due_at . "2026-02-15T23:59:00Z") (unlock_at . nil))
              "2026-02-15T23:59:00Z" "2026-01-01T00:00:00Z" nil)
             :to-be-truthy)))
-
-(describe "org-canvas--pull-sections-warn-stale"
-  ;; `(and local-id (not (member local-id remote-ids)))' survived
-  ;; `and'->`or': no test had a heading without a CANVAS_ID, so the
-  ;; left-hand guard was never the deciding factor.
-  (it "warns about a heading whose id is gone from Canvas"
-    (with-temp-org-buffer
-     "* Stale Section
-:PROPERTIES:
-:CANVAS_ID: 999
-:END:
-"
-     (let ((warnings nil))
-       (cl-letf (((symbol-function 'org-canvas--log-warning)
-                  (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings)))
-                 ((symbol-function 'message) (lambda (&rest _) nil)))
-         (org-canvas--pull-sections-warn-stale '("100" "200"))
-         (expect (length warnings) :to-equal 1)
-         (expect (car warnings) :to-match "999")))))
-
-  (it "stays silent for a heading that has no CANVAS_ID"
-    ;; An unsynced heading is not stale — it was never on Canvas.
-    (with-temp-org-buffer
-     "* Locally Added Section
-"
-     (let ((warnings nil))
-       (cl-letf (((symbol-function 'org-canvas--log-warning)
-                  (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings)))
-                 ((symbol-function 'message) (lambda (&rest _) nil)))
-         (org-canvas--pull-sections-warn-stale '("100"))
-         (expect warnings :to-be nil)))))
-
-  (it "stays silent when the id is still on Canvas"
-    (with-temp-org-buffer
-     "* Live Section
-:PROPERTIES:
-:CANVAS_ID: 100
-:END:
-"
-     (let ((warnings nil))
-       (cl-letf (((symbol-function 'org-canvas--log-warning)
-                  (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings)))
-                 ((symbol-function 'message) (lambda (&rest _) nil)))
-         (org-canvas--pull-sections-warn-stale '("100"))
-         (expect warnings :to-be nil))))))
 
 (describe "org-canvas--override-emit-table empty input"
   ;; `(> (length overrides) 0)' survived mutation to `>=': no test passed

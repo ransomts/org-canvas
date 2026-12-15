@@ -1443,7 +1443,11 @@ parent quiz or under a dedicated subheading."
   (cond
    ((org-canvas--quiz-pull-inline-description-p)
     (org-canvas--quiz-pull-replace-inline-description description))
-   ((and description (not (string-empty-p description)))
+   ;; An empty description empties a Description child the quiz has,
+   ;; and writes none it lacks (issue #687).
+   ((and description
+         (or (not (string-empty-p description))
+             (org-canvas--quiz-parse-description-subheading)))
     (org-canvas--quiz-pull-insert-description-wrapped description)))
   (goto-char quiz-pos)
   (org-canvas--quiz-pull-emit-questions quiz-id questions)
@@ -1503,7 +1507,7 @@ heading, stamps CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
       (org-back-to-heading t)
       (org-canvas--quiz-pull-set-properties (point) quiz org-canvas-quizzes-file)
       (org-canvas--quiz-pull-emit-body
-       (point) id (org-canvas--alist-get-non-null 'description quiz)
+       (point) id (org-canvas--pull-body-field 'description quiz)
        (org-canvas--quiz-pull-fetch-questions id))
       (when (fboundp 'org-canvas--accommodation-write-table)
         (goto-char pos)
@@ -1516,12 +1520,18 @@ heading, stamps CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
   "Pull quizzes from Canvas into quizzes.org."
   (interactive)
   (org-canvas--start-operation "PULLING QUIZZES")
+  (org-canvas--pull-run #'org-canvas--quizzes-pull-run))
+
+(defun org-canvas--quizzes-pull-run ()
+  "Pull the classic quizzes, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-quizzes-file))
          (endpoint (org-canvas-api-course-endpoint "quizzes"))
          (remote (org-canvas-api-request-all-pages 'GET endpoint))
          (count 0)
          (was-fresh (org-canvas--pull-was-fresh-p file))
          (unlisted nil))
+    (org-canvas--pull-confirm-overwrite file "quizzes")
     (org-canvas--pull-confirm-unsaved file "quizzes")
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
@@ -1529,12 +1539,13 @@ heading, stamps CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
         (dolist (quiz (org-canvas--pull-sort-items remote))
           (let* ((id (alist-get 'id quiz))
                  (title (alist-get 'title quiz))
-                 (description (alist-get 'description quiz))
+                 (description (org-canvas--pull-body-field 'description quiz))
                  (questions (org-canvas--quiz-pull-fetch-questions id))
                  (pos (org-canvas--pull-upsert-heading file id title)))
             (goto-char pos)
             (when title (org-edit-headline title))
             (org-canvas--quiz-pull-set-properties pos quiz file)
+            (org-canvas--pull-stamp-baseline pos quiz)
             (org-canvas--quiz-pull-emit-body pos id description questions)
             (when (fboundp 'org-canvas--accommodation-write-table)
               (goto-char pos)

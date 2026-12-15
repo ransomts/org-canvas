@@ -215,6 +215,11 @@ Fetches events via the global calendar API filtered by course context
 code — all of them, not only today's (issue #87)."
   (interactive)
   (org-canvas--start-operation "PULLING CALENDAR EVENTS FROM CANVAS")
+  (org-canvas--pull-run #'org-canvas--calendar-events-pull-run))
+
+(defun org-canvas--calendar-events-pull-run ()
+  "Pull the calendar events, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((items (org-canvas-api-request-all-pages
                  'GET (org-canvas--calendar-event-list-url)
                  (org-canvas--calendar-event-list-params)))
@@ -238,6 +243,7 @@ code — all of them, not only today's (issue #87)."
               (when pos
                 (goto-char pos)
                 (org-canvas-org-save-sync-state pos id "CANVAS_ID")
+                (org-canvas--pull-stamp-baseline pos item)
                 (org-canvas--calendar-event-pull-item item pos)))))
         (setq unlisted (org-canvas--pull-mark-unlisted
                         (org-canvas--pull-gone-request

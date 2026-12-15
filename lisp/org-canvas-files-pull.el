@@ -224,7 +224,9 @@ ITEM is the Canvas file object.  Everything push reads comes from the
 registry (issue #135): PUBLISHED is the inverse of `locked', the
 Publish control, and `hidden' is the separate unlisted state (issue
 #50); the usage rights are nested and read through `:remote-fn's.
-CONTENT_TYPE and SIZE are informational and written directly."
+CONTENT_TYPE and SIZE are informational and written directly.  The
+push baseline is reset to ITEM (`org-canvas--pull-stamp-baseline')."
+  (org-canvas--pull-stamp-baseline pos item)
   (org-canvas--pull-item-from-registry "files" item pos)
   (let ((content-type (alist-get 'content-type item))
         (size (alist-get 'size item)))
@@ -505,6 +507,11 @@ again, so refreshing a large course costs one listing rather than every
 byte."
   (interactive)
   (org-canvas--start-operation "PULLING FILES")
+  (org-canvas--pull-run #'org-canvas--files-pull-run))
+
+(defun org-canvas--files-pull-run ()
+  "Pull the course's files, inside the pull command's run."
+  (org-canvas--pull-preflight)
   (let* ((file (expand-file-name org-canvas-files-file))
          (content-dir (expand-file-name
                        "content" (file-name-directory file)))
@@ -519,6 +526,7 @@ byte."
          (remote (org-canvas-api-request-all-pages 'GET endpoint))
          (was-fresh (org-canvas--pull-was-fresh-p file)))
     (org-canvas--file-detect-duplicates remote)
+    (org-canvas--pull-confirm-overwrite file "files")
     (org-canvas--pull-confirm-unsaved file "files")
     (org-canvas--create-file file)
     (unless (file-directory-p content-dir)

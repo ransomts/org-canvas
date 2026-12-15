@@ -40,7 +40,7 @@ The closing line names the gone headings with their dates, and the ones left unm
 
 A misread list must never mark anything (Hard Rule 16). Deciding on each heading's own read means a list that came back short costs requests, not headings. The same rule covers the empty list: =org-canvas--pull-emit-empty-file= overwrites, so a list read that came back empty used to replace a file of headings with the "Canvas returned 0 items" note. Now the note is written only to a file holding no heading at all; otherwise the empty list goes through the same per-heading reads, and a course whose items really were all deleted gets every heading marked rather than erased.
 
-Grading periods are the exception today: =org-canvas-pull-grading-periods= writes the note whenever the list comes back empty, so an empty list still replaces a =grading-periods.org= that holds headings (open: specs/pull.org, OQ-5).
+Grading periods and sections follow both rules too since #687: an empty grading-periods list used to replace =grading-periods.org= whatever it held, and neither pull marked a heading Canvas deleted (sections only warned). Each now hands the check an entry of its own naming its item endpoint, since neither is in the feature registry.
 
 "Top level" is =LEVEL=1=, where the pull writes, joined with the property registry's =:query= when that names another level (=org-canvas--pull-gone-query=): assignment groups sync as level-2 headings under a container, and a deleted group there is marked too. Child levels — a rubric's criteria, a quiz's questions — are never matched: they have their own reconcilers, and Hard Rule 16 keeps them unpruned. A feature with no registry entry to read an item from marks nothing, since there is no item URL to ask.
 

@@ -616,7 +616,10 @@ and the heading was marked instead (issue #399)."
           (message "%s '%s' would be pulled (dry run)."
                    (capitalize singular) title)
           (list :outcome 'dry-run :title title :id id))
-      (let ((outcome (org-canvas--pull-at-point-1 feature id title)))
+      (let ((outcome (org-canvas--pull-run
+                      (lambda ()
+                        (org-canvas--pull-preflight)
+                        (org-canvas--pull-at-point-1 feature id title)))))
         (org-canvas--save-buffer)
         ;; A heading Canvas deleted is marked, not pulled (issue #399).
         (list :outcome (if (eq outcome 'gone) 'deleted 'pulled)
@@ -674,8 +677,11 @@ is pulled.  Nothing asks to confirm.  Return one plist per entry,
   (org-canvas-pull-headings
    \\='((assignment . \"Attendance 01\")
      (page \"week-05-objectives\" canvas-id)))"
-  (let ((results (org-canvas--headings-run
-                  entries #'org-canvas--pull-heading-fn-for "Pull headings")))
+  (let ((results (org-canvas--pull-run
+                  (lambda ()
+                    (org-canvas--headings-run
+                     entries #'org-canvas--pull-heading-fn-for
+                     "Pull headings")))))
     (org-canvas--pull-headings-report results)
     results))
 ;;;; 12. Delete by Heading (issue #525)
