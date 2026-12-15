@@ -423,6 +423,30 @@ Welcome to the course.
               (expect (plist-get entry :dry-run) :to-equal 1)
               (expect (plist-get entry :success) :to-equal 0)))))))
 
+  (it "counts a refused settings push as refused, not failed (issue #686)"
+    (with-test-course
+        (dir :files '(("settings.org"
+                       "* Test Course\n:PROPERTIES:\n:TIME_ZONE: UTC\n:END:\n\nHello.\n")))
+      (let ((org-canvas--sync-global-counters
+             (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
+            (org-canvas--sync-global-feature-stats nil))
+        (with-org-canvas-test-config
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method _url &rest _args)
+                       (if (eq method 'GET)
+                           '((id . 1234) (name . "Test Course"))
+                         (signal 'org-canvas-permission-error
+                                 (list "Insufficient permission for courses")))))
+                    ((symbol-function 'org-canvas--log-error) #'ignore)
+                    ((symbol-function 'org-canvas--log-warning) #'ignore)
+                    ((symbol-function 'org-canvas-clear-log) (lambda () nil))
+                    ((symbol-function 'display-buffer) (lambda (_) nil)))
+            (org-canvas-sync-settings)
+            (let ((entry (car org-canvas--sync-global-feature-stats)))
+              (expect (plist-get entry :refused) :to-equal 1)
+              (expect (plist-get entry :fail) :to-equal 0)
+              (expect (plist-get entry :failed-titles) :to-be nil)))))))
+
   (it "counts every previewed write and says so (issue #636)"
     ;; The global "would sync" total must add up from the per-feature
     ;; lines: course settings always, plus the late policy, the post

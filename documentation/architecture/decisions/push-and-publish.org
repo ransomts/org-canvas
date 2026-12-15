@@ -248,6 +248,8 @@ Spec: [[file:../../specs/push-pipeline.org::#push-26][PUSH-26]]
 
 *Only a push by heading passes the function.* Assignments' =:after-heading= builds it from the context's payload; =org-canvas-sync-overrides= over the whole file passes none and keeps #348's rule exactly, because there the assignment's own fields may hold unpushed edits — the master sync has already put every drifted heading through the conflict prompt at Tier 1 before the overrides run at Tier 1.75. The issue's diagnosis was that the skip path lacked the restamp; the restamp was there and declined by design, and the rule it lacked was a way to tell an override-only drift from any other.
 
+*Since #686 the push by name reads Canvas first.* A push at point or by name whose hash matches now reads the item and, when Canvas changed it after the baseline, goes through the conflict check as a sync does (PUSH-16). The web-UI extension of this issue moves the assignment's =updated_at=, so the push by name now stops at that check before the skip this restamp hangs on: interactively it asks, and answering push sends the unchanged assignment, which stamps the heading and lets the table reconcile; a batch run with no strategy skips the heading and reconciles nothing. The restamp still serves a push with conflict detection off, or one whose read failed.
+
 * A Bump at a Scheduled Date Is Not a Conflict (issue #453)
 
 Spec: [[file:../../specs/push-pipeline.org::#push-22][PUSH-22]]

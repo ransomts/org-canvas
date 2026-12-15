@@ -614,6 +614,7 @@ about as it is sent."
     (unless (file-exists-p settings-file)
       (org-canvas--signal 'org-canvas-config-error
         "Settings file not found: %s" settings-file))
+    (org-canvas--sync-preflight)
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--log-info org-canvas--logger ">>> STARTING SETTINGS SYNC")
     (org-canvas--log-info org-canvas--logger "File: %s" settings-file)
@@ -668,13 +669,26 @@ about as it is sent."
                              dry-run-count))
                 (message "Settings sync complete."))
               ctx)
-          (error
-           (org-canvas--log-error org-canvas--logger "[FAILED] Settings sync: %s"
-             (error-message-string err))
-           (org-canvas--sync-record-feature-stats "Settings"
-                                                  '(:fail 1 :failed-titles ("Settings")))
-           (org-canvas--user-message "Settings sync FAILED: %s" (error-message-string err))
-           nil))))))
+          (error (org-canvas--settings-record-failure err)))))))
+
+(defun org-canvas--settings-record-failure (err)
+  "Log and record the settings push that ended with ERR; return nil.
+A role refusal or a disabled feature (`org-canvas--api-skip-error-p')
+is counted as refused, as the pipeline counts one (issue #686); any
+other error is the type's failure."
+  (let ((msg (error-message-string err)))
+    (if (org-canvas--api-skip-error-p err)
+        (progn
+          (org-canvas--log-warning org-canvas--logger
+            "[Refused] SETTINGS: Canvas refused the push (%s) — counted as refused, not failed"
+            msg)
+          (org-canvas--sync-record-feature-stats "Settings" '(:refused 1))
+          (org-canvas--user-message "Settings refused by Canvas: %s" msg))
+      (org-canvas--log-error org-canvas--logger "[FAILED] Settings sync: %s" msg)
+      (org-canvas--sync-record-feature-stats "Settings"
+                                             '(:fail 1 :failed-titles ("Settings")))
+      (org-canvas--user-message "Settings sync FAILED: %s" msg))
+    nil))
 
 (defun org-canvas--settings-push-syllabus ()
   "Push the syllabus of `org-canvas-settings-file' alone, in one PUT.

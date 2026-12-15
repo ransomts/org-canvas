@@ -834,5 +834,123 @@ REPLY is a function of the URL.  BODY sees `saved' and `messages'."
       (expect (car messages)
               :to-equal "Pulled 2 heading(s): 1 pulled, 0 dry run, 0 failed, 1 deleted on Canvas"))))
 
+;;; A push of one heading proves the connection, and a matching hash
+;;; still reads Canvas (issue #686)
+
+(describe "a push at point proves the connection first (issue #686)"
+  (it "stops at a failed preflight before anything is parsed or sent"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* P\n"
+        (org-back-to-heading)
+        (let ((org-canvas--preflight-passed nil)
+              (pushed nil))
+          (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                    ((symbol-function 'org-canvas--preflight-check)
+                     (lambda () (org-canvas--signal 'org-canvas-api-error
+                                  "Connection failed: HTTP 401"))))
+            (expect (org-canvas--push-at-point-runtime
+                     (test-org-canvas-heading-spec
+                      :push (lambda (&rest _) (setq pushed t) '((id . 1)))))
+                    :to-throw 'org-canvas-api-error)
+            (expect pushed :to-be nil)
+            (expect (org-entry-get (point) "CANVAS_ID") :to-be nil))))))
+
+  (it "checks once for a list of headings, not once per heading"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-heading-file-content
+        (let ((org-canvas--preflight-passed nil)
+              (checks 0))
+          (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                    ((symbol-function 'message) #'ignore)
+                    ((symbol-function 'org-canvas--preflight-check)
+                     (lambda () (cl-incf checks)))
+                    ((symbol-function 'org-canvas--sync-heading-fn-for)
+                     (lambda (_feature)
+                       (lambda (target by)
+                         (org-canvas--sync-heading-runtime
+                          (test-org-canvas-heading-spec :file buffer-file-name)
+                          target by)))))
+            (org-canvas-sync-headings '((page . "Week 05 objectives")
+                                        (page . "Week 06 objectives")))
+            (expect checks :to-equal 1)))))))
+
+(describe "the entry spec a generated push at point carries (issue #686)"
+  (it "names the feature as the registry knows it"
+    (expect (plist-get (cdr (assoc "assignment" org-canvas--sync-entry-specs))
+                       :registry-name)
+            :to-equal "assignments")))
+
+(defconst test-org-canvas-heading-drift-content
+  "* Lab 1
+:PROPERTIES:
+:CANVAS_ID: 7
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+"
+  "One stamped assignment heading whose baseline is 2026-01-01.")
+
+(defun test-org-canvas-heading-drift-run (remote-updated)
+  "Push the drift heading at point, its hash matching; Canvas says REMOTE-UPDATED.
+Return a plist (:outcome :pushed :reads): the context's outcome,
+whether the push stage ran, and the GET URLs the run sent."
+  (let ((pushed nil) (reads nil))
+    (org-back-to-heading)
+    (let ((spec (test-org-canvas-heading-spec
+                 :registry-name "assignments"
+                 :push (lambda (&rest _) (setq pushed t) 'conflict))))
+      (org-entry-put (point) org-canvas--prop-payload-hash
+                     (org-canvas--sync-entry-hash '((title . "Lab 1")) nil
+                                                  (org-canvas--sync-make-ctx)))
+      (cl-letf (((symbol-function 'display-buffer) #'ignore)
+                ((symbol-function 'message) #'ignore)
+                ((symbol-function 'org-canvas--log-warning) #'ignore)
+                ((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (when (eq method 'GET) (push url reads))
+                   `((id . 7) (updated_at . ,remote-updated)))))
+        (let ((ctx (org-canvas--push-at-point-runtime spec)))
+          (list :outcome (plist-get ctx :outcome) :pushed pushed
+                :reads reads))))))
+
+(describe "an unchanged heading pushed at point reads Canvas (issue #686)"
+  (it "goes through conflict detection when Canvas changed it after the baseline"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-heading-drift-content
+        (let ((run (test-org-canvas-heading-drift-run "2026-02-01T00:00:00Z")))
+          (expect (plist-get run :pushed) :to-be t)
+          (expect (plist-get run :outcome) :to-be 'conflict)
+          (expect (car (plist-get run :reads)) :to-match "assignments/7")))))
+
+  (it "stays unchanged, sending nothing, when Canvas has not touched it"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-heading-drift-content
+        (let ((run (test-org-canvas-heading-drift-run "2025-12-01T00:00:00Z")))
+          (expect (plist-get run :pushed) :to-be nil)
+          (expect (plist-get run :outcome) :to-be 'unchanged)
+          (expect (length (plist-get run :reads)) :to-equal 1)))))
+
+  (it "skips on the hash alone, reading nothing, with detection off"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-heading-drift-content
+        (let* ((org-canvas-detect-conflicts nil)
+               (run (test-org-canvas-heading-drift-run "2026-02-01T00:00:00Z")))
+          (expect (plist-get run :pushed) :to-be nil)
+          (expect (plist-get run :outcome) :to-be 'unchanged)
+          (expect (plist-get run :reads) :to-be nil)))))
+
+  (it "skips, and says it could not check, when the read fails"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-heading-drift-content
+        (org-back-to-heading)
+        (let ((warnings nil))
+          (cl-letf (((symbol-function 'org-canvas--log-warning)
+                     (lambda (_l fmt &rest args) (push (apply #'format fmt args) warnings)))
+                    ((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) (signal 'org-canvas-api-error (list "HTTP 500")))))
+            (expect (org-canvas--push-at-point-remote-drifted-p
+                     "assignments" "7" "Lab 1")
+                    :to-be nil)
+            (expect (car warnings) :to-match "could not read")))))))
+
 (provide 'org-canvas-core-heading-test)
 ;;; org-canvas-core-heading-test.el ends here

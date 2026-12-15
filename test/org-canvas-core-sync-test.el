@@ -2093,5 +2093,135 @@ Returns the :remote-titles of the run context the push received."
       (org-back-to-heading t)
       (expect (org-canvas--sync-deleted-note "Outcome") :to-be nil))))
 
+;;; Refusals on a push (issue #686)
+
+(defun test-org-canvas--refusal-ctx (counters signal-fn)
+  "Return a minimal run context whose push calls SIGNAL-FN, over COUNTERS."
+  (list :parse-fn (lambda () (list :title (org-get-heading t t t t) :canvas-id "1"))
+        :build-fn #'ignore
+        :finalize-fn #'ignore
+        :feature-name "pages"
+        :feature-upper "PAGES"
+        :total-count 2
+        :counters counters
+        :synced-ids (list nil)
+        :hash-fn 'push
+        :push-fn (lambda (&rest _) (funcall signal-fn))))
+
+(defun test-org-canvas--run-refusals (signal-fn)
+  "Process two headings whose push calls SIGNAL-FN; return (COUNTERS . LOG).
+LOG is a list of (LEVEL . LINE), the lines the run logged."
+  (let ((log nil)
+        (counters (list :success 0 :skip 0 :fail 0)))
+    (with-temp-org-buffer "* Week 1\n* Week 2\n"
+      (cl-letf (((symbol-function 'org-canvas--log-warning)
+                 (lambda (_l fmt &rest args) (push (cons 'warning (apply #'format fmt args)) log)))
+                ((symbol-function 'org-canvas--log-error)
+                 (lambda (_l fmt &rest args) (push (cons 'error (apply #'format fmt args)) log)))
+                ((symbol-function 'message) #'ignore))
+        (let ((ctx (test-org-canvas--refusal-ctx counters signal-fn))
+              (markers (org-map-entries #'point-marker t 'file)))
+          (dolist (m markers) (org-canvas--sync-process-entry m ctx)))))
+    (cons counters (nreverse log))))
+
+(describe "org-canvas--sync-process-entry refusals (issue #686)"
+  (it "counts a role refusal as refused, logged once for the type"
+    (let* ((run (test-org-canvas--run-refusals
+                 (lambda () (signal 'org-canvas-permission-error
+                                    (list "Insufficient permission for pages")))))
+           (counters (car run))
+           (refused-lines (seq-filter (lambda (l) (string-match-p "\\[Refused\\]" (cdr l)))
+                                      (cdr run))))
+      (expect (plist-get counters :refused) :to-equal 2)
+      (expect (plist-get counters :fail) :to-equal 0)
+      (expect (plist-get counters :failed-titles) :to-be nil)
+      (expect (length refused-lines) :to-equal 1)
+      (expect (cdar refused-lines) :to-match "PAGES")
+      (expect (cdar refused-lines) :to-match "Insufficient permission")
+      (expect (assq 'error (cdr run)) :to-be nil)))
+
+  (it "counts a feature the course disabled as refused too"
+    (let ((counters (car (test-org-canvas--run-refusals
+                          (lambda () (signal 'org-canvas-feature-disabled-error
+                                             (list "That page has been disabled for this course")))))))
+      (expect (plist-get counters :refused) :to-equal 2)
+      (expect (plist-get counters :fail) :to-equal 0)))
+
+  (it "still fails any other api error"
+    (let ((counters (car (test-org-canvas--run-refusals
+                          (lambda () (signal 'org-canvas-api-error (list "HTTP 500")))))))
+      (expect (plist-get counters :fail) :to-equal 2)
+      (expect (plist-get counters :refused) :to-be nil))))
+
+(describe "the refused count reaches every summary (issue #686)"
+  (it "is a stat key, so the global summary carries it"
+    (expect (memq :refused org-canvas--sync-stat-keys) :to-be-truthy))
+
+  (it "adds a Refused column only when something was refused"
+    (expect (mapcar #'car (org-canvas--sync-summary-columns
+                           '((:success 8 :refused 3))))
+            :to-equal '("Success" "Skipped" "Failed" "Deferred" "Refused")))
+
+  (it "names the refused count in the type's own summary"
+    (let ((temp-file (make-temp-file "sync-summary-" nil ".org"))
+          (logged nil) (said nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'org-canvas--log-info)
+                     (lambda (_logger fmt &rest args)
+                       (push (apply #'format fmt args) logged)))
+                    ((symbol-function 'message)
+                     (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+            (org-canvas--sync-log-summary "pages" temp-file
+                                          (list :success 1 :skip 0 :fail 0
+                                                :refused 2))
+            (expect (cl-find-if (lambda (l) (string-match-p "Refused: 2" l))
+                                logged)
+                    :to-be-truthy)
+            (expect said :to-match "2 refused"))
+        (delete-file temp-file)))))
+
+;;; Preflight before every push (issue #686)
+
+(describe "a one-type sync proves the connection first (issue #686)"
+  (it "stops at a failed preflight with nothing sent and nothing written"
+    (let ((calls nil)
+          (org-canvas--preflight-passed nil))
+      (with-test-course
+          (dir :files '(("pages.org" . "* Page One\n\nContent one.\n")))
+        (with-org-canvas-test-config
+          (with-sync-test-env
+            (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                       (lambda () (org-canvas--signal 'org-canvas-api-error
+                                    "Connection failed: HTTP 401")))
+                      ((symbol-function 'org-canvas-api-request)
+                       (lambda (method url &rest _) (push (cons method url) calls)
+                         '((url . "page-one")))))
+              (expect (org-canvas-sync-pages) :to-throw 'org-canvas-api-error)
+              (expect calls :to-be nil)
+              (with-current-buffer (org-canvas--find-file-noselect org-canvas-pages-file)
+                (expect (buffer-string) :not :to-match "CANVAS_URL"))))))))
+
+  (it "checks once and then pushes"
+    (let ((checks 0)
+          (org-canvas--preflight-passed nil))
+      (with-test-course
+          (dir :files '(("pages.org" . "* Page One\n\nContent one.\n")))
+        (with-org-canvas-test-config
+          (with-sync-test-env
+            (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                       (lambda () (cl-incf checks)))
+                      ((symbol-function 'org-canvas-api-request)
+                       (lambda (&rest _) '((url . "page-one")))))
+              (org-canvas-sync-pages)
+              (expect checks :to-equal 1)))))))
+
+  (it "does not check again inside a run that already has"
+    (let ((checks 0)
+          (org-canvas--preflight-passed t))
+      (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                 (lambda () (cl-incf checks))))
+        (org-canvas--sync-preflight)
+        (expect checks :to-equal 0)))))
+
 (provide 'org-canvas-core-sync-test)
 ;;; org-canvas-core-sync-test.el ends here

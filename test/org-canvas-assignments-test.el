@@ -3185,8 +3185,11 @@ TEXT is the file afterwards, CALLS the API calls made."
       (delete-directory dir t))))
 
 (describe "an override-only push restamps a drifted heading (issue #410)"
+  ;; Since #686 a push by name reads Canvas before skipping an unchanged
+  ;; heading, so a drifted one reaches the skip, and this restamp, only
+  ;; with conflict detection off (or when that read fails).
   (it "restamps CANVAS_UPDATED_AT when the skipped assignment agrees with Canvas"
-    (let* ((run (test-asg410-sync 1))
+    (let* ((run (let ((org-canvas-detect-conflicts nil)) (test-asg410-sync 1)))
            (result (nth 0 run)))
       (expect (plist-get result :error) :to-be nil)
       (expect (plist-get result :outcome) :to-be 'unchanged)
@@ -3197,10 +3200,19 @@ TEXT is the file afterwards, CALLS the API calls made."
               :to-be-truthy)))
 
   (it "keeps the stamp when Canvas holds a field otherwise, so the next push still asks"
-    (let ((run (test-asg410-sync 2)))
+    (let ((run (let ((org-canvas-detect-conflicts nil)) (test-asg410-sync 2))))
       (expect (plist-get (nth 0 run) :outcome) :to-be 'unchanged)
       (expect (plist-get (nth 0 run) :overrides) :to-equal '(:created 0 :updated 1 :deleted 0 :kept 0))
-      (expect (nth 1 run) :to-match ":CANVAS_UPDATED_AT: 2026-09-28T16:32:20Z"))))
+      (expect (nth 1 run) :to-match ":CANVAS_UPDATED_AT: 2026-09-28T16:32:20Z")))
+
+  (it "stops a drifted heading at the conflict check, sending nothing, under batch (issue #686)"
+    (let* ((run (test-asg410-sync 1))
+           (result (nth 0 run)))
+      (expect (plist-get result :outcome) :to-be 'conflict)
+      (expect (plist-get result :overrides) :to-be nil)
+      (expect (nth 1 run) :to-match ":CANVAS_UPDATED_AT: 2026-09-28T16:32:20Z")
+      (expect (test-asg380-called-p (nth 2 run) 'PUT "assignments/456\\'") :to-be nil)
+      (expect (test-asg380-called-p (nth 2 run) 'PUT "overrides/11\\'") :to-be nil))))
 
 (describe "org-canvas--assignment-heading-mismatches (issue #410)"
   (it "names a registered field Canvas holds otherwise, and nothing when they agree"

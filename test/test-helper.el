@@ -73,6 +73,16 @@
 ;; (issue #260).
 (require 'org-canvas)
 
+;; Every command that can push proves the connection first
+;; (`org-canvas--sync-preflight', issue #686), a GET to the course
+;; that a spec mocking one feature's endpoints never meant to answer.
+;; The suite starts as if its run had already passed that check, as
+;; the per-type syncs `org-canvas-sync' runs start; a spec about the
+;; check binds `org-canvas--preflight-passed' to nil.  The network
+;; guard below is untouched: a check that did run unmocked would
+;; still be refused.
+(setq org-canvas--preflight-passed t)
+
 ;; Suppress "Non-existent agenda file" prompt in batch mode.
 ;; Org checks agenda files when opening .org buffers; temp files deleted
 ;; during test cleanup trigger an interactive prompt that hangs batch runs.

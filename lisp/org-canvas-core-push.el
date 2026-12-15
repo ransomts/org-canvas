@@ -260,6 +260,45 @@ the diff and offers push/pull/skip."
         title updated)
       t)))
 
+(defun org-canvas--push-at-point-remote-index (feature canvas-id title)
+  "Return CANVAS-ID's remote modified time, indexed as a snapshot is.
+FEATURE is the registry entry; the item is read at its own URL with
+its item parameters, and its modified field (`updated_at', or the
+feature's own) is the one entry of the returned hash table.  Nil when
+the item carries no such field, or the read fails, which is logged
+as a skip of TITLE that could not be checked (PUSH-17)."
+  (condition-case err
+      (let* ((item (org-canvas-api-request
+                    'GET (org-canvas--feature-item-url feature canvas-id)
+                    :params (org-canvas--feature-item-params feature)))
+             (updated (alist-get (org-canvas--feature-modified-field feature) item))
+             (index (make-hash-table :test 'equal)))
+        (when updated
+          (puthash (format "%s" canvas-id) updated index)
+          index))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Conflict] '%s' could not read its Canvas copy (%s); skipped as unchanged without checking Canvas"
+       title (error-message-string err))
+     nil)))
+
+(defun org-canvas--push-at-point-remote-drifted-p (registry-name canvas-id title)
+  "Return non-nil when Canvas changed CANVAS-ID after the heading's baseline.
+Called with point on the heading of TITLE, whose payload hash matches,
+by a push at point (issue #686).  REGISTRY-NAME names the feature in
+the registry.  The item is read once, and the answer is the one a sync
+gives from its snapshot (`org-canvas--sync-remote-drifted-p'), against
+the heading's CANVAS_UPDATED_AT or else the file's #+LAST_SYNCED.  Nil
+without conflict detection, without a registered feature, or when the
+read fails: the hash alone then decides, as it does in a sync."
+  (let ((feature (and org-canvas-detect-conflicts canvas-id registry-name
+                      (org-canvas--registry-find-feature registry-name))))
+    (when-let* ((index (and feature
+                            (org-canvas--push-at-point-remote-index
+                             feature canvas-id title))))
+      (org-canvas--sync-remote-drifted-p
+       canvas-id (org-canvas--sync-make-ctx :remote-updated index) title))))
+
 (defun org-canvas--sync-remote-items-titled (title ctx)
   "Return the remote items in CTX's snapshot that carry TITLE, or nil.
 Nil too when the run has no snapshot (:remote-titles is `none')."
