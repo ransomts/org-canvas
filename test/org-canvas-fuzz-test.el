@@ -302,6 +302,9 @@ Returns t if no error, or the error object."
                                          (payload (org-canvas--question-build-payload data)))
                                     (json-encode payload)
                                     t))
+                               ;; An unknown TYPE is refused by name, a
+                               ;; survival, not a crash (issue #692).
+                               (org-canvas-validation-error t)
                                ;; Known issue: org-end-of-subtree can produce
                                ;; invalid search bounds on some heading structures
                                (error
@@ -343,6 +346,8 @@ Returns t if no error, or the error object."
                            (progn
                              (org-canvas--question-transform-props raw)
                              t)
+                         ;; An unknown TYPE is refused by name (issue #692).
+                         (org-canvas-validation-error t)
                          (error err))))
           (expect result :to-be t))))
 

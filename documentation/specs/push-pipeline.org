@@ -354,9 +354,10 @@ Before any POST, the title must be looked up on Canvas, unless =org-canvas-dupli
 :CUSTOM_ID: push-28
 :END:
 
-For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02). New Quizzes are an exception today: the guard looks only at the first New Quiz with the title and offers to adopt it (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-9).
+For a top-level heading, when several items on Canvas carry the title, the heading must be skipped even under adopt, with a warning naming their ids. A child item (a module item, a quiz question) must instead adopt the earliest twin by position and name the rest (PUSH-30). The difference is intended: a child's twins sit in one ordered parent and are usually copies of one item, while top-level twins are usually course-copy residue that only a person can sort out (decided 2026-12-02).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "skips an ambiguous title even under adopt, and says why"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "skips a title Canvas holds more than once, even under adopt, naming the ids (issue #692)"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
 - Source: #85
 
@@ -375,7 +376,7 @@ A heading skipped as a duplicate must be counted as a skip and named among the s
 :CUSTOM_ID: push-30
 :END:
 
-Every path that creates an item (child items such as module items and quiz questions, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted. A new file heading adopts its folder's twin (FILE-22). Classic question groups are also an exception today: an unstamped group is always created (open in [[file:quizzes.org::*Open Questions][quizzes.org]], OQ-5).
+Every path that creates an item (child items such as module items, quiz questions and question groups, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted. A new file heading adopts its folder's twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "leaves alone a twin a sibling claims"

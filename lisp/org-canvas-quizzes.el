@@ -310,7 +310,7 @@ field alone; a written false is sent as false (issue #349)."
 	  :time_limit (when time-limit-raw
 			(org-canvas--safe-string-to-number time-limit-raw "TIME_LIMIT"))
 	  :published (org-canvas--interpret-boolean (plist-get props :published-raw) t)
-	  :shuffle_answers (org-canvas--interpret-boolean (plist-get props :shuffle-raw))
+	  :shuffle_answers (org-canvas--interpret-tristate (plist-get props :shuffle-raw))
 	  :allowed_attempts (when attempts-raw
 			      (org-canvas--safe-string-to-number attempts-raw "ALLOWED_ATTEMPTS"))
 	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw))
@@ -330,15 +330,15 @@ field alone; a written false is sent as false (issue #349)."
 			   (plist-get props :scoring-policy-raw)
 			   '("keep_highest" "keep_latest")
 			   "SCORING_POLICY" nil)
-	  :one_question_at_a_time (org-canvas--interpret-boolean
+	  :one_question_at_a_time (org-canvas--interpret-tristate
 				   (plist-get props :one-question-raw))
-	  :cant_go_back (org-canvas--interpret-boolean (plist-get props :cant-go-back-raw))
+	  :cant_go_back (org-canvas--interpret-tristate (plist-get props :cant-go-back-raw))
 	  :ip_filter (plist-get props :ip_filter)
-	  :show_correct_answers_last_attempt (org-canvas--interpret-boolean
+	  :show_correct_answers_last_attempt (org-canvas--interpret-tristate
 					      (plist-get props :show-correct-last-raw))
-	  :one_time_results (org-canvas--interpret-boolean
+	  :one_time_results (org-canvas--interpret-tristate
 			     (plist-get props :one-time-results-raw))
-	  :only_visible_to_overrides (org-canvas--interpret-boolean
+	  :only_visible_to_overrides (org-canvas--interpret-tristate
 				      (plist-get props :only-visible-raw))
 	  :anonymous_submissions (org-canvas--quiz-explicit-boolean
 				  (plist-get props :anonymous-raw))
@@ -381,6 +381,15 @@ Returns \"\" for a quiz with none."
     (plist-put data :pom pom)
     data))
 
+(defmacro org-canvas--quiz-push-boolean (data key place)
+  "Push KEY's value in DATA onto the alist at PLACE when the heading set it.
+The value is t, `:json-false' or nil: a written false is sent as false,
+so a setting turned off in the file turns off on Canvas (issues #349,
+#692), and an absent one is not sent at all."
+  (let ((value (make-symbol "value")))
+    `(when-let* ((,value (plist-get ,data ,key)))
+       (push (cons ',(intern (substring (symbol-name key) 1)) ,value) ,place))))
+
 (defun org-canvas--quiz-build-payload (data)
   "Convert quiz DATA to Canvas payload."
   ;; No `published' here: it is applied after the questions exist, by
@@ -396,8 +405,7 @@ Returns \"\" for a quiz with none."
     (when-let* ((limit (plist-get data :time_limit)))
       (push `(time_limit . ,limit) quiz-obj))
 
-    (when (plist-get data :shuffle_answers)
-      (push `(shuffle_answers . t) quiz-obj))
+    (org-canvas--quiz-push-boolean data :shuffle_answers quiz-obj)
 
     (when-let* ((attempts (plist-get data :allowed_attempts)))
       (push `(allowed_attempts . ,attempts) quiz-obj))
@@ -434,26 +442,16 @@ Returns \"\" for a quiz with none."
     (when-let* ((scoring (plist-get data :scoring_policy)))
       (push `(scoring_policy . ,scoring) quiz-obj))
 
-    (when (plist-get data :one_question_at_a_time)
-      (push `(one_question_at_a_time . t) quiz-obj))
-
-    (when (plist-get data :cant_go_back)
-      (push `(cant_go_back . t) quiz-obj))
+    (org-canvas--quiz-push-boolean data :one_question_at_a_time quiz-obj)
+    (org-canvas--quiz-push-boolean data :cant_go_back quiz-obj)
 
     (when-let* ((ip (plist-get data :ip_filter)))
       (push `(ip_filter . ,ip) quiz-obj))
 
-    (when (plist-get data :show_correct_answers_last_attempt)
-      (push '(show_correct_answers_last_attempt . t) quiz-obj))
-
-    (when (plist-get data :one_time_results)
-      (push '(one_time_results . t) quiz-obj))
-
-    (when (plist-get data :only_visible_to_overrides)
-      (push '(only_visible_to_overrides . t) quiz-obj))
-
-    (when-let* ((anonymous (plist-get data :anonymous_submissions)))
-      (push `(anonymous_submissions . ,anonymous) quiz-obj))
+    (org-canvas--quiz-push-boolean data :show_correct_answers_last_attempt quiz-obj)
+    (org-canvas--quiz-push-boolean data :one_time_results quiz-obj)
+    (org-canvas--quiz-push-boolean data :only_visible_to_overrides quiz-obj)
+    (org-canvas--quiz-push-boolean data :anonymous_submissions quiz-obj)
 
     `((quiz . ,quiz-obj))))
 
@@ -484,9 +482,10 @@ SCORING_POLICY Canvas replaced was otherwise reported synced."
 
 (defun org-canvas--quiz-sync-children (data response)
   "Sync question groups and questions for the quiz in DATA/RESPONSE.
-Returns a plist (:groups N :questions N :failed N) describing what was
-written, which `org-canvas--quiz-settle-publish-state\' uses to decide
-whether Canvas\'s cached totals still reflect the quiz."
+Returns a plist (:groups N :questions N :failed N :groups-failed N)
+describing what was written, which
+`org-canvas--quiz-settle-publish-state' uses to decide whether
+Canvas's cached totals still reflect the quiz."
   (let ((quiz-id (or (alist-get 'id response)
                      (plist-get data :canvas-id)))
         (marker (point-marker)))
@@ -495,7 +494,8 @@ whether Canvas\'s cached totals still reflect the quiz."
             (questions (org-canvas--sync-quiz-questions marker quiz-id)))
         (list :groups (car groups)
               :questions (car questions)
-              :failed (+ (cdr groups) (cdr questions)))))))
+              :failed (+ (cdr groups) (cdr questions))
+              :groups-failed (cdr groups))))))
 
 ;;;; Publish Sequencing
 ;;
@@ -572,6 +572,17 @@ while nothing has been submitted, which `unpublishable' reports."
           title (alist-get 'question_count quiz) (alist-get 'points_possible quiz)
           (plist-get written :questions))))))
 
+(defun org-canvas--quiz-group-failed-p (title written)
+  "Return non-nil, with a warning, when a group of quiz TITLE failed.
+WRITTEN is the plist from `org-canvas--quiz-sync-children'.  A quiz
+whose question group failed lacks that group's pool, so publishing it
+would show students a quiz without it (issue #692)."
+  (when (> (or (plist-get written :groups-failed) 0) 0)
+    (org-canvas--log-warning org-canvas--logger
+      "[Publish] '%s' left unpublished: %d question group(s) failed"
+      title (plist-get written :groups-failed))
+    t))
+
 (defun org-canvas--quiz-settle-publish-state (data response written)
   "Apply DATA's PUBLISHED to the quiz in RESPONSE, now that its questions exist.
 WRITTEN is the plist from `org-canvas--quiz-sync-children', or nil when
@@ -587,6 +598,9 @@ already published and may now be carrying stale totals."
          (title (plist-get data :title)))
     (when quiz-id
       (cond
+       ((and desired (not was-published)
+             (org-canvas--quiz-group-failed-p title written))
+        nil)
        ((and desired (not was-published))
         (org-canvas--quiz-set-published quiz-id t))
        ((and (not desired) was-published)
@@ -636,28 +650,50 @@ has not stamped yet (issue #243)."
     (and (org-up-heading-safe)
          (equal (org-entry-get (point) "TYPE") "group"))))
 
+(defconst org-canvas--question-push-types
+  (remove "group" org-canvas--valid-question-types)
+  "The question types a classic question push builds.")
+
+(defun org-canvas--question-check-type (type-raw)
+  "Return the question type TYPE-RAW names, or signal when it names none.
+Nil TYPE-RAW is the default, multiple_choice_question.  Any other value
+outside `org-canvas--question-push-types' (a typo such as
+mutliple_answers_question) signals an `org-canvas-validation-error'
+naming the valid ones, so that question fails and the rest of the quiz
+still syncs, as a New Quiz item does (issues #340, #692): falling back
+to multiple choice pushed another question than the one written."
+  (cond
+   ((null type-raw) "multiple_choice_question")
+   ((member type-raw org-canvas--question-push-types) type-raw)
+   (t (org-canvas--signal 'org-canvas-validation-error
+        "TYPE %s is not a classic quiz question type (expected: %s)"
+        type-raw (string-join org-canvas--question-push-types ", ")))))
+
 (defun org-canvas--question-transform-props (props)
   "Transform raw PROPS plist into final question data (pure, no buffer access)."
   (list :name (org-canvas--strip-statistics-cookie (plist-get props :title-raw))
         :text (plist-get props :text)
         :canvas-id (plist-get props :canvas-id)
         :quiz-canvas-id (plist-get props :quiz-canvas-id)
-        :question_type (org-canvas--validate-property
-                        (plist-get props :type-raw)
-                        '("multiple_choice_question" "true_false_question"
-                          "short_answer_question"
-                          "fill_in_multiple_blanks_question"
-                          "multiple_dropdowns_question"
-                          "multiple_answers_question"
-                          "matching_question" "numerical_question"
-                          "essay_question" "file_upload_question"
-                          "text_only_question")
-                        "TYPE" "multiple_choice_question")
+        :question_type (org-canvas--question-check-type
+                        (plist-get props :type-raw))
         :points_possible (org-canvas--interpret-number
                           (plist-get props :points-raw) 1)
         :quiz_group_id (and (plist-get props :group-id-raw)
                             (org-canvas--safe-string-to-number
                              (plist-get props :group-id-raw) "CANVAS_ID"))))
+
+(defun org-canvas--question-require-group-stamp (raw name)
+  "Signal when question NAME sits under a group Canvas has not stamped.
+RAW is the question's raw plist from `org-canvas--question-read-props'.
+Sent without the group's id, the question would land outside any group
+and students would see every question of the pool (issue #692); the
+question fails instead, and the next push, once the group exists,
+sends it into the group."
+  (when (and (null (plist-get raw :group-id-raw))
+             (org-canvas--quiz-question-in-group-p))
+    (error "Question '%s' not sent: its question group has no CANVAS_ID"
+           name)))
 
 (defun org-canvas--question-parse-entry (quiz-canvas-id)
   "Extract question data from Org heading at point.
@@ -673,6 +709,7 @@ QUIZ-CANVAS-ID is the Canvas ID of the parent quiz."
 
     (org-canvas--log-debug org-canvas--logger "[Question Parse] '%s' type=%s"
       (plist-get data :name) q-type)
+    (org-canvas--question-require-group-stamp raw (plist-get data :name))
 
     (plist-put data :pom pom)
     (plist-put data :text-html text-html)
@@ -880,19 +917,45 @@ A level-2 heading under the quiz carrying TYPE: group."
   (and (= (org-outline-level) 2)
        (equal (org-entry-get (point) "TYPE") "group")))
 
+(defun org-canvas--quiz-remote-groups (quiz-id markers)
+  "Return QUIZ-ID's question groups when a heading at MARKERS has no CANVAS_ID.
+Read through `org-canvas--quiz-pull-fetch-groups', the list the pull
+reads (issue #492); nothing is fetched while every group is stamped,
+and a list that could not be read is `unknown', which adopts nothing
+and is said once (hard rule 16)."
+  (when (cl-some (lambda (m) (not (org-entry-get m "CANVAS_ID"))) markers)
+    (let ((groups (condition-case nil
+                      (org-canvas--quiz-pull-fetch-groups quiz-id)
+                    (error 'unknown))))
+      (when (eq groups 'unknown)
+        (org-canvas--log-warning org-canvas--logger
+          "[Group] Could not list quiz %s's question groups; an unstamped group is created rather than adopted"
+          quiz-id))
+      groups)))
+
 (defun org-canvas--sync-quiz-groups (quiz-marker quiz-canvas-id)
   "Sync all question groups under the quiz at QUIZ-MARKER.
-QUIZ-CANVAS-ID is the Canvas ID of the quiz.
+QUIZ-CANVAS-ID is the Canvas ID of the quiz.  A group heading without
+a CANVAS_ID adopts the unclaimed group of its name the quiz already
+holds instead of creating a second (hard rule 20, issue #692).
 Returns a cons (SUCCESS . FAIL) count."
   (let* ((label "[Group]")
+	 (markers (org-canvas--collect-subtree-markers
+		   quiz-marker #'org-canvas--quiz-group-heading-p))
+	 (claimed (org-canvas--quiz-claimed-ids markers))
+	 (remote (org-canvas--quiz-remote-groups quiz-canvas-id markers))
 	 (counts (org-canvas--sync-children
-		  (org-canvas--collect-subtree-markers
-		   quiz-marker #'org-canvas--quiz-group-heading-p)
-		  label
+		  markers label
 		  (lambda ()
 		    (let* ((data (org-canvas--question-group-parse-entry quiz-canvas-id))
+			   (adopted (org-canvas--adopt-child-twin
+				     data remote
+				     (lambda (item)
+				       (equal (alist-get 'name item) (plist-get data :name)))
+				     claimed label))
 			   (payload (org-canvas--question-group-build-payload data))
 			   (response (org-canvas--question-group-push-to-api data payload)))
+		      (when adopted (push adopted claimed))
 		      (org-canvas--question-group-finalize data response))))))
     (when (> (plist-get counts :total) 0)
       (org-canvas--log-info org-canvas--logger "[Groups] %d/%d synced"
@@ -914,8 +977,8 @@ Returns a cons (SUCCESS . FAIL) count."
 
 (defun org-canvas--quiz-remote-questions (quiz-id markers)
   "Return QUIZ-ID's questions when a heading at MARKERS has no CANVAS_ID.
-See `org-canvas--child-remote-list'.  Question groups have no list
-endpoint on Canvas, so they are not adopted."
+See `org-canvas--child-remote-list'.  Question groups are listed by
+`org-canvas--quiz-remote-groups' instead."
   (org-canvas--child-remote-list
    markers "CANVAS_ID"
    (lambda () (org-canvas-api-course-endpoint "quizzes/%s/questions" quiz-id))
@@ -997,11 +1060,17 @@ as issue #26."
 (defconst org-canvas--quiz-pull-property-specs
   '(;; (api-key property-name type)
     ;; Types: string = set if non-nil, format = format as string,
+    ;;        format-nonnull = format, read past a JSON null,
     ;;        boolean = set-boolean, boolean-nonnull = set-boolean if not :null,
     ;;        timestamp = set-timestamp, string-nonnull = set if non-null,
 ;;        boolean-kept = boolean-nonnull, but a drawer that already
 ;;        carries the property is always rewritten (issue #349)
     (quiz_type "QUIZ_TYPE" string)
+    ;; PUBLISHED and ALLOWED_ATTEMPTS are written so that a pull and
+    ;; then a push changes nothing: the push reads a missing PUBLISHED
+    ;; as true and would publish a hidden quiz (issue #692).
+    (published "PUBLISHED" boolean)
+    (allowed_attempts "ALLOWED_ATTEMPTS" format-nonnull)
     (time_limit "TIME_LIMIT" format)
     (shuffle_answers "SHUFFLE_ANSWERS" boolean)
     (due_at "DUE_AT" timestamp)
@@ -1039,7 +1108,8 @@ next push would quietly change it (issue #349)."
   "Set a single quiz property PROP-NAME at POS from VAL using TYPE."
   (pcase type
     ('string (when val (org-canvas-org-set-property pos prop-name val)))
-    ('format (when val (org-canvas-org-set-property pos prop-name (format "%s" val))))
+    ((or 'format 'format-nonnull)
+     (when val (org-canvas-org-set-property pos prop-name (format "%s" val))))
     ('boolean (when val (org-canvas--pull-set-boolean-property
                         pos prop-name val "quizzes")))
     ('boolean-nonnull
@@ -1055,7 +1125,7 @@ next push would quietly change it (issue #349)."
 FILE is the quizzes.org path, used for group link resolution."
   (org-canvas-org-save-sync-state pos (alist-get 'id quiz))
   (dolist (spec org-canvas--quiz-pull-property-specs)
-    (let ((val (if (memq (nth 2 spec) '(string-nonnull))
+    (let ((val (if (memq (nth 2 spec) '(string-nonnull format-nonnull))
                    (org-canvas--alist-get-non-null (nth 0 spec) quiz)
                  (alist-get (nth 0 spec) quiz))))
       (org-canvas--quiz-pull-set-single-property pos (nth 1 spec) val (nth 2 spec))))

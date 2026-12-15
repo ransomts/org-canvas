@@ -77,33 +77,37 @@ A question's name must be its heading, its text the body above its first list li
 - Verified: =test/org-canvas-quizzes-test.el= › "question type fallback (issue #239)" › "reads QUESTION_TYPE when a file pulled before the fix carries no TYPE"
 - Source: #239, #407; [[file:../architecture/decisions/quizzes.org::*A Question Pulls in the Format Its Push Reads (issue #407)][quiz decisions, "A Question Pulls in the Format Its Push Reads"]]
 
-*** QUIZ-04 A value outside a classic quiz's lists is replaced with a warning, not refused
+*** QUIZ-04 A quiz setting outside its list is replaced with a warning; a question TYPE outside its list is refused
 :PROPERTIES:
 :CUSTOM_ID: quiz-04
 :END:
 
-A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey= must be sent as =assignment=; a =HIDE_RESULTS= or =SCORING_POLICY= outside its list must be sent as the first value of that list; a question =TYPE= outside the types of QUIZ-03 must be sent as =multiple_choice_question=. Each replacement must log one warning naming the property and the value used, and the push must go on. A New Quiz item refuses instead (QUIZ-49); OQ-2 asks whether a classic question should too.
+A =QUIZ_TYPE= outside =assignment=, =practice_quiz=, =graded_survey= and =survey= must be sent as =assignment=; a =HIDE_RESULTS= or =SCORING_POLICY= outside its list must be sent as the first value of that list. Each replacement must log one warning naming the property and the value used, and the push must go on. A question =TYPE= outside the types of QUIZ-03 must send nothing for that question and fail it with an =org-canvas-validation-error= naming the valid types, as a New Quiz item does (QUIZ-49); the quiz's other questions must still be sent (QUIZ-16).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "QUIZ_TYPE validation" › "falls back to default for invalid quiz type"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid HIDE_RESULTS"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz property validation" › "falls back to first valid for invalid SCORING_POLICY"
-- Untested (gap): no test pushes a question with a mistyped =TYPE= and checks that it goes out as =multiple_choice_question=.
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "is refused with a validation error naming the valid types"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic question with an unknown TYPE (issue #692)" › "fails only that question, sends nothing for it, and syncs the rest"
+- Source: #340, #692
 
 ** What a Classic Quiz Push Sends
 
-*** QUIZ-05 A setting is sent when the heading sets it, and most booleans only when true
+*** QUIZ-05 A setting is sent when the heading sets it, a boolean written false included
 :PROPERTIES:
 :CUSTOM_ID: quiz-05
 :END:
 
-The quiz payload must always carry =title= and =quiz_type=, and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS= must be sent whenever the heading sets it, =false= included, and left out when it does not. =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must be sent as =true= when true and never sent when false or absent (OQ-3). Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
+The quiz payload must always carry =title= and =quiz_type=, and =show_correct_answers= (true unless =SHOW_CORRECT_ANSWERS= says false). =ANONYMOUS_SUBMISSIONS=, =SHUFFLE_ANSWERS=, =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK=, =SHOW_CORRECT_ANSWERS_LAST_ATTEMPT=, =ONE_TIME_RESULTS= and =ONLY_VISIBLE_TO_OVERRIDES= must each be sent whenever the heading writes it, =false= included, and left out when it does not; for all but =ANONYMOUS_SUBMISSIONS=, a value other than =true= or =false= (case aside) must be left out too. Every other property (=TIME_LIMIT=, =ALLOWED_ATTEMPTS=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY=, =IP_FILTER=, and =GROUP= once it resolves to a stamped assignment group) must be sent only when set.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload" › "does not include shuffle_answers when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload new properties" › "includes show_correct_answers json-false when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload boolean properties" › "excludes one_time_results when nil"
 - Verified: =test/org-canvas-quizzes-test.el= › "ANONYMOUS_SUBMISSIONS on a classic quiz" › "sends the flag whenever the heading sets it, false included"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz boolean written false (issue #692)" › "sends false for every boolean the heading writes false, and nothing when absent"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz boolean written false (issue #692)" › "still sends true for a boolean written true"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-build-payload" › "excludes assignment_group_id when nil"
-- Source: #349; [[file:../architecture/decisions/push-and-publish.org::*A Push Compares What Canvas Stored With What It Sent (issue #349)][push decisions, "A Push Compares What Canvas Stored With What It Sent"]]
+- Source: #349, #692; [[file:../architecture/decisions/push-and-publish.org::*A Push Compares What Canvas Stored With What It Sent (issue #349)][push decisions, "A Push Compares What Canvas Stored With What It Sent"]]
 
 *** QUIZ-06 The quiz payload never carries published
 :PROPERTIES:
@@ -120,13 +124,15 @@ The create or update request for a classic quiz must never carry =published=, wh
 :CUSTOM_ID: quiz-07
 :END:
 
-After the quiz's own request and its groups and questions (QUIZ-12), the push must compare the heading's =PUBLISHED= (true when absent) with Canvas's reply to the quiz request: wanted and unpublished must send one PUT of =published: true=; unwanted and published must send one PUT of =published: false=; otherwise nothing is sent for it. This must happen whether or not a child failed. A dry run must send neither.
+After the quiz's own request and its groups and questions (QUIZ-12), the push must compare the heading's =PUBLISHED= (true when absent) with Canvas's reply to the quiz request: wanted and unpublished must send one PUT of =published: true=; unwanted and published must send one PUT of =published: false=; otherwise nothing is sent for it. This must happen whether or not a question failed, but a quiz one of whose question groups failed in this push must not be published: the PUT of =published: true= must not be sent and one warning must name the quiz (QUIZ-13); an unpublish is still sent. A dry run must send neither.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "publishes a freshly created quiz once its questions exist"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "unpublishes a quiz whose heading turned PUBLISHED off"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-settle-publish-state" › "leaves an unpublished quiz alone when the heading says so"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-set-published" › "sends nothing during a dry run"
-- Source: hard rule 14; #59; [[file:../architecture/decisions/push-and-publish.org::*Quiz Publish Sequencing][push decisions, "Quiz Publish Sequencing"]]
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "is skipped and counted failed, and the quiz is not published"
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "still unpublishes a quiz whose heading says so when a group failed"
+- Source: hard rule 14; #59, #692; [[file:../architecture/decisions/push-and-publish.org::*Quiz Publish Sequencing][push decisions, "Quiz Publish Sequencing"]]
 
 *** QUIZ-08 A published quiz whose totals fell behind is republished only when it has no submissions
 :PROPERTIES:
@@ -190,47 +196,50 @@ Once Canvas has accepted the quiz, the push must send every question group under
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-finalize" › "signals error when no ID in response"
 - Source: #243
 
-*** QUIZ-13 A question under a group Canvas has not stamped is sent ungrouped
+*** QUIZ-13 A question under a group Canvas has not stamped is not sent
 :PROPERTIES:
 :CUSTOM_ID: quiz-13
 :END:
 
-A level-3 question whose group heading has no =CANVAS_ID= (its create failed, or it is not a group) must be sent without =quiz_group_id=, so Canvas holds it as a question of the quiz outside any group (OQ-4).
+A level-3 question whose =TYPE: group= heading has no =CANVAS_ID= (its create failed) must send nothing and fail, one error line naming it, so Canvas never holds a question of the pool outside its group; the quiz's other questions must still be sent, and the quiz must not be published (QUIZ-07). The next push, once the group is stamped, sends it into the group.
 
-- Untested (gap): no test pushes a level-3 question under an unstamped group.
-- Source: #243
+- Verified: =test/org-canvas-quizzes-test.el= › "a question under an unstamped group (issue #692)" › "is skipped and counted failed, and the quiz is not published"
+- Source: #243, #692
 
 *** QUIZ-14 A group sends its pick count and points, and its bank only on create
 :PROPERTIES:
 :CUSTOM_ID: quiz-14
 :END:
 
-A question group must send its heading as =name=, =PICK_COUNT= as =pick_count= (1 when absent) and =QUESTION_POINTS= as =question_points= (1 when absent). =QUESTION_BANK_ID= must be sent as =assessment_question_bank_id= only on the POST that creates the group, never on a PUT, since Canvas ignores it there. A group is never adopted: an unstamped group heading is always created (OQ-5).
+A question group must send its heading as =name=, =PICK_COUNT= as =pick_count= (1 when absent) and =QUESTION_POINTS= as =question_points= (1 when absent). =QUESTION_BANK_ID= must be sent as =assessment_question_bank_id= only on the POST that creates the group, never on a PUT, since Canvas ignores it there.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-build-payload" › "includes bank ID on POST (no canvas-id)"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-build-payload" › "excludes bank ID on PUT (has canvas-id)"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--question-group-parse-entry" › "uses default values for pick_count and question_points"
 - Source: #492
 
-*** QUIZ-15 An unstamped question adopts the question of its name the quiz already holds
+*** QUIZ-15 An unstamped question or group adopts the one of its name the quiz already holds
 :PROPERTIES:
 :CUSTOM_ID: quiz-15
 :END:
 
-When a question heading has no =CANVAS_ID=, the push must list the quiz's questions (once per quiz, and only when some question heading is unstamped) and, unless =org-canvas-duplicate-title-strategy= is =create=, update the earliest question whose =question_name= is the heading and which no sibling heading claims, instead of creating one ([[file:push-pipeline.org::#push-28][PUSH-28]], [[file:push-pipeline.org::#push-30][PUSH-30]]). When the list cannot be read, it must warn once and create.
+When a question heading has no =CANVAS_ID=, the push must list the quiz's questions (once per quiz, and only when some question heading is unstamped) and, unless =org-canvas-duplicate-title-strategy= is =create=, update the earliest question whose =question_name= is the heading and which no sibling heading claims, instead of creating one ([[file:push-pipeline.org::#push-28][PUSH-28]], [[file:push-pipeline.org::#push-30][PUSH-30]]). When the list cannot be read, it must warn once and create. A question group heading with no =CANVAS_ID= must do the same against the quiz's groups list (the list a pull reads, QUIZ-29), matching the group's =name=; an adopted group is updated by a PUT, so it sends no =assessment_question_bank_id= (QUIZ-14).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "adopts the question of its name the quiz already holds: PUT, not POST"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "does not adopt the question a sibling heading claims"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "lists nothing when every question is stamped"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz question adoption (issue #179)" › "creates rather than adopts when the list cannot be read"
-- Source: hard rule 20; #179, #667; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "adopts the unclaimed group of its name: PUT, not POST"
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "creates the group when the list cannot be read"
+- Verified: =test/org-canvas-quizzes-test.el= › "question group adoption (issue #692)" › "lists nothing when every group is stamped"
+- Source: hard rule 20; #179, #667, #692; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
 
 *** QUIZ-16 A failed question or group never stops the others or fails the quiz
 :PROPERTIES:
 :CUSTOM_ID: quiz-16
 :END:
 
-When one group or question fails, the push must log one error line for it and go on to the next; the quiz heading must still count as pushed, and its publish state must still be applied (QUIZ-07).
+When one group or question fails, the push must log one error line for it and go on to the next; the quiz heading must still count as pushed, and its publish state must still be applied (QUIZ-07), except that a failed group holds back a publish.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--sync-quiz-questions (mocked)" › "continues after question failure"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--sync-quiz-groups (mocked)" › "continues after group failure"
@@ -257,7 +266,7 @@ A quiz push must never delete a question or group Canvas holds, whether or not a
 A quiz's accommodations are the first =#+NAME: accommodations= table anywhere under its heading. The first column must name a student, by the title of a level-2 heading in =people.org= (its =USER_ID=) or as a literal =#id=. The Extra attempts, Extra time (minutes) and Unlocked columns must be found by their header titles, case aside, or at positions 1, 2 and 3 when the header names none. A blank number must be 0; Unlocked must be true for =yes=, =true= or =x= and false otherwise.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "resolves a name through people.org and a literal #id, with blanks as zeros"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header and skips an unresolved student with a warning"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "falls back to positions 1, 2 and 3 when the header names no column"
 - Source: #230
 
@@ -266,47 +275,50 @@ A quiz's accommodations are the first =#+NAME: accommodations= table anywhere un
 :CUSTOM_ID: quiz-19
 :END:
 
-=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. When the read fails, the quiz must be treated as holding no extension.
+=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. When the read fails, Canvas's extensions are unknown: every row must be sent and no student cleared.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends a row that differs, skips one that matches, and clears a student without a row"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-payload" › "sends the three values as absolutes, the unlock as a JSON boolean"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "walks every quiz heading with a CANVAS_ID and a table"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers nil"
-- Source: #230, #509; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers unknown"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
+- Source: #230, #509, #692; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
 
-*** QUIZ-20 A row whose student cannot be found is skipped, and that student's extension cleared
+*** QUIZ-20 A row whose student cannot be found refuses the whole table
 :PROPERTIES:
 :CUSTOM_ID: quiz-20
 :END:
 
-A row whose student resolves to no user must be skipped with one warning saying to pull people or write =#id=. Since that student then has no row, an extension Canvas holds for them must be cleared under QUIZ-19 (OQ-6).
+A row whose student resolves to no user must signal an =org-canvas-config-error= naming the student and saying to pull people or write =#id=, and nothing must be sent for that quiz, as for a bad number cell (QUIZ-21): no row is sent and no extension cleared, so a renamed or misspelled student never has an extension Canvas holds cleared.
 
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "finds the columns by header and skips an unresolved student with a warning"
-- Untested (gap): no test syncs an unresolved row for a student Canvas holds an extension for.
-- Source: #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "refuses a table with a student it cannot resolve, naming the row (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+- Source: #230, #692
 
-*** QUIZ-21 A cell that is not a whole number stops the accommodations sync
+*** QUIZ-21 A cell that is not a whole number fails its quiz, and the run goes on
 :PROPERTIES:
 :CUSTOM_ID: quiz-21
 :END:
 
-A number cell that is neither blank nor a whole number must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz; the run must stop there, so quizzes after it in the file are not reached (OQ-7).
+A number cell that is neither blank nor a whole number must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz. The sync must log one error line naming the quiz and the reason, count the quiz as one =:fail=, and go on to the next quiz in the file. An unresolved student (QUIZ-20) is handled the same way.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "refuses a cell that is not a whole number"
-- Untested (gap): no test checks that a later quiz is not reached.
-- Source: #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "fails a quiz whose table is bad and goes on to the next (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+- Source: #230, #692
 
 *** QUIZ-22 The accommodations sync counts what it sent, previews under a dry run, and goes on past a failure
 :PROPERTIES:
 :CUSTOM_ID: quiz-22
 :END:
 
-The run must report the quizzes processed and the extensions set and cleared, and record the sent requests under Quiz Accommodations as =:success=, or as =:dry-run= under a dry run, which must send nothing and log each request it would send. A failed request must log one error line and the run must go on with the next row; it must not be counted in the summary (OQ-7).
+The run must report the quizzes processed, the extensions set and cleared and the failures, and record the sent requests under Quiz Accommodations as =:success=, or as =:dry-run= under a dry run, which must send nothing and log each request it would send. A failed request must log one error line, count as one =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]]), and the run must go on with the next row; a quiz whose table was refused (QUIZ-21) counts as one =:fail= too.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends nothing under the dry run and still counts what it would do"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "logs a failed request and goes on with the next row"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "logs a failed request, counts it failed, and goes on with the next row"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "reaches the push path in the quiz accommodations sync"
-- Source: hard rules 1 and 15; #230
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "fails a quiz whose table is bad and goes on to the next (issue #692)"
+- Source: hard rules 1 and 15; #230, #692
 
 *** QUIZ-23 The accommodations sync runs after the quizzes, or for the quiz at point
 :PROPERTIES:
@@ -324,40 +336,44 @@ In a course sync the accommodations must be sent in the tier after quizzes ([[fi
 :CUSTOM_ID: quiz-24
 :END:
 
-A pull of a quiz must write an accommodations table with one row per student holding an extension on Canvas, named by their =people.org= heading or =#id= when it has none, and without a column no row fills. A table already under the quiz must be replaced where it stands; a new one must go below the quiz's own text and above its first child, never between the drawer and that text. When no student holds an extension, the table must be removed. When Canvas refuses the read, the refusal must be recorded in the pull summary and the table removed as if no student held one (OQ-14).
+A pull of a quiz must write an accommodations table with one row per student holding an extension on Canvas, named by their =people.org= heading or =#id= when it has none, and without a column no row fills. A table already under the quiz must be replaced where it stands; a new one must go below the quiz's own text and above its first child, never between the drawer and that text. When no student holds an extension, the table must be removed. When Canvas refuses the read, the refusal must be recorded in the pull summary and the table left as it stands: a list that could not be read is unknown, never empty (hard rule 16).
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "emits the students who carry an extension, names through people.org, drops empty columns"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "replaces a stale table, and removes it when nobody has an extension"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "the accommodations table beside an inline description (issue #298)"
-- Source: #230, #298; [[file:../architecture/decisions/quizzes.org::*The Accommodations Table Sits Below a Quiz's Own Text (issue #298)][quiz decisions, "The Accommodations Table Sits Below a Quiz's Own Text"]]
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "the quiz pull writes the accommodations table" › "keeps the table when Canvas refuses the read (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers unknown"
+- Source: #230, #298, #692; [[file:../architecture/decisions/quizzes.org::*The Accommodations Table Sits Below a Quiz's Own Text (issue #298)][quiz decisions, "The Accommodations Table Sits Below a Quiz's Own Text"]]
 
 ** What a Classic Quiz Pull Writes
 
-*** QUIZ-25 The quiz's properties, most booleans only when true, never PUBLISHED or ALLOWED_ATTEMPTS
+*** QUIZ-25 The quiz's properties, PUBLISHED and ALLOWED_ATTEMPTS among them, most booleans only when true
 :PROPERTIES:
 :CUSTOM_ID: quiz-25
 :END:
 
-A quiz pull must stamp =CANVAS_ID= and write =QUIZ_TYPE=, =TIME_LIMIT=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY= and =IP_FILTER= when Canvas sends them, =GROUP= as a link when the assignment group's heading is found, and the booleans as [[file:pull.org::#pull-07][PULL-07]] and the property registry say (a false that is the default is left out, and a stale =true= removed). =ANONYMOUS_SUBMISSIONS= must be written when true and, when false, left out unless the drawer already has it, which must then be corrected to =false=. =PUBLISHED= and =ALLOWED_ATTEMPTS= must not be written (OQ-1).
+A quiz pull must stamp =CANVAS_ID= and write =QUIZ_TYPE=, =ALLOWED_ATTEMPTS=, =TIME_LIMIT=, the dates, =ACCESS_CODE=, =HIDE_RESULTS=, =SCORING_POLICY= and =IP_FILTER= when Canvas sends them, =GROUP= as a link when the assignment group's heading is found, and the booleans as [[file:pull.org::#pull-07][PULL-07]] and the property registry say (a false that is the default is left out, and a stale =true= removed). =ANONYMOUS_SUBMISSIONS= must be written when true and, when false, left out unless the drawer already has it, which must then be corrected to =false=. =PUBLISHED= must be written as a boolean whose default is true: =PUBLISHED: false= for an unpublished quiz, and a published one left implicit (a stale =false= removed), so a pull followed by a push sends no publish transition (QUIZ-07). A null =allowed_attempts= must write nothing.
 
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-pull-set-properties"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas--quiz-pull-set-properties boolean properties" › "omits ONE_TIME_RESULTS when false (matches default)"
 - Verified: =test/org-canvas-quizzes-test.el= › "ANONYMOUS_SUBMISSIONS on a classic quiz" › "corrects a drawer's true when Canvas holds the survey named"
-- Untested (gap): no test checks that a pull writes no =PUBLISHED= or =ALLOWED_ATTEMPTS=.
-- Source: #349
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS (issue #692)" › "writes PUBLISHED: false and the attempt count, so the push sends them back"
+- Verified: =test/org-canvas-quizzes-test.el= › "a classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS (issue #692)" › "leaves a published quiz's default implicit and corrects a stale false"
+- Source: #349, #692
 
 *** QUIZ-26 A pulled description keeps the layout the file uses
 :PROPERTIES:
 :CUSTOM_ID: quiz-26
 :END:
 
-When the quiz has text of its own above its first child (the accommodations table aside) and no =** Description= child, a pull must replace that text in place with Canvas's description, keeping the table. Otherwise, when Canvas holds a description, it must be written into a =** Description= child, rewritten in place when one exists; a quiz with no description must get no such child. An existing =** Description= child must be left as it is when Canvas's description is empty (OQ-8).
+When the quiz has text of its own above its first child (the accommodations table aside) and no =** Description= child, a pull must replace that text in place with Canvas's description, keeping the table. Otherwise, when Canvas holds a description, it must be written into a =** Description= child, rewritten in place when one exists; a quiz with no description must get no such child. When Canvas holds the description empty or null, an existing =** Description= child must keep its heading and have its body emptied, and a quiz without one must get none ([[file:pull.org::#pull-08][PULL-08]]).
 
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz description wrapping" › "still wraps body in ** Description when no questions follow"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz description wrapping" › "emits no ** Description heading for a quiz with no description"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-pull-at-point on a classic quiz (issue #295)" › "rewrites a description kept inline, in place, and keeps the accommodations table"
-- Untested (gap): no test pulls an empty description over an existing Description child.
-- Source: #295; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+- Verified: =test/org-canvas-core-pull-test.el= › "a body present and empty empties the heading (issue #687)" › "empties a quiz's Description child, and writes none a quiz lacks"
+- Verified: =test/org-canvas-core-pull-test.el= › "a body present and empty empties the heading (issue #687)" › "reads a null field as empty and an absent one as nil"
+- Source: #295, #687; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
 
 *** QUIZ-27 A question is pulled in the format its push reads
 :PROPERTIES:
@@ -523,14 +539,15 @@ In =new-quizzes.org= each level-1 heading must be a New Quiz and each level-2 he
 :CUSTOM_ID: quiz-40
 :END:
 
-Before creating a New Quiz, unless =org-canvas-duplicate-title-strategy= is =create= or the run is a dry run, the push must list the course's New Quizzes and, when one carries the title, ask adopt, skip or create as [[file:push-pipeline.org::#push-27][PUSH-27]] says: adopt must PATCH that quiz; skip must send nothing and count as a duplicate ([[file:push-pipeline.org::#push-29][PUSH-29]]), and at point signal a =user-error= saying to stamp or rename. Only the first quiz of the title is offered, even when several carry it (OQ-9). When the list cannot be read, it must warn and create.
+Before creating a New Quiz, unless =org-canvas-duplicate-title-strategy= is =create= or the run is a dry run, the push must list the course's New Quizzes and, when one carries the title, ask adopt, skip or create as [[file:push-pipeline.org::#push-27][PUSH-27]] says: adopt must PATCH that quiz; skip must send nothing and count as a duplicate ([[file:push-pipeline.org::#push-29][PUSH-29]]), and at point signal a =user-error= saying to stamp or rename. When several New Quizzes carry the title, every id must be named and the heading skipped even under adopt, as [[file:push-pipeline.org::#push-28][PUSH-28]] says. When the list cannot be read, it must warn and create.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "adopts the New Quiz of its title and updates it in place"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "returns duplicate and writes nothing under skip"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "skips a title Canvas holds more than once, even under adopt, naming the ids (issue #692)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "lists nothing during a dry run"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard (issue #179)" › "creates rather than adopts when the list cannot be read"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz duplicate guard answers (issue #179)" › "refuses the push at point when the guard skips"
-- Source: hard rule 20; #179; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
+- Source: hard rule 20; #179, #692; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
 
 *** QUIZ-41 A New Quiz Canvas lost is looked for by title, then created
 :PROPERTIES:
@@ -544,14 +561,20 @@ When a New Quiz's PATCH returns 404, the push must PATCH the course's New Quiz o
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-push-to-api" › "signals error for non-404 failures"
 - Source: #179
 
-*** QUIZ-42 A New Quiz push reads nothing from Canvas before its PATCH
+*** QUIZ-42 A New Quiz update is checked against Canvas first
 :PROPERTIES:
 :CUSTOM_ID: quiz-42
 :END:
 
-A New Quiz update must be sent without first reading the quiz for a conflict, whatever =org-canvas-detect-conflicts= says, so a change made in Canvas since the last pull is overwritten by a changed heading (OQ-10). The hash skip of [[file:push-pipeline.org::#push-15][PUSH-15]] still applies, unverified against Canvas ([[file:push-pipeline.org::#push-17][PUSH-17]]).
+With =org-canvas-detect-conflicts= non-nil, before a New Quiz's PATCH the push must read the quiz from the quiz service and treat it as a conflict when its =updated_at= is later than the heading's baseline, as [[file:push-pipeline.org::#push-20][PUSH-20]] says: the prompt's skip (and, with no pull for New Quizzes, its pull) sends no PATCH, the file sync counts the heading as =:conflict=, and the push at point returns =conflict= having written nothing. A create is not checked; with detection off no read is made ([[file:push-pipeline.org::#push-21][PUSH-21]]). After the items or the rubric association are written, the push must re-read the quiz and stamp its =updated_at= as =CANVAS_UPDATED_AT= ([[file:push-pipeline.org::#push-26][PUSH-26]]); a failed read, or a reply without the field, leaves the stamp. The hash skip of [[file:push-pipeline.org::#push-15][PUSH-15]] still applies, unverified against Canvas ([[file:push-pipeline.org::#push-17][PUSH-17]]).
 
-- Untested (gap): no test pins that a New Quiz push makes no conflict read.
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "reads the quiz and stops at a newer remote copy, sending no PATCH"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "pushes when Canvas's copy is older than the baseline"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "reads nothing when conflict detection is off"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "returns conflict from the push at point without stamping anything"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "restamps the baseline after the items' writes, and keeps it when the read fails"
+- Untested (gap): the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the check is built to the course API's pattern.
+- Source: #692
 
 *** QUIZ-43 Items and the rubric link make the New Quiz changed
 :PROPERTIES:
@@ -565,18 +588,19 @@ A New Quiz's payload hash must cover everything below its heading, as QUIZ-10 sa
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz stamped before issue #337"
 - Source: #26, #335, #337
 
-*** QUIZ-44 A New Quiz is pushed at point or by name as the file sync pushes it, items and rubric twice
+*** QUIZ-44 A New Quiz is pushed at point or by name as the file sync pushes it
 :PROPERTIES:
 :CUSTOM_ID: quiz-44
 :END:
 
-=org-canvas-sync-new-quiz-at-point= must refuse anything but a level-1 heading with a =user-error=, and a heading a pull marked deleted ([[file:push-pipeline.org::#push-07][PUSH-07]]) before parsing it; =org-canvas-sync-new-quiz= must find its heading by exact title or =CANVAS_ASSIGNMENT_ID= ([[file:push-pipeline.org::#push-05][PUSH-05]]) and run the at-point command there. Neither skips an unchanged quiz. Today each sends every item, and the rubric association, twice: once when the quiz is stamped and once more after (OQ-11).
+=org-canvas-sync-new-quiz-at-point= must refuse anything but a level-1 heading with a =user-error=, and a heading a pull marked deleted ([[file:push-pipeline.org::#push-07][PUSH-07]]) before parsing it; =org-canvas-sync-new-quiz= must find its heading by exact title or =CANVAS_ASSIGNMENT_ID= ([[file:push-pipeline.org::#push-05][PUSH-05]]) and run the at-point command there. Neither skips an unchanged quiz. Each must send every item, and the rubric association, once, in the finalize step that stamps the quiz, as the file sync does.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "errors when not on level-1 heading"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "refuses a quiz a pull marked deleted on Canvas, before parsing (issue #399)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz (issue #287)" › "finds the heading by title or CANVAS_ASSIGNMENT_ID and runs the at-point command there"
-- Untested (gap): the at-point tests stub the finalize step, so none sees the second pass over the items.
-- Source: #287, #399
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point" › "sends each item and the rubric association once, through finalize (issue #692)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quiz-at-point RUBRIC_LINK integration" › "calls associate-rubric when RUBRIC_LINK is set"
+- Source: #287, #399, #692
 
 *** QUIZ-45 A dry run of a New Quiz sends nothing and writes nothing, from the file or by heading
 :PROPERTIES:
@@ -693,18 +717,25 @@ A New Quiz pull must stamp =CANVAS_ASSIGNMENT_ID= (=assignment_id=, else =id=) a
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quizzes re-pull leaves the file as it was (issue #403)" › "writes the same quizzes, instructions and items on every pull"
 - Source: #309, #320, #321, #403; [[file:../architecture/decisions/quizzes.org::*A New Quiz Pull Writes Its Instructions Where the Push Reads Them (issue #309)][quiz decisions, "A New Quiz Pull Writes Its Instructions Where the Push Reads Them"]]
 
-*** QUIZ-54 A pulled item is its body's first paragraph and its prompt, and the answer list is never written
+*** QUIZ-54 A pulled item is its body's first paragraph, its prompt and its answer list
 :PROPERTIES:
 :CUSTOM_ID: quiz-54
 :END:
 
-A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Only the prompt region must be replaced: an answer list under the heading must stay as it is, and the pull must never write one (OQ-13).
+A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Below the prompt the pull must write the item's answer list from =interaction_data= and =scoring_data= in the format the push reads for its type ([[#quiz-47][QUIZ-47]]), replacing the text down to the first child heading, so a push of the pulled heading sends the same answer key and a re-pull changes nothing: choices in Canvas's =position= order, checked where =scoring_data= names them; a true-false key as both lines; each short-answer blank value whose own value is text; matching pairs, then each answer no question takes as a distractor; the ordering in =scoring_data='s order; each category with an item, in =category_order=; the first numerical answer when it is exact or a range. A reply with no =scoring_data=, an essay or file-upload item, or an answer the push cannot build (another numerical kind, a blank value that is not text, a category with no item) must leave the heading's own list as it stands.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "writes the first paragraph as the heading and the rest under it"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "keeps a list in the body inside an export block the push sends whole"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "rewrites a stamped heading in place, its answers kept"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "takes over an unstamped heading named by the first paragraph, keeping its answers"
-- Source: #239, #333
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "pushes back the answer key it pulled"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "writes the answers below the prompt, the prompt kept"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "replaces the heading's list with Canvas's"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "leaves the heading's list alone when the reply carries no scoring_data"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "writes nothing for an answer the push cannot build"
+- Untested (gap): the reply shapes are the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against them.
+- Source: #239, #333, #692
 
 *** QUIZ-55 A hot-spot item's regions are pulled as Canvas's properties, never its image
 :PROPERTIES:
@@ -744,35 +775,28 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question. /(default)/ marks a decision that took the recommended reading without a question of its own; the user may overturn it.
 
-- *OQ-1. A classic quiz pull writes no PUBLISHED and no ALLOWED_ATTEMPTS* (QUIZ-25, QUIZ-07). The push reads a missing =PUBLISHED= as true, so pulling an unpublished quiz into a file and then syncing publishes it to students; a pulled quiz with three attempts reads as Canvas's default until someone types the count. Reading A: the pull writes both, through the registry as the assignment pull does (=PUBLISHED: false= written when Canvas says so), so a pull then a push changes nothing. Reading B: keep the pull as it is and make the push send no publish transition for a heading with no =PUBLISHED= (the object keeps its state), as a module item does ([[file:push-pipeline.org::#push-43][PUSH-43]]). /Decided 2026-12-02, to be built in #692:/ The classic quiz pull must write =PUBLISHED= and =ALLOWED_ATTEMPTS=, so a pull followed by a push changes nothing.
-- *OQ-2. A classic question with a mistyped TYPE is pushed as multiple choice* (QUIZ-04). =TYPE: mutliple_answers_question= goes out as a multiple-choice question with a warning; a New Quiz item with a typo is refused (QUIZ-49, #340, which called the fallback the bug). Reading A: refuse it the same way, failing that question and syncing the rest. Reading B: keep the fallback for classic quizzes, whose validation already reports the value. /Decided 2026-12-02, to be built in #692:/ (default) A classic question with an unknown =TYPE= must be refused, failing that question, as a New Quiz item is (#340).
-- *OQ-3. A classic boolean written false is never sent* (QUIZ-05). =SHUFFLE_ANSWERS: false= on a quiz Canvas holds shuffled sends nothing, so Canvas stays shuffled and the drift report shows the difference after every push; the same holds for =ONE_QUESTION_AT_A_TIME=, =CANT_GO_BACK= and three more. =ANONYMOUS_SUBMISSIONS= was changed to send =false= (#349) and New Quiz settings were too (#321). Reading A: send a written =false= for every classic boolean, absence still sending nothing. Reading B: keep it, since these settings default to false on Canvas and only a hand edit in Canvas makes them true. /Decided 2026-12-02, to be built in #692:/ A written =false= must be sent for every classic quiz boolean; an absent property still sends nothing.
-- *OQ-4. A question under an unstamped group is created outside the group* (QUIZ-13). When a group's create fails, its level-3 questions are created as ordinary questions of the quiz, and the quiz is still published (QUIZ-07): students see every question of the pool instead of a random pick. The next push, once the group exists, updates them into it. Reading A: skip the level-3 questions of an unstamped group, counted as failed, and hold back the publish when a group failed. Reading B: keep it; the next push repairs it. /Decided 2026-12-02, to be built in #692:/ The questions under an unstamped group must be skipped and counted as failed, and a quiz whose group failed must not be published.
-- *OQ-5. A question group is never adopted* (QUIZ-14). An unstamped group heading always POSTs, so a lost stamp makes a second group (and, with a bank, a second draw students see). The push decisions say groups are not adopted because Canvas has no list of a quiz's groups, but the pull now reads that list (#492). Reading A: adopt the unclaimed group of the same name from the groups list, as questions do, and create when the list cannot be read. Reading B: keep it; groups are rare and named by hand. /Decided 2026-12-02, to be built in #692:/ (default) An unstamped question group must adopt the unclaimed group of the same name from the quiz's groups list (hard rule 20).
-- *OQ-6. An unresolved accommodation row clears that student's extension* (QUIZ-20). A student renamed in =people.org=, or a typo in the name, makes the row unresolvable; the student then has no row, so their 30 extra minutes on Canvas are cleared to zero, after one warning. Reading A: a table with an unresolved row sends nothing for that quiz and fails it, as a bad number cell does. Reading B: keep it, since the warning names the row. /Decided 2026-12-02, to be built in #692:/ (default) An accommodations table with an unresolved row must send nothing for that quiz and fail it.
-- *OQ-7. Accommodation failures stop the run or vanish from the summary* (QUIZ-21, QUIZ-22). A non-numeric cell in the third quiz's table stops the run, so the fourth and later quizzes are not synced; a failed POST is logged but counted nowhere, so the summary reads as if everything was set. Reading A: a bad table fails its quiz and the run goes on, and each failed request counts as =:fail= ([[file:push-pipeline.org::#push-38][PUSH-38]], hard rule 15). Reading B: keep the stop as the safe default for a table that may grant the wrong thing, and count only the failed requests. /Decided 2026-12-02, to be built in #692:/ (default) A bad accommodations table must fail its quiz and the run must go on; each failed request counts as =:fail= (PUSH-38, hard rule 15).
-- *OQ-8. An emptied description is not pulled over a Description child* (QUIZ-26). When the description is cleared in Canvas, a quiz whose file keeps it in a =** Description= child keeps the old text, and the next push sends it back. A quiz kept inline is emptied. Reading A: empty the Description child's body, keeping the heading. Reading B: remove the child. /Decided 2026-12-02, to be built in #692:/ (default) An emptied description must empty a Description child's body, keeping the heading.
-- *OQ-9. A New Quiz title Canvas holds twice is adopted, not skipped* (QUIZ-40). For any other top-level feature several twins mean the heading is skipped with their ids named ([[file:push-pipeline.org::#push-28][PUSH-28]]); the New Quiz guard looks at the first quiz of the title only and offers to adopt it. Reading A: list every New Quiz of the title and skip with their ids when there are several, as PUSH-28 says. Reading B: keep it and amend PUSH-28 to name the exception. /Decided 2026-12-02, to be built in #692:/ (default) A New Quiz title Canvas holds more than once must be skipped with the ids named, as PUSH-28 says.
-- *OQ-10. A New Quiz push never checks for a conflict* (QUIZ-42). A setting changed in Canvas after the last pull is overwritten by the next push of a heading with any edit, with no prompt. Reading A: read the quiz before each PATCH and compare its =updated_at= with the baseline, as [[file:push-pipeline.org::#push-20][PUSH-20]] does. Reading B: keep it, since a New Quiz reply's timestamps have not been checked on a live course. /Decided 2026-12-02, to be built in #692:/ A New Quiz push must read the quiz and check for a conflict as PUSH-20 does; confirm its timestamps on a live course first.
-- *OQ-11. A New Quiz pushed at point sends its items and rubric twice* (QUIZ-44). The finalize step pushes the items and associates the rubric, and the at-point command then does both again: a quiz of 30 items sends 60 item requests and two associations. Reading A: the at-point command stops repeating what finalize did. Reading B: finalize stops doing it, and both the file sync and the at-point command push the items after it. /Decided 2026-12-02, to be built in #692:/ The at-point New Quiz push must stop repeating the item and rubric pass finalize already did.
-- *OQ-13. A New Quiz item pull never writes the answer key* (QUIZ-54). Pulling a New Quiz into an empty file gives every item its prompt and no answer list, and the next push sends each choice item with no choices and no correct answer; what Canvas does with that has not been seen. Reading A: write each type's answer list from =interaction_data= and =scoring_data=, as the classic pull does (QUIZ-27). Reading B: keep the pull prompt-only and make the push refuse an item with no answer list when its type needs one. /Decided 2026-12-02, to be built in #692:/ The New Quiz item pull must write each type's answer list from =interaction_data= and =scoring_data=.
-- *OQ-14. A refused accommodations read removes the table* (QUIZ-24). When Canvas refuses a quiz's submissions during a pull, the pull treats the quiz as holding no extension and deletes the table from the file; the next accommodations sync then skips the quiz, so Canvas keeps its extensions, but the file has lost the record of them. Hard rule 16 says a misread list is unknown, never empty. Reading A: a refused read leaves the table as it is. Reading B: keep it, since the refusal is in the pull summary. /Decided 2026-12-02, to be built in #692:/ (default) A refused accommodations read must leave the table as it is (hard rule 16).
 OQ-12 (a dry run of a New Quiz at point) was built in #692 on 2026-12-02; QUIZ-45 now says so.
+OQ-1 (the classic quiz pull writes PUBLISHED and ALLOWED_ATTEMPTS) was built in #692; QUIZ-25 now says so.
+OQ-2 (a classic question with an unknown TYPE is refused) was built in #692; QUIZ-04 now says so.
+OQ-3 (a written false is sent for every classic quiz boolean) was built in #692; QUIZ-05 now says so.
+OQ-4 (questions under an unstamped group are skipped, and the quiz is not published) was built in #692; QUIZ-07, QUIZ-13 and QUIZ-16 now say so.
+OQ-5 (an unstamped question group adopts its twin) was built in #692; QUIZ-14 and QUIZ-15 now say so.
+OQ-6 (an accommodations table with an unresolved row sends nothing for its quiz) was built in #692; QUIZ-20 now says so.
+OQ-7 (a bad accommodations table fails its quiz and the run goes on; a failed request counts as =:fail=) was built in #692; QUIZ-21 and QUIZ-22 now say so.
+OQ-8 (an emptied description empties a Description child's body, keeping the heading) was built by #687, with the pull's other empty bodies; QUIZ-26 now says so.
+OQ-9 (a New Quiz title Canvas holds more than once is skipped with the ids named) was built in #692; QUIZ-40 and PUSH-28 now say so.
+OQ-10 (a New Quiz push checks for a conflict) was built in #692; QUIZ-42 now says so. Its timestamps are still to be confirmed on a live course (see Gaps).
+OQ-11 (the at-point New Quiz push stops repeating the item and rubric pass) was built in #692; QUIZ-44 now says so.
+OQ-13 (a New Quiz item pull writes the answer key) was built in #692; QUIZ-54 now says so. The reply shapes it reads are still to be confirmed on a live course (see Gaps).
+OQ-14 (a refused accommodations read keeps the table) was built in #692; QUIZ-24 and QUIZ-19 now say so.
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- QUIZ-04: no test pushes a classic question with a mistyped =TYPE=.
 - QUIZ-11: no test checks that a classic quiz conflict offers no pull.
-- QUIZ-13: no test pushes a level-3 question under an unstamped group.
 - QUIZ-17, QUIZ-52: no test checks that a quiz or New Quiz push sends no DELETE, or that a 404 on a classic question's PUT creates nothing.
-- QUIZ-20: no test syncs an unresolved row for a student Canvas holds an extension for.
-- QUIZ-21: no test checks that a bad cell stops the later quizzes.
-- QUIZ-25: no test checks that a pull writes no =PUBLISHED= or =ALLOWED_ATTEMPTS=.
-- QUIZ-26: no test pulls an empty description over a Description child.
-- QUIZ-24: no test pulls a quiz whose submissions Canvas refuses while the file holds a table.
-- QUIZ-42: nothing pins that a New Quiz push makes no conflict read.
-- QUIZ-44: the at-point tests stub finalize, which hides the second pass over the items.
+- QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
+- QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.

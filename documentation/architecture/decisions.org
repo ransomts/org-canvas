@@ -134,6 +134,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/quizzes.org::*New Quiz Settings Live Under quiz_settings (issue #321)][New Quiz Settings Live Under quiz_settings (issue #321)]]
 - [[file:decisions/quizzes.org::*Question Banks Are a Derived, Read-Only File (issue #492)][Question Banks Are a Derived, Read-Only File (issue #492)]]
 - [[file:decisions/quizzes.org::*A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed (issue #508)][A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed (issue #508)]]
+- [[file:decisions/quizzes.org::*The Quiz Spec's Open Questions, Built (issue #692)][The Quiz Spec's Open Questions, Built (issue #692)]]
 
 ** Validation and Verify
 [[file:decisions/validation-and-verify.org][decisions/validation-and-verify.org]]

@@ -89,17 +89,35 @@ Read the syllabus first.
                 '((:user-id "1" :extra-attempts 1 :extra-time 30 :unlocked nil)
                   (:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked t))))))
 
-  (it "finds the columns by header and skips an unresolved student with a warning"
+  (it "finds the columns by header"
     (test-accommodations--with-course nil
-      (let ((warned nil))
-        (cl-letf (((symbol-function 'org-canvas--log-warning)
-                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) warned))))
-          (expect (org-canvas--accommodation-parse-table
-                   '(("Student" "Unlocked" "Extra time") hline
+      (expect (org-canvas--accommodation-parse-table
+               '(("Student" "Unlocked" "Extra time") hline
+                 ("Beta, Bob" "x" "20")))
+              :to-equal '((:user-id "2" :extra-attempts 0 :extra-time 20 :unlocked t)))))
+
+  (it "refuses a table with a student it cannot resolve, naming the row (issue #692)"
+    (test-accommodations--with-course nil
+      (let ((table '(("Student" "Unlocked" "Extra time") hline
                      ("Beta, Bob" "x" "20")
-                     ("Nobody, Nell" "" "5")))
-                  :to-equal '((:user-id "2" :extra-attempts 0 :extra-time 20 :unlocked t))))
-        (expect (car warned) :to-match "Nobody, Nell"))))
+                     ("Nobody, Nell" "" "5"))))
+        (expect (org-canvas--accommodation-parse-table table)
+                :to-throw 'org-canvas-config-error)
+        (expect (condition-case err (org-canvas--accommodation-parse-table table)
+                  (org-canvas-config-error (error-message-string err)))
+                :to-match "Nobody, Nell"))))
+
+  (it "sends nothing for a quiz whose table has an unresolved row (issue #692)"
+    (test-accommodations--with-course
+        (list (test-accommodations--submission 2 0 30 nil))
+      (with-temp-buffer
+        (org-mode)
+        (insert "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| Bob Renamed | 30 |\n| #9 | 5 |\n")
+        (goto-char (point-min))
+        (cl-letf (((symbol-function 'org-canvas--log-error) #'ignore))
+          (expect (org-canvas--accommodation-sync-entry)
+                  :to-equal '(:set 0 :cleared 0 :failed 1)))
+        (expect test-accommodations--posts :to-be nil))))
 
   (it "falls back to positions 1, 2 and 3 when the header names no column"
     (expect (org-canvas--accommodation-columns '("Who" "A" "B" "C")) :to-equal '(1 2 3))
@@ -113,14 +131,14 @@ Read the syllabus first.
               :to-throw 'org-canvas-config-error))))
 
 (describe "org-canvas--accommodation-fetch"
-  (it "records a failed read on the pull summary and answers nil"
+  (it "records a failed read on the pull summary and answers unknown"
     (test-accommodations--with-course nil
       (let ((recorded nil))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (&rest _) (signal 'org-canvas-api-error '("403 Forbidden"))))
                   ((symbol-function 'org-canvas--pull-summary-record)
                    (lambda (&rest args) (setq recorded args))))
-          (expect (org-canvas--accommodation-fetch 7) :to-be nil))
+          (expect (org-canvas--accommodation-fetch 7) :to-be 'unknown))
         (expect (plist-get recorded :item) :to-equal "quiz 7 accommodations")
         (expect (plist-get recorded :file) :to-equal "quizzes.org")))))
 
@@ -132,6 +150,17 @@ Read the syllabus first.
               :to-equal "{\"quiz_extensions\":[{\"user_id\":9,\"extra_attempts\":0,\"extra_time\":15,\"manually_unlocked\":false}]}"))))
 
 (describe "org-canvas--accommodation-sync-for-quiz"
+  (it "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
+    (test-accommodations--with-course nil
+      (cl-letf (((symbol-function 'org-canvas--accommodation-fetch)
+                 (lambda (_quiz-id) 'unknown)))
+        (expect (org-canvas--accommodation-sync-for-quiz
+                 "7" (org-canvas--accommodation-parse-table
+                      '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
+                        ("Adams, Alice" "1" "30" ""))))
+                :to-equal '(:set 1 :cleared 0 :failed 0))
+        (expect (length test-accommodations--posts) :to-equal 1))))
+
   (it "sends a row that differs, skips one that matches, and clears a student without a row"
     (test-accommodations--with-course
         (list (test-accommodations--submission 1 1 30 nil)   ; matches the table
@@ -142,7 +171,7 @@ Read the syllabus first.
                           '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
                             ("Adams, Alice" "1" "30" "")
                             ("#9" "" "15" "yes"))))))
-        (expect counts :to-equal '(:set 1 :cleared 1))
+        (expect counts :to-equal '(:set 1 :cleared 1 :failed 0))
         (expect (length test-accommodations--posts) :to-equal 2)
         (expect (alist-get 'extra_time (test-accommodations--posted 9)) :to-equal 15)
         (expect (alist-get 'manually_unlocked (test-accommodations--posted 9)) :to-be t)
@@ -160,15 +189,17 @@ Read the syllabus first.
                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
           (expect (org-canvas--accommodation-sync-for-quiz
                    "7" '((:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked nil)))
-                  :to-equal '(:set 1 :cleared 1)))
+                  :to-equal '(:set 1 :cleared 1 :failed 0)))
         (expect test-accommodations--posts :to-be nil)
         (expect (cl-count-if (lambda (l) (string-match-p "\\[DRY-RUN\\] Would set" l)) logged)
                 :to-equal 1)
         (expect (cl-count-if (lambda (l) (string-match-p "\\[DRY-RUN\\] Would clear" l)) logged)
                 :to-equal 1))))
 
-  (it "logs a failed request and goes on with the next row"
-    (test-accommodations--with-course nil
+  (it "logs a failed request, counts it failed, and goes on with the next row"
+    (test-accommodations--with-course
+        ;; A student with an extension and no row: the clear fails too.
+        (list (test-accommodations--submission 3 0 45 nil))
       (let ((errors nil))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest _)
@@ -178,8 +209,8 @@ Read the syllabus first.
           (expect (org-canvas--accommodation-sync-for-quiz
                    "7" '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil)
                          (:user-id "8" :extra-attempts 2 :extra-time 0 :unlocked nil)))
-                  :to-equal '(:set 0 :cleared 0)))
-        (expect (length errors) :to-equal 2)))))
+                  :to-equal '(:set 0 :cleared 0 :failed 3)))
+        (expect (length errors) :to-equal 3)))))
 
 (describe "org-canvas-sync-quiz-accommodations"
   (it "walks every quiz heading with a CANVAS_ID and a table"
@@ -192,7 +223,24 @@ Read the syllabus first.
                    (lambda (label counters) (setq stats (cons label counters)))))
           (org-canvas-sync-quiz-accommodations))
         (expect (length test-accommodations--posts) :to-equal 2)
-        (expect stats :to-equal '("Quiz Accommodations" :success 2)))))
+        (expect stats :to-equal '("Quiz Accommodations" :success 2 :fail 0)))))
+
+  (it "fails a quiz whose table is bad and goes on to the next (issue #692)"
+    (test-accommodations--with-course nil
+      (with-temp-file org-canvas-quizzes-file
+        (insert "* Bad Quiz\n:PROPERTIES:\n:CANVAS_ID: 6\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| #9 | lots |\n\n"
+                test-accommodations--quiz))
+      (let ((stats nil) (errors nil))
+        (cl-letf (((symbol-function 'org-canvas--sync-record-feature-stats)
+                   (lambda (label counters) (setq stats (cons label counters))))
+                  ((symbol-function 'org-canvas--log-error)
+                   (lambda (_l fmt &rest args) (push (apply #'format fmt args) errors))))
+          (org-canvas-sync-quiz-accommodations))
+        ;; The second quiz is still reached and its two rows sent.
+        (expect (length test-accommodations--posts) :to-equal 2)
+        (expect stats :to-equal '("Quiz Accommodations" :success 2 :fail 1))
+        (expect (length errors) :to-equal 1)
+        (expect (car errors) :to-match "Bad Quiz.*lots"))))
 
   (it "syncs the quiz at point and refuses a heading without a table"
     (test-accommodations--with-course nil
@@ -248,6 +296,18 @@ Read the syllabus first.
                              (split-string (buffer-string) "\n"))
                 :to-equal 1)
         (expect (buffer-string) :to-match "^| Beta, Bob +| +10 +|$"))))
+
+  (it "keeps the table when Canvas refuses the read (issue #692)"
+    (test-accommodations--with-course nil
+      (with-temp-file org-canvas-quizzes-file (insert test-accommodations--quiz))
+      (with-current-buffer (org-canvas--find-file-noselect org-canvas-quizzes-file)
+        (goto-char (point-min))
+        (let ((before (buffer-string)))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _) (signal 'org-canvas-permission-error '("403 Forbidden"))))
+                    ((symbol-function 'org-canvas--pull-summary-record) #'ignore))
+            (org-canvas--accommodation-write-table 7))
+          (expect (buffer-string) :to-equal before)))))
 
   (it "runs from org-canvas-pull-quizzes and keeps the table out of the description"
     (test-accommodations--with-course
