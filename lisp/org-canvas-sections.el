@@ -1169,6 +1169,7 @@ Returns the expanded assignments file path."
     (unless (file-exists-p assignments-file)
       (org-canvas--signal 'org-canvas-config-error
         "Assignments file not found: %s" assignments-file))
+    (org-canvas--sync-preflight)
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--log-info org-canvas--logger ">>> STARTING OVERRIDE SYNC")
     (org-canvas--log-info org-canvas--logger "File: %s" assignments-file)

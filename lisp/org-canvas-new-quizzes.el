@@ -811,6 +811,7 @@ and changed nothing in the file (issue #692)."
   (unless (= (org-outline-level) 1)
     (user-error "Point must be on a level-1 quiz heading"))
   (org-canvas--sync-refuse-deleted)
+  (org-canvas--sync-preflight)
   (let* ((data (org-canvas--new-quiz-parse-entry))
          (payload (org-canvas--new-quiz-build-payload data))
          (response (org-canvas--new-quiz-push-to-api data payload)))

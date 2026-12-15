@@ -502,16 +502,19 @@ pipeline functions, :feature-name and :feature-upper for the log,
                     (org-canvas--sync-execute-pipeline
                      data (funcall build-fn data) ctx))))
             (error
-             (if (org-canvas--sync-deferred-error-p err)
-                 (progn
-                   (plist-put counters :deferred
-                              (1+ (or (plist-get counters :deferred) 0)))
-                   (org-canvas--log-warning org-canvas--logger
-                     "[Deferred] %s '%s': %s — will apply on a future sync"
-                     feature-upper heading-title (error-message-string err))
-                   (message "%s '%s' deferred: %s"
-                     (capitalize feature-name) heading-title
-                     (error-message-string err)))
+             (cond
+              ((org-canvas--sync-deferred-error-p err)
+               (plist-put counters :deferred
+                          (1+ (or (plist-get counters :deferred) 0)))
+               (org-canvas--log-warning org-canvas--logger
+                 "[Deferred] %s '%s': %s — will apply on a future sync"
+                 feature-upper heading-title (error-message-string err))
+               (message "%s '%s' deferred: %s"
+                 (capitalize feature-name) heading-title
+                 (error-message-string err)))
+              ((org-canvas--api-skip-error-p err)
+               (org-canvas--sync-count-refusal heading-title err ctx))
+              (t
                (plist-put counters :fail (1+ (plist-get counters :fail)))
                (plist-put counters :failed-titles
                           (cons heading-title
@@ -522,7 +525,30 @@ pipeline functions, :feature-name and :feature-upper for the log,
                  (capitalize feature-name)
                  (+ (plist-get counters :success) (plist-get counters :skip)
                     (plist-get counters :fail))
-                 total-count heading-title (error-message-string err))))))))))
+                 total-count heading-title (error-message-string err)))))))))))
+
+(defun org-canvas--sync-count-refusal (title err ctx)
+  "Count the push of TITLE that Canvas refused with ERR under :refused.
+ERR is a role refusal or a feature the course disabled
+\(`org-canvas--api-skip-error-p'): the enrolment's or the course's
+doing, so neither a failure nor a skip (issue #686).  CTX is the run
+context.  The first refusal of the run names the type and the reason
+in one warning, and the echo area says so once; the rest go to the
+debug log, since every heading of a refused type is refused alike."
+  (let* ((counters (org-canvas--ctx-get ctx :counters))
+         (refused (or (plist-get counters :refused) 0))
+         (feature-upper (org-canvas--ctx-get ctx :feature-upper))
+         (msg (error-message-string err)))
+    (plist-put counters :refused (1+ refused))
+    (if (> refused 0)
+        (org-canvas--log-debug org-canvas--logger "[Refused] %s '%s': %s"
+          feature-upper title msg)
+      (org-canvas--log-warning org-canvas--logger
+        "[Refused] %s: Canvas refused the push (%s) — counted as refused, not failed; every %s heading it refuses is counted without a line of its own"
+        feature-upper msg (downcase feature-upper))
+      (org-canvas--user-message "%s refused by Canvas: %s"
+                                (capitalize (org-canvas--ctx-get ctx :feature-name))
+                                msg))))
 
 (defun org-canvas--sync-warn-orphans (all-ids-before synced-ids feature-name)
   "Warn about CANVAS_IDs in ALL-IDS-BEFORE not present in SYNCED-IDS.
@@ -579,6 +605,7 @@ and :dry-run counts."
       (when (> deferred-count 0)
         (org-canvas--log-info org-canvas--logger
           "Deferred: %d (will apply on a future sync)" deferred-count))
+      (org-canvas--sync-log-refused feature-name counters)
       (let ((failed-titles (plist-get counters :failed-titles)))
         (when failed-titles
           (org-canvas--log-warning org-canvas--logger "Failed items: %s"
@@ -588,8 +615,22 @@ and :dry-run counts."
     ;; Accumulate into the global summary when running inside org-canvas-sync
     (org-canvas--sync-record-feature-stats (capitalize feature-name) counters)))
 
+(defun org-canvas--sync-log-refused (feature-name counters)
+  "Name FEATURE-NAME's refused pushes in COUNTERS, when it had some.
+One log line and one echo-area line, after the type's tally, so the
+refused headings are counted where a reader looks for the failed ones
+\(issue #686)."
+  (let ((refused (or (plist-get counters :refused) 0)))
+    (when (> refused 0)
+      (org-canvas--log-info org-canvas--logger
+        "Refused: %d (Canvas refused the role or a disabled feature; not failed)"
+        refused)
+      (message "%s sync: %d refused by Canvas (a role refusal or a disabled feature)."
+               (capitalize feature-name) refused))))
+
 (defconst org-canvas--sync-stat-keys
-  '(:success :skip :fail :deferred :dry-run :dry-run-conflict :conflict :pulled)
+  '(:success :skip :fail :deferred :dry-run :dry-run-conflict :conflict :pulled
+    :refused)
   "Counter keys carried from a feature's sync into the global summary.
 Every counter a run populates belongs here.  A key left out is
 silently dropped on the way to the table, which is how a dry run with
@@ -680,8 +721,9 @@ assignment updates got taken for a clean one (issue #66).  Under the
 DRY RUN header its `Conflicts' column counts the entries a real sync
 would stop at (issue #84).
 
-Conflicts and pulls earn a column only when the run had some, so an
-ordinary clean sync keeps the narrow table it has always printed."
+Conflicts, pulls and refusals (a role refusal or a disabled feature,
+issue #686) earn a column only when the run had some, so an ordinary
+clean sync keeps the narrow table it has always printed."
   (if (org-canvas--sync-stats-dry-run-p stats)
       (append '(("Would sync" . :dry-run))
               (when (> (org-canvas--sync-stat-total stats :dry-run-conflict) 0)
@@ -692,7 +734,9 @@ ordinary clean sync keeps the narrow table it has always printed."
             (when (> (org-canvas--sync-stat-total stats :conflict) 0)
               '(("Conflicts" . :conflict)))
             (when (> (org-canvas--sync-stat-total stats :pulled) 0)
-              '(("Pulled" . :pulled))))))
+              '(("Pulled" . :pulled)))
+            (when (> (org-canvas--sync-stat-total stats :refused) 0)
+              '(("Refused" . :refused))))))
 
 (defun org-canvas--sync-summary-render-table (stats columns)
   "Log STATS as an aligned table with COLUMNS, one row per feature."
@@ -773,7 +817,7 @@ the baseline re-read from it (issue #124)."
 (defconst org-canvas--sync-spec-keys
   '(:feature :file :query :parse :build :push :finalize
     :pull-item-fn :title-key :hash-extra :hash :dry-run :prepare :after-sync
-    :id-property :after-heading :dry-run-uncompared)
+    :id-property :after-heading :dry-run-uncompared :registry-name)
   "Keys a sync spec may carry.
 A sync spec is the plist `org-canvas-define-sync' builds from its
 options and hands to `org-canvas--sync-run-pipeline' and
@@ -799,7 +843,9 @@ runs after it (see `org-canvas--push-at-point-after-heading'), and
 :dry-run-uncompared a short phrase naming the parts of the payload the
 drift report does not compare (module items, quiz questions), which the
 dry run appends when Canvas matches every compared property
-\(issue #636).")
+\(issue #636), and :registry-name the feature's name in the registry
+\(the plural), under which a push at point reads its item before
+skipping an unchanged heading (issue #686).")
 
 (defun org-canvas--sync-entry-hash (payload data ctx)
   "Return the change-detection hash for PAYLOAD and DATA under CTX, or nil.
@@ -874,11 +920,12 @@ collects the module items left pending — without a global."
          (after-sync-fn (plist-get spec :after-sync))
          (feature-upper (upcase feature-name)))
     (org-canvas--sync-validate-file feature-upper sync-file)
+    (org-canvas--sync-preflight)
     (let* ((entries (org-canvas--sync-collect-entries sync-file query feature-name))
            (targets (plist-get entries :targets))
            (all-ids-before (plist-get entries :all-ids-before))
            (counters (list :success 0 :skip 0 :fail 0 :pulled 0 :dry-run 0
-                           :dry-run-conflict 0 :conflict 0))
+                           :dry-run-conflict 0 :conflict 0 :refused 0))
            (synced-ids (list nil))
            (baseline (org-canvas--sync-file-baseline sync-file))
            ;; One list request per feature, and only when there is something
@@ -1132,6 +1179,7 @@ ARGS, so the macro itself only destructures and splices."
           :id-property (plist-get args :id-property)
           ;; The spec a push at point and a push by heading share (issue #287).
           :entry-spec `(list :feature ,singular
+                             :registry-name ,feature-name
                              :parse ,parse-fn :build ,build-fn
                              :push ,push-fn :finalize ,finalize-fn
                              :title-key ,(or title-key :title)

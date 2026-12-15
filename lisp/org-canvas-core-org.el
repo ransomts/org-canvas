@@ -1161,6 +1161,22 @@ Returns the report text."
         (display-buffer (current-buffer)))
       text)))
 
+(defvar org-canvas--preflight-passed nil
+  "Non-nil once the running command has proved the connection.
+`org-canvas-sync' and `org-canvas-sync-headings' set it after their
+own `org-canvas--preflight-check' passes, so the per-type syncs and
+the per-heading pushes they run do not check again (issue #686).")
+
+(defun org-canvas--sync-preflight ()
+  "Prove the connection before a command's first write, once per run.
+Calls `org-canvas--preflight-check' unless the running command already
+has (`org-canvas--preflight-passed').  Every command that can push
+calls this before its first write: a one-type sync, a push at point
+and a push by title stop with one message saying what to fix rather
+than failing at each heading (issue #686)."
+  (unless org-canvas--preflight-passed
+    (org-canvas--preflight-check)))
+
 (defun org-canvas--preflight-check ()
   "Validate credentials and connection before syncing.
 Signals error with actionable message on failure."

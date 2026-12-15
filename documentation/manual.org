@@ -3599,6 +3599,8 @@ When the snapshot cannot be fetched, the run reports how many entries it
 skipped without checking, rather than letting the summary imply a comparison
 that did not happen.
 
+A push of one heading -- at point, by title, or through =org-canvas-sync-headings= -- does the same with one read of its item instead of a snapshot.  When the hash matches and Canvas has changed the item since the baseline, the heading goes through the comparison and the push, pull or skip question below, as in a sync, rather than being reported unchanged; a batch run with no =org-canvas-conflict-strategy= skips it and reports a conflict.  With =org-canvas-detect-conflicts= off nothing is read, and when the read fails the heading is skipped with a warning saying it was not checked.
+
 ** Interactive Resolution
 
 When a conflict is detected, org-canvas opens a =*canvas-conflict*= buffer showing a side-by-side comparison of the local and remote versions:
@@ -6490,7 +6492,9 @@ Your API token has expired or been revoked. Generate a new one at Canvas > Accou
 
 *** "Permission denied (HTTP 403)"
 
-Your token lacks the required scope. Ensure the token has full access to the course, or generate a new token with broader permissions.
+Your token lacks the required scope, or your enrolment's role cannot write that content type (a Designer cannot write group categories or the late policy). Ensure the token has full access to the course, or ask for a Teacher enrolment.
+
+In a sync, a 403 that is not a rate limit, and a 404 saying the feature is disabled for this course, are counted as *refused* rather than failed: the log gives one warning per content type naming the reason, the type's summary says how many were refused, the final table gains a =Refused= column, and the closing message names the count.  A pull counts the same answers as skips.
 
 *** "N heading(s) have LAST_SYNCED but no CANVAS_ID"
 
@@ -6611,13 +6615,13 @@ emacs --batch -l ~/.emacs.d/init.el \
 
 ** Preflight Check
 
-When running =org-canvas-sync=, a preflight check runs automatically before any content is synced. It validates:
+Every command that pushes runs a preflight check before its first write: =org-canvas-sync=, each one-type sync (=org-canvas-sync-pages= and the rest, settings, overrides and accommodations included), each push at point or by title, and =org-canvas-sync-headings=. It validates:
 
 1. An API token resolves: =org-canvas-api-token= is non-empty, or =auth-source= has an entry for the host (see "Keeping the Token in authinfo")
 2. =org-canvas-course-id= is set and non-empty
 3. The API connection works (fetches course name)
 
-If any check fails, the sync aborts with an actionable error message before any API calls are made. Individual sync commands (e.g., =org-canvas-sync-pages=) do not run the preflight check.
+If any check fails, the command stops with one actionable error message before anything is sent or written to your files. =org-canvas-sync= checks once for the whole course and =org-canvas-sync-headings= once for its whole list, not once per type or per heading.
 
 ** Logging
 

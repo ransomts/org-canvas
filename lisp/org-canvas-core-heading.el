@@ -90,6 +90,7 @@ to every later push at point (issue #141)."
   ;; spec key here; a sync by heading funnels through this runtime and
   ;; is covered with it (issue #550).
   (org-canvas--check-write-scope (buffer-file-name) "a push at point")
+  (org-canvas--sync-preflight)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (let* ((feature-name (plist-get spec :feature))
          ;; Advances past the #+LAST_SYNCED header finalize may insert
@@ -127,7 +128,11 @@ to every later push at point (issue #141)."
     (if (and payload-hash
              stored-hash
              (string= payload-hash stored-hash)
-             canvas-id)
+             canvas-id
+             ;; A matching hash proves only the local side unchanged;
+             ;; Canvas is read, as a sync reads its snapshot (issue #686).
+             (not (org-canvas--push-at-point-remote-drifted-p
+                   (plist-get spec :registry-name) canvas-id title)))
         (progn
           (plist-put ctx :outcome 'unchanged)
           (org-canvas--log-info org-canvas--logger "[Skip] '%s' unchanged" title)
@@ -461,8 +466,12 @@ overrides' table also reconciles that table and adds :overrides, its
    \\='((assignment . \"R5: Framework Strengths\")
      (page . \"Week 05 objectives\")
      (assignment \"2563805\" canvas-id)))"
-  (let ((results (org-canvas--headings-run
-                  entries #'org-canvas--sync-heading-fn-for "Sync headings")))
+  (let ((results (progn
+                   (org-canvas--sync-preflight)
+                   (let ((org-canvas--preflight-passed t))
+                     (org-canvas--headings-run
+                      entries #'org-canvas--sync-heading-fn-for
+                      "Sync headings")))))
     (org-canvas--sync-headings-report results)
     results))
 

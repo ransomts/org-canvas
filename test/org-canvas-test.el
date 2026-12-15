@@ -288,7 +288,35 @@
                      (lambda () (setq preflight-called t))))
             (org-canvas-sync)
             (expect preflight-called :to-be t)
-            (expect sync-called :to-be t)))))))
+            (expect sync-called :to-be t))))))
+
+  (it "checks once for the whole course, not once per type (issue #686)"
+    (let ((checks 0)
+          (org-canvas--preflight-passed nil))
+      (with-sync-test-env
+        (with-mocked-sync-fns
+            (:overrides ((pages . (lambda () (org-canvas--sync-preflight)))
+                         (assignments . (lambda () (org-canvas--sync-preflight)))))
+          (cl-letf (((symbol-function 'org-canvas--preflight-check)
+                     (lambda () (cl-incf checks))))
+            (org-canvas-sync)
+            (expect checks :to-equal 1))))))
+
+  (it "names the refused count in its closing line (issue #686)"
+    (with-sync-test-env
+      (spy-on 'message)
+      (with-mocked-sync-fns
+          (:overrides
+           ((pages . (lambda ()
+                       (org-canvas--sync-record-feature-stats
+                        "Pages" '(:success 3 :refused 2))))))
+        (let ((counters (org-canvas-sync))
+              (last (apply #'format (spy-calls-args-for
+                                     'message
+                                     (1- (spy-calls-count 'message))))))
+          (expect (plist-get counters :refused) :to-equal 2)
+          (expect (plist-get counters :fail) :to-equal 0)
+          (expect last :to-match "2 refused"))))))
 
 ;;;; org-canvas-status
 
