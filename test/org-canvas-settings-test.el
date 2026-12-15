@@ -494,6 +494,99 @@ Welcome to the course.
                 ((symbol-function 'display-buffer) (lambda (_) nil)))
         (expect (org-canvas-sync-settings) :to-throw 'error)))))
 
+;;;; A part that fails after the course PUT (issue #730)
+
+(defun test-org-canvas-settings--run-with-failing-part (failing-method fail-signal)
+  "Run a settings push whose FAILING-METHOD request signals FAIL-SIGNAL.
+FAIL-SIGNAL is (SYMBOL . DATA).  Return a plist of the feature's
+summary entry, the global counters, the methods and URLs sent, and the
+echo-area messages."
+  (let ((sent nil) (msgs nil) result)
+    (with-test-course
+        (dir :files '(("settings.org"
+                       "* Test Course\n:PROPERTIES:\n:TIME_ZONE: UTC\n"
+                       ":LATE_SUBMISSION_DEDUCTION_ENABLED: true\n:END:\n\n"
+                       "Hello.\n\n** Navigation\n1. Home\n2. +Syllabus+\n3. +Files+\n")))
+      (let ((org-canvas--sync-global-counters
+             (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0 :refused 0))
+            (org-canvas--sync-global-feature-stats nil))
+        (with-org-canvas-test-config
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _args)
+                       (push (cons method url) sent)
+                       (cond
+                        ((and (eq method failing-method)
+                              (or (eq method 'PATCH)
+                                  (string-match-p "tabs/syllabus" url)))
+                         (signal (car fail-signal) (cdr fail-signal)))
+                        ((and (eq method 'GET) (string-match-p "tabs" url))
+                         (vector '((id . "home") (label . "Home")
+                                   (hidden . :json-false) (position . 1))
+                                 '((id . "syllabus") (label . "Syllabus")
+                                   (hidden . :json-false) (position . 2))
+                                 '((id . "files") (label . "Files")
+                                   (hidden . :json-false) (position . 3))))
+                        (t '((id . 1234) (name . "Test Course"))))))
+                    ((symbol-function 'org-canvas--log-error) #'ignore)
+                    ((symbol-function 'org-canvas--log-warning) #'ignore)
+                    ((symbol-function 'org-canvas-clear-log) (lambda () nil))
+                    ((symbol-function 'display-buffer) (lambda (_) nil))
+                    ((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (push (apply #'format fmt args) msgs))))
+            (setq result (org-canvas-sync-settings))
+            (list :entry (car org-canvas--sync-global-feature-stats)
+                  :counters org-canvas--sync-global-counters
+                  :sent (reverse sent)
+                  :msgs msgs
+                  :result result)))))))
+
+(describe "a settings push with a part that fails (issue #730)"
+  (it "counts a failed late policy as the push's failure, naming it, and still sends the tabs"
+    (let* ((run (test-org-canvas-settings--run-with-failing-part
+                 'PATCH '(error "API Request Failed (HTTP 500)")))
+           (entry (plist-get run :entry)))
+      (expect (plist-get entry :fail) :to-equal 1)
+      (expect (plist-get entry :success) :to-equal 0)
+      (expect (plist-get entry :failed-titles)
+              :to-equal '("Settings (late policy)"))
+      ;; The failure reaches the global summary: :fail is a stat key
+      (expect (plist-get (plist-get run :counters) :fail) :to-equal 1)
+      (expect (cl-find-if (lambda (c) (and (eq (car c) 'PUT)
+                                            (string-match-p "tabs/files" (cdr c))))
+                          (plist-get run :sent))
+              :to-be-truthy)
+      (expect (car (plist-get run :msgs)) :to-match "Settings sync FAILED (late policy)")))
+
+  (it "counts a failed tab PUT as the push's failure, naming the tab, and sends the other tabs"
+    (let* ((run (test-org-canvas-settings--run-with-failing-part
+                 'PUT '(error "500 Internal Server Error")))
+           (entry (plist-get run :entry)))
+      (expect (plist-get entry :fail) :to-equal 1)
+      (expect (plist-get entry :failed-titles)
+              :to-equal '("Settings (tab Syllabus)"))
+      (expect (cl-find-if (lambda (c) (and (eq (car c) 'PUT)
+                                            (string-match-p "tabs/files" (cdr c))))
+                          (plist-get run :sent))
+              :to-be-truthy)))
+
+  (it "counts a refused late policy as refused, not failed"
+    (let* ((run (test-org-canvas-settings--run-with-failing-part
+                 'PATCH '(org-canvas-permission-error "Insufficient permission")))
+           (entry (plist-get run :entry)))
+      (expect (plist-get entry :refused) :to-equal 1)
+      (expect (plist-get entry :fail) :to-equal 0)
+      (expect (plist-get (plist-get run :counters) :refused) :to-equal 1)
+      (expect (car (plist-get run :msgs)) :to-match "Settings refused by Canvas (late policy)")))
+
+  (it "still counts a push whose parts all reached Canvas as a success"
+    (let* ((run (test-org-canvas-settings--run-with-failing-part
+                 'DELETE '(error "never sent")))
+           (entry (plist-get run :entry)))
+      (expect (plist-get entry :success) :to-equal 1)
+      (expect (plist-get entry :fail) :to-equal 0)
+      (expect (car (plist-get run :msgs)) :to-equal "Settings sync complete."))))
+
 ;;;; Pull
 
 (describe "org-canvas--settings-replace-syllabus-body (issue #277)"
@@ -1449,9 +1542,11 @@ Syllabus text.
                      '(((id . "modules") (label . "Modules") (hidden . :json-false) (position . 1))))
                     ((eq method 'PUT)
                      (signal 'error '("500 Internal Server Error")))))))
-        (org-canvas--settings-sync-tabs
-         '((:label "Modules" :hidden t :position 1)))
-        (expect 'org-canvas--log-warning :to-have-been-called)))))
+        (spy-on 'org-canvas--log-error)
+        (let ((failures (org-canvas--settings-sync-tabs
+                         '((:label "Modules" :hidden t :position 1)))))
+          (expect 'org-canvas--log-error :to-have-been-called)
+          (expect (caar failures) :to-equal "tab Modules"))))))
 
 (describe "org-canvas--settings-pull-tabs (edge cases)"
   (it "sorts tabs by position"

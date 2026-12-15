@@ -338,18 +338,21 @@ Always uses PUT since the course already exists."
   "POST LATE-POLICY-PAYLOAD to ENDPOINT to create a new late policy.
 A 400 saying \"only one late policy\" means a policy exists but the
 PATCH update leg failed to reach it — a contradiction worth naming
-explicitly instead of a generic failure (issue #13)."
+explicitly instead of a generic failure (issue #13).
+Return nil when the POST succeeded, else the error it ended with."
   (condition-case err
       (progn
         (org-canvas-api-request 'POST endpoint :data late-policy-payload)
-        (org-canvas--log-info org-canvas--logger "[Execute] Late policy created via POST"))
+        (org-canvas--log-info org-canvas--logger "[Execute] Late policy created via POST")
+        nil)
     (error
      (if (string-match-p "only one late policy" (error-message-string err))
          (org-canvas--log-error org-canvas--logger
            "[Execute] Late policy sync failed: a policy exists on Canvas but the PATCH update did not reach it (route or transport problem) — %s"
            (error-message-string err))
        (org-canvas--log-error org-canvas--logger "[Execute] Late policy sync failed: %s"
-         (error-message-string err))))))
+         (error-message-string err)))
+     err)))
 
 (cl-defun org-canvas--settings-push-late-policy (late-policy-payload)
   "Push LATE-POLICY-PAYLOAD to Canvas late policy endpoint.
@@ -363,7 +366,9 @@ now: it goes through the direct curl fallback
 `org-canvas--api-curl-patch' since plz cannot send it.
 
 The dry-run check lives here rather than at the call site so it covers
-both the PATCH and the POST fallback."
+both the PATCH and the POST fallback.  Return nil when the policy
+reached Canvas or nothing was sent, else the error the write ended
+with, which counts the settings push as failed (issue #730)."
   (when late-policy-payload
     (let ((endpoint (org-canvas-api-course-endpoint "late_policy")))
       (when org-canvas--dry-run
@@ -374,7 +379,8 @@ both the PATCH and the POST fallback."
       (condition-case err
           (progn
             (org-canvas-api-request 'PATCH endpoint :data late-policy-payload)
-            (org-canvas--log-info org-canvas--logger "[Execute] Late policy updated via PATCH"))
+            (org-canvas--log-info org-canvas--logger "[Execute] Late policy updated via PATCH")
+            nil)
         (error
          (if (org-canvas--404-error-p err)
              (progn
@@ -382,7 +388,8 @@ both the PATCH and the POST fallback."
                  "[Execute] No existing late policy (404), creating via POST...")
                (org-canvas--settings-create-late-policy endpoint late-policy-payload))
            (org-canvas--log-error org-canvas--logger "[Execute] Late policy sync failed: %s"
-             (error-message-string err))))))))
+             (error-message-string err))
+           err))))))
 
 (defconst org-canvas--settings-post-policy-mutation
   "mutation ($courseId: ID!, $manual: Boolean!) { setCoursePostPolicy(input: {courseId: $courseId, postManually: $manual}) { postPolicy { postManually } } }"
@@ -467,7 +474,8 @@ Items in strikethrough (+Tab+) are hidden."
 (cl-defun org-canvas--settings-sync-single-tab (desired current-tabs)
   "Sync a single tab DESIRED against CURRENT-TABS from Canvas.
 DESIRED is a (:label :hidden :position) plist.
-Returns t if the tab was updated, nil otherwise."
+Returns t if the tab was updated, (failed . ERR) if its PUT failed
+with ERR, nil otherwise."
   (let* ((label (plist-get desired :label))
          (label-down (downcase label))
          (hidden (plist-get desired :hidden))
@@ -504,15 +512,17 @@ Returns t if the tab was updated, nil otherwise."
                     label (if hidden "yes" "no") position)
                   t)
               (error
-               (org-canvas--log-warning org-canvas--logger
+               (org-canvas--log-error org-canvas--logger
                  "[Tabs] Failed to update '%s': %s"
                  label (error-message-string err))
-               nil))))))))
+               (cons 'failed err)))))))))
 
 (cl-defun org-canvas--settings-sync-tabs (navigation)
   "Sync NAVIGATION tab state to Canvas.
 NAVIGATION is a list of (:label :hidden :position) plists.
-Fetches current tabs, diffs against desired state, and PUTs changes."
+Fetches current tabs, diffs against desired state, and PUTs changes.
+Return a list of (PART . ERR), one per tab whose PUT failed, PART
+naming the tab (issue #730)."
   (unless navigation
     (cl-return-from org-canvas--settings-sync-tabs nil))
 
@@ -526,11 +536,16 @@ Fetches current tabs, diffs against desired state, and PUTs changes."
 
   (let* ((url (org-canvas-api-course-endpoint "tabs"))
          (current-tabs (org-canvas-api-request 'GET url))
-         (changes 0))
+         (changes 0)
+         (failures nil))
     (dolist (desired navigation)
-      (when (org-canvas--settings-sync-single-tab desired current-tabs)
-        (setq changes (1+ changes))))
-    (org-canvas--log-info org-canvas--logger "[Tabs] %d tab(s) updated" changes)))
+      (pcase (org-canvas--settings-sync-single-tab desired current-tabs)
+        (`(failed . ,err)
+         (push (cons (format "tab %s" (plist-get desired :label)) err)
+               failures))
+        ('t (setq changes (1+ changes)))))
+    (org-canvas--log-info org-canvas--logger "[Tabs] %d tab(s) updated" changes)
+    (nreverse failures)))
 
 (defun org-canvas--settings-pull-tabs ()
   "Pull navigation tabs from Canvas and write as ** Navigation sub-heading.
@@ -681,32 +696,60 @@ about as it is sent."
                                           (if late-policy-payload 1 0)
                                           (if (plist-get data :post-policy) 1 0)
                                           (if navigation 1 0))))
-                   (response (org-canvas--settings-push data payload)))
-              (org-canvas--settings-push-late-policy late-policy-payload)
-              (org-canvas--settings-push-post-policy data)
-              (org-canvas--settings-sync-tabs navigation)
+                   (response (org-canvas--settings-push data payload))
+                   ;; A part that failed after the course PUT counts the
+                   ;; push as failed, naming the part (issue #730).
+                   (failures
+                    (append
+                     (when-let* ((err (org-canvas--settings-push-late-policy
+                                       late-policy-payload)))
+                       (list (cons "late policy" err)))
+                     (progn (org-canvas--settings-push-post-policy data)
+                            (org-canvas--settings-sync-tabs navigation)))))
               (org-canvas--settings-finalize data response)
               (org-canvas--save-buffer)
               (org-canvas--log-info org-canvas--logger "========================================")
               (org-canvas--log-info org-canvas--logger ">>> SETTINGS SYNC COMPLETE")
               (org-canvas--log-info org-canvas--logger "========================================")
-              ;; A dry run issues only a GET; counting it as a success made
-              ;; the preview table claim work that did not happen (issue #66).
-              (org-canvas--sync-record-feature-stats
-               "Settings"
-               (if org-canvas--dry-run
-                   (list :dry-run dry-run-count)
-                 '(:success 1)))
-              (if org-canvas--dry-run
-                  (progn
-                    (org-canvas--log-info org-canvas--logger
-                      "Would sync: %d | Would conflict: 0 | Skipped: 0"
-                      dry-run-count)
-                    (message "Settings dry-run: %d would sync, 0 would conflict, 0 skipped."
-                             dry-run-count))
-                (message "Settings sync complete."))
+              (org-canvas--settings-record-result failures dry-run-count)
               ctx)
           (error (org-canvas--settings-record-failure err)))))))
+
+(defun org-canvas--settings-record-result (failures dry-run-count)
+  "Record the settings push that reached its end, and say how it went.
+FAILURES is a list of (PART . ERR), one per part that failed after
+the course PUT (the late policy, a tab); DRY-RUN-COUNT is the number
+of writes a dry run previewed.  A dry run issues only a GET, so it is
+counted as `:dry-run', never as a success (issue #66)."
+  (cond
+   (org-canvas--dry-run
+    (org-canvas--sync-record-feature-stats "Settings" (list :dry-run dry-run-count))
+    (org-canvas--log-info org-canvas--logger
+      "Would sync: %d | Would conflict: 0 | Skipped: 0" dry-run-count)
+    (message "Settings dry-run: %d would sync, 0 would conflict, 0 skipped."
+             dry-run-count))
+   (failures (org-canvas--settings-record-part-failures failures))
+   (t
+    (org-canvas--sync-record-feature-stats "Settings" '(:success 1))
+    (message "Settings sync complete."))))
+
+(defun org-canvas--settings-record-part-failures (failures)
+  "Count the settings push whose parts FAILURES name as failed or refused.
+FAILURES is a list of (PART . ERR).  When every ERR is a role refusal
+or a disabled feature the push is refused, as a refused course PUT
+is; otherwise it is one failure titled with the parts (issue #730)."
+  (let ((parts (string-join (mapcar #'car failures) ", "))
+        (reason (error-message-string (cdar failures))))
+    (if (cl-every (lambda (f) (org-canvas--api-skip-error-p (cdr f))) failures)
+        (progn
+          (org-canvas--log-warning org-canvas--logger
+            "[Refused] SETTINGS: Canvas refused the %s (%s) — counted as refused, not failed"
+            parts reason)
+          (org-canvas--sync-record-feature-stats "Settings" '(:refused 1))
+          (org-canvas--user-message "Settings refused by Canvas (%s): %s" parts reason))
+      (org-canvas--sync-record-feature-stats
+       "Settings" (list :fail 1 :failed-titles (list (format "Settings (%s)" parts))))
+      (org-canvas--user-message "Settings sync FAILED (%s): %s" parts reason))))
 
 (defun org-canvas--settings-record-failure (err)
   "Log and record the settings push that ended with ERR; return nil.

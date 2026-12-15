@@ -110,9 +110,10 @@ A =COURSE_IMAGE= that is an =http= or =https= URL must be sent as =image_url= as
 :CUSTOM_ID: set-06
 :END:
 
-A settings push that is not a dry run must send the course PUT every time it runs: no payload-hash skip and no conflict check apply to it, so a value changed in Canvas since the last pull is overwritten by the one the heading writes (OQ-3).
+A settings push that is not a dry run must send the course PUT every time it runs: no payload-hash skip and no conflict check apply to it, so a value changed in Canvas since the last pull is overwritten by the one the heading writes. This is intended: =settings.org= is the source of truth and always wins, as the manual says (Canvas's course object carries no =updated_at=, so the pipeline's time check is not available).
 
 - Untested (gap): no test pushes settings twice, or after a change on Canvas, and checks that the PUT is sent each time.
+- Source: #730 (the overwrite decided intended, 2026-12-15)
 
 ** The Late Policy
 
@@ -129,17 +130,18 @@ When the heading writes any =LATE_SUBMISSION_*= or =MISSING_SUBMISSION_*= proper
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "falls back to POST when PATCH returns 404 (no policy yet)"
 - Source: #13; hard rule 4; [[file:../architecture/api-interaction.org::*HTTP Library: Use =plz= instead of =request.el=][api-interaction.org, "HTTP Library"]]
 
-*** SET-08 A late-policy failure is logged, and the push goes on
+*** SET-08 A late-policy failure is logged, the push goes on, and the push counts as failed
 :PROPERTIES:
 :CUSTOM_ID: set-08
 :END:
 
-A PATCH that fails other than with 404 must be logged as one error with Canvas's reason and must never be followed by a POST. A POST that fails must be logged as an error; when Canvas says the course already has a late policy, the line must name the contradiction (the PATCH did not reach a policy that exists). Either way the settings push must go on to the post policy and the tabs, and must still be counted as a success (OQ-2).
+A PATCH that fails other than with 404 must be logged as one error with Canvas's reason and must never be followed by a POST. A POST that fails must be logged as an error; when Canvas says the course already has a late policy, the line must name the contradiction (the PATCH did not reach a policy that exists). Either way the settings push must go on to the post policy and the tabs, and must then be counted as SET-13 says.
 
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "reports a non-404 PATCH failure without attempting POST"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy" › "names the contradiction when POST 400s with 'only one late policy'"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push-late-policy (both PATCH and POST fail)" › "logs error when PATCH 404s and POST fails"
-- Source: #13
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "counts a failed late policy as the push's failure, naming it, and still sends the tabs"
+- Source: #13, #730
 
 ** The Post Policy
 
@@ -177,12 +179,13 @@ The numbered list under the course heading's =** Navigation= sub-heading, up to 
 :CUSTOM_ID: set-11
 :END:
 
-After the post policy, the push must read the course's tabs once and match each listed label to a tab by its label, ignoring case. A tab whose hidden state or position differs must get one PUT to =tabs/ID= carrying =hidden= and =position=; a tab that agrees must get none. =Home= and =Settings= must never be sent, and asking to hide one must log a warning that Canvas does not allow it. A label Canvas does not list must be logged as a warning and sent nothing. A tab PUT that fails must be logged as a warning and the other tabs go on, and the settings push is still counted a success (OQ-2).
+After the post policy, the push must read the course's tabs once and match each listed label to a tab by its label, ignoring case. A tab whose hidden state or position differs must get one PUT to =tabs/ID= carrying =hidden= and =position=; a tab that agrees must get none. =Home= and =Settings= must never be sent, and asking to hide one must log a warning that Canvas does not allow it. A label Canvas does not list must be logged as a warning and sent nothing. A tab PUT that fails must be logged as an error naming the tab and the other tabs go on, and the settings push is then counted as SET-13 says.
 
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "PUTs changed tabs"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs" › "warns when trying to hide Home tab"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-tabs (edge cases)"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-sync-single-tab on a vector (issue #153)"
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "counts a failed tab PUT as the push's failure, naming the tab, and sends the other tabs"
 
 ** How a Settings Push Ends
 
@@ -199,18 +202,24 @@ Under a dry run the settings push must send no request other than the connection
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "counts every previewed write and says so (issue #636)"
 - Source: #66, #636; hard rules 1 and 15
 
-*** SET-13 A refused course PUT is refused; any other failure is the push's failure
+*** SET-13 A refused step is refused; any other failure, a late policy or tab included, is the push's failure
 :PROPERTIES:
 :CUSTOM_ID: set-13
 :END:
 
 When a step of the push other than the late policy (SET-08) and a single tab's PUT (SET-11) ends in a role refusal or a disabled feature, the course PUT, the post-policy mutation and the tab read among them, the settings push must be counted as refused ([[file:push-pipeline.org::#push-40][PUSH-40]]). Any other error of those steps must be logged as one error, counted as one failure named =Settings=, and reported in the echo area with secrets masked; in both cases nothing after the failure is sent and the command returns nil instead of signalling. A push that is counted a success writes no per-entry =LAST_SYNCED=.
 
+A push that is not a dry run and reached its end, but whose late-policy write (SET-08) or one or more tab PUTs (SET-11) failed, must be counted as one failure named =Settings (PARTS)=, PARTS naming each part that failed (=late policy=, =tab LABEL=) in the order they were sent, and must say so in the echo area with Canvas's reason, secrets masked. When every part that failed ended in a role refusal or a disabled feature, it must instead be counted as refused. Either way it must never be counted a success, and its counter must reach the course sync's summary (hard rule 15); the course PUT having succeeded, the file is still finalized and the command returns as a success does. A push whose parts all reached Canvas must be counted one success.
+
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings" › "counts a refused settings push as refused, not failed (issue #686)"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas-sync-settings error paths" › "logs error on sync failure"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-push error handling" › "re-signals API error"
 - Verified: =test/org-canvas-settings-test.el= › "org-canvas--settings-finalize" › "does not write per-entry LAST_SYNCED (file-level header instead)"
-- Source: #686
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "counts a failed late policy as the push's failure, naming it, and still sends the tabs"
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "counts a failed tab PUT as the push's failure, naming the tab, and sends the other tabs"
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "counts a refused late policy as refused, not failed"
+- Verified: =test/org-canvas-settings-test.el= › "a settings push with a part that fails (issue #730)" › "still counts a push whose parts all reached Canvas as a success"
+- Source: #686, #730; hard rule 15
 
 ** What a Pull Writes
 
@@ -305,8 +314,7 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-- *OQ-2. Suspected bug: a failed late policy or tab write still counts the settings push a success.* A late-policy failure is logged as an error (SET-08) and a tab failure as a warning (SET-11), but the push records =:success 1= and says "Settings sync complete.", so the course sync's summary hides a policy that never reached Canvas. Options: (a) count the push as failed, named =Settings= with the piece that failed, and refused when that piece was a role refusal; (b) keep the success and add the piece to the summary as a failure of its own; (c) leave it, the log being enough. Recommendation: (a), the smallest change that keeps the summary honest. /Decided 2026-12-15, to be built in #730:/ a failed late-policy or tab write counts the push as failed, naming the part, or refused for a role refusal.
-- *OQ-3. A settings push overwrites whatever changed on Canvas* (SET-06). Every push sends every written property and the syllabus, with no payload-hash skip and no conflict check, and the drift report does not read =settings.org=; Canvas's course object carries no =updated_at= (=canvas-openapi3.yaml=), so the pipeline's time check is not available. Options: (a) intended: =settings.org= is the source of truth and always wins; (b) read the course before the PUT and ask, as a conflict does, when a written field or the syllabus differs from both the file and what the last pull wrote; (c) add a payload-hash skip, which spares a request but still overwrites a change made in Canvas. Recommendation: (a), written into the manual, with the drift report taking =settings.org= on as a later issue if a course needs it. /Decided 2026-12-15, to be built in #730:/ the overwrite is intended; the manual says so. No code change.
+None is open. OQ-1 to OQ-3 were decided on 2026-12-15 and built in #730: SET-04 (an enum value not allowed sends nothing, with a warning), SET-08, SET-11 and SET-13 (a failed late policy or tab counts the push as failed, naming the part, or refused) and SET-06 (the overwrite is intended, and the manual says so) now say what was decided.
 
 * Gaps
 
@@ -314,7 +322,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - SET-02: no test checks a full push's body against a heading, nor that the late-policy properties and =POST_POLICY= stay out of the course body.
 - SET-06: untested, as its line says.
-- SET-08 and SET-11: no test checks the settings count after a late-policy or tab failure.
 - SET-12: no test checks that a dry run with a changed local =COURSE_IMAGE= counts no upload; FILE-46's dry-run test covers the upload itself.
 - SET-14: no test writes a timestamp through a whole pull and checks its zone.
 - SET-17: the order of a pulled list is tested; where in the subtree it lands when the course heading has sub-headings after =Navigation= is tested only for the remove step.

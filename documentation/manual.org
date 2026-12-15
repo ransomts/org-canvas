@@ -799,6 +799,10 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
 
+=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+
+A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
+
 *** Structure
 
 - Single level-1 heading = Course name
