@@ -21,7 +21,7 @@ Not in scope, each specified elsewhere:
 - Everything every push does whatever it sends (create versus update, the duplicate-title guard, conflicts, the payload-hash skip, dry run, summary counts, the course sync's order, where group categories come in Tier 0): [[file:push-pipeline.org][push-pipeline.org]]. Where a category behavior is a case of one of its statements, the statement here links to it rather than restating it.
 - Pipeline-wide pull behavior (matching headings, properties written only from fields Canvas sent, the empty-file note, marking deletions, the question before overwriting): [[file:pull.org][pull.org]]; the groups pull is one of its derived report files, outside its scope, and is specified here.
 - =GROUP_CATEGORY_ID= on an assignment or a discussion, resolved from a link to a heading here: [[file:assignments.org::#asgn-05][ASGN-05]] and [[file:discussions.org::#disc-04][DISC-04]].
-- An override row's =Group: TITLE= cell, resolved through =groups.org=: [[file:assignments.org][assignments.org]] and [[file:validation.org::#val-39][VAL-39]].
+- An override row's =Group: TITLE= cell, resolved through =groups.org=: [[file:assignments.org][assignments.org]], [[file:validation.org::#val-39][VAL-39]] and, for a group marked =CANVAS_DELETED=, [[file:validation.org::#val-72][VAL-72]].
 - What validation reports about a category (enum values, VAL-24; numbers, VAL-23): [[file:validation.org][validation.org]].
 - Delete-all, prune and the orphan scan in general: [[file:course-lifecycle.org][course-lifecycle.org]].
 - The setup wizard's offer to keep student data out of git: [[file:course-lifecycle.org::#life-06][LIFE-06]].

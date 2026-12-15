@@ -837,6 +837,19 @@ Other findings (date order, targets) are left out."
                          :message)
               :to-match "'Nobody' not in people.org")))
 
+  (it "warns, push-only, about a group groups.org marks as deleted on Canvas (issue #736)"
+    (test-validate-override-target-with-files
+      (with-temp-file org-canvas-groups-file
+        (insert "* Teams\n** Team A\n:PROPERTIES:\n:CANVAS_ID: 55\n:END:\n"
+                "** Team B\n:PROPERTIES:\n:CANVAS_ID: 56\n"
+                ":CANVAS_DELETED: [2026-12-15 Tue 10:00]\n:END:\n"))
+      (expect (org-canvas--validate-override-target "Group: Team A" loc) :to-be nil)
+      (let ((issue (org-canvas--validate-override-target "Group: Team B" loc)))
+        (expect (plist-get issue :severity) :to-equal 'warning)
+        (expect (plist-get issue :message)
+                :to-equal "Override group 'Team B' was deleted on Canvas according to groups.org")
+        (expect (plist-get issue :push-only) :to-be t))))
+
   (it "warns when the lookup file is missing, unless the row carries an id"
     (let ((org-canvas-groups-file "/tmp/nonexistent-groups-xyzzy.org")
           (org-canvas-people-file "/tmp/nonexistent-people-xyzzy.org")

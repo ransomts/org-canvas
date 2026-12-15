@@ -191,7 +191,7 @@ When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every p
 :CUSTOM_ID: val-15
 :END:
 
-These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); the late-window findings on a column already past due (VAL-56); and a file heading pushed under the same name into the same folder as an earlier one ([[file:files.org::#file-21][FILE-21]], #691). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39, VAL-72); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); the late-window findings on a column already past due (VAL-56); and a file heading pushed under the same name into the same folder as an earlier one ([[file:files.org::#file-21][FILE-21]], #691). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
 
 - Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
@@ -491,7 +491,7 @@ A module item linking an Org heading must be an error when the linked file does 
 :CUSTOM_ID: val-39
 :END:
 
-The first cell of each row of an assignment's =#+NAME: overrides= table must be a section link, =Group: TITLE= or =Students: NAME; NAME=; anything else must be a warning. A section link whose target has no =CANVAS_ID= must be a push-only warning pending first sync. A group groups.org does not hold, or a student people.org does not hold, must be a push-only warning unless written as =#id=; when every student resolves, a student people.org marks as having left must be a push-only warning.
+The first cell of each row of an assignment's =#+NAME: overrides= table must be a section link, =Group: TITLE= or =Students: NAME; NAME=; anything else must be a warning. A section link whose target has no =CANVAS_ID= must be a push-only warning pending first sync. A group groups.org does not hold, or a student people.org does not hold, must be a push-only warning unless written as =#id=; when every student resolves, a student people.org marks as having left must be a push-only warning. A group groups.org marks as deleted is VAL-72's.
 
 - Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)"
 - Verified: =test/org-canvas-validate-grading-test.el= › "org-canvas--validate-override-section-ids"
@@ -863,6 +863,16 @@ A level-1 heading of =calendar.org= that writes no =START_AT=, or a blank one, m
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "is quiet for an event with START_AT, and still warns about an all-day span"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-calendar-event-structure (issue #731)" › "runs from org-canvas-validate on calendar.org"
 - Source: #731; [[file:validation.org::#val-04][VAL-04]]
+
+*** VAL-72 An override row naming a group Canvas deleted is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-72
+:END:
+
+When the =Group: TITLE= cell of an override row names a level-2 heading of =groups.org= that a groups pull marked =CANVAS_DELETED= ([[file:group-categories.org::#group-14][GROUP-14]]), the row must be a push-only warning naming the group, since the override reaches none of the students it was written for. It is a warning, not an error, by VAL-04's rule and as VAL-39 rates a student people.org marks as having left: the course is out of step with what Canvas holds, and what a push of the row does is Canvas's to decide. A group groups.org does not hold is VAL-39's finding instead, and a row written as =Group: #id= is not checked against the mark.
+
+- Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a group groups.org marks as deleted on Canvas (issue #736)"
+- Source: #732, #736; [[file:validation.org::#val-39][VAL-39]]
 
 * Left Open
 

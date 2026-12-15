@@ -2570,8 +2570,9 @@ The first cell says who the override is for, in one of three forms:
 In the last two a literal =#id= stands in for a title (=Group: #55=,
 =Students: #1234=), so a row can name someone who is not in the pulled
 files.  A row that resolves to nothing is skipped with a warning and
-=org-canvas-validate= reports it beforehand.  The date columns are
-found by their headers, so a pulled table that dropped an empty column
+=org-canvas-validate= reports it beforehand, as it does a row naming a
+group the groups pull marked =CANVAS_DELETED= (#736).  The date
+columns are found by their headers, so a pulled table that dropped an empty column
 still parses; empty date cells are omitted from the override.
 =org-canvas-validate= checks each row's dates as it checks a heading's,
 reading them as the push does: a row whose Unlock At comes after its
