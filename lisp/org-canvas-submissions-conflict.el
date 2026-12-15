@@ -478,7 +478,10 @@ would: no score, the comment as typed."
 (defun org-canvas--submissions-record-pushed (diffs &optional late)
   "Make DIFFS the new baseline: snapshot, the heading properties, and the file.
 LATE is the alist of late statuses sent, (USER-ID . STORED) each; see
-`org-canvas--submissions-record-pushed-at-point'."
+`org-canvas--submissions-record-pushed-at-point'.  The file is saved
+through `org-canvas--save-buffer', whose freshness check keeps a batch
+Emacs from meeting the \"changed since visited\" question, as the
+comment-only push does (issues #425, #690)."
   (dolist (ch diffs)
     (setf (alist-get (plist-get ch :user-id) org-canvas-submissions--original-scores)
           (plist-get ch :new-score)))
@@ -490,7 +493,7 @@ LATE is the alist of late statuses sent, (USER-ID . STORED) each; see
            ch (assoc (plist-get ch :user-id) late)))))
     (org-canvas--submissions-refresh-links))
   (when buffer-file-name
-    (org-canvas--save-visited-file)))
+    (org-canvas--save-buffer)))
 
 ;;;; Reading the Score Back (issue #665)
 ;;
@@ -628,13 +631,31 @@ stays where it is, for the real push to send (issue #442)."
 
 (defun org-canvas--submissions-post-drafts (assignment-id drafts)
   "Post each of DRAFTS to ASSIGNMENT-ID, recording it under Comments as it lands.
-The draft is reset to the template after its comment is posted, so a
-failure midway leaves the file accurate: posted comments are recorded,
-unposted ones still drafted.  Return the number posted, or under
-`org-canvas--dry-run' the number a push would post."
-  (dolist (d drafts)
-    (org-canvas--submissions-post-draft assignment-id d))
-  (length drafts))
+The draft is reset to the template after its comment is posted.  A
+post that fails is one warning in the log and leaves its draft
+drafted, and the others go on, so the push still records its
+baselines and saves the file and a re-run never posts a draft twice
+\(issue #690).  Return (POSTED . FAILED): the number posted, or under
+`org-canvas--dry-run' the number a push would post, and the names of
+the students whose draft was not posted."
+  (let ((posted 0) (failed nil))
+    (dolist (d drafts)
+      (condition-case err
+          (progn (org-canvas--submissions-post-draft assignment-id d)
+                 (setq posted (1+ posted)))
+        (error
+         (org-canvas--log-warning org-canvas--logger
+           "[Submissions] Comment for %s not posted: %s"
+           (plist-get d :name) (error-message-string err))
+         (push (plist-get d :name) failed))))
+    (cons posted (nreverse failed))))
+
+(defun org-canvas--submissions-drafts-note (failed)
+  "Return the push message note for the FAILED drafts, or \"\"."
+  (if failed
+      (format "; comment not posted for %s (still drafted, see the log)"
+              (string-join failed ", "))
+    ""))
 
 (defun org-canvas--submissions-describe-grade-changes (diffs)
   "Return the confirmation's words for the grade DIFFS, or nil without any.
@@ -791,7 +812,8 @@ drafts and sent-comment edits, and no Comment Bank item, which belongs
 to no row (issue #441).  The keys are :changes, :drafts, :bank,
 :comments (SENDABLE . REFUSED), :conflicts (the headings held back as
 marked CONFLICT, issue #440, and those the push's own check finds,
-which are marked here), :rows-refused (the headings whose values
+which `org-canvas--submissions-push-current' marks only once the push
+goes ahead), :rows-refused (the headings whose values
 cannot be sent, each (:user-id :name :refused WHY), issue #706) and
 the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
   (pcase-let* ((`(,collected . ,refused)
@@ -807,7 +829,6 @@ the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
                 (org-canvas--submissions-partition-conflicts assignment-id pending))
                (conflicts (append held found))
                (comments (org-canvas--submissions-pending-comment-edits assignment-id only)))
-    (org-canvas--submissions-mark-conflicts found)
     (append (list :changes changes :drafts drafts :comments comments :conflicts conflicts
                   :rows-refused refused
                   :bank (unless only (org-canvas--submissions-bank-pending)))
@@ -848,8 +869,9 @@ the push was declined, else the plist of
 
 A heading marked CONFLICT sends nothing — grade, Rubric rows, late
 status or draft — until it is resolved (issue #440); it is counted
-and named with the conflicts the push's own check finds, which are
-marked."
+and named with the conflicts the push's own check finds.  Those are
+marked only once the push goes ahead, with nothing to send included:
+a declined push changes nothing in the file (issue #690)."
   (org-canvas--submissions-ensure-context)
   (let ((assignment-id org-canvas-submissions--assignment-id))
     (unless assignment-id
@@ -861,6 +883,7 @@ marked."
     (let* ((plan (org-canvas--submissions-push-plan assignment-id only))
            (comments (plist-get plan :comments)))
       (cond ((not (org-canvas--submissions-plan-sends-p plan))
+             (org-canvas--submissions-mark-conflicts (plist-get plan :conflicts))
              (message "Nothing to push%s%s%s%s"
                       (org-canvas--submissions-conflicts-note (plist-get plan :conflicts))
                       (org-canvas--submissions-rows-refused-note (plist-get plan :rows-refused))
@@ -873,6 +896,7 @@ marked."
                  (org-canvas--submissions-confirm-push
                   (plist-get plan :changes) (plist-get plan :drafts) (plist-get plan :bank)
                   (plist-get plan :conflicts) comments (plist-get plan :rows-refused)))
+             (org-canvas--submissions-mark-conflicts (plist-get plan :conflicts))
              (org-canvas--submissions-push-all assignment-id plan))))))
 
 (defun org-canvas--submissions-push-landed-p (result)

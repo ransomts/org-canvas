@@ -567,7 +567,9 @@ Return the summary line, or nil on a first pull."
 (defun org-canvas-submissions-add-comment ()
   "Post a text comment on the submission at point, right now.
 Prompts for the text; for comments written while grading, use the
-student's Comment to post heading and `S' instead."
+student's Comment to post heading and `S' instead.  Under
+`org-canvas--dry-run' nothing is posted and nothing written: the
+comment is only named (hard rule 1, issue #690)."
   (interactive)
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
@@ -586,12 +588,18 @@ student's Comment to post heading and `S' instead."
       (let ((text (read-string (format "Comment for %s: " user-name))))
         (when (string-empty-p text)
           (user-error "Empty comment"))
-        (when (y-or-n-p (format "Post comment to %s? " user-name))
+        (cond
+         ((not (y-or-n-p (format "Post comment to %s? " user-name))) nil)
+         (org-canvas--dry-run
+          (org-canvas--log-info org-canvas--logger
+            "[DRY-RUN] Would post a comment for %s" user-name)
+          (message "Dry run: would post a comment for %s" user-name))
+         (t
           (org-canvas--submissions-post-comment
            org-canvas-submissions--assignment-id user-id text)
           (org-canvas--submissions-append-comment-to-buffer user-name text)
           (when buffer-file-name (org-canvas--save-visited-file))
-          (message "Comment posted for %s" user-name))))))
+          (message "Comment posted for %s" user-name)))))))
 
 (defun org-canvas--submissions-post-comment (assignment-id user-id text)
   "Post TEXT as a comment on USER-ID's submission to ASSIGNMENT-ID.

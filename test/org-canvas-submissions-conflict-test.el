@@ -154,6 +154,23 @@
         (expect (buffer-modified-p) :to-be nil)
         (expect (with-temp-buffer (insert-file-contents file) (buffer-string))
                 :to-match ":CANVAS_SCORE: 95"))))
+  (it "saves the recorded baselines through the package's guarded save (issue #690)"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 95\n:CANVAS_SCORE: 92\n:END:\n")
+        (let ((org-canvas-submissions-check-conflicts nil)
+              (saw-modified nil)
+              (save (symbol-function 'org-canvas--save-buffer)))
+          ;; The save that writes the baselines is the first to find the
+          ;; buffer modified; it must be the freshness-checked one (#425).
+          (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) t))
+                    ((symbol-function 'org-canvas--save-buffer)
+                     (lambda () (push (buffer-modified-p) saw-modified) (funcall save))))
+            (org-canvas-submissions-push-grades))
+          (expect (car (last saw-modified)) :to-be-truthy))
+        (expect (buffer-modified-p) :to-be nil)
+        (expect (with-temp-buffer (insert-file-contents file) (buffer-string))
+                :to-match ":CANVAS_SCORE: 95"))))
   (it "pushes nothing when the file needs no push"
     (with-test-api
       (with-grading-file (concat test-grading-file-header
@@ -244,6 +261,39 @@
           (expect (test-org-canvas-api-call-count) :to-equal 2)
           (expect (buffer-string) :to-match ":CANVAS_SCORE: 95")
           (expect (buffer-string) :to-match ":: Nice\\.")))))
+  (it "warns once for a draft whose post fails, keeps it drafted, and records and saves the rest (issue #690)"
+    (with-test-api
+      (with-grading-file (concat test-grading-file-header
+                                 "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 95\n:CANVAS_SCORE: 92\n:END:\n\n** Comment to post\nRefused.\n\n"
+                                 "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 80\n:CANVAS_SCORE: 80\n:END:\n\n** Comment to post\nPosted.\n")
+        (let ((org-canvas-submissions-check-conflicts nil)
+              (test-org-canvas-api-handler
+               (lambda (_method url &rest args)
+                 (when (and (string-match-p "submissions/5001\\'" url)
+                            (alist-get 'comment (plist-get args :data)))
+                   (error "Canvas refused the comment"))
+                 '((id . 1))))
+              (warnings nil)
+              (messages nil))
+          (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) t))
+                    ((symbol-function 'org-canvas--log-warning)
+                     (lambda (_logger fmt &rest args) (push (apply #'format fmt args) warnings)))
+                    ((symbol-function 'message)
+                     (lambda (fmt &rest args) (push (apply #'format fmt args) messages) nil)))
+            (org-canvas-submissions-push-grades))
+          (expect (length warnings) :to-equal 1)
+          (expect (car warnings) :to-match "Comment for Adams, Alice not posted")
+          (expect (car messages) :to-match "and 1 comment(s); comment not posted for Adams, Alice")
+          (org-canvas--submissions-goto-user 5001)
+          (expect (org-canvas--submissions-comment-draft) :to-equal "Refused.")
+          (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "95")
+          (org-canvas--submissions-goto-user 5002)
+          (expect (org-canvas--submissions-comment-draft) :to-be nil)
+          (expect (buffer-modified-p) :to-be nil)
+          (let ((disk (with-temp-buffer (insert-file-contents file) (buffer-string))))
+            (expect disk :to-match ":CANVAS_SCORE: 95")
+            (expect disk :to-match ":: Posted\\.")
+            (expect disk :to-match "Refused\\."))))))
   (it "carries a draft across a refresh instead of asking about it"
     (with-org-canvas-test-config
       (with-grading-file (concat test-grading-file-header
@@ -285,6 +335,23 @@
             (org-canvas-submissions-push-grades))
           (expect prompt :to-match "skipping 1 conflict")
           (expect (test-org-canvas-api-call-count) :to-equal 0)
+          ;; A declined push changes nothing, the conflict's mark included
+          ;; (issue #690).
+          (org-canvas--submissions-goto-user 5002)
+          (expect (org-entry-get (point) "CONFLICT") :to-be nil)
+          (expect (buffer-modified-p) :to-be nil)))))
+  (it "marks a conflict only once the push goes ahead (issue #690)"
+    (with-test-api
+      (with-grading-file
+          (concat test-grading-file-header
+                  "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 95\n:CANVAS_SCORE: 92\n:END:\n\n"
+                  "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 80\n:CANVAS_SCORE: 75\n:END:\n")
+        (let ((org-canvas-submissions-check-conflicts t))
+          (setq-local org-canvas-submissions--current-view 'detail)
+          (cl-letf (((symbol-function 'org-canvas--submissions-live-baselines)
+                     (lambda (_id) '((5001 . ("92" 1 nil)) (5002 . ("70" 1 nil)))))
+                    ((symbol-function 'org-canvas--confirm) (lambda (_) t)))
+            (org-canvas-submissions-push-grades))
           ;; The way out lives in the message, not in the property (issue #264).
           (org-canvas--submissions-goto-user 5001)
           (expect (org-entry-get (point) "CONFLICT") :to-be nil)

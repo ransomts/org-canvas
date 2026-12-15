@@ -27,6 +27,27 @@
        (expect-api-called 'PUT "assignments/1001/submissions/5001")
        (expect (buffer-string) :to-match "Nice!"))))
 
+  (it "posts nothing and records nothing under a dry run (issue #690)"
+    (with-test-api
+      (with-temp-org-buffer
+       "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SUBMISSION_ID: 50001\n:END:\n"
+       (org-back-to-heading)
+       (setq-local org-canvas-submissions--assignment-id "1001")
+       (setq-local org-canvas-submissions--current-view 'detail)
+       (org-canvas-submissions-mode 1)
+       (let ((before (buffer-string))
+             (org-canvas--dry-run t)
+             (messages nil))
+         (cl-letf (((symbol-function 'read-string) (lambda (_) "Nice!"))
+                   ((symbol-function 'y-or-n-p) (lambda (_) t))
+                   ((symbol-function 'org-canvas--log-info) #'ignore)
+                   ((symbol-function 'message)
+                    (lambda (fmt &rest args) (push (apply #'format fmt args) messages))))
+           (org-canvas-submissions-add-comment))
+         (expect (test-org-canvas-api-call-count) :to-equal 0)
+         (expect (buffer-string) :to-equal before)
+         (expect (car messages) :to-equal "Dry run: would post a comment for Adams, Alice")))))
+
   (it "errors when not in detail view"
     (with-temp-buffer
       (org-canvas-submissions-mode 1)
