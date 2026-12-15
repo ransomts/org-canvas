@@ -414,6 +414,7 @@ here since they require file I/O."
           ;; Resolved links (I/O)
           :assignment-group-id-raw (org-canvas--assignment-resolve-link-id group-link "CANVAS_ID")
           :rubric-id (org-canvas--assignment-resolve-link-id rubric-link "CANVAS_ID")
+          :rubric-link rubric-link
           :group-category-id-raw (org-canvas--resolve-link-or-raw
                                   pom "GROUP_CATEGORY_ID" "CANVAS_ID"
                                   org-canvas-assignments-file))))
@@ -468,6 +469,7 @@ Pure function — no buffer access."
                               (org-canvas--safe-string-to-number max-attempts "MAX_ATTEMPTS"))
           :assignment_group_id (when agid (string-to-number agid))
           :rubric-id (plist-get raw :rubric-id)
+          :rubric-link (plist-get raw :rubric-link)
           :rubric-use-for-grading (org-canvas--assignment-tristate
                                    (plist-get raw :rubric-use-for-grading-raw))
           :rubric-hide-score-total (org-canvas--assignment-tristate
@@ -1085,6 +1087,27 @@ the run."
 FLAGS is the association plist `org-canvas--associate-rubric' takes."
   (org-canvas--associate-rubric assignment-id rubric-id "Assignment" flags))
 
+(defun org-canvas--assignment-warn-kept-rubric (data response)
+  "Warn when RESPONSE still carries a rubric that DATA does not link.
+A push never takes a rubric off (RUB-24, issue #683): which association
+a detach deletes is unprobed, and a property lost by accident must not
+change how an assignment is graded.  The warning names the rubric and
+the manual step, and that Canvas then resets the points to the
+rubric's total, which the next push restores at the conflict prompt.
+A heading that still writes a RUBRIC_LINK, resolved or not, is quiet."
+  (let ((settings (alist-get 'rubric_settings response)))
+    (when (and (consp settings) (not (plist-get data :rubric-link)))
+      (let ((text (format "'%s': Canvas still attaches rubric '%s' (id %s), \
+which the heading does not link; a push never takes a rubric off.  \
+Remove it in Canvas (the assignment's rubric, Remove), then push this \
+heading again and choose push at the conflict: Canvas resets the points \
+to the rubric's total"
+                          (plist-get data :title)
+                          (alist-get 'title settings)
+                          (alist-get 'id settings))))
+        (org-canvas--log-warning org-canvas--logger "[Rubric] %s" text)
+        (org-canvas--user-message "Assignment %s" text)))))
+
 (defun org-canvas--assignment-post-finalize (data response &optional ctx)
   "Verify assignment properties and associate rubric.
 DATA is the parsed assignment plist, RESPONSE is the Canvas API response,
@@ -1108,6 +1131,7 @@ CTX the run context a remote write is declared on."
                 (list :use-for-grading (plist-get data :rubric-use-for-grading)
                       :hide-score-total (plist-get data :rubric-hide-score-total))))
       (org-canvas--finalize-note-remote-write ctx))
+    (org-canvas--assignment-warn-kept-rubric data response)
     ;; A post policy is GraphQL, not part of the PUT; it touches the
     ;; assignment too, so it is declared the same way (issue #202).
     (when (org-canvas--assignment-push-post-policy data assignment-id)
