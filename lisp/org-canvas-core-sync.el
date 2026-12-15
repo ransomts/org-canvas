@@ -325,7 +325,9 @@ from the conflict prompt, `duplicate' from the create guard (issue
 #85), which names the entry among the skipped so the summary says
 where it went, and `skip' from a push that owns its change detection
 and found nothing to send.  The dry-run sentinel comes from a push that
-previews its own writes (spec :dry-run `push').  Anything else is the
+previews its own writes (spec :dry-run `push'), and `dry-run-conflict'
+from one that found its dry run would stop at a conflict (files,
+issue #691).  Anything else is the
 API response, finalized with PAYLOAD-HASH (nil when the push owns the
 stamp).  CTX is the sync context, PROGRESS the 1-based position for
 the echo-area line."
@@ -339,6 +341,11 @@ the echo-area line."
        (message "%s [%d/%d] Skipping '%s'" cap-feature progress total-count title))
       ((pred org-canvas--dry-run-response-p)
        (plist-put counters :dry-run (1+ (or (plist-get counters :dry-run) 0))))
+      ('dry-run-conflict
+       (plist-put counters :dry-run-conflict
+                  (1+ (or (plist-get counters :dry-run-conflict) 0)))
+       (message "%s [DRY-RUN] Would conflict on '%s' (remote modified)"
+         cap-feature title))
       ('conflict
        (plist-put counters :conflict (1+ (plist-get counters :conflict)))
        (message "%s [%d/%d] CONFLICT: '%s' (remote modified)"

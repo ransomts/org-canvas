@@ -417,11 +417,20 @@ until `org-canvas-diff-adopt-stamps' restamps them (issue #257)."
 
 ;;;; 4. Finalize
 
-(defun org-canvas--settings-finalize (_data _response)
-  "Finalize the settings push.
+(defconst org-canvas--settings-course-image-hash-property "COURSE_IMAGE_HASH"
+  "The settings heading's property holding the hash of the last course image.
+Written after a push that uploaded the image, so the next push uploads
+it only when it changed (issue #691).")
+
+(defun org-canvas--settings-finalize (data _response)
+  "Finalize the settings push of DATA.
 Per-entry LAST_SYNCED is no longer written; the file-level header
 is updated only by `org-canvas-pull-settings' (pulls populate the
-canonical `LAST_SYNCED' for conflict detection)."
+canonical `LAST_SYNCED' for conflict detection).  A course image this
+push uploaded has its hash stamped, now that the course took it."
+  (when-let* ((hash (plist-get data :course-image-hash)))
+    (org-canvas-org-set-property
+     (plist-get data :pom) org-canvas--settings-course-image-hash-property hash))
   (org-canvas--log-info org-canvas--logger
     "[Finalize] Settings push complete"))
 
@@ -561,34 +570,62 @@ Returns the formatted Org text, or nil if no tabs."
     (let ((path (car (split-string url "[?#]"))))
       (file-name-nondirectory path))))
 
+(defun org-canvas--settings-course-image-hash (path)
+  "Return the md5 of the bytes of the image at PATH."
+  (with-temp-buffer
+    (set-buffer-multibyte nil)
+    (insert-file-contents-literally path)
+    (md5 (current-buffer))))
+
+(defun org-canvas--settings-course-image-unchanged-p (data image-path)
+  "Return non-nil when IMAGE-PATH is the course image DATA's last push sent.
+The hash is the one `org-canvas--settings-finalize' stamped on the
+settings heading after the course took the image."
+  (equal (org-canvas--settings-course-image-hash image-path)
+         (org-entry-get (plist-get data :pom)
+                        org-canvas--settings-course-image-hash-property)))
+
+(defun org-canvas--settings-upload-course-image (data image-path)
+  "Upload IMAGE-PATH and return DATA with its id and hash added.
+A failed upload is a warning, and DATA is returned unchanged."
+  (org-canvas--log-info org-canvas--logger "[Image] Uploading course image: %s"
+    (file-name-nondirectory image-path))
+  (condition-case err
+      (let* ((file-obj (org-canvas--upload-file image-path))
+             (file-id (alist-get 'id file-obj)))
+        (org-canvas--log-info org-canvas--logger "[Image] Upload complete, file ID: %s" file-id)
+        (plist-put data :course-image-id file-id)
+        (plist-put data :course-image-hash
+                   (org-canvas--settings-course-image-hash image-path)))
+    (error
+     (org-canvas--log-warning org-canvas--logger "[Image] Upload failed: %s"
+       (error-message-string err))
+     data)))
+
 (defun org-canvas--settings-resolve-course-image (data)
   "Upload local course image if needed and add :course-image-id to DATA.
-If :course-image-path is set and file exists, uploads it to Canvas
-and returns DATA with :course-image-id added.
-If :course-image-url is set, returns DATA unchanged.
-Otherwise returns DATA unchanged."
+If :course-image-path is set and the file exists and changed since the
+last push that uploaded it, uploads it to Canvas and returns DATA with
+:course-image-id and :course-image-hash added; an unchanged image is
+not uploaded again, and the course keeps the one it has (issue #691).
+A dry run uploads nothing and says it would.  If :course-image-url is
+set, returns DATA unchanged.  Otherwise returns DATA unchanged."
   (let ((image-path (plist-get data :course-image-path)))
-    (if (and image-path (not org-canvas--dry-run))
-        (if (file-exists-p image-path)
-            (progn
-              (org-canvas--log-info org-canvas--logger "[Image] Uploading course image: %s"
-                         (file-name-nondirectory image-path))
-              (condition-case err
-                  (let* ((file-obj (org-canvas--upload-file image-path))
-                         (file-id (alist-get 'id file-obj)))
-                    (org-canvas--log-info org-canvas--logger "[Image] Upload complete, file ID: %s" file-id)
-                    (plist-put data :course-image-id file-id))
-                (error
-                 (org-canvas--log-warning org-canvas--logger "[Image] Upload failed: %s"
-                               (error-message-string err))
-                 data)))
-          (progn
-            (org-canvas--log-warning org-canvas--logger "[Image] File not found: %s" image-path)
-            data))
-      (when (and image-path org-canvas--dry-run)
-        (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would upload course image: %s"
-                   (file-name-nondirectory image-path)))
-      data)))
+    (cond
+     ((null image-path) data)
+     ((not (file-exists-p image-path))
+      (org-canvas--log-warning org-canvas--logger "[Image] File not found: %s" image-path)
+      data)
+     ((org-canvas--settings-course-image-unchanged-p data image-path)
+      (org-canvas--log-info org-canvas--logger
+        "[Image] Course image %s unchanged since its last upload; not sent"
+        (file-name-nondirectory image-path))
+      data)
+     (org-canvas--dry-run
+      (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would upload course image: %s"
+        (file-name-nondirectory image-path))
+      data)
+     (t (org-canvas--settings-upload-course-image data image-path)))))
 
 ;;;; Interactive Commands
 

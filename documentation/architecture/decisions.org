@@ -57,6 +57,7 @@ with sub-sections lists those under it, indented.
 - [[file:decisions/push-and-publish.org::*An Unconfirmed Push Is Not a Conflict (issue #496)][An Unconfirmed Push Is Not a Conflict (issue #496)]]
 - [[file:decisions/push-and-publish.org::*A Dry Run Answers as the Batch Push Does, and =--prune-overrides= Is the Consent (issue #566)][A Dry Run Answers as the Batch Push Does, and =--prune-overrides= Is the Consent (issue #566)]]
 - [[file:decisions/push-and-publish.org::*A Module Item Owns No Publish State, and Its Link Names One Heading (issue #688)][A Module Item Owns No Publish State, and Its Link Names One Heading (issue #688)]]
+- [[file:decisions/push-and-publish.org::*Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)][Files Adopt Their Twins and Follow the Pipeline's Conflict Rules (issue #691)]]
 
 ** Drift Report
 [[file:decisions/drift-report.org][decisions/drift-report.org]]
