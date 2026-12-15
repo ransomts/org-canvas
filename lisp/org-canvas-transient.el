@@ -79,6 +79,7 @@ writing commands greyed rather than only erroring when one is chosen
    ("n" "Announcement" org-canvas-delete-announcement-at-point)
    ("m" "Module" org-canvas-delete-module-at-point)
    ("r" "Rubric" org-canvas-delete-rubric-at-point)
+   ("R" "Detach rubric from assignment" org-canvas-detach-rubric-at-point)
    ("g" "Assignment Group" org-canvas-delete-assignment-group-at-point)
    ("c" "Calendar Event" org-canvas-delete-calendar-event-at-point)
    ("f" "File" org-canvas-delete-file-at-point)

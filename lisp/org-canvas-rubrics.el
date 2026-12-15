@@ -1004,6 +1004,163 @@ an assignment, so this must run before rubric deletion."
     (org-canvas--log-info org-canvas--logger "Dissociated %d rubric associations" dissociated)
     dissociated))
 
+;;;; Detaching a Rubric From One Assignment (issue #683)
+;;
+;; A push never takes a rubric off (RUB-24): removing RUBRIC_LINK only
+;; warns.  `org-canvas-detach-rubric-at-point' is the one way to do it,
+;; run on purpose at an assignment heading.  It reads the assignment
+;; for the rubric Canvas attaches, then that rubric with its
+;; associations, and deletes the one association whose
+;; `association_id' is this assignment, by the association's own id as
+;; the rubric update does (RUB-15) — never `rubric_settings.id', which
+;; may be the rubric's (OQ-3).  No match, or several, is a refusal with
+;; nothing sent: a list that did not read as expected is unknown, never
+;; empty (hard rule 16).  Canvas resets `points_possible' to the
+;; rubric's total on a detach, so the heading's POINTS goes back with a
+;; PUT, and the heading is restamped from its reply when it agreed with
+;; Canvas before the detach.
+
+(defun org-canvas--rubric-detach-points (pom title)
+  "Return the POINTS of the assignment heading at POM as a number.
+TITLE names the heading.  A heading without POINTS is refused before
+anything is read, since the detach could not put the points back."
+  (let ((points (org-entry-get pom "POINTS")))
+    (unless (and points (not (string-empty-p (string-trim points))))
+      (user-error "Not detached: '%s' has no POINTS, so the points Canvas resets on a detach could not be put back" title))
+    (org-canvas--safe-string-to-number (string-trim points) "POINTS")))
+
+(defun org-canvas--rubric-detach-matches (live assignment-id)
+  "Return the associations of LIVE, a rubric read, for ASSIGNMENT-ID.
+One without an id of its own is left out: it could not be deleted."
+  (cl-remove-if-not
+   (lambda (assoc)
+     (and (alist-get 'id assoc)
+          (equal (format "%s" (alist-get 'association_id assoc))
+                 (format "%s" assignment-id))))
+   (org-canvas--rubric-assignment-associations live)))
+
+(defun org-canvas--rubric-detach-target (assignment-id title)
+  "Return (RUBRIC-ID RUBRIC-TITLE ASSOCIATION) for ASSIGNMENT-ID's rubric.
+TITLE names the heading.  The assignment is read for the rubric Canvas
+attaches, then the rubric with its associations; ASSOCIATION is the
+one of type Assignment whose `association_id' is ASSIGNMENT-ID.  A
+failed read, no rubric, and no or several matching associations are
+each a `user-error' before anything is sent."
+  (let* ((assignment (or (org-canvas--override-read-assignment-item assignment-id)
+                         (user-error "Not detached: assignment %s ('%s') could not be read; nothing was sent" assignment-id title)))
+         (rubric-id (or (alist-get 'id (alist-get 'rubric_settings assignment))
+                        (user-error "Not detached: Canvas attaches no rubric to '%s'" title)))
+         (live (org-canvas-api-request 'GET
+                 (org-canvas--feature-item-url
+                  (org-canvas--registry-find-feature "Rubrics") rubric-id)
+                 :params '(("include[]" . "associations"))))
+         (rubric-title (or (alist-get 'title live) (format "rubric %s" rubric-id)))
+         (matches (org-canvas--rubric-detach-matches live assignment-id)))
+    (unless (= (length matches) 1)
+      (user-error "Not detached: rubric '%s' lists %d associations for '%s', not one; nothing was sent, remove it in Canvas"
+                  rubric-title (length matches) title))
+    (list rubric-id rubric-title (car matches))))
+
+(defun org-canvas--rubric-detach-restore-points (assignment-id points title)
+  "PUT POINTS back as ASSIGNMENT-ID's `points_possible'; return the reply.
+TITLE names the heading.  A failure is logged and shown, and yields nil."
+  (let ((payload (make-hash-table :test 'equal))
+        (fields (make-hash-table :test 'equal)))
+    (puthash "points_possible" points fields)
+    (puthash "assignment" fields payload)
+    (condition-case err
+        (org-canvas-api-request 'PUT
+          (org-canvas--feature-item-url
+           (org-canvas--registry-find-feature "Assignments") assignment-id)
+          :data payload)
+      (error
+       (org-canvas--log-error org-canvas--logger
+         "[Detach] The rubric came off '%s', but its points were not put back (%s); push the heading and resolve its conflict as push"
+         title (error-message-string err))
+       (org-canvas--user-message
+        "Rubric detached from '%s', but its points were not put back: %s"
+        title (error-message-string err))
+       nil))))
+
+(defun org-canvas--rubric-detach-stamp (pom reply clean title)
+  "Stamp the heading at POM from REPLY when CLEAN, and save its file.
+CLEAN says the heading agreed with Canvas before the detach; one that
+did not keeps its CANVAS_UPDATED_AT, so its next push reports the
+conflict.  TITLE names the heading in the log."
+  (if (not clean)
+      (org-canvas--log-info org-canvas--logger
+        "[Detach] '%s' did not agree with Canvas before the detach; its CANVAS_UPDATED_AT is left alone, so its next push reports the conflict"
+        title)
+    (org-canvas--finalize-item (list :pom pom :title title) reply)
+    (save-excursion
+      (goto-char pom)
+      (org-canvas--sync-advance-header-from-entry))
+    (org-canvas--save-buffer)))
+
+(defun org-canvas--rubric-detach-send (heading target)
+  "Detach TARGET's association from HEADING's assignment; put the points back.
+HEADING is (POM ASSIGNMENT-ID TITLE POINTS), TARGET what
+`org-canvas--rubric-detach-target' returned.  Return `detached', or
+nil when the DELETE or the points failed."
+  (pcase-let ((`(,pom ,id ,title ,points) heading)
+              (`(,rubric-id ,rubric-title ,assoc) target))
+    (let ((clean (org-canvas--assignment-stamp-current-p pom id title)))
+      (if (not (org-canvas--rubric-delete-association (alist-get 'id assoc) title))
+          (progn
+            (org-canvas--user-message "Rubric '%s' was not detached from '%s'; see the log"
+                                      rubric-title title)
+            nil)
+        (let ((reply (org-canvas--rubric-detach-restore-points id points title)))
+          (when reply
+            (org-canvas--rubric-detach-stamp pom reply clean title)
+            (org-canvas--log-info org-canvas--logger
+              "[Detach] Rubric '%s' (%s) detached from '%s'; points_possible put back to %s"
+              rubric-title rubric-id title points)
+            (message "Rubric '%s' detached from '%s'; points put back to %s"
+                     rubric-title title points)
+            'detached))))))
+
+(defun org-canvas--rubric-detach-warn-link (pom title)
+  "Warn when the heading at POM, called TITLE, still writes RUBRIC_LINK."
+  (when (org-string-nw-p (org-canvas-org-get-property pom "RUBRIC_LINK"))
+    (org-canvas--log-warning org-canvas--logger
+      "[Detach] '%s' still writes RUBRIC_LINK, so its next push attaches the rubric again; remove the property to keep it off"
+      title)))
+
+;;;###autoload
+(defun org-canvas-detach-rubric-at-point ()
+  "Detach the rubric Canvas attaches to the assignment heading at point.
+The association is found by reading the rubric with its associations
+and deleted by its own id; the heading's POINTS is then sent back,
+since Canvas resets the points on a detach.  Asks first, unless
+`org-canvas-delete-confirmed' is non-nil; a dry run reads and says
+what would go, sending nothing.  Return `detached', `dry-run',
+`declined', or nil when a request failed (issue #683)."
+  (interactive)
+  (org-back-to-heading t)
+  (org-canvas--check-write-scope (buffer-file-name) "this detach")
+  (let* ((pom (point))
+         (title (org-get-heading t t t t))
+         (id (or (org-canvas-org-get-property pom "CANVAS_ID")
+                 (user-error "No CANVAS_ID property found for this heading")))
+         (points (org-canvas--rubric-detach-points pom title))
+         (target (org-canvas--rubric-detach-target id title))
+         (rubric-title (nth 1 target)))
+    (org-canvas--rubric-detach-warn-link pom title)
+    (cond
+     (org-canvas--dry-run
+      (org-canvas--log-info org-canvas--logger
+        "[DRY-RUN] Would detach rubric '%s' from '%s' (association %s) and put points_possible back to %s"
+        rubric-title title (alist-get 'id (nth 2 target)) points)
+      (message "Would detach rubric '%s' from '%s' (dry run); nothing sent."
+               rubric-title title)
+      'dry-run)
+     ((not (or org-canvas-delete-confirmed
+               (y-or-n-p (format "Detach rubric '%s' from '%s' on Canvas? "
+                                 rubric-title title))))
+      'declined)
+     (t (org-canvas--rubric-detach-send (list pom id title points) target)))))
+
 ;;;; Rubric Diagnostics
 
 (defun org-canvas--rubric-log-detail (rubric-id)

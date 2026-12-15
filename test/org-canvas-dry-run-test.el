@@ -59,9 +59,11 @@
     org-canvas-sync-quiz-accommodations
     org-canvas-sync-final-grade-overrides
     org-canvas-send-messages
-    org-canvas-send-message-at-point)
+    org-canvas-send-message-at-point
+    org-canvas-detach-rubric-at-point)
   "Every feature sync entry point, macro-generated or hand-written,
-and the two message senders, which write to Canvas outside any tier.")
+the two message senders, which write to Canvas outside any tier, and
+the rubric detach, run at an assignment heading (issue #683).")
 
 (defvar org-canvas-dry-run--calls nil
   "Recorded (METHOD . URL) pairs made during the sync under test.")
@@ -303,7 +305,34 @@ record what it is handed through `org-canvas-dry-run--record'."
           (expect (plist-get result :after) :to-equal (plist-get result :before))
           (expect (seq-filter (lambda (l) (string-match-p "Would CREATE override" l))
                               dry-lines)
-                  :not :to-equal nil))))))
+                  :not :to-equal nil)))))
+
+  ;; The rubric detach (issue #683) runs at a heading, so the list above
+  ;; reaches it nowhere; here it runs at Lab 02, its reads answered.
+  (it "reaches the write path in a rubric detach, writing nothing"
+    (org-canvas-dry-run--with-course dir
+      (let* ((stub (lambda (method url &rest args)
+                     (apply #'org-canvas-dry-run--record method url args)
+                     (cond
+                      ((string-match-p "assignments/2391129\\'" url)
+                       '((id . 2391129) (rubric_settings (id . 42))))
+                      ((string-match-p "rubrics/42\\'" url)
+                       '((id . 42) (title . "Lab Rubric")
+                         (associations . [((id . 900) (association_type . "Assignment")
+                                           (association_id . 2391129))]))))))
+             (result (org-canvas-dry-run--exercise
+                      (lambda ()
+                        (with-current-buffer (org-canvas--find-file-noselect
+                                              org-canvas-assignments-file)
+                          (goto-char (point-min))
+                          (search-forward "* Lab 02: Data Wrangling")
+                          (org-canvas-detach-rubric-at-point)))
+                      dir stub)))
+        (expect (plist-get result :writes) :to-equal nil)
+        (expect (plist-get result :after) :to-equal (plist-get result :before))
+        (expect (seq-filter (lambda (l) (string-match-p "\\[DRY-RUN\\] Would detach rubric 'Lab Rubric'" l))
+                            (plist-get result :log))
+                :not :to-equal nil)))))
 
 ;;;; Deletes under a dry run (issue #695)
 ;;
