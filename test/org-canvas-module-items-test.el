@@ -4145,5 +4145,85 @@ Notes about the draft.
         (expect (org-canvas--module-pull-replace-items nil) :to-equal 0)
         (expect (buffer-string) :to-equal "* Week 1\n** Draft Header\n* Week 2\n")))))
 
+;;;; Item Order When a Content Item's Drawer Says PUBLISHED (issue #682)
+
+(defun test-682--heading (title id)
+  "Return a level-1 assignments heading TITLE stamped with ID."
+  (format "* %s\n:PROPERTIES:\n:CANVAS_ID: %d\n:END:\n" title id))
+
+(defconst test-682--assignments
+  (mapconcat (lambda (a) (test-682--heading (car a) (cdr a)))
+             '(("A" . 701) ("B" . 702) ("C1" . 703) ("C2" . 704)
+               ("C3" . 705) ("C4" . 706) ("New" . 720)
+               ("D1" . 707) ("D2" . 708) ("D3" . 709))
+             "")
+  "The assignments the module links, every one already on Canvas.")
+
+(defun test-682--item (title id &optional extra)
+  "Return a module item heading linking assignment TITLE, stamped ID.
+EXTRA is drawer text added after the stamp; a nil ID leaves it unstamped."
+  (format "** [[file:assignments.org::*%s][%s]]\n%s" title title
+          (if id
+              (format ":PROPERTIES:\n:CANVAS_ID: %d\n%s:END:\n" id (or extra ""))
+            "")))
+
+(defconst test-682--modules
+  (concat "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+          "** [[file:pages.org::*Objectives][Objectives]]\n:PROPERTIES:\n:CANVAS_ID: 11\n:END:\n"
+          "** --- Mon banner ---\n:PROPERTIES:\n:CANVAS_ID: 12\n:END:\n"
+          (test-682--item "A" 13 ":PUBLISHED: false\n")
+          (test-682--item "B" 14 ":PUBLISHED: false\n")
+          (test-682--item "C1" 15) (test-682--item "C2" 16)
+          (test-682--item "C3" 17) (test-682--item "C4" 18)
+          (test-682--item "New" nil)
+          (test-682--item "D1" 19) (test-682--item "D2" 20)
+          (test-682--item "D3" 21))
+  "The issue's module: A and B say PUBLISHED: false, New is unstamped.")
+
+(defconst test-682--remote
+  (append
+   '(((id . 11) (type . "Page") (page_url . "objectives") (title . "Objectives")
+      (position . 1) (published . t))
+     ((id . 12) (type . "SubHeader") (title . "--- Mon banner ---")
+      (position . 2) (published . t)))
+   (cl-loop for (id title content) in '((13 "A" 701) (14 "B" 702) (15 "C1" 703)
+                                        (16 "C2" 704) (17 "C3" 705) (18 "C4" 706)
+                                        (19 "D1" 707) (20 "D2" 708) (21 "D3" 709))
+            for position from 3
+            collect `((id . ,id) (type . "Assignment") (content_id . ,content)
+                      (title . ,title) (position . ,position) (published . t))))
+  "Canvas's list before the push: Org's order, A and B published live.")
+
+(describe "a content item whose drawer says PUBLISHED: false keeps its place (issue #682)"
+  (it "sends A and B at their Org positions, with no published flag, and nothing else touches them"
+    (with-test-course (dir :files `(("assignments.org" . ,test-682--assignments)
+                                    ("pages.org" . "* Objectives\n:PROPERTIES:\n:CANVAS_URL: objectives\n:END:\n")
+                                    ("modules.org" . ,test-682--modules)))
+      (test-688--with-items test-682--remote
+        (with-current-buffer (find-file-noselect (expand-file-name "modules.org" dir))
+          (let ((org-canvas--sync-global-counters (list :success 0 :skip 0 :fail 0))
+                (org-canvas--sync-global-feature-stats nil))
+            (goto-char (point-min))
+            (expect (org-canvas--module-sync-items
+                     100 (point) dir (org-canvas--sync-make-ctx))
+                    :to-equal '(12 0 0))))
+        (let* ((sent (reverse (car requests)))
+               (pushes (cl-remove-if (lambda (r) (eq (car r) 'GET)) sent))
+               (a (car (test-688--sent pushes 'PUT "items/13\\'")))
+               (b (car (test-688--sent pushes 'PUT "items/14\\'"))))
+          ;; Every item once, in Org order, at its Org position: the
+          ;; new one created at 9, nothing deleted, moved or re-sent.
+          (expect (mapcar (lambda (r)
+                            (list (car r)
+                                  (and (string-match "/items/?\\([0-9]*\\)\\'" (cadr r))
+                                       (match-string 1 (cadr r)))
+                                  (test-688--item-field r "position")))
+                          pushes)
+                  :to-equal '((PUT "11" 1) (PUT "12" 2) (PUT "13" 3) (PUT "14" 4)
+                              (PUT "15" 5) (PUT "16" 6) (PUT "17" 7) (PUT "18" 8)
+                              (POST "" 9) (PUT "19" 10) (PUT "20" 11) (PUT "21" 12)))
+          (expect (test-688--item-field a "published") :to-be 'absent)
+          (expect (test-688--item-field b "published") :to-be 'absent))))))
+
 (provide 'org-canvas-module-items-test)
 ;;; org-canvas-module-items-test.el ends here

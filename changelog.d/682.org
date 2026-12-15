@@ -1,0 +1,2 @@
+* Fixed
+- #682 A module push keeps a stamped Assignment item in its place when the item's drawer says =PUBLISHED: false= and its assignment is published on Canvas; the item no longer lands at the end of the module. The push stopped sending =published= for content items in #688; a spec now holds the item order.
