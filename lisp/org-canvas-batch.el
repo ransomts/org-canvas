@@ -776,7 +776,8 @@ named after one is found once its items exist."
             (funcall fn)
           (error
            (cl-incf failed)
-           (message "Pulling %s failed: %s" name (error-message-string err))))))
+           (org-canvas--user-message "Pulling %s failed: %s" name
+                                     (error-message-string err))))))
     (when entries
       (setq failed (+ failed
                       (org-canvas-batch--failed-count

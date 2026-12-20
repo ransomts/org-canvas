@@ -283,12 +283,41 @@ jobs:
           emacs-version: '30.2'
           cache-purpose: complexity
 
-      - name: Check cognitive complexity
+      - name: Check complexity budgets
         run: |
-          output=$(eldev complexity 2>&1) || true
-          echo "$output"
-          violations=$(echo "$output" | grep -oP '\d+(?= above cognitive threshold)' || echo "0")
-          if [ "$violations" -gt 0 ]; then
-            echo "BLOCKED: $violations function(s) above threshold (budget: 0)."
+          set -euo pipefail
+          log=$(mktemp)
+          rc=0
+          eldev complexity > "$log" 2>&1 || rc=$?
+          cat "$log"
+          if [ "$rc" -ne 0 ]; then
+            echo "BLOCKED: eldev complexity exited $rc."
+            rm -f "$log"
             exit 1
           fi
+          summary=$(grep -E '^COMPLEXITY ' "$log" | tail -n 1 || true)
+          if [ -z "$summary" ]; then
+            echo "BLOCKED: eldev complexity produced no COMPLEXITY summary line."
+            rm -f "$log"
+            exit 1
+          fi
+          declare -A fields
+          for field in total lisp test cognitive_over max_cognitive cyclomatic_over max_cyclomatic loc_over arity_over allowlisted; do
+            if [[ "$summary" =~ (^|[[:space:]])${field}=([0-9]+)([[:space:]]|$) ]]; then
+              fields[$field]="${BASH_REMATCH[2]}"
+            else
+              echo "BLOCKED: COMPLEXITY summary missing numeric field '$field'."
+              rm -f "$log"
+              exit 1
+            fi
+          done
+          if [ "${fields[cognitive_over]}" -gt 0 ] || \
+             [ "${fields[cyclomatic_over]}" -gt 0 ] || \
+             [ "${fields[loc_over]}" -gt 0 ] || \
+             [ "${fields[arity_over]}" -gt 0 ]; then
+            echo "BLOCKED: complexity budget exceeded (cognitive_over=${fields[cognitive_over]}, cyclomatic_over=${fields[cyclomatic_over]}, loc_over=${fields[loc_over]}, arity_over=${fields[arity_over]})."
+            rm -f "$log"
+            exit 1
+          fi
+          echo "Complexity OK: ${fields[total]} functions (${fields[lisp]} lisp, ${fields[test]} test), ${fields[allowlisted]} allowlisted."
+          rm -f "$log"

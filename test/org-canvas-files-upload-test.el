@@ -729,16 +729,29 @@
                          (let ((buf (generate-new-buffer "*mock-response*")))
                            (with-current-buffer buf
                              (insert "HTTP/1.1 500 Internal Server Error\r\n\r\n")
-                             (insert "Something went wrong"))
+                             (insert "Something went wrong canvas_session=HIJACKME"))
                            buf))))
-              (expect (org-canvas--file-upload-step2-send upload-info temp-file)
-                      :to-throw 'error)))
+              (let ((err (condition-case e
+                             (progn (org-canvas--file-upload-step2-send
+                                     upload-info temp-file)
+                                    nil)
+                           (error e))))
+                (expect err :to-be-truthy)
+                (expect (error-message-string err) :to-match "no JSON response")
+                (expect (error-message-string err) :not :to-match "HIJACKME"))))
         (delete-file temp-file))))
 
   (it "errors when upload_url is nil"
-    (let ((upload-info '((upload_params . ((key . "abc"))))))
-      (expect (org-canvas--file-upload-step2-send upload-info "/tmp/fake.pdf")
-              :to-throw 'error))))
+    (let* ((upload-info '((upload_params . ((key . "abc")))
+                          (extra . "canvas_session=HIJACKME")))
+           (err (condition-case e
+                    (progn (org-canvas--file-upload-step2-send
+                            upload-info "/tmp/fake.pdf")
+                           nil)
+                  (error e))))
+      (expect err :to-be-truthy)
+      (expect (error-message-string err) :to-match "no upload_url")
+      (expect (error-message-string err) :not :to-match "HIJACKME"))))
 
 ;;;; Upload Step 3 Confirm
 

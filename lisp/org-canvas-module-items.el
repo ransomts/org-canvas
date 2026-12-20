@@ -144,49 +144,66 @@ in files.org by matching it against file-heading link targets."
             rel-path)
           nil)))))))
 
+(defun org-canvas--module-parse-link (link-string)
+  "Return (FILE HEADING TITLE) parsed from LINK-STRING, or nil."
+  (when (and link-string
+             (string-match
+              "\\[\\[file:\\([^]:]+\\)\\(?:::\\*\\(.+\\)\\)?\\]\\[\\([^]]+\\)\\]\\]"
+              link-string))
+    (list (match-string 1 link-string)
+          (match-string 2 link-string)
+          (match-string 3 link-string))))
+
+(defun org-canvas--module-resolved-item (item-type title found)
+  "Return a resolved item plist of ITEM-TYPE and TITLE from FOUND.
+FOUND is a (:canvas-id ID :canvas-url URL) plist."
+  (let ((canvas-id (plist-get found :canvas-id))
+        (page-url (plist-get found :canvas-url)))
+    (org-canvas--log-debug org-canvas--logger
+      "[Module Item] Resolved: type=%s id=%s url=%s"
+      item-type (or canvas-id "N/A") (or page-url "N/A"))
+    (list :type item-type
+          :content-id (when canvas-id (string-to-number canvas-id))
+          :page-url page-url
+          :title title)))
+
+(defun org-canvas--module-resolve-org-link (file heading title modules-file-dir)
+  "Resolve an org-file LINK target FILE with HEADING and TITLE.
+MODULES-FILE-DIR is the directory containing modules.org."
+  (let ((item-type (org-canvas--module-item-type-from-file file))
+        (abs-file (org-canvas--module-resolve-file-path file modules-file-dir)))
+    (org-canvas--log-debug org-canvas--logger
+      "[Module Item] Resolving: file=%s heading=%s type=%s"
+      file (or heading "N/A") item-type)
+    (cond
+     ((not abs-file)
+      (org-canvas--log-warning org-canvas--logger
+        "[Module Item] File not found: %s"
+        (expand-file-name file modules-file-dir))
+      nil)
+     (t
+      (let ((found (org-canvas--module-lookup-ids-in-file abs-file heading)))
+        (if found
+            (org-canvas--module-resolved-item item-type title found)
+          (org-canvas--log-warning org-canvas--logger
+            "[Module Item] No heading '%s' with a Canvas id in %s"
+            (or heading title) file)
+          nil))))))
+
 (defun org-canvas--module-resolve-link (link-string modules-file-dir)
   "Resolve LINK-STRING to get the linked item's Canvas ID and type.
 MODULES-FILE-DIR is the directory containing modules.org.
 Returns a plist (:type TYPE :content-id ID :page-url URL :title TITLE) or nil."
-  (when (and link-string
-             (string-match "\\[\\[file:\\([^]:]+\\)\\(?:::\\*\\(.+\\)\\)?\\]\\[\\([^]]+\\)\\]\\]" link-string))
-    (let* ((file (match-string 1 link-string))
-           (heading (match-string 2 link-string))
-           (title (match-string 3 link-string)))
-      (cond
-       ;; Direct file link (e.g. [[file:content/foo.pdf][foo.pdf]]).
-       ;; A module item that links straight at a file path is a
-       ;; File-type item; resolve it via files.org by matching path.
-       ((not (string-match-p "\\.org\\'" file))
-        (org-canvas--module-resolve-content-link file title modules-file-dir))
-       ;; Otherwise this points to one of the per-type .org files.
-       (t
-        (let ((item-type (org-canvas--module-item-type-from-file file))
-              (abs-file (org-canvas--module-resolve-file-path file modules-file-dir)))
-          (org-canvas--log-debug org-canvas--logger "[Module Item] Resolving: file=%s heading=%s type=%s"
-            file (or heading "N/A") item-type)
-          (cond
-           ((not abs-file)
-            (org-canvas--log-warning org-canvas--logger "[Module Item] File not found: %s"
-              (expand-file-name file modules-file-dir))
-            nil)
-           (t
-            (let ((found (org-canvas--module-lookup-ids-in-file abs-file heading)))
-              (cond
-               (found
-                (let ((canvas-id (plist-get found :canvas-id))
-                      (page-url (plist-get found :canvas-url)))
-                  (org-canvas--log-debug org-canvas--logger "[Module Item] Resolved: type=%s id=%s url=%s"
-                    item-type (or canvas-id "N/A") (or page-url "N/A"))
-                  (list :type item-type
-                        :content-id (when canvas-id (string-to-number canvas-id))
-                        :page-url page-url
-                        :title title)))
-               (t
-                (org-canvas--log-warning org-canvas--logger
-                  "[Module Item] No heading '%s' with a Canvas id in %s"
-                  (or heading title) file)
-                nil)))))))))))
+  (when-let* ((parsed (org-canvas--module-parse-link link-string)))
+    (let ((file (nth 0 parsed))
+          (heading (nth 1 parsed))
+          (title (nth 2 parsed)))
+      ;; A link straight at a file path is a File-type item resolved via
+      ;; files.org; an .org link points into one of the per-type files.
+      (if (string-match-p "\\.org\\'" file)
+          (org-canvas--module-resolve-org-link
+           file heading title modules-file-dir)
+        (org-canvas--module-resolve-content-link file title modules-file-dir)))))
 
 ;;;; 1. Stage: Extraction - Module Items
 

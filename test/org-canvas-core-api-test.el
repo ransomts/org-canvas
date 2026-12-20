@@ -619,6 +619,18 @@ search), so a spec can script which login carries the token."
           (expect (plist-get spec :max) :to-equal 1)
           (expect (plist-get spec :require) :to-equal '(:secret))))))
 
+  (it "forgets a cached auth-source token when a command starts"
+    (let ((org-canvas-api-token "")
+          (org-canvas-base-url "https://canvas.example.edu")
+          (org-canvas-course-id "42"))
+      (cl-letf (((symbol-function 'auth-source-search)
+                 (org-canvas-api-test--auth-source-stub
+                  calls `(("42" . ,(org-canvas-api-test--auth-entry "as-token" "42"))))))
+        (expect (org-canvas--api-token) :to-equal "as-token")
+        (expect org-canvas--api-token-cache :not :to-be nil)
+        (run-hooks 'org-canvas--operation-start-hook)
+        (expect org-canvas--api-token-cache :to-be nil))))
+
   (it "calls a secret that auth-source stores as a function"
     (let ((org-canvas-api-token "")
           (org-canvas-base-url "https://canvas.example.edu")
@@ -1115,14 +1127,20 @@ search), so a spec can script which login carries the token."
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request)
                  (lambda (_method _url &rest _args)
-                   ;; Canvas returns response without upload_url
-                   '((upload_params . ((key . "abc")))))))
+                   ;; Canvas returns response without upload_url; it may
+                   ;; carry a secret the error must not echo.
+                   '((upload_params . ((key . "abc")))
+                     (secret . "canvas_session=HIJACKME")))))
         (let ((temp-file (make-temp-file "upload-test" nil ".pdf")))
           (unwind-protect
               (progn
                 (with-temp-file temp-file (insert "content"))
-                (expect (org-canvas--upload-file temp-file)
-                        :to-throw 'error))
+                (let ((err (condition-case e
+                               (progn (org-canvas--upload-file temp-file) nil)
+                             (error e))))
+                  (expect err :to-be-truthy)
+                  (expect (error-message-string err) :to-match "no upload_url")
+                  (expect (error-message-string err) :not :to-match "HIJACKME")))
             (delete-file temp-file)))))))
 
 ;;;; Fault-injection matrix
@@ -2000,6 +2018,13 @@ which records the frames from the signalling `signal' out to
       (expect (org-canvas--api-url-on-base-host-p
                "http://test.canvas.example.com/x")
               :to-be nil)
+      ;; Same host and explicit port, wrong scheme.
+      (expect (org-canvas--api-url-on-base-host-p
+               "http://test.canvas.example.com:443/x")
+              :to-be nil)
+      (expect (org-canvas--api-url-on-base-host-p
+               "ftp://test.canvas.example.com:443/x")
+              :to-be nil)
       (expect (org-canvas--api-url-on-base-host-p "/api/v1/files/1")
               :to-be nil))))
 
@@ -2330,6 +2355,18 @@ which records the frames from the signalling `signal' out to
           (expect (org-canvas--course-post-policy) :to-equal "automatic")
           (let ((org-canvas-course-id "other"))
             (expect (org-canvas--course-post-policy) :to-equal "automatic"))
+          (expect calls :to-equal 2)))))
+
+  (it "reads again when a command starts"
+    (with-org-canvas-test-config
+      (let ((calls 0))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) (cl-incf calls) '((post_manually . t)))))
+          (expect (org-canvas--course-post-policy) :to-equal "manual")
+          (expect (org-canvas--course-post-policy) :to-equal "manual")
+          (expect calls :to-equal 1)
+          (run-hooks 'org-canvas--operation-start-hook)
+          (expect (org-canvas--course-post-policy) :to-equal "manual")
           (expect calls :to-equal 2))))))
 
 

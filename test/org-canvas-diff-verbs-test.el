@@ -426,6 +426,21 @@ prompt text and the report text come back as (PROMPT . REPORT)."
                 :to-equal (org-canvas--feature-item-params
                            (org-canvas--registry-find-feature "Assignments"))))))
 
+  (it "redacts a credential in a failed delete outcome's reason"
+    (test-org-canvas--with-batch-delete
+      (setq test-org-canvas-api-responses
+            '(("assignments/701/submissions" . [])
+              ("assignments/701" . ((id . 701)))))
+      (let ((outcome (car (cl-letf (((symbol-function 'org-canvas--diff-delete-execute)
+                                    (lambda (&rest _)
+                                      (error "Canvas says canvas_session=HIJACKME"))))
+                           (org-canvas-diff-delete-rows
+                            '((:feature "Assignments" :id "701"))
+                            :results test-org-canvas--diff-reshuffle-results)))))
+        (expect (plist-get outcome :outcome) :to-be 'failed)
+        (expect (plist-get outcome :reason) :to-match "MASKED")
+        (expect (plist-get outcome :reason) :not :to-match "HIJACKME"))))
+
   (it "refuses an assignment with a submission or a score, naming why"
     (test-org-canvas--with-batch-delete
       (setq test-org-canvas-api-responses

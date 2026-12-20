@@ -286,8 +286,8 @@ Returns either a file object alist, a location alist, or signals an error."
       json-response)
      (t
       (org-canvas--signal 'org-canvas-api-error
-        "Upload failed: no JSON response or Location header.  Status: %s, Body: %s"
-        status-line (or response-body "empty"))))))
+        "Upload failed: no JSON response or Location header.  Status: %s"
+        status-line)))))
 
 (defun org-canvas--file-upload-step2-send (upload-info local-path)
   "Step 2: Upload the actual file content.
@@ -302,7 +302,7 @@ with `location' key."
 
     (unless upload-url
       (org-canvas--signal 'org-canvas-api-error
-        "Canvas API returned no upload_url in step 1 response: %S" upload-info))
+        "Canvas API returned no upload_url in step 1 response"))
 
     ;; Log upload_params from Canvas (these must be sent exactly as-is)
     (org-canvas--log-debug org-canvas--logger "[Stage 3: Upload Step 2] upload_url: %s" upload-url)

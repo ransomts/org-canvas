@@ -678,19 +678,19 @@ The =.githooks/pre-push= hook runs four gates:
 | Gate | Command                                       | Threshold  |
 |------+-----------------------------------------------+------------|
 |    1 | =eldev lint= on Emacs 30 (via nix-shell)      | 0 warnings |
-|    2 | =eldev complexity=                            | 0 above 15 |
+|    2 | =eldev complexity=                            | budgets    |
 |    3 | =eldev test= on Emacs 29 (via nix-shell)      | 0 failures |
 |    4 | =eldev test= with coverage on Emacs 30 (nix)   | >= 99%     |
 
 Gates 1 and 4 use =nix-shell= with a pinned nixpkgs archive for Emacs
 30, the version CI lints and measures coverage with; gate 3 uses a
 separate pinned archive for Emacs 29.  Coverage is parsed from the
-Codecov JSON output.  The complexity budget (=COMPLEXITY_BUDGET= in the
-hook, the same number in CI's =complexity= job) is zero: any function
-above 15 blocks.  It was two, for =org-canvas-define-sync= and
-=org-canvas-define-push-at-point=; #588 and #594 took the last two
-functions above the threshold back under it, the second macro no longer
-exists, and the slack would only have let the next regression through.
+Codecov JSON output.  Both the hook and CI's =complexity= job parse the
+machine-readable =COMPLEXITY= summary line and fail on a missing line or
+any budget overrun: cognitive complexity 15 (existing offenders are
+named in =org-canvas--complexity-allowlist= in =scripts/complexity.el=
+and stale entries are reported), cyclomatic complexity 25, 100 LOC and
+6 positional parameters.
 
 Gates 3 and 4 capture the suite's stderr as well as its stdout
 (=> "$LOG" 2>&1=, the redirect order the lint log always used):
@@ -800,6 +800,34 @@ eldev test -u "on,codecov,dontsend" -U coverage/coverage.json
   as covered even when executed
 - Lines in version-dependent code paths (Emacs 29 only) may not be
   covered when running on Emacs 30
+
+** Generated-code coverage
+
+Undercover instruments through Edebug, and Edebug cannot step into a
+top-level call to the =org-canvas-define-parse=, =-payload=,
+=-sync=, =-pull-item=, =-pull=, =-delete-all= or =-delete-at-point=
+DSL macros.  Their lines and expanded bodies have null coverage entries,
+not zero, so =scripts/patch-coverage.py= scans =lisp/= for those
+top-level forms with a Lisp-aware scanner that skips comments, strings
+and character literals.  An added non-comment line inside such a form
+with no coverage entry is allowed only when the diff since the base
+adds or changes non-comment =test/= code naming the macro's feature
+symbol or one of its generated functions; those lines count as
+measured/allowed and are reported separately.  Without that evidence
+the script prints =FILE LINE UNMEASURED MACRO= and exits 1.  Pure
+comment or blank edits inside a macro form are ignored, and lines whose
+coverage entry is a number keep the ordinary uncovered behaviour.
+=python3 scripts/patch-coverage.py --self-test= exercises the scanner,
+line classifier, evidence gate and exit codes on temporary fixtures.
+
+Generated command behaviour is held by
+=test/org-canvas-generated-commands-test.el=: its tables cover every
+=org-canvas-define-*= call, spy on the command runtimes to assert the
+spec and options handed over, cross-check the feature/property
+registries, pull/delete tiers and heading registries, sweep with
+=mapatoms= for any unlisted generated command (with explicit
+hand-written exclusions), and call the generated parse and payload
+functions directly.
 
 * Running Tests
 

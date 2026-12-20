@@ -143,7 +143,7 @@ Returns (DELETED-COUNT . DELETED-IDS)."
                (setq failed-count (1+ failed-count))
                (org-canvas--log-error org-canvas--logger "  -> Delete failed for '%s': %s"
                  item-title (error-message-string err))
-               (message "WARNING: Delete failed for '%s': %s"
+               (org-canvas--user-message "WARNING: Delete failed for '%s': %s"
                         item-title (error-message-string err))))))
         (when (> failed-count 0)
           (org-canvas--log-warning org-canvas--logger

@@ -213,14 +213,15 @@ placeholder for the API token (requires double quotes for expansion)."
 (defvar org-canvas--api-token-cache nil
   "Cache of the auth-source token as ((HOST . COURSE-ID) . TOKEN), or nil.
 Only a hit is kept, so an entry added mid-session is found on the next
-request.  `org-canvas--api-token-forget' drops it, as does
-`org-canvas--api-token-cache-watcher' whenever `org-canvas-base-url'
-or `org-canvas-course-id' changes; the key guards against a change
-neither saw.")
+request.  `org-canvas--api-token-forget' drops it at each command start,
+as does `org-canvas--api-token-cache-watcher' whenever
+`org-canvas-base-url' or `org-canvas-course-id' changes; the key guards
+against a change neither saw.")
 
 (defun org-canvas--api-token-forget ()
   "Drop the cached auth-source token so the next request resolves it again.
-`org-canvas-activate-course' calls this after loading a course: that
+Run at each command start through `org-canvas--operation-start-hook',
+and called by `org-canvas-activate-course' after loading a course: that
 is how a token rotated in ~/.authinfo.gpg for the same host and course
 takes effect without restarting Emacs."
   (setq org-canvas--api-token-cache nil))
@@ -235,6 +236,7 @@ for as long as it lasts, and forgetting a cache costs nothing."
 
 (add-variable-watcher 'org-canvas-base-url #'org-canvas--api-token-cache-watcher)
 (add-variable-watcher 'org-canvas-course-id #'org-canvas--api-token-cache-watcher)
+(add-hook 'org-canvas--operation-start-hook #'org-canvas--api-token-forget)
 
 (defun org-canvas--api-host ()
   "Return the host `org-canvas-base-url' names, or nil when it names none.
@@ -334,16 +336,18 @@ script (issue #178)."
     ("Content-Type" . "application/json")))
 
 (defun org-canvas--api-url-on-base-host-p (url)
-  "Return non-nil when URL names the host `org-canvas-base-url' names.
-Both host and port must match.  A URL that cannot be parsed is not on
-the base host.  The upload step-3 GET carries the bearer token, and its
-URL comes from the upload host's reply rather than from a course file;
-following an off-host one would hand the token to that host (issue
-#631)."
+  "Return non-nil when URL names the scheme, host and port of the base URL.
+A URL that cannot be parsed is not on the base host.  The upload step-3
+GET carries the bearer token, and its URL comes from the upload host's
+reply rather than from a course file; following an off-host one would
+hand the token to that host (issue #631).  Only the initial URL is
+checked: the HTTP client follows redirects without asking again."
   (condition-case nil
       (let ((target (url-generic-parse-url url))
             (base (url-generic-parse-url org-canvas-base-url)))
-        (and (string-equal (downcase (or (url-host target) ""))
+        (and (string-equal (downcase (or (url-type target) ""))
+                           (downcase (or (url-type base) "")))
+             (string-equal (downcase (or (url-host target) ""))
                            (downcase (or (url-host base) "")))
              (equal (url-port target) (url-port base))))
     (error nil)))
@@ -571,6 +575,43 @@ and never ends early.  Fractions are fine."
             (sleep-for slice))
           (setq left (- left slice))))))))
 
+(defun org-canvas--api-plz-response-parts (err)
+  "Return ERR's (PLZ-ERR RESPONSE STATUS BODY CURL-ERR) parts.
+ERR is a `condition-case' value; absent response fields are nil."
+  (let* ((plz-err (org-canvas--api-error-datum err))
+         (plz-ok (plz-error-p plz-err))
+         (response (and plz-ok (plz-error-response plz-err))))
+    (list plz-err
+          response
+          (and response (plz-response-status response))
+          (and response (plz-response-body response))
+          (and plz-ok (plz-error-curl-error plz-err)))))
+
+(defun org-canvas--api-error-text (status curl-err canvas-msg plz-err)
+  "Return a concise message for a failed API request.
+STATUS, CURL-ERR, CANVAS-MSG and PLZ-ERR describe the failure."
+  (cond
+   ((and status canvas-msg)
+    (format "%s (HTTP %s)" canvas-msg status))
+   (status (format "API Request Failed (HTTP %s)" status))
+   (curl-err (format "API Request Failed: %s" (cdr curl-err)))
+   (t (format "API Request Failed: %s"
+              (org-canvas--api-describe-datum plz-err)))))
+
+(defun org-canvas--api-rate-limit-p (status body)
+  "Return non-nil when STATUS and BODY say the request was rate limited."
+  (and status
+       (or (= status 429)
+           (and (= status 403)
+                body
+                (string-match-p "rate" (format "%s" body))))))
+
+(defun org-canvas--api-forbidden-message (full-url canvas-msg)
+  "Return the permission-denied message for FULL-URL and CANVAS-MSG."
+  (format "Permission denied (HTTP 403) reading %s%s.  Your Canvas role, or your token scopes, cannot see it"
+          (or (org-canvas--api-resource-name full-url) "this resource")
+          (if canvas-msg (format ": %s" canvas-msg) "")))
+
 (defun org-canvas--api-handle-plz-error (err full-url)
   "Handle a plz-error ERR from a request to FULL-URL.
 Return `:retry' for rate-limited (sleep already done),
@@ -581,26 +622,18 @@ Signaled errors carry a single concise, human-readable message
 \(Canvas's own error text when the body provides one); the full
 response detail is logged at DEBUG so `error-message-string' output
 in [FAILED] lines stays readable."
-  (let* ((plz-err (org-canvas--api-error-datum err))
-         (response (and (plz-error-p plz-err)
-                        (plz-error-response plz-err)))
-         (status (and response (plz-response-status response)))
-         (body (and response (plz-response-body response)))
-         (curl-err (and (plz-error-p plz-err) (plz-error-curl-error plz-err)))
+  (let* ((parts (org-canvas--api-plz-response-parts err))
+         (plz-err (nth 0 parts))
+         (status (nth 2 parts))
+         (body (nth 3 parts))
+         (curl-err (nth 4 parts))
          (canvas-msg (org-canvas--api-error-message body))
-         (err-msg (cond
-                   ((and status canvas-msg)
-                    (format "%s (HTTP %s)" canvas-msg status))
-                   (status (format "API Request Failed (HTTP %s)" status))
-                   (curl-err (format "API Request Failed: %s" (cdr curl-err)))
-                   (t (format "API Request Failed: %s"
-                              (org-canvas--api-describe-datum plz-err))))))
+         (err-msg (org-canvas--api-error-text
+                   status curl-err canvas-msg plz-err)))
     (org-canvas--log-debug org-canvas--logger "[API] <<< RESPONSE: %s" (or status "error"))
     (cond
      ;; Rate limited (429 or 403 with rate limit indication)
-     ((and status (or (= status 429)
-                      (and (= status 403)
-                           body (string-match-p "rate" (format "%s" body)))))
+     ((org-canvas--api-rate-limit-p status body)
       (org-canvas--log-warning org-canvas--logger
         "[API] Rate limited (HTTP %d). Waiting %ds..."
         status org-canvas-rate-limit-wait)
@@ -609,18 +642,16 @@ in [FAILED] lines stays readable."
       :retry)
 
      ;; Authentication failure (401)
-     ((and status (= status 401))
+     ((eql status 401)
       (org-canvas--log-debug org-canvas--logger "[API] 401 body: %S" body)
       (signal 'org-canvas-credentials-error
         (list "Authentication failed (HTTP 401). Your API token may have expired.\nGenerate a new one at Canvas > Account > Settings > Approved Integrations.")))
 
      ;; Forbidden (403, non-rate-limit)
-     ((and status (= status 403))
+     ((eql status 403)
       (org-canvas--log-debug org-canvas--logger "[API] 403 body: %S" body)
       (signal 'org-canvas-permission-error
-              (list (format "Permission denied (HTTP 403) reading %s%s.  Your Canvas role, or your token scopes, cannot see it"
-                            (or (org-canvas--api-resource-name full-url) "this resource")
-                            (if canvas-msg (format ": %s" canvas-msg) "")))))
+              (list (org-canvas--api-forbidden-message full-url canvas-msg))))
 
      ;; Transient (curl timeout / 5xx); caller will sleep based on retry index
      ((org-canvas--api-transient-error-p plz-err)
@@ -1201,14 +1232,6 @@ a GraphQL read degrades to a warning, it never aborts the command)."
                          request node-fn map cursor)))
     map))
 
-(defvar org-canvas--course-post-policy-cache nil
-  "Cons of (COURSE-ID . POLICY) from the last course post-policy read.
-POLICY is \"manual\" or \"automatic\".  The assignments pull and the
-drift report ask once per run whether each assignment differs from the
-course; this keeps that to one GET.  Forgotten by
-`org-canvas--course-post-policy-forget' when the settings push changes
-the policy.")
-
 (defun org-canvas--post-manually-to-policy (post-manually)
   "Return \"manual\" for a true POST-MANUALLY, \"automatic\" for false, else nil."
   (cond ((eq post-manually t) "manual")
@@ -1228,23 +1251,24 @@ is for the warning."
              property-name raw (string-join org-canvas--valid-post-policies ", "))
            nil)))
 
+(defun org-canvas--course-post-policy-fetch ()
+  "Read the course's grade post policy from Canvas.
+Returns \"manual\", \"automatic\", or nil when Canvas does not report it."
+  (let ((course (org-canvas-api-request
+                 'GET (org-canvas-api-course-endpoint "")
+                 :params '(("include[]" . "post_manually")))))
+    (org-canvas--post-manually-to-policy
+     (alist-get 'post_manually course))))
+
+(org-canvas-define-operation-cache org-canvas--course-post-policy
+  :doc "the course's grade post policy")
+
 (defun org-canvas--course-post-policy ()
   "Return the course's grade post policy, \"manual\" or \"automatic\".
-Read once per course through GET /courses/:id?include[]=post_manually
-and cached; nil when Canvas does not report it."
-  (unless (equal (car org-canvas--course-post-policy-cache) org-canvas-course-id)
-    (let ((course (org-canvas-api-request
-                   'GET (org-canvas-api-course-endpoint "")
-                   :params '(("include[]" . "post_manually")))))
-      (setq org-canvas--course-post-policy-cache
-            (cons org-canvas-course-id
-                  (org-canvas--post-manually-to-policy
-                   (alist-get 'post_manually course))))))
-  (cdr org-canvas--course-post-policy-cache))
-
-(defun org-canvas--course-post-policy-forget ()
-  "Drop the cached course post policy, so the next read asks Canvas."
-  (setq org-canvas--course-post-policy-cache nil))
+Read once per command through GET /courses/:id?include[]=post_manually
+and cached; nil when Canvas does not report it.  Forgotten when a
+command starts and when the settings push changes the policy."
+  (org-canvas--course-post-policy-map))
 
 ;;;; 3b. Rubric Association
 
@@ -1451,7 +1475,7 @@ Returns the Canvas file object alist (with \\='id key)."
                                (md5 (format "%s%s" (current-time) (random))))))
         (unless upload-url
           (org-canvas--signal 'org-canvas-api-error
-            "Canvas API returned no upload_url in step 1 response: %S" upload-info))
+            "Canvas API returned no upload_url in step 1 response"))
         (org-canvas--log-info org-canvas--logger "[Upload Step 2] Sending file to %s..." upload-url)
         ;; Step 2: Upload the file
         (org-canvas--check-writable 'POST "a file upload")

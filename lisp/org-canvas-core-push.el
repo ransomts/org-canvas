@@ -1076,6 +1076,43 @@ carries TITLE.  ID-KEY, FIND-FN and CTX are as for
                title id-list)
              nil)))))))
 
+(defun org-canvas--push-endpoint-url (endpoint id post-url-fn put-url-fn)
+  "Return the full request URL for ENDPOINT and ID.
+POST-URL-FN and PUT-URL-FN, when non-nil, build the feature's own
+POST and PUT URLs; otherwise the course-scoped default is used."
+  (cond
+   ((and id put-url-fn) (funcall put-url-fn id))
+   ((and (not id) post-url-fn) (funcall post-url-fn))
+   (id (org-canvas-api-course-endpoint (format "%s/%%s" endpoint) id))
+   (t (org-canvas-api-course-endpoint endpoint))))
+
+(defun org-canvas--push-conflict-stop (data id method options)
+  "Return the stop symbol when conflict detection stops this push, or nil.
+DATA, ID, METHOD and OPTIONS are as in `org-canvas--push-to-api'."
+  (when (and org-canvas-detect-conflicts
+             (eq method 'PUT)
+             (plist-get data :pom))
+    (let ((decision (org-canvas--push-check-and-resolve-conflict
+                     data id options)))
+      (unless (eq decision 'push)
+        (if (eq decision 'pulled) 'pulled 'conflict)))))
+
+(defun org-canvas--push-handle-error (err payload options title find-fn method)
+  "Handle a failed push ERR for TITLE, recovering or re-signalling.
+PAYLOAD, OPTIONS, FIND-FN and METHOD are as in `org-canvas--push-to-api'."
+  (org-canvas--log-warning org-canvas--logger "[Execute] Failed: %s" (error-message-string err))
+  (cond
+   ;; CASE 1: Timeout -> Check if item exists via find-fn
+   ((and find-fn (org-canvas--timeout-error-p err))
+    (org-canvas--handle-timeout-recovery find-fn title err))
+
+   ;; CASE 2: 404 on PUT -> update the title's twin, else retry as POST
+   ((org-canvas--404-on-put-p err method)
+    (org-canvas--handle-404-retry payload options title))
+
+   ;; Default: Re-throw
+   (t (signal (car err) (cdr err)))))
+
 (cl-defun org-canvas--push-to-api (data payload options)
   "Generic push-to-API with 404 retry and optional timeout recovery.
 
@@ -1122,11 +1159,8 @@ Returns the API response alist, or one of the symbols `conflict',
                      (org-canvas--push-guard-duplicate data id-key title find-fn ctx)))
          (id (plist-get data id-key))
          (method (if id 'PUT 'POST))
-         (full-endpoint (cond
-                         ((and id put-url-fn) (funcall put-url-fn id))
-                         ((and (not id) post-url-fn) (funcall post-url-fn))
-                         (id (org-canvas-api-course-endpoint (format "%s/%%s" endpoint) id))
-                         (t (org-canvas-api-course-endpoint endpoint)))))
+         (full-endpoint (org-canvas--push-endpoint-url
+                         endpoint id post-url-fn put-url-fn)))
 
     (when (eq guard 'skip)
       (cl-return-from org-canvas--push-to-api 'duplicate))
@@ -1137,14 +1171,9 @@ Returns the API response alist, or one of the symbols `conflict',
       (cl-return-from org-canvas--push-to-api org-canvas--dry-run-response))
 
     ;; Conflict detection: for PUT only, check if remote was modified
-    (when (and org-canvas-detect-conflicts
-               (eq method 'PUT)
-               (plist-get data :pom))
-      (let ((decision (org-canvas--push-check-and-resolve-conflict
-                       data id options)))
-        (unless (eq decision 'push)
-          (cl-return-from org-canvas--push-to-api
-            (if (eq decision 'pulled) 'pulled 'conflict)))))
+    (when-let* ((stop (org-canvas--push-conflict-stop
+                       data id method options)))
+      (cl-return-from org-canvas--push-to-api stop))
 
     (org-canvas--log-info org-canvas--logger "[Execute] %s '%s' to %s" method title full-endpoint)
 
@@ -1159,19 +1188,8 @@ Returns the API response alist, or one of the symbols `conflict',
       (error
        ;; Warning, not error: a recovery path may follow, and on terminal
        ;; failure the sync pipeline's [FAILED] line is the single ERROR.
-       (org-canvas--log-warning org-canvas--logger "[Execute] Failed: %s" (error-message-string err))
-
-       (cond
-        ;; CASE 1: Timeout -> Check if item exists via find-fn
-        ((and find-fn (org-canvas--timeout-error-p err))
-         (org-canvas--handle-timeout-recovery find-fn title err))
-
-        ;; CASE 2: 404 on PUT -> update the title's twin, else retry as POST
-        ((org-canvas--404-on-put-p err method)
-         (org-canvas--handle-404-retry payload options title))
-
-        ;; Default: Re-throw
-        (t (signal (car err) (cdr err))))))))
+       (org-canvas--push-handle-error
+        err payload options title find-fn method)))))
 
 (defun org-canvas--finalize-note-remote-write (ctx)
   "Declare that the running finalize post-fn has written to Canvas again.
