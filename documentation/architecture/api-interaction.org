@@ -205,7 +205,9 @@ Any message carrying text the package did not write itself —
 =org-canvas--user-message=, which redacts and then messages.
 =org-canvas--pull-summary-record= masks its =:error= on the way in, so
 the summary buffer the user is invited to read is clean whatever the
-recorder passed. The review rule is "no bare =message= with an
+recorder passed; an outcome's =:reason= stores the error already
+masked, and an upload failure leaves the remote reply body out of its
+error data. The review rule is "no bare =message= with an
 =error-message-string= argument".
 
 ** Redaction Cannot Reach a Backtrace (issue #178)
@@ -997,7 +999,7 @@ In =org-canvas-core-config.el=, =org-canvas--load-credentials-file= runs when th
 
 ** Validation
 
-=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
+=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. A cached auth-source hit is forgotten when a command starts (=org-canvas--operation-start-hook=) and when the host or course changes, so a rotated token takes effect without restarting Emacs. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
 
 ** Preflight Check
 

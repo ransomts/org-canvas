@@ -144,59 +144,93 @@ in no container."
        (format "  CHANGED   %s (override id %s of %s)\n"
                who (plist-get entry :id) where)))))
 
+(defun org-canvas--diff-insert-override (entry)
+  "Insert the row and fields of override ENTRY (issue #411)."
+  (insert (org-canvas--diff-override-line entry))
+  (org-canvas--diff-insert-fields (plist-get entry :fields)))
+
+(defun org-canvas--diff-missing-line (entry)
+  "Return the report line of MISSING ENTRY."
+  (format "  MISSING   %s (id %s is not in %s%s)\n"
+          (plist-get entry :title) (plist-get entry :id)
+          ;; An item is missing from its quiz (#322).
+          (or (org-canvas--diff-container entry) "this course")
+          ;; A pull already found it deleted (#392).
+          (if (plist-get entry :deleted)
+              (format "; a pull marked it %s %s"
+                      org-canvas--prop-canvas-deleted
+                      (plist-get entry :deleted))
+            "")))
+
+(defun org-canvas--diff-insert-extra (entry)
+  "Insert the row and details of EXTRA ENTRY."
+  (insert (format "  EXTRA     %s (id %s%s, no Org heading claims it)\n"
+                  (plist-get entry :title) (plist-get entry :id)
+                  ;; A module item says which module it sits in (#177).
+                  (org-canvas--diff-where entry " in")))
+  ;; What the object is, from the list reply already read (#296).
+  (when-let* ((details (plist-get entry :details)))
+    (insert (format "              %s\n" details))))
+
+(defun org-canvas--diff-stale-ack-line (entry)
+  "Return the report line of STALE-ACK ENTRY."
+  (format "  STALE-ACK id %s is acknowledged in org-canvas-diff-known-extras but no longer exists on Canvas — remove the entry%s\n"
+          (plist-get entry :id)
+          (let ((note (plist-get entry :note)))
+            (if note (format " (%s)" note) ""))))
+
+(defun org-canvas--diff-note-line (entry)
+  "Return the report line of NOTE ENTRY."
+  (format "  NOTE      %s (%s on Canvas is %s; no %s declares it — informational, not drift)\n"
+          (plist-get entry :title) (plist-get entry :observed)
+          (plist-get entry :remote) (plist-get entry :property)))
+
+(defun org-canvas--diff-modified-line (entry)
+  "Return the report line of MODIFIED ENTRY."
+  (format "  CHANGED   %s%s%s\n"
+          (plist-get entry :title)
+          (org-canvas--diff-where entry " in")
+          (if (plist-get entry :remote-newer)
+              (format " (Canvas updated %s)" (plist-get entry :updated))
+            "")))
+
+(defun org-canvas--diff-insert-modified-note (entry)
+  "Insert the no-field note for MODIFIED ENTRY when one is due.
+A timestamp-only change used to be a puzzle: every compared field
+matched, so the row could not say what had changed."
+  (when (and (plist-get entry :remote-newer) (null (plist-get entry :fields)))
+    (insert (format "              (no compared property differs; the change is in a field this report does not compare — e.g. %s)\n"
+                    (if (plist-get entry :body-compared)
+                        "overrides or a rubric association"
+                      "the description or overrides")))))
+
+(defun org-canvas--diff-insert-modified (entry)
+  "Insert the row, fields and note of MODIFIED ENTRY."
+  (insert (org-canvas--diff-modified-line entry))
+  (org-canvas--diff-insert-fields (plist-get entry :fields))
+  (org-canvas--diff-insert-modified-note entry))
+
+(defconst org-canvas--diff-entry-line-renderers
+  '((missing . org-canvas--diff-missing-line)
+    (stale-ack . org-canvas--diff-stale-ack-line)
+    (unclaimed . org-canvas--diff-unclaimed-line)
+    (moved . org-canvas--diff-moved-line)
+    (relocate . org-canvas--diff-relocate-line)
+    (pending . org-canvas--diff-pending-line)
+    (note . org-canvas--diff-note-line))
+  "Alist mapping single-line report entry kinds to line renderers.
+Each renderer takes an entry and returns its report line.")
+
 (defun org-canvas--diff-insert-entry (entry)
   "Insert one ENTRY of a drift report at point."
   (pcase (plist-get entry :kind)
-    ('override
-     (insert (org-canvas--diff-override-line entry))
-     (org-canvas--diff-insert-fields (plist-get entry :fields)))
-    ('missing
-     (insert (format "  MISSING   %s (id %s is not in %s%s)\n"
-                     (plist-get entry :title) (plist-get entry :id)
-                     ;; An item is missing from its quiz (#322).
-                     (or (org-canvas--diff-container entry) "this course")
-                     ;; A pull already found it deleted (#392).
-                     (if (plist-get entry :deleted)
-                         (format "; a pull marked it %s %s"
-                                 org-canvas--prop-canvas-deleted
-                                 (plist-get entry :deleted))
-                       ""))))
-    ('extra
-     (insert (format "  EXTRA     %s (id %s%s, no Org heading claims it)\n"
-                     (plist-get entry :title) (plist-get entry :id)
-                     ;; A module item says which module it sits in (#177).
-                     (org-canvas--diff-where entry " in")))
-     ;; What the object is, from the list reply already read (#296).
-     (when-let* ((details (plist-get entry :details)))
-       (insert (format "              %s\n" details))))
-    ('stale-ack
-     (insert (format "  STALE-ACK id %s is acknowledged in org-canvas-diff-known-extras but no longer exists on Canvas — remove the entry%s\n"
-                     (plist-get entry :id)
-                     (let ((note (plist-get entry :note)))
-                       (if note (format " (%s)" note) "")))))
-    ('unclaimed (insert (org-canvas--diff-unclaimed-line entry)))
-    ('moved (insert (org-canvas--diff-moved-line entry)))
-    ('relocate (insert (org-canvas--diff-relocate-line entry)))
-    ('pending (insert (org-canvas--diff-pending-line entry)))
-    ('note
-     (insert (format "  NOTE      %s (%s on Canvas is %s; no %s declares it — informational, not drift)\n"
-                     (plist-get entry :title) (plist-get entry :observed)
-                     (plist-get entry :remote) (plist-get entry :property))))
-    ('modified
-     (insert (format "  CHANGED   %s%s%s\n"
-                     (plist-get entry :title)
-                     (org-canvas--diff-where entry " in")
-                     (if (plist-get entry :remote-newer)
-                         (format " (Canvas updated %s)" (plist-get entry :updated))
-                       "")))
-     (org-canvas--diff-insert-fields (plist-get entry :fields))
-     ;; A timestamp-only change used to be a puzzle: every compared
-     ;; field matched, so the row could not say what had changed.
-     (when (and (plist-get entry :remote-newer) (null (plist-get entry :fields)))
-       (insert (format "              (no compared property differs; the change is in a field this report does not compare — e.g. %s)\n"
-                       (if (plist-get entry :body-compared)
-                           "overrides or a rubric association"
-                         "the description or overrides")))))))
+    ('override (org-canvas--diff-insert-override entry))
+    ('extra (org-canvas--diff-insert-extra entry))
+    ('modified (org-canvas--diff-insert-modified entry))
+    (kind
+     (when-let* ((renderer
+                  (alist-get kind org-canvas--diff-entry-line-renderers)))
+       (insert (funcall renderer entry))))))
 
 (defun org-canvas--diff-insert-row (feature-name entry)
   "Insert ENTRY of FEATURE-NAME's report at point, as an actionable row.

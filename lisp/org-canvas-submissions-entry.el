@@ -719,10 +719,7 @@ port.  A relative or schemeless URL does not.  The redirect Canvas
 issues from such a URL is followed by `url-copy-file' itself, so the
 check is needed on the URL the request is built from alone (issue
 #690)."
-  (and (org-canvas--api-url-on-base-host-p url)
-       (string-equal (downcase (or (url-type (url-generic-parse-url url)) ""))
-                     (downcase (url-type (url-generic-parse-url
-                                          org-canvas-base-url))))))
+  (org-canvas--api-url-on-base-host-p url))
 
 (defun org-canvas--submissions-off-instance-at-point ()
   "Return the student at point's attachments not on the instance.

@@ -527,7 +527,7 @@ pipeline functions, :feature-name and :feature-upper for the log,
                (org-canvas--log-warning org-canvas--logger
                  "[Deferred] %s '%s': %s — will apply on a future sync"
                  feature-upper heading-title (error-message-string err))
-               (message "%s '%s' deferred: %s"
+               (org-canvas--user-message "%s '%s' deferred: %s"
                  (capitalize feature-name) heading-title
                  (error-message-string err)))
               ((org-canvas--api-skip-error-p err)
@@ -539,7 +539,7 @@ pipeline functions, :feature-name and :feature-upper for the log,
                                 (or (plist-get counters :failed-titles) nil)))
                (org-canvas--log-error org-canvas--logger "[FAILED] %s '%s': %s"
                  feature-upper heading-title (error-message-string err))
-               (message "%s [%d/%d] FAILED '%s': %s"
+               (org-canvas--user-message "%s [%d/%d] FAILED '%s': %s"
                  (capitalize feature-name)
                  (+ (plist-get counters :success) (plist-get counters :skip)
                     (plist-get counters :fail))

@@ -154,7 +154,7 @@ The bytes Canvas stores for an upload must be the local file's bytes, byte for b
 :CUSTOM_ID: file-11
 :END:
 
-The confirming GET carries the token, so a =Location= on any host but =org-canvas-base-url='s must be refused before any request is sent; a relative one must be read against =org-canvas-base-url=. A failed confirmation must be tried again, waiting longer each time, up to three attempts in all, with no wait before the first, and must stop at the first success; when every attempt fails, the last error must be signalled.
+The confirming GET carries the token, so a =Location= on any scheme, host or port but =org-canvas-base-url='s must be refused before any request is sent; a relative one must be read against =org-canvas-base-url=. A failed confirmation must be tried again, waiting longer each time, up to three attempts in all, with no wait before the first, and must stop at the first success; when every attempt fails, the last error must be signalled.
 
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-confirm-with-retry attempt count"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-upload-step3-confirm" › "refuses an off-host location without sending the token (issue #631)"

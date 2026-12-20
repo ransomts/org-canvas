@@ -39,6 +39,27 @@ while the deletion exists to clear a value Canvas has since changed
   (let ((current (org-entry-get pos property)))
     (and current (string-equal current text))))
 
+(defun org-canvas--pull-normalize-boolean (value)
+  "Normalize Canvas boolean VALUE for an Org property.
+Return t for true, nil for false and JSON null, and VALUE unchanged
+when it is neither a boolean nor a recognized boolean string."
+  (cond
+   ((eq value t) t)
+   ((memq value '(:json-false :null nil)) nil)
+   ((equal value "true") t)
+   ((equal value "false") nil)
+   (t value)))
+
+(defun org-canvas--pull-boolean-emit-p (spec boolean-spec normalized)
+  "Return non-nil when a boolean property should be written.
+SPEC is the property's registry spec, BOOLEAN-SPEC says it is a
+plain boolean property, and NORMALIZED is the value to write."
+  (or org-canvas-emit-defaults
+      (plist-get spec :always-emit)
+      (not boolean-spec)
+      (not (eq (and normalized t)
+               (and (plist-get spec :default) t)))))
+
 (defun org-canvas--pull-set-boolean-property (pom property value
                                                  &optional registry-key)
   "Set boolean PROPERTY at POM.
@@ -71,26 +92,13 @@ course's APPLY_WEIGHTS: false does (issue #637)."
   (let* ((spec (org-canvas--registry-find-property property registry-key))
          (boolean-spec (and spec (eq (plist-get spec :type) 'boolean)
                             (not (plist-get spec :absent-inherits))))
-         (default (plist-get spec :default))
-         (normalized (cond ((eq value t) t)
-                           ((eq value :json-false) nil)
-                           ((eq value :null) nil)
-                           ((null value) nil)
-                           ((stringp value)
-                            (cond ((string= value "true") t)
-                                  ((string= value "false") nil)
-                                  (t value)))
-                           (t value))))
+         (normalized (org-canvas--pull-normalize-boolean value))
+         (text (if normalized "true" "false")))
     (cond
      ((and (plist-get spec :absent-inherits) (memq value '(nil :null))))
-     ((or org-canvas-emit-defaults
-          (plist-get spec :always-emit)
-          (not boolean-spec)
-          (not (eq (and normalized t) (and default t))))
-      (org-canvas-org-set-property
-       pom property (if normalized "true" "false")))
-     ((org-canvas--pull-property-already-says-p
-       pom property (if normalized "true" "false")))
+     ((org-canvas--pull-boolean-emit-p spec boolean-spec normalized)
+      (org-canvas-org-set-property pom property text))
+     ((org-canvas--pull-property-already-says-p pom property text))
      (t (org-entry-delete pom property)))))
 
 (defun org-canvas--pull-write-file-header (&optional time)

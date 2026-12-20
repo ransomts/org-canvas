@@ -285,6 +285,7 @@
                  (lambda (url &rest _) (push url copied))))
         (dolist (url '("https://elsewhere.example.org/files/1/download"
                        "http://canvas.school.edu/files/1/download"
+                       "http://canvas.school.edu:443/files/1/download"
                        "https://canvas.school.edu:8443/files/1/download"
                        "//canvas.school.edu/files/1/download"
                        "/files/1/download"

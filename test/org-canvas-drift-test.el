@@ -763,6 +763,13 @@ NAMES are the columns the row names as differing."
     (expect (org-canvas--drift-adopt-one '(:title "T" :outcome not-found) nil)
             :to-equal '(:title "T" :outcome not-found)))
 
+  (it "redacts a credential in a failed adopt reason"
+    (cl-letf (((symbol-function 'org-canvas--drift-adopt-row)
+               (lambda (&rest _) (error "Boom canvas_session=HIJACKME"))))
+      (let ((outcome (org-canvas--drift-adopt-one (test-drift--row '(:title "T")) nil)))
+        (expect (plist-get outcome :reason) :to-match "MASKED")
+        (expect (plist-get outcome :reason) :not :to-match "HIJACKME"))))
+
   (it "asks before adopting every row interactively, and not in batch"
     (let ((called nil))
       (cl-letf (((symbol-function 'org-canvas-diff-adopt-drifts)

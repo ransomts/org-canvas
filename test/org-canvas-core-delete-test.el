@@ -289,6 +289,26 @@
             (expect (car result) :to-equal 1)
             (expect (cdr result) :to-equal '("2")))))))
 
+  (it "redacts a credential in the failed-delete message"
+    (with-org-canvas-test-config
+      (let ((said nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _)
+                     (error "Delete failed canvas_session=HIJACKME")))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args)
+                     (push (apply #'format fmt args) said))))
+          (org-canvas--delete-items-queued
+           '(((id . 1) (title . "Fail")))
+           (org-canvas--delete-all-options
+            :url-fn (lambda (id) (format "http://example.com/%s" id)))))
+        (expect (cl-some (lambda (m) (string-match-p "Delete failed" m)) said)
+                :to-be-truthy)
+        (expect (cl-some (lambda (m) (string-match-p "MASKED" m)) said)
+                :to-be-truthy)
+        (expect (cl-some (lambda (m) (string-match-p "HIJACKME" m)) said)
+                :to-be nil))))
+
   (it "converts numeric IDs to strings in deleted-ids"
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request)

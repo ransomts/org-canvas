@@ -700,7 +700,8 @@ BODY is as for `org-canvas--drift-adopt-row'."
       (error
        (list :feature (plist-get row :feature)
              :title (plist-get (plist-get row :entry) :title)
-             :outcome 'failed :reason (error-message-string err))))))
+             :outcome 'failed
+             :reason (org-canvas--log-redact (error-message-string err)))))))
 
 (defconst org-canvas--drift-done-outcomes '(adopted stamped appended rewritten dry-run)
   "The outcomes after which nothing the row named is left to do.")

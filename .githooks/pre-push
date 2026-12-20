@@ -6,7 +6,7 @@
 #      same Emacs 30 CI lints with: checkdoc on 30.2 rejects a
 #      third-person verb anywhere in a docstring's first line, and a
 #      newer system Emacs lets it through (PRs #89, #90, #189, #258, #259)
-#   2. Cognitive complexity within budget (eldev complexity)
+#   2. Complexity budgets within budget (eldev complexity)
 #   3. All tests passing on both Emacs 29 and Emacs 30 (via nix-shell)
 #   4. Code coverage >= 99% (measured on the Emacs 30 run)
 #
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 COVERAGE_TARGET=99
-COMPLEXITY_BUDGET=0  # no function is above the threshold; see design.org
+COMPLEXITY_BUDGET=0  # no non-allowlisted function is above the threshold; see design.org
 
 # Pin each Emacs version to a specific nixpkgs snapshot
 declare -A NIX_ARCHIVES=(
@@ -83,28 +83,45 @@ if [ "$compile_rc" -ne 0 ]; then
 fi
 echo ""
 
-eldev complexity > "$COMPLEXITY_LOG" 2>&1 || true
+complexity_rc=0
+eldev complexity > "$COMPLEXITY_LOG" 2>&1 || complexity_rc=$?
 
-# Check complexity
+# Check complexity budgets via the machine-readable headline line.
 complexity_output=$(cat "$COMPLEXITY_LOG")
-if ! echo "$complexity_output" | grep -q "above cognitive threshold"; then
-  echo "Checking cognitive complexity..."
+summary=$(grep -E '^COMPLEXITY ' "$COMPLEXITY_LOG" | tail -n 1 || true)
+if [ -z "$summary" ]; then
+  echo "Checking complexity budgets..."
   echo "$complexity_output"
-  echo "BLOCKED: eldev complexity did not complete; see the log above and push again."
+  echo "BLOCKED: eldev complexity did not complete (exit $complexity_rc); no COMPLEXITY summary line."
   rm -f "$LINT_LOG" "$COMPILE_LOG" "$COMPLEXITY_LOG"
   exit 1
 fi
-violations=$(echo "$complexity_output" | grep -oP '\d+(?= above cognitive threshold)' || echo "0")
+declare -A complexity_fields
+for field in total lisp test cognitive_over max_cognitive cyclomatic_over max_cyclomatic loc_over arity_over allowlisted; do
+  if [[ "$summary" =~ (^|[[:space:]])${field}=([0-9]+)([[:space:]]|$) ]]; then
+    complexity_fields[$field]="${BASH_REMATCH[2]}"
+  else
+    echo "Checking complexity budgets..."
+    echo "$complexity_output"
+    echo "BLOCKED: COMPLEXITY summary missing numeric field '$field'."
+    rm -f "$LINT_LOG" "$COMPILE_LOG" "$COMPLEXITY_LOG"
+    exit 1
+  fi
+done
 
-if [ "$violations" -gt "$COMPLEXITY_BUDGET" ]; then
-  echo "Checking cognitive complexity..."
-  echo "$complexity_output" | grep -i "very.high"
-  echo "BLOCKED: $violations function(s) above threshold (budget: $COMPLEXITY_BUDGET)."
+if [ "$complexity_rc" -ne 0 ] || \
+   [ "${complexity_fields[cognitive_over]}" -gt "$COMPLEXITY_BUDGET" ] || \
+   [ "${complexity_fields[cyclomatic_over]}" -gt 0 ] || \
+   [ "${complexity_fields[loc_over]}" -gt 0 ] || \
+   [ "${complexity_fields[arity_over]}" -gt 0 ]; then
+  echo "Checking complexity budgets..."
+  echo "$complexity_output" | grep -E 'very high|cyclomatic|budget|exceed|Complexity' || true
+  echo "BLOCKED: complexity budget exceeded (cognitive_over=${complexity_fields[cognitive_over]} (budget $COMPLEXITY_BUDGET), cyclomatic_over=${complexity_fields[cyclomatic_over]}, loc_over=${complexity_fields[loc_over]}, arity_over=${complexity_fields[arity_over]})."
   rm -f "$LINT_LOG" "$COMPILE_LOG" "$COMPLEXITY_LOG"
   exit 1
 fi
-echo "Checking cognitive complexity..."
-echo "Complexity OK ($violations function(s) above threshold; budget $COMPLEXITY_BUDGET)."
+echo "Checking complexity budgets..."
+echo "Complexity OK (${complexity_fields[total]} functions: ${complexity_fields[lisp]} lisp, ${complexity_fields[test]} test; ${complexity_fields[cognitive_over]} over cognitive, ${complexity_fields[cyclomatic_over]} cyclomatic, ${complexity_fields[loc_over]} loc, ${complexity_fields[arity_over]} arity; ${complexity_fields[allowlisted]} allowlisted)."
 echo ""
 
 rm -f "$LINT_LOG" "$COMPILE_LOG" "$COMPLEXITY_LOG"

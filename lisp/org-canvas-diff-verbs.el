@@ -399,7 +399,8 @@ not."
          "[Diff] Could not delete %s #%s: %s" (plist-get row :feature)
          (plist-get entry :id) (error-message-string err))
        (append out (list :outcome 'failed
-                         :reason (error-message-string err)))))))
+                         :reason (org-canvas--log-redact
+                                  (error-message-string err))))))))
 
 (defun org-canvas--diff-delete-log-outcome (outcome)
   "Log one OUTCOME plist of `org-canvas-diff-delete-rows'."

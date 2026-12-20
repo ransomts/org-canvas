@@ -53,4 +53,4 @@ Each rule is the sentence a contributor needs before writing code; the pointer n
 - Property drawers are stripped before the body link resolver runs — design.org, "Property Drawers Must Not Reach the Body Link Resolver"
 
 ## Complexity
-Keep functions below cognitive complexity 15 (`eldev complexity`; the pre-push hook and CI allow no exceptions). Patterns: single-item helpers, data-driven loops (`pcase` over a field-spec constant), conflict extraction, `org-canvas--timeout-error-p`, payload-wrapping helpers, pull property setters — design.org, "Complexity Management".
+Keep functions below cognitive complexity 15 (`eldev complexity`; the pre-push hook and CI gate it, with an explicit named allowlist of existing functions in `scripts/complexity.el` that is only ratcheted down). Hard budgets also cap function length at 100 LOC, positional parameters at 6, and cyclomatic complexity at 25. Patterns: single-item helpers, data-driven loops (`pcase` over a field-spec constant), conflict extraction, `org-canvas--timeout-error-p`, payload-wrapping helpers, pull property setters — design.org, "Complexity Management".

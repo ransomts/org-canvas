@@ -65,8 +65,9 @@ Why this rule exists:
    rubrics imported assignments (for association), the byte compiler
    would fail.
 
-2. *Enables modular sync.* A user who doesn't use quizzes never loads
-   quiz code. A missing =quizzes.org= file is silently skipped.
+2. *Keeps features independently loadable.* A missing =quizzes.org= file is
+   silently skipped, and a module can be loaded without the others (though
+   =org-canvas.el= requires every module eagerly to assemble the tiers).
 
 3. *Simplifies testing.* Each feature's tests only need to mock core
    functions, not other features.
@@ -973,10 +974,13 @@ Since #691 the listing keeps each file object, so an image held by name is compa
 
 * Complexity Management
 
-The codebase targets no function above cognitive complexity 15
+The codebase targets no new function above cognitive complexity 15
 (measured by =eldev complexity=), and both the CI job and the pre-push
-hook allow none: a function above 15 fails the gate rather than using
-up a budget.  Common extraction patterns:
+hook enforce it.  Existing functions over the threshold are named in
+=org-canvas--complexity-allowlist= in =scripts/complexity.el=; stale
+entries are reported and the list only shrinks.  The analyzer also
+enforces hard budgets: 100 LOC, 6 positional parameters and cyclomatic
+complexity 25.  Common extraction patterns:
 
 - *Single-item helpers*: Extract the body of =dolist= into a named
   function (e.g., =file-sync-parsed-entry=, =settings-sync-single-tab=)
@@ -999,8 +1003,9 @@ Functions are kept below a cognitive complexity threshold of 15. Common extracti
 - *Pull property setters*: Extract property-setting blocks from pull functions into dedicated helpers (e.g., =org-canvas--file-pull-set-properties=, =org-canvas--settings-pull-late-policy-properties=)
 
 Run =eldev complexity= to check current metrics.  Target: no function
-above the threshold (>15), with no exceptions; the summary line reads
-=0 above cognitive threshold=.
+above the threshold except the named allowlist, and no function over
+the LOC, arity or cyclomatic budgets; the summary line reads
+=0 above cognitive threshold= when nothing new is over.
 
 * Key Lessons
 

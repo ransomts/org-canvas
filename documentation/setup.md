@@ -9,7 +9,7 @@ eldev prepare        # Install dependencies (first run, or after Eldev changes)
 eldev test           # Run tests; the last line prints the spec count (about 40 s)
 eldev compile        # Compile Elisp files
 eldev lint           # Run linter
-eldev complexity     # Cognitive complexity report (target: 0 functions above 15)
+eldev complexity     # Complexity report (cognitive 15 + named allowlist, LOC 100, params 6, cyclomatic 25)
 eldev package        # Create distributable package
 eldev clean all      # Clear the Eldev cache — mandatory after editing a macro
 ```

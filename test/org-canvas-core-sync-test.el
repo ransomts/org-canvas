@@ -1144,7 +1144,64 @@ Hello world.
        (org-canvas--sync-process-entry marker ctx)
        (expect (plist-get counters :deferred) :to-equal 1)
        (expect (plist-get counters :fail) :to-equal 0)
-       (expect 'org-canvas--log-error :not :to-have-been-called)))))
+       (expect 'org-canvas--log-error :not :to-have-been-called))))
+
+  (it "redacts a credential in the deferred echo message"
+    (with-temp-org-buffer
+     "* Group A
+:PROPERTIES:
+:CANVAS_ID: 5
+:END:
+"
+     (org-back-to-heading)
+     (let* ((marker (point-marker))
+            (counters (list :success 0 :skip 0 :fail 0))
+            (said nil)
+            (ctx (list :parse-fn
+                       (lambda ()
+                         (error "Drop rules cannot be higher than the number of assignments canvas_session=HIJACKME"))
+                       :build-fn #'ignore
+                       :push-fn #'ignore
+                       :finalize-fn #'ignore
+                       :feature-name "assignment-groups"
+                       :feature-upper "ASSIGNMENT-GROUPS"
+                       :total-count 1
+                       :counters counters
+                       :synced-ids (list nil))))
+       (cl-letf (((symbol-function 'message)
+                  (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+         (org-canvas--sync-process-entry marker ctx))
+       (expect said :to-match "deferred")
+       (expect said :to-match "MASKED")
+       (expect said :not :to-match "HIJACKME"))))
+
+  (it "redacts a credential in the failed echo message"
+    (with-temp-org-buffer
+     "* Page A
+:PROPERTIES:
+:END:
+"
+     (org-back-to-heading)
+     (let* ((marker (point-marker))
+            (counters (list :success 0 :skip 0 :fail 0))
+            (said nil)
+            (ctx (list :parse-fn
+                       (lambda ()
+                         (error "First page failed canvas_session=HIJACKME"))
+                       :build-fn #'ignore
+                       :push-fn #'ignore
+                       :finalize-fn #'ignore
+                       :feature-name "pages"
+                       :feature-upper "PAGES"
+                       :total-count 1
+                       :counters counters
+                       :synced-ids (list nil))))
+       (cl-letf (((symbol-function 'message)
+                  (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+         (org-canvas--sync-process-entry marker ctx))
+       (expect said :to-match "FAILED")
+       (expect said :to-match "MASKED")
+       (expect said :not :to-match "HIJACKME")))))
 
 (describe "org-canvas--sync-log-summary deferred count"
   (it "logs a Deferred line when counters include :deferred"

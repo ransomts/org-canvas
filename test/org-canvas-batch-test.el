@@ -375,6 +375,18 @@
                 :to-equal 0)
         (expect called :to-equal '(announcements)))))
 
+  (it "redacts a credential in a failed feature pull message"
+    (let ((messages nil))
+      (cl-letf (((symbol-function 'org-canvas-pull-announcements)
+                 (lambda (&optional _managed)
+                   (error "list refused canvas_session=HIJACKME"))))
+        (test-batch--quietly messages
+          (expect (org-canvas-batch--cmd-pull '(:args ("announcements")))
+                  :to-equal 1)))
+      (expect (car messages) :to-match "Pulling announcements failed")
+      (expect (car messages) :to-match "MASKED")
+      (expect (car messages) :not :to-match "HIJACKME")))
+
   (it "counts a failed feature pull and keeps going"
     (let ((called nil))
       (cl-letf (((symbol-function 'org-canvas-pull-announcements)
