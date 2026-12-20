@@ -44,20 +44,32 @@ equivalent mutants, or ones masked by a surrounding guard. Entries are keyed
 unrelated edit above a site does not invalidate the entry.
 
 The file is populated from clean full passes and every entry carries the reason
-it is accepted. Nine files are covered, in three groups:
+it is accepted. Eleven files are covered, in four groups:
 
 | Files | Sites | Accepted entries |
 |-------|-------|------------------|
-| `files.el`, `sections.el` | 427 | 36 |
-| `validate.el`, `validate-issue.el`, `validate-content.el`, `validate-grading.el` | 351 | 67 |
-| `core-sync.el`, `core-push.el`, `core-heading.el` | 285 | 51 |
+| `files.el`, `sections.el` | 332 | 36 |
+| `validate.el`, `validate-issue.el`, `validate-content.el`, `validate-grading.el` | 392 | 67 |
+| `core-sync.el`, `core-push.el`, `core-heading.el` | 315 | 51 |
+| `core-config.el`, `core-macros.el` | 115 | 36 |
 
-The last two rows are issue #575's triage: 636 sites, 433 killed by the existing
-suite, 197 surviving under 119 distinct keys (identical source lines share a key
-by design). Two survivors were argued about rather than waved through: the
-dry-run sentinel's `equal`/`eq` was killed by a new spec, and the `PAREN`
-argument of the raw-HTML `regexp-opt` was accepted as an equivalence after
-checking that PAREN only chooses capturing vs shy for the outer group.
+The second and third rows are issue #575's triage (636 sites under the operator
+set then): 433 killed by the existing suite, 197 surviving under 119 distinct
+keys (identical source lines share a key by design). Two survivors were argued
+about rather than waved through: the dry-run sentinel's `equal`/`eq` was killed
+by a new spec, and the `PAREN` argument of the raw-HTML `regexp-opt` was
+accepted as an equivalence after checking that PAREN only chooses capturing vs
+shy for the outer group.
+
+The `core-config.el` + `core-macros.el` row is the first Phase 2 expansion:
+115 sites, 56 killed, 33 surviving under 27 distinct keys for `core-config`
+(7 mutant sites were compile-errors and excluded by the harness), 6 killed and
+13 surviving under 9 distinct keys for `core-macros`. The `core-macros` entries
+include four coverage gaps where macro-expansion helpers are hidden by cached
+feature-module `.elc` expansions, plus log-only or `org-get-heading`/`org-back-to-heading`
+flag-flip equivalents; each carries its own reason in the baseline. Adding more
+files still uses the same shard count until the shard max approaches the
+timeout; `core-api.el`, `core-org.el` and `core-pull.el` are the next targets.
 
 Two further entries, for `drift.el` and `quiz-accommodations.el`, came from an
 earlier ad-hoc triage; no shard runs those files yet, so nothing checks them
