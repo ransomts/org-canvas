@@ -702,3 +702,114 @@ lisp/org-canvas-validate-issue.el :: t->nil :: :test #'equal :from-end t))
 # TODO keyword, a priority or a comment, so the title is the same either
 # way.  Same reasoning as the files.el/sections.el section above.
 lisp/org-canvas-validate-issue.el :: t->nil :: (heading (org-get-heading t t t t))
+
+# --------------------------------------------------------------------
+# core-config.el and core-macros.el (Phase 2 mutation expansion)
+# --------------------------------------------------------------------
+# The registration order is used only for sorting; subtracting one instead of adding one preserves the relative order.
+lisp/org-canvas-core-config.el :: 1+->1- :: (1+ (hash-table-count org-canvas--registry)))))
+
+# Custom :set is unexercised by the suite; on a loaded package both predicates are true, so the conjunction and disjunction behave identically in every spec.
+lisp/org-canvas-core-config.el :: and->or :: (when (and (boundp 'org-canvas--logger)
+
+# Course-id strings in the specs are the same object, so eq and equal agree; the equal comparison is still the intended one.
+lisp/org-canvas-core-config.el :: equal->eq :: (unless (equal (car ,cache) org-canvas-course-id)
+
+# No two registered features share an order, so > and >= sort identically.
+lisp/org-canvas-core-config.el :: gt->ge :: (> (or (plist-get a :order) 0)
+
+# Only changes where git's discarded output goes; no spec asserts git output.
+lisp/org-canvas-core-config.el :: nil->t :: (apply #'process-file "git" nil nil nil args))
+
+# The condition-case variable is written and never read; Emacs accepts t there, so the handler's value is unchanged.
+lisp/org-canvas-core-config.el :: nil->t :: (condition-case nil
+
+# Default logging verbosity only; specs bind or ignore the option and none asserts the untouched default.
+lisp/org-canvas-core-config.el :: nil->t :: (defcustom org-canvas-log-request-bodies nil
+
+# Default time zone only; timezone specs bind it and none asserts the untouched default.
+lisp/org-canvas-core-config.el :: nil->t :: (defcustom org-canvas-time-zone nil
+
+# Generated cache variable; specs clear it before use, so its initial value is not observed.
+lisp/org-canvas-core-config.el :: nil->t :: (defvar ,cache nil
+
+# The initial value is replaced when modules register hooks, so the mutated default is never observed.
+lisp/org-canvas-core-config.el :: nil->t :: (defvar org-canvas--operation-start-hook nil
+
+# Cache variable is reset per operation or bound by timezone specs; its initial value is not observed.
+lisp/org-canvas-core-config.el :: nil->t :: (defvar org-canvas--pull-tz-cache nil
+
+# Cache flag is reset per operation or bound by timezone specs; its initial value is not observed.
+lisp/org-canvas-core-config.el :: nil->t :: (defvar org-canvas--time-zone-resolved nil
+
+# git is installed in the suite, so the error handler's return value is never observed.
+lisp/org-canvas-core-config.el :: nil->t :: (error nil)))
+
+# The file is already checked to exist; NOERROR=true only differs if it disappears between the check and the load, which no spec races.
+lisp/org-canvas-core-config.el :: nil->t :: (progn (load file nil t t) file)
+
+# Only changes whether write-region visits the .gitignore buffer; specs assert the file's content, not buffer visitation.
+lisp/org-canvas-core-config.el :: nil->t :: (write-region nil nil ignore nil 'silent))))
+
+# Custom type metadata; read by Custom, not by the test suite.
+lisp/org-canvas-core-config.el :: nil->t :: :type '(choice (const :tag "Course zone from settings.org, else local" nil)
+
+# Custom type metadata; read by Custom, not by the test suite.
+lisp/org-canvas-core-config.el :: nil->t :: :type '(choice (const :tag "Default (org-canvas.log)" nil)
+
+# Interactive `completing-read' arguments; batch specs call the command functions directly and never evaluate the interactive form.
+lisp/org-canvas-core-config.el :: nil->t :: nil t))))
+
+# Every feature entry carries :order, so the 0 fallback is unused and both forms return the order.
+lisp/org-canvas-core-config.el :: or->and :: (> (or (plist-get a :order) 0)
+
+# Docstring fallback only; no spec asserts the generated docstring of an operation-cache getter.
+lisp/org-canvas-core-config.el :: or->and :: (doc (or (plist-get args :doc) "the course-wide read")))
+
+# Every feature entry carries :order, so the 0 fallback is unused and both forms return the order.
+lisp/org-canvas-core-config.el :: or->and :: (or (plist-get b :order) 0)))))
+
+# Every registration reaching this merge already has an entry (or the merged :id is supplied by the plist); the synthetic-id fallback is not exercised.
+lisp/org-canvas-core-config.el :: or->and :: (or entry (list :id id)) plist)
+
+# The log buffer is never read-only in the suite, so binding inhibit-read-only is unobserved.
+lisp/org-canvas-core-config.el :: t->nil :: (let ((inhibit-read-only t))
+
+# Only controls JSON whitespace; tests parse the result rather than compare its formatting.
+lisp/org-canvas-core-config.el :: t->nil :: (let ((json-encoding-pretty-print t))
+
+# Runs only in the deferred timer callback; the normalized value has no trailing slash, so the guard is not needed by any fixture.
+lisp/org-canvas-core-config.el :: t->nil :: (let ((org-canvas--base-url-normalizing t))
+
+# The mutated T argument only changes load's message or suffix behavior; no fixture places a stale .elc beside a course config.
+lisp/org-canvas-core-config.el :: t->nil :: (progn (load file nil t t) file)
+
+# Interactive `completing-read' arguments; batch specs call the command functions directly and never evaluate the interactive form.
+lisp/org-canvas-core-config.el :: t->nil :: nil t))))
+
+# A payload carries either both body-key and body-api-key or neither; no feature supplies one without the other, so the two forms behave identically on every payload fixture.
+lisp/org-canvas-core-macros.el :: and->or :: (when (and body-key body-api-key)
+
+# TITLE feeds only the [Stage 2: Transform] log line, not the payload; no spec asserts that log text.
+lisp/org-canvas-core-macros.el :: or->and :: (let ((title (plist-get data ,(or (plist-get args :title-key) :title))))
+
+# The id feeds only the [Stage 1: Parse] log line; parse-entry still returns the same data and no spec asserts the log line.
+lisp/org-canvas-core-macros.el :: or->and :: (or (plist-get data ,id-key) "NEW"))
+
+# Coverage gap: macro-expansion helper; precompiled feature modules keep old expansions under the mutation harness, and no direct spec covers the default :type.
+lisp/org-canvas-core-macros.el :: or->and :: (type (or (plist-get opts :type) 'string))
+
+# Coverage gap: macro-expansion helper hidden by cached feature-module expansions; no direct spec covers the default entity name.
+lisp/org-canvas-core-macros.el :: or->and :: :entity-name (or (plist-get args :entity-name)
+
+# Coverage gap: macro-expansion helper hidden by cached feature-module expansions; no direct spec covers the :id-key default.
+lisp/org-canvas-core-macros.el :: or->and :: :id-key (or (plist-get args :id-key) :canvas-id)
+
+# Coverage gap: macro-expansion helper hidden by cached feature-module expansions; no direct spec covers the :title-key default.
+lisp/org-canvas-core-macros.el :: or->and :: :title-key (or (plist-get args :title-key) :title)
+
+# Flag flip in `org-get-heading': no fixture heading carries a tag, TODO keyword, priority or comment, so the title is the same either way.
+lisp/org-canvas-core-macros.el :: t->nil :: (base-form `(list :title-raw (org-get-heading t t t t)
+
+# Flag flip in `org-back-to-heading': INVISIBLE-OK, and no fixture buffer is folded.
+lisp/org-canvas-core-macros.el :: t->nil :: (org-back-to-heading t)
