@@ -195,7 +195,8 @@ jobs:
         # for an issue must bring that issue's fragment.  An
         # integration/ branch carries a date rather than an issue in
         # its name and lands several issues at once, so it must bring
-        # at least one new fragment instead (issue #598).
+        # at least one new fragment instead (issue #598).  A
+        # release/X.Y.Z branch folds the fragments away and needs none.
         if: github.event_name == 'pull_request'
         env:
           HEAD_REF: ${{ github.head_ref }}
