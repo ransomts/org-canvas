@@ -1552,6 +1552,46 @@ EXTRA are more drawer lines."
                 :to-equal
                 '("Reachable 2.0 day(s) before it is due: students first reach it <2099-11-14 Sat 23:59>, when module 'Week 12' unlocks, and it is due <2099-11-16 Mon 23:59>; the course wants 7 day(s) (move its module item to a module that opens in time)")))))
 
+  (it "passes a column reachable for exactly the minimum (issue #575)"
+    (with-validate-test-dir dir
+      (let ((org-canvas-validate-min-reach-days 7))
+        (expect (test-validate-675--findings
+                 dir (test-validate-675--module "Week 11" "<2099-11-09 Mon 23:59>")
+                 (test-validate-675--essay))
+                :to-be nil))))
+
+  (it "blames the module when both unlock at the same time (issue #575)"
+    (with-validate-test-dir dir
+      (let ((org-canvas-validate-min-reach-days 7))
+        (expect (plist-get
+                 (car (test-validate-675--findings
+                       dir (test-validate-675--module "Week 12" "<2099-11-14 Sat 23:59>")
+                       (test-validate-675--essay ":UNLOCK_AT: <2099-11-14 Sat 23:59>\n")))
+                 :message)
+                :to-match "when module 'Week 12' unlocks"))))
+
+  (it "has no minimum until a course sets one, and lets it be turned off (issue #575)"
+    (let ((symbol 'org-canvas-validate-min-reach-days))
+      (expect (eval (car (get symbol 'standard-value)) t) :to-be nil)
+      (expect (widget-apply (widget-convert (get symbol 'custom-type)) :match nil)
+              :to-be-truthy)))
+
+  (it "notes only the modules that wait on prerequisites (issue #575)"
+    (let ((notes (org-canvas--validate-prerequisite-notes
+                  '((:title "Week 1") (:title "Week 2" :prereq "41"))
+                  '(:file "a.org" :line 1 :heading "Essay"))))
+      (expect (length notes) :to-equal 1)
+      (expect (plist-get (car notes) :message) :to-match "Module 'Week 2'")))
+
+  (it "names a decorated module and heading by the bare title (issue #575)"
+    (with-temp-org-buffer
+        "* TODO [#A] COMMENT Week 1 :draft:\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Essay\n"
+      (expect (org-canvas--validate-collect-ids) :to-equal '(("5" 1 1 "Week 1")))
+      (goto-char (point-max))
+      (org-back-to-heading t)
+      (expect (plist-get (org-canvas--validate-item-module) :title)
+              :to-equal "Week 1")))
+
   (it "applies the minimum only to the groups the course names"
     (with-validate-test-dir dir
       (let ((org-canvas-validate-min-reach-days 7)
