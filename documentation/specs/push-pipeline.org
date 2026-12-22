@@ -568,6 +568,7 @@ An object's published state must be sent from its own heading, as declared there
 =org-canvas-publish-at-point= and =org-canvas-unpublish-at-point= must send only =published= for the heading's item, and must refuse an unpublish Canvas would refuse before sending anything.
 
 - Verified: =test/org-canvas-publish-test.el= › "org-canvas-publish-at-point and org-canvas-unpublish-at-point (issue #466)" › "are commands that publish and unpublish"
+- Verified: manual, live course: on a sandbox (2026-12-22) an assignment with a submission was refused before anything was sent. A discussion with a reply from the test student was not: Canvas answered =can_unpublish= true and unpublished it.
 - Source: #466; [[file:../architecture/decisions/push-and-publish.org::*One Heading Publishes Alone (issue #466)][push decisions, "One Heading Publishes Alone"]]
 
 ** What Canvas Stored

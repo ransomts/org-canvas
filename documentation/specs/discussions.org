@@ -235,7 +235,8 @@ An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sends lock_at null when allow_discussion_comments is t (issue #711)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "skips an announcement without ALLOW_COMMENTS on the second sync (issue #629)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "reopens replies with ALLOW_COMMENTS: true, and skips it on the second sync (issue #711)"
-- Verified: manual, live course: on a sandbox (2026-12-22) an announcement locked by an earlier push read back =locked= false and =lock_at= null after a push with =ALLOW_COMMENTS: true=. No student reply was tried.
+- Verified: manual, live course: on a sandbox (2026-12-22) an announcement locked by an earlier push read back =locked= false and =lock_at= null after a push with =ALLOW_COMMENTS: true=.
+- Verified: manual, live course: on a sandbox (2026-12-22) the test student could reply to an announcement pushed with =ALLOW_COMMENTS: true=.
 - Source: #629, #711
 
 ** What a Pull Writes

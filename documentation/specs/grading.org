@@ -206,6 +206,7 @@ A refresh must compare the file's recorded state with the fetched submissions an
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)"
 - Verified: =test/org-canvas-submissions-render-test.el= › "a refresh names the attempt a resubmitted row was graded on"
+- Verified: manual, live course: on a sandbox (2026-12-22) a second attempt after grading marked the heading =CONFLICT= and wrote =GRADED_ATTEMPT: 1=.
 - Source: #282, #352; [[file:../architecture/decisions/grading-and-submissions.org::*A Refresh Says What Changed (issue #282)][grading decisions, "A Refresh Says What Changed"]], [[file:../architecture/decisions/grading-and-submissions.org::*A Resubmission Names the Attempt Its Score Was Given On (issue #352)][grading decisions, "A Resubmission Names the Attempt Its Score Was Given On"]]
 
 *** GRADE-15 A student who left is kept only for the work under them, and never pushed
@@ -282,7 +283,7 @@ When =CANVAS_RUBRIC_USE_FOR_GRADING= is true and the rows changed, the rows' tot
 - Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "keeps the score when only the rows change, instead of setting their total"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "still refuses a clear beside rows that carry points, and a blank reason"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a SCORE the rubric total does not set (issue #706)" › "lets a ruling and an import keep a SCORE beside a SCORE_REASON"
-- Untested (gap): that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points; not probed live (#706)
+- Verified: manual, live course: on a sandbox (2026-12-22) a typed 7 beside rubric rows worth 10, with a reason, stood on Canvas as 7.
 - Source: #250, #417, #706
 
 *** GRADE-20 Rows without points go first, and the grade follows on its own
@@ -375,6 +376,7 @@ After a late status mutation, =CANVAS_LATE_STATUS= must record the status Canvas
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "takes the status sent as stored when the reply names no submission"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "leaves a refused status a change, warns once, and sends the others"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-record-days-late" › "rewrites DAYS_LATE on a submitted row only"
+- Verified: manual, live course: on a sandbox (2026-12-22) =missing= and =none= were each accepted with the REST submission id, and Canvas answered the status it was sent.
 - Source: #352, #716
 
 *** GRADE-27 A row whose late status or excusal changed is read back, so the file holds Canvas's score
@@ -520,6 +522,7 @@ A grade push must never post grades by itself. After =S= stored at least one gra
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "posts only when asked, and only once Canvas stored the grades"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "does not post grades whose job failed, and records none of them"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "posts a column with nothing left to push when asked to"
+- Verified: manual, live course: on a sandbox (2026-12-22) =post= posted the one graded student of a manual column, and the student saw the grade.
 - Source: #202, #381, #382, #441; [[file:../architecture/decisions/grading-and-submissions.org::*A Script Pushes Grades by Name, and Posts Only When It Says So (issue #381)][grading decisions, "A Script Pushes Grades by Name, and Posts Only When It Says So"]]
 
 *** GRADE-38 Posting is one GraphQL mutation per column, from a file or without one
@@ -750,6 +753,7 @@ A student row whose =SCORE=, Rubric cells, =LATE_STATUS= or =DAYS_LATE= cannot b
 A =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= must be a change; a blank one, one equal to its baseline, and one on a heading without =CANVAS_DAYS_LATE= (a file pulled before #716, or a row Canvas measured on time) must not be. The typed value must be a whole number of days, and the late status the row sends, or holds when it sends none, must be =late=; otherwise the row must be refused (GRADE-52), the refusal naming the baseline to put back. The change must be sent before the grades as one PUT to the student's submission carrying =submission[late_policy_status]= =late= and =submission[seconds_late_override]=, the days times 86400, in place of the GraphQL mutation, whose input takes no lateness; a dry run must send nothing. The status and lateness Canvas answers must be recorded as GRADE-26 says, and when Canvas counts other days than were sent the log must say so. The confirmation must show the change as =late status: OLD → late, B → D day(s) late=.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)"
+- Verified: manual, live course: on a sandbox (2026-12-22) one typed day in place of three took 10% off under the course's 10%-a-day policy, and =FINAL_SCORE= recorded it.
 - Source: #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Late Status Is Typed in the Grading File and Pushed as the Score Is (issue #352)][grading decisions, "A Late Status Is Typed in the Grading File and Pushed as the Score Is"]]
 
 ** Saving
@@ -796,6 +800,7 @@ A line of a draft (GRADE-28) holding an Org file link alone, =[[file:PATH]]= or 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing a draft with attachments (issue #701)" › "under a dry run names the files and their sizes, and uploads, sends and writes nothing"
 - Verified: =test/org-canvas-submissions-render-test.el= › "reading a draft's attachments (issue #701)"
 - Verified: =test/org-canvas-submissions-render-test.el= › "rendering a sent comment's attachments (issue #701)" › "names the files after the time, outside the text its digest is taken from"
+- Verified: manual, live course: on a sandbox (2026-12-22) a draft's PDF was uploaded and arrived on the comment, and the pull and =verify= named it.
 - Source: hard rule 1; #701; [[file:../architecture/decisions/grading-and-submissions.org::*A Draft Carries Its Attachments as File Links (issue #701)][grading decisions, "A Draft Carries Its Attachments as File Links"]]
 
 ** Peer Reviewer Assignment
@@ -847,9 +852,8 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
-- GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714); the read-back of GRADE-27 makes a refusal a change rather than a match.
-- GRADE-53: that Canvas applies its late policy to the override's days, and so stores the deduction the ruled days give, is not probed live; the specs hold only the request and what is recorded from its reply. The issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
-- GRADE-56: the comment-files upload route and =comment[file_ids]= are built from the Canvas API spec and the issue's script, not probed live; the specs mock the upload. The spec's =SubmissionComment= schema lists no =attachments=, so the names a pulled comment shows and verify reads back (=attachments[].display_name=, else =filename=) rest on what Canvas returns in practice. An upload that lands before a later one fails leaves its file on Canvas, on no comment, and the next push uploads it again.
-- GRADE-19: that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points, as a =SCORE_REASON= row sends it, is not probed live (#706); the specs hold only the order of the two requests.
+- GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714). The same two fields work through the single PUT, seen on a sandbox (2026-12-22). The read-back of GRADE-27 makes a refusal a change rather than a match.
+- GRADE-53: the issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
+- GRADE-56: an upload that lands before a later one fails leaves its file on Canvas, on no comment, and the next push uploads it again.
 - GRADE-57: proposed behaviour; not built. The per-submission =POST/DELETE .../submissions/:id/peer_reviews?user_id= routes are named from the coverage map, not exercised here.
 - GRADE-58: proposed behaviour; not built. The read-only =courses/:id/gradebook_history/...= endpoint is named from the coverage map and has never been read.

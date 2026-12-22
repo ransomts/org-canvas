@@ -224,6 +224,7 @@ A SubHeader or ExternalUrl item must always send =published=: true unless its he
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-build-payload (published)" › "never sends published for a content item, even one its heading declares (issue #688)"
 - Verified: =test/org-canvas-module-items-test.el= › "module item publish state vs. the file that owns it (issue #47)" › "does not send published for a file item that files.org unpublishes"
 - Verified: =test/org-canvas-module-items-test.el= › "a content item whose drawer says PUBLISHED: false keeps its place (issue #682)" › "sends A and B at their Org positions, with no published flag, and nothing else touches them"
+- Verified: manual, live course: on a sandbox (2026-12-22) an item saying =PUBLISHED: false= whose assignment had a submission kept its place between two others, and the assignment stayed published. Why Canvas moved the two items of #682 was not reproduced.
 - Source: hard rule 17; #47, #682, #688; [[file:push-pipeline.org::#push-43][PUSH-43]]; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
 
 *** MOD-16 A new header lands with the state it asked for
@@ -494,4 +495,4 @@ None is open. OQ-1 to OQ-6, OQ-8 and OQ-9 were decided on 2026-12-02 and built i
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- MOD-15: unprobed on a live course why Canvas moved the two items in #682 to the end of their module; the likely cause is a =published= false it could not apply to an assignment with submissions. The test holds what the push sends (positions in Org order, no =published=, no other request), not where Canvas then puts the item; =org-canvas-verify-headings= reads the order back. On a sandbox (2026-12-22) an item saying =PUBLISHED: false= kept its place and its assignment stayed published, but that assignment had no submissions.
+None is open.
