@@ -86,6 +86,12 @@ This file states what org-canvas *does* as formal, actor-goal use cases: who act
 | UC-56 | Gate a course repository in CI | course owner, automation | Automation | Shipped |
 | UC-57 | Call org-canvas operations from Lisp | automation | Automation | Shipped |
 | UC-58 | Search the live course from the shell | automation | Automation | Shipped |
+| UC-59 | Build, revise and detach a rubric | course owner | Authoring by task | Shipped |
+| UC-60 | Build a classic quiz or a New Quiz | course owner | Authoring by task | Shipped |
+| UC-61 | Set up how the course is graded | course owner | Authoring by task | Shipped |
+| UC-62 | Give sections, groups or students their own dates | course owner | Authoring by task | Shipped |
+| UC-63 | Run a graded or checkpointed discussion | course owner | Authoring by task | Shipped |
+| UC-64 | Define outcomes and align work to them | course owner | Authoring by task | Shipped |
 
 * Summary use cases
 
@@ -116,7 +122,7 @@ A term starts, a week's content changes, or the owner wants to know how Org and 
 
 *** Main success scenario
 1. The course owner sets up a new course, or carries the previous semester's directory forward, and moves between courses when needed (UC-06, UC-08).
-2. She authors the course's content in Org files and validates it offline, accepting only deliberate findings (UC-09, UC-10, UC-11, UC-12).
+2. She authors the course's content in Org files and validates it offline, accepting only deliberate findings (UC-09, UC-10, UC-11, UC-12); rubrics, quizzes, grading rules, date overrides, discussions and outcomes each have their own flow (UC-59 to UC-64).
 3. She pushes changes at the scope of the edit, resolving conflicts, repairing stubborn uploads, surviving long syncs, and publishing or scheduling content (UC-13, UC-14, UC-15, UC-16, UC-17).
 4. She pulls a content type or heading and adopts Canvas-born material where it belongs (UC-18, UC-19).
 5. She checks how Org and Canvas differ, inspects the live course and the Canvas version of a heading, verifies what was pushed and reconciles the report, adopting a drift row locally where Canvas is right (UC-20, UC-21, UC-22, UC-23).
@@ -135,8 +141,8 @@ Every Org file and Canvas item agrees, or the drift report says exactly where th
 A refused or failed command sends nothing further and leaves the local files and Canvas as they were before that command; logs and the report name the failure.
 
 *** Traceability
-- Stories: [[file:user-stories.org::story-setup-init][story-setup-init]], [[file:user-stories.org::story-setup-skeleton][story-setup-skeleton]], [[file:user-stories.org::story-setup-token-gitignore][story-setup-token-gitignore]], [[file:user-stories.org::story-setup-new-semester][story-setup-new-semester]], [[file:user-stories.org::story-setup-switch-courses][story-setup-switch-courses]], [[file:user-stories.org::story-author-content-types][story-author-content-types]], [[file:user-stories.org::story-author-dependency-order][story-author-dependency-order]], [[file:user-stories.org::story-author-external-tools][story-author-external-tools]], [[file:user-stories.org::story-setup-dispatch][story-setup-dispatch]], [[file:user-stories.org::story-author-validate][story-author-validate]], [[file:user-stories.org::story-author-accept-finding][story-author-accept-finding]], [[file:user-stories.org::story-automation-ci-gate][story-automation-ci-gate]], [[file:user-stories.org::#story-author-question-banks][story-author-question-banks]], [[file:user-stories.org::story-push-scope][story-push-scope]], [[file:user-stories.org::story-push-dry-run][story-push-dry-run]], [[file:user-stories.org::story-push-by-title][story-push-by-title]], [[file:user-stories.org::story-maintenance-reorder-modules][story-maintenance-reorder-modules]], [[file:user-stories.org::story-push-conflict][story-push-conflict]], [[file:user-stories.org::story-collab-canvas-only][story-collab-canvas-only]], [[file:user-stories.org::story-pull-type-or-heading][story-pull-type-or-heading]], [[file:user-stories.org::story-push-force-reupload][story-push-force-reupload]], [[file:user-stories.org::story-push-long-sync][story-push-long-sync]], [[file:user-stories.org::story-automation-shell-routine][story-automation-shell-routine]], [[file:user-stories.org::story-push-publish-at-schedule][story-push-publish-at-schedule]], [[file:user-stories.org::story-push-item-publish-at][story-push-item-publish-at]], [[file:user-stories.org::story-push-publish-module][story-push-publish-module]], [[file:user-stories.org::story-push-publish-at-point][story-push-publish-at-point]], [[file:user-stories.org::story-pull-all][story-pull-all]], [[file:user-stories.org::story-drift-report-actions][story-drift-report-actions]], [[file:user-stories.org::story-pull-adopt][story-pull-adopt]], [[file:user-stories.org::story-drift-diff][story-drift-diff]], [[file:user-stories.org::story-drift-pending-creates][story-drift-pending-creates]], [[file:user-stories.org::story-drift-extra-info][story-drift-extra-info]], [[file:user-stories.org::story-drift-status][story-drift-status]], [[file:user-stories.org::story-drift-search-live][story-drift-search-live]], [[file:user-stories.org::story-drift-browse][story-drift-browse]], [[file:user-stories.org::story-drift-show][story-drift-show]], [[file:user-stories.org::story-automation-shell-search][story-automation-shell-search]], [[file:user-stories.org::story-drift-verify-pushed][story-drift-verify-pushed]], [[file:user-stories.org::#story-adopt-drift-row][story-adopt-drift-row]], [[file:user-stories.org::story-maintenance-delete][story-maintenance-delete]], [[file:user-stories.org::story-maintenance-orphans][story-maintenance-orphans]], [[file:user-stories.org::story-maintenance-housekeeping][story-maintenance-housekeeping]], [[file:user-stories.org::story-maintenance-bug-report][story-maintenance-bug-report]], [[file:user-stories.org::story-maintenance-delete-snapshot][story-maintenance-delete-snapshot]]
-- Use cases: [[file:use-cases.org::#uc-06][UC-06]], [[file:use-cases.org::#uc-08][UC-08]], [[file:use-cases.org::#uc-09][UC-09]], [[file:use-cases.org::#uc-10][UC-10]], [[file:use-cases.org::#uc-11][UC-11]], [[file:use-cases.org::#uc-12][UC-12]], [[file:use-cases.org::#uc-13][UC-13]], [[file:use-cases.org::#uc-14][UC-14]], [[file:use-cases.org::#uc-15][UC-15]], [[file:use-cases.org::#uc-16][UC-16]], [[file:use-cases.org::#uc-17][UC-17]], [[file:use-cases.org::#uc-18][UC-18]], [[file:use-cases.org::#uc-19][UC-19]], [[file:use-cases.org::#uc-20][UC-20]], [[file:use-cases.org::#uc-21][UC-21]], [[file:use-cases.org::#uc-22][UC-22]], [[file:use-cases.org::#uc-23][UC-23]], [[file:use-cases.org::#uc-47][UC-47]], [[file:use-cases.org::#uc-48][UC-48]], [[file:use-cases.org::#uc-49][UC-49]], [[file:use-cases.org::#uc-50][UC-50]]
+- Stories: [[file:user-stories.org::story-setup-init][story-setup-init]], [[file:user-stories.org::story-setup-skeleton][story-setup-skeleton]], [[file:user-stories.org::story-setup-token-gitignore][story-setup-token-gitignore]], [[file:user-stories.org::story-setup-new-semester][story-setup-new-semester]], [[file:user-stories.org::story-setup-switch-courses][story-setup-switch-courses]], [[file:user-stories.org::story-author-content-types][story-author-content-types]], [[file:user-stories.org::story-author-dependency-order][story-author-dependency-order]], [[file:user-stories.org::story-author-external-tools][story-author-external-tools]], [[file:user-stories.org::story-setup-dispatch][story-setup-dispatch]], [[file:user-stories.org::story-author-validate][story-author-validate]], [[file:user-stories.org::story-author-accept-finding][story-author-accept-finding]], [[file:user-stories.org::story-automation-ci-gate][story-automation-ci-gate]], [[file:user-stories.org::#story-author-question-banks][story-author-question-banks]], [[file:user-stories.org::story-push-scope][story-push-scope]], [[file:user-stories.org::story-push-dry-run][story-push-dry-run]], [[file:user-stories.org::story-push-by-title][story-push-by-title]], [[file:user-stories.org::story-maintenance-reorder-modules][story-maintenance-reorder-modules]], [[file:user-stories.org::story-push-conflict][story-push-conflict]], [[file:user-stories.org::story-collab-canvas-only][story-collab-canvas-only]], [[file:user-stories.org::story-pull-type-or-heading][story-pull-type-or-heading]], [[file:user-stories.org::story-push-force-reupload][story-push-force-reupload]], [[file:user-stories.org::story-push-long-sync][story-push-long-sync]], [[file:user-stories.org::story-automation-shell-routine][story-automation-shell-routine]], [[file:user-stories.org::story-push-publish-at-schedule][story-push-publish-at-schedule]], [[file:user-stories.org::story-push-item-publish-at][story-push-item-publish-at]], [[file:user-stories.org::story-push-publish-module][story-push-publish-module]], [[file:user-stories.org::story-push-publish-at-point][story-push-publish-at-point]], [[file:user-stories.org::story-pull-all][story-pull-all]], [[file:user-stories.org::story-drift-report-actions][story-drift-report-actions]], [[file:user-stories.org::story-pull-adopt][story-pull-adopt]], [[file:user-stories.org::story-drift-diff][story-drift-diff]], [[file:user-stories.org::story-drift-pending-creates][story-drift-pending-creates]], [[file:user-stories.org::story-drift-extra-info][story-drift-extra-info]], [[file:user-stories.org::story-drift-status][story-drift-status]], [[file:user-stories.org::story-drift-search-live][story-drift-search-live]], [[file:user-stories.org::story-drift-browse][story-drift-browse]], [[file:user-stories.org::story-drift-show][story-drift-show]], [[file:user-stories.org::story-automation-shell-search][story-automation-shell-search]], [[file:user-stories.org::story-drift-verify-pushed][story-drift-verify-pushed]], [[file:user-stories.org::#story-adopt-drift-row][story-adopt-drift-row]], [[file:user-stories.org::story-maintenance-delete][story-maintenance-delete]], [[file:user-stories.org::story-maintenance-orphans][story-maintenance-orphans]], [[file:user-stories.org::story-maintenance-housekeeping][story-maintenance-housekeeping]], [[file:user-stories.org::story-maintenance-bug-report][story-maintenance-bug-report]], [[file:user-stories.org::story-maintenance-delete-snapshot][story-maintenance-delete-snapshot]], [[file:user-stories.org::story-author-rubric][story-author-rubric]], [[file:user-stories.org::story-author-quiz][story-author-quiz]], [[file:user-stories.org::story-author-grading-setup][story-author-grading-setup]], [[file:user-stories.org::story-author-overrides][story-author-overrides]], [[file:user-stories.org::story-author-discussion][story-author-discussion]], [[file:user-stories.org::story-author-outcomes][story-author-outcomes]]
+- Use cases: [[file:use-cases.org::#uc-06][UC-06]], [[file:use-cases.org::#uc-08][UC-08]], [[file:use-cases.org::#uc-09][UC-09]], [[file:use-cases.org::#uc-10][UC-10]], [[file:use-cases.org::#uc-11][UC-11]], [[file:use-cases.org::#uc-12][UC-12]], [[file:use-cases.org::#uc-13][UC-13]], [[file:use-cases.org::#uc-14][UC-14]], [[file:use-cases.org::#uc-15][UC-15]], [[file:use-cases.org::#uc-16][UC-16]], [[file:use-cases.org::#uc-17][UC-17]], [[file:use-cases.org::#uc-18][UC-18]], [[file:use-cases.org::#uc-19][UC-19]], [[file:use-cases.org::#uc-20][UC-20]], [[file:use-cases.org::#uc-21][UC-21]], [[file:use-cases.org::#uc-22][UC-22]], [[file:use-cases.org::#uc-23][UC-23]], [[file:use-cases.org::#uc-47][UC-47]], [[file:use-cases.org::#uc-48][UC-48]], [[file:use-cases.org::#uc-49][UC-49]], [[file:use-cases.org::#uc-50][UC-50]], [[file:use-cases.org::#uc-59][UC-59]], [[file:use-cases.org::#uc-60][UC-60]], [[file:use-cases.org::#uc-61][UC-61]], [[file:use-cases.org::#uc-62][UC-62]], [[file:use-cases.org::#uc-63][UC-63]], [[file:use-cases.org::#uc-64][UC-64]]
 
 *** Open questions
 - None: the summary inherits the child use cases' open questions.
@@ -1136,6 +1142,7 @@ The course owner sets =PUBLISH_AT= on modules or items, runs =org-canvas-sync=, 
 - 5b. A module item's =PUBLISHED= is written beside its module's =PUBLISHED=: only a SubHeader or external URL sends its own =published=, since those have no object behind them.
 - 5c. The owner runs a dry run of a module or course push: org-canvas sends nothing for module items, previews each item's create, update, adopt, move, delete or pending state, and writes neither files nor Canvas.
 - 6a. A release pass names a link that resolves to no heading: the item is named in the report rather than failing the run, so a typo does not silently leave part of a week unpublished.
+- 3g. Lisp code publishes the heading at point: =org-canvas-set-published-at-point= takes the wanted state as its argument and otherwise acts as 3a.
 
 *** Success guarantee
 Every due release has been written into the Org files as explicit =PUBLISHED= properties and sent from the owning headings, held items remain unpublished and are named, page schedules are sent without clearing their published state, already-applied releases are idempotent, and the owner has a report of what was published, held or left unresolved.
@@ -1147,7 +1154,7 @@ When a release is refused, a link cannot be resolved, a page's schedule is refus
 - Stories: [[file:user-stories.org::story-push-publish-at-schedule][story-push-publish-at-schedule]], [[file:user-stories.org::story-push-item-publish-at][story-push-item-publish-at]], [[file:user-stories.org::story-push-publish-module][story-push-publish-module]], [[file:user-stories.org::story-push-publish-at-point][story-push-publish-at-point]], [[file:user-stories.org::story-push-scope][story-push-scope]]
 - Specs: [[file:specs/push-pipeline.org::#push-10][PUSH-10]], [[file:specs/push-pipeline.org::#push-43][PUSH-43]], [[file:specs/push-pipeline.org::#push-44][PUSH-44]], [[file:specs/push-pipeline.org::#push-45][PUSH-45]], [[file:specs/modules.org::#mod-01][MOD-01]], [[file:specs/modules.org::#mod-05][MOD-05]], [[file:specs/modules.org::#mod-14][MOD-14]], [[file:specs/modules.org::#mod-15][MOD-15]], [[file:specs/modules.org::#mod-16][MOD-16]], [[file:specs/modules.org::#mod-17][MOD-17]], [[file:specs/modules.org::#mod-18][MOD-18]], [[file:specs/modules.org::#mod-19][MOD-19]], [[file:specs/pages.org::#page-03][PAGE-03]], [[file:specs/pages.org::#page-06][PAGE-06]], [[file:specs/pages.org::#page-08][PAGE-08]], [[file:specs/pages.org::#page-09][PAGE-09]], [[file:specs/pages.org::#page-10][PAGE-10]], [[file:specs/course-lifecycle.org::#life-21][LIFE-21]], [[file:specs/course-lifecycle.org::#life-22][LIFE-22]], [[file:specs/course-lifecycle.org::#life-23][LIFE-23]], [[file:specs/course-lifecycle.org::#life-24][LIFE-24]], [[file:specs/course-lifecycle.org::#life-25][LIFE-25]]
 - Manual: [[file:manual.org::*Publishing a Week][Publishing a Week]], [[file:manual.org::*Publishing on Demand][Publishing on Demand]], [[file:manual.org::*Publishing One Heading][Publishing One Heading]], [[file:manual.org::*Publishing on a Schedule][Publishing on a Schedule]], [[file:manual.org::*Staggering items inside a week][Staggering items inside a week]], [[file:manual.org::*A page publishes itself][A page publishes itself]], [[file:manual.org::*Dry Run][Dry Run]], [[file:manual.org::*Running from the Shell][Running from the Shell]]
-- Commands: =org-canvas-sync=, =org-canvas-publish-module=, =org-canvas-unpublish-module=, =org-canvas-publish-at-point=, =org-canvas-unpublish-at-point=, =org-canvas-set-published=, =org-canvas-apply-scheduled-releases=, =scripts/org-canvas publish=, =scripts/org-canvas unpublish=
+- Commands: =org-canvas-sync=, =org-canvas-publish-module=, =org-canvas-unpublish-module=, =org-canvas-publish-at-point=, =org-canvas-unpublish-at-point=, =org-canvas-set-published=, =org-canvas-apply-scheduled-releases=, =scripts/org-canvas publish=, =scripts/org-canvas unpublish=, =org-canvas-set-published-at-point=
 
 *** Open questions
 No open question is recorded in the cited specs. Two gaps deserve care: scheduled page publication depends on an account feature Canvas may not have enabled, and removing a page's =PUBLISH_AT= cancels the push's schedule but Canvas keeps an existing schedule a push stops mentioning unless the owner clears the date in Canvas's page settings. The module-level release is org-canvas's own and never sent to Canvas, so its timing depends on an Emacs sync running after the date.
@@ -1222,7 +1229,7 @@ A pull sends only reads and changes no Canvas object; when it is refused, declin
 - Stories: [[file:user-stories.org::story-pull-type-or-heading][story-pull-type-or-heading]], [[file:user-stories.org::story-pull-all][story-pull-all]], [[file:user-stories.org::story-drift-report-actions][story-drift-report-actions]], [[file:user-stories.org::story-pull-adopt][story-pull-adopt]]
 - Specs: [[file:specs/pull.org::#pull-01][PULL-01]], [[file:specs/pull.org::#pull-03][PULL-03]], [[file:specs/pull.org::#pull-04][PULL-04]], [[file:specs/pull.org::#pull-05][PULL-05]], [[file:specs/pull.org::#pull-06][PULL-06]], [[file:specs/pull.org::#pull-07][PULL-07]], [[file:specs/pull.org::#pull-08][PULL-08]], [[file:specs/pull.org::#pull-09][PULL-09]], [[file:specs/pull.org::#pull-10][PULL-10]], [[file:specs/pull.org::#pull-11][PULL-11]], [[file:specs/pull.org::#pull-12][PULL-12]], [[file:specs/pull.org::#pull-13][PULL-13]], [[file:specs/pull.org::#pull-14][PULL-14]], [[file:specs/pull.org::#pull-15][PULL-15]], [[file:specs/pull.org::#pull-19][PULL-19]], [[file:specs/pull.org::#pull-22][PULL-22]], [[file:specs/pull.org::#pull-23][PULL-23]], [[file:specs/pull.org::#pull-24][PULL-24]], [[file:specs/pull.org::#pull-25][PULL-25]], [[file:specs/pull.org::#pull-27][PULL-27]], [[file:specs/pull.org::#pull-28][PULL-28]], [[file:specs/pull.org::#pull-29][PULL-29]], [[file:specs/pull.org::#pull-30][PULL-30]], [[file:specs/pull.org::#pull-31][PULL-31]], [[file:specs/pull.org::#pull-32][PULL-32]], [[file:specs/pull.org::#pull-33][PULL-33]], [[file:specs/pull.org::#pull-34][PULL-34]], [[file:specs/pull.org::#pull-35][PULL-35]], [[file:specs/pull.org::#pull-36][PULL-36]], [[file:specs/pull.org::#pull-37][PULL-37]], [[file:specs/pull.org::#pull-38][PULL-38]], [[file:specs/pull.org::#pull-39][PULL-39]], [[file:specs/pull.org::#pull-40][PULL-40]], [[file:specs/pull.org::#pull-41][PULL-41]], [[file:specs/pull.org::#pull-42][PULL-42]], [[file:specs/pull.org::#pull-43][PULL-43]], [[file:specs/pull.org::#pull-44][PULL-44]], [[file:specs/pull.org::#pull-45][PULL-45]], [[file:specs/pull.org::#pull-46][PULL-46]], [[file:specs/pages.org::#page-11][PAGE-11]], [[file:specs/pages.org::#page-12][PAGE-12]], [[file:specs/pages.org::#page-13][PAGE-13]], [[file:specs/pages.org::#page-14][PAGE-14]], [[file:specs/modules.org::#mod-29][MOD-29]], [[file:specs/modules.org::#mod-30][MOD-30]], [[file:specs/modules.org::#mod-31][MOD-31]], [[file:specs/modules.org::#mod-33][MOD-33]]
 - Manual: [[file:manual.org::*Canvas-to-Org Migration][Canvas-to-Org Migration]], [[file:manual.org::*Pull Order][Pull Order]], [[file:manual.org::*Per-Module Pull Commands][Per-Module Pull Commands]], [[file:manual.org::*Pulling One Heading][Pulling One Heading]], [[file:manual.org::*Scoping a Pull to What You Manage][Scoping a Pull to What You Manage]], [[file:manual.org::*Items Deleted on Canvas][Items Deleted on Canvas]], [[file:manual.org::*Pull Commands][Pull Commands]], [[file:manual.org::*Pull by Heading Commands][Pull by Heading Commands]], [[file:manual.org::*Preflight Check][Preflight Check]], [[file:manual.org::*pandoc Dependency][pandoc Dependency]], [[file:manual.org::*Heading Matching][Heading Matching]], [[file:manual.org::*Link Reconstruction][Link Reconstruction]], [[file:manual.org::*Dry Run][Dry Run]]
-- Commands: =org-canvas-pull-all=, =org-canvas-pull-assignments=, =org-canvas-pull-pages=, =org-canvas-pull-files=, =org-canvas-pull-modules=, =org-canvas-pull-at-point=, =org-canvas-pull-assignment=, =org-canvas-pull-headings=, =scripts/org-canvas pull=, =scripts/org-canvas pull-all=
+- Commands: =org-canvas-pull-all=, =org-canvas-pull-assignments=, =org-canvas-pull-pages=, =org-canvas-pull-files=, =org-canvas-pull-modules=, =org-canvas-pull-at-point=, =org-canvas-pull-assignment=, =org-canvas-pull-headings=, =scripts/org-canvas pull=, =scripts/org-canvas pull-all=, =org-canvas-pull-calendar-events=
 
 *** Open questions
 No open question is recorded in the cited specs. A gap is that the pull of a New Quiz needs its =CANVAS_ASSIGNMENT_ID= on the heading; a stub without it cannot be pulled whole and needs adoption first. Some original formatting cannot be reconstructed from Canvas's HTML, so the owner still reviews conversion artifacts after a large import.
@@ -1592,6 +1599,8 @@ A submission deadline has passed, or a grader wants to score or annotate an assi
 - 7d. The push is a dry run: nothing is uploaded, sent or saved, the file stays byte-identical and the report names what would be sent, including attachment names and sizes.
 - 7e. The course is read-only or the token's allowlist does not name =submissions=: the write is refused before reading the plan or sending, except that a dry run may still read and report.
 - 7f. The grader pushes only one student with =s= or =org-canvas-push-submission-grades= with a user-id list: only that student's rows and edits are sent, Comment Bank items and posting are never offered, and missing or unchanged ids are named.
+- *Summary view.* =v= (=org-canvas-submissions-toggle-view=) opens a read-only table built from the student headings, so it shows edits not pushed yet; =v= there returns to the file.
+- *One comment now.* =org-canvas-submissions-add-comment= asks for a text and posts it on the submission at point at once, without a grade push.
 
 *** Success guarantee
 Canvas holds the exact grades, rubric assessments, late statuses, sent-comment edits, comments and Comment Bank items the grader sent; the grading file records the landed values as baselines, is saved, and every refused, conflicting or unposted row is named; the Comment Bank and sent comments follow their author checks, and student work remains gitignored under the submissions directory.
@@ -1603,7 +1612,7 @@ No Canvas write is sent on a dry run, a declined confirmation, a read-only cours
 - Stories: [[file:user-stories.org::story-grade-file][story-grade-file]], [[file:user-stories.org::story-grade-rubric][story-grade-rubric]], [[file:user-stories.org::story-grade-comment-bank][story-grade-comment-bank]]
 - Specs: [[file:specs/grading.org::#grade-01][GRADE-01]], [[file:specs/grading.org::#grade-02][GRADE-02]], [[file:specs/grading.org::#grade-03][GRADE-03]], [[file:specs/grading.org::#grade-04][GRADE-04]], [[file:specs/grading.org::#grade-07][GRADE-07]], [[file:specs/grading.org::#grade-08][GRADE-08]], [[file:specs/grading.org::#grade-09][GRADE-09]], [[file:specs/grading.org::#grade-10][GRADE-10]], [[file:specs/grading.org::#grade-11][GRADE-11]], [[file:specs/grading.org::#grade-16][GRADE-16]], [[file:specs/grading.org::#grade-18][GRADE-18]], [[file:specs/grading.org::#grade-19][GRADE-19]], [[file:specs/grading.org::#grade-20][GRADE-20]], [[file:specs/grading.org::#grade-22][GRADE-22]], [[file:specs/grading.org::#grade-23][GRADE-23]], [[file:specs/grading.org::#grade-24][GRADE-24]], [[file:specs/grading.org::#grade-25][GRADE-25]], [[file:specs/grading.org::#grade-26][GRADE-26]], [[file:specs/grading.org::#grade-27][GRADE-27]], [[file:specs/grading.org::#grade-28][GRADE-28]], [[file:specs/grading.org::#grade-29][GRADE-29]], [[file:specs/grading.org::#grade-30][GRADE-30]], [[file:specs/grading.org::#grade-35][GRADE-35]], [[file:specs/grading.org::#grade-44][GRADE-44]], [[file:specs/grading.org::#grade-45][GRADE-45]], [[file:specs/grading.org::#grade-52][GRADE-52]], [[file:specs/grading.org::#grade-56][GRADE-56]]
 - Manual: [[file:manual.org::*Grading Submissions][Grading Submissions]], [[file:manual.org::*Workflow][Workflow]], [[file:manual.org::*The Comment Bank][The Comment Bank]], [[file:manual.org::*Similarity and AI Writing Reports][Similarity and AI Writing Reports]], [[file:manual.org::*Pushing Some Rows][Pushing Some Rows]], [[file:manual.org::*Properties in a Grading File][Properties in a Grading File]], [[file:manual.org::*Privacy][Privacy]]
-- Commands: =org-canvas-pull-submissions=, =org-canvas-open-submissions=, =org-canvas-submissions-refresh-file=, =org-canvas-submissions-download-attachments=, =org-canvas-submissions-download-all-attachments=, =org-canvas-submissions-upload-text=, =org-canvas-submissions-pull-comment-bank=, =org-canvas-submissions-delete-comment-bank-item=, =org-canvas-submissions-push-grades=, =org-canvas-submissions-push-at-point=, =org-canvas-push-submission-grades=; shell =scripts/org-canvas grades=, =scripts/org-canvas push-grades=
+- Commands: =org-canvas-pull-submissions=, =org-canvas-open-submissions=, =org-canvas-submissions-refresh-file=, =org-canvas-submissions-download-attachments=, =org-canvas-submissions-download-all-attachments=, =org-canvas-submissions-upload-text=, =org-canvas-submissions-pull-comment-bank=, =org-canvas-submissions-delete-comment-bank-item=, =org-canvas-submissions-push-grades=, =org-canvas-submissions-push-at-point=, =org-canvas-push-submission-grades=; shell =scripts/org-canvas grades=, =scripts/org-canvas push-grades=, =org-canvas-submissions-refresh=, =org-canvas-submissions-toggle-view=, =org-canvas-submissions-add-comment=
 - Source: #250, #281, #352, #419, #442, #549, #690, #701
 
 *** Open questions
@@ -3753,6 +3762,361 @@ A search with no hits prints a zero-hit report and exits 0; missing credentials,
 - The search exit status is intentionally 0 whatever the hit count, unlike diff's exit 1 on drift; a wrapper must parse the report or call =org-canvas-search-live= for grep-like semantics.
 - The specs leave open the exact report layout beyond the hit count and skipped-surface closing line, and there is no JSON form of the search report.
 
+* Authoring by task
+
+These stand beside UC-09, which covers authoring and pushing in general.  Each is a goal with steps and failures of its own; the field rules of every content type stay in the specs and the manual.
+
+** UC-59 Build, revise and detach a rubric
+:PROPERTIES:
+:CUSTOM_ID: uc-59
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: write a rubric in =rubrics.org=, attach it to the work it grades, change it later without losing assessments, and take it off one assignment.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: one rubric can grade several assignments, and revising it keeps every link and assessment.
+- Graders: the assessments already entered stay readable after a revision.
+- Students: points do not move without the owner being told.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven.
+
+*** Trigger
+An assignment, discussion or New Quiz needs a rubric, or a rubric in use needs to change.
+
+*** Main success scenario
+1. The course owner writes a level-1 heading for the rubric and a level-2 heading per criterion, its points in an =:Npt:= tag and its ratings in a table.
+2. She sets =RUBRIC_LINK= on each heading the rubric grades and, on an assignment, =RUBRIC_USE_FOR_GRADING= or =RUBRIC_HIDE_SCORE_TOTAL= when wanted.
+3. She runs =org-canvas-validate=, then pushes the rubric with =org-canvas-sync-rubrics= and the graded headings after it, or both with =org-canvas-sync=.
+4. The system sends the whole rubric, stamps its id and each criterion's =CANVAS_CRITERION_ID=, and attaches it to each item after that item's own push.
+5. Later she edits the rubric and pushes again. The system updates it in place, sending each criterion and matching rating under the id Canvas already has.
+
+*** Extensions and alternate flows
+- 1a. The rubric has no criterion heading: validation reports an error and the push fails for that rubric alone.
+- 1b. A criterion has no ratings table: it is sent with Full Marks and No Marks.
+- 4a. Attaching the rubric fails: the system warns, and the item still counts as synced.
+- 5a. Several assignments grade with the rubric: the system takes all but one association off for the update and puts them back afterwards, even when the update fails. One it cannot put back is an error naming the assignment to push again.
+- 5b. The new total moves the points of assignments graded by the rubric: the system warns with the old and new totals and changes no =POINTS= in Org.
+- 5c. The rubric was edited in the web UI: a push of a changed heading overwrites it, since Canvas gives no time a rubric last changed.
+- 5d. Canvas answers with a different rubric id: the heading takes it, and a warning says how to move the assignments or go back.
+- *Detaching a.* The owner removes =RUBRIC_LINK=: the push leaves the rubric on Canvas and warns.
+- *Detaching b.* She then runs =org-canvas-detach-rubric-at-point= on the assignment. After a yes, the system deletes only that assignment's association and sends the heading's =POINTS= back, since Canvas resets them.
+- *Detaching c.* The heading has no =CANVAS_ID= or no =POINTS=, or Canvas attaches no rubric: the command refuses and changes nothing.
+- *Deleting.* =org-canvas-delete-rubric-at-point= refuses a rubric that assignments grade with, naming them, unless given a prefix argument.
+
+*** Success guarantee
+Canvas holds the rubric as written under its original id, attached to every item that links it and to none it was detached from.
+
+*** Minimal guarantee
+No rubric is deleted to update it, no association is removed unasked, and a failed step is named.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-rubric][story-author-rubric]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/rubrics.org::#rub-01][RUB-01]] [[file:specs/rubrics.org::#rub-02][RUB-02]] [[file:specs/rubrics.org::#rub-03][RUB-03]] [[file:specs/rubrics.org::#rub-04][RUB-04]] [[file:specs/rubrics.org::#rub-05][RUB-05]] [[file:specs/rubrics.org::#rub-06][RUB-06]] [[file:specs/rubrics.org::#rub-07][RUB-07]] [[file:specs/rubrics.org::#rub-08][RUB-08]] [[file:specs/rubrics.org::#rub-09][RUB-09]] [[file:specs/rubrics.org::#rub-11][RUB-11]] [[file:specs/rubrics.org::#rub-12][RUB-12]] [[file:specs/rubrics.org::#rub-13][RUB-13]] [[file:specs/rubrics.org::#rub-14][RUB-14]] [[file:specs/rubrics.org::#rub-15][RUB-15]] [[file:specs/rubrics.org::#rub-16][RUB-16]] [[file:specs/rubrics.org::#rub-17][RUB-17]] [[file:specs/rubrics.org::#rub-18][RUB-18]] [[file:specs/rubrics.org::#rub-19][RUB-19]] [[file:specs/rubrics.org::#rub-20][RUB-20]] [[file:specs/rubrics.org::#rub-21][RUB-21]] [[file:specs/rubrics.org::#rub-22][RUB-22]] [[file:specs/rubrics.org::#rub-23][RUB-23]] [[file:specs/rubrics.org::#rub-24][RUB-24]] [[file:specs/rubrics.org::#rub-29][RUB-29]] [[file:specs/rubrics.org::#rub-33][RUB-33]] [[file:specs/rubrics.org::#rub-35][RUB-35]]
+- Manual: [[file:manual.org::*rubrics.org][rubrics.org]] [[file:manual.org::*Updates Keep the Canvas Rubric][Updates Keep the Canvas Rubric]] [[file:manual.org::*Deleting a Rubric][Deleting a Rubric]] [[file:manual.org::*Detaching a Rubric From One Assignment][Detaching a Rubric From One Assignment]]
+- Commands: =org-canvas-validate=, =org-canvas-sync-rubrics=, =org-canvas-sync=, =org-canvas-detach-rubric-at-point=, =org-canvas-delete-rubric-at-point=
+- Source: #123, #255, #256, #683
+
+*** Open questions
+- None beyond the gaps the rubrics spec lists.
+
+** UC-60 Build a classic quiz or a New Quiz
+:PROPERTIES:
+:CUSTOM_ID: uc-60
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: write a quiz and its questions in Org, publish it with the right point total, and revise it. Per-student accommodations are UC-33.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: the answer key lives in Org and one bad question does not block the rest.
+- Students: the quiz opens complete, with correct totals.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven. For a New Quiz, the institution has New Quizzes enabled.
+
+*** Trigger
+The course needs a quiz, or an existing one needs a change.
+
+*** Main success scenario
+1. The course owner chooses =quizzes.org= for a classic quiz (surveys, question groups, classic banks) or =new-quizzes.org= for a New Quiz (ordering, categorization, partial credit).
+2. She writes the quiz as a level-1 heading and each question below it with its =TYPE=, =POINTS=, text and answers.
+3. She runs =org-canvas-validate= and fixes what it reports.
+4. She pushes with =org-canvas-sync-quizzes= or =org-canvas-sync-new-quizzes=, or one New Quiz with =org-canvas-sync-new-quiz-at-point= or =org-canvas-sync-new-quiz=.
+5. The system sends the quiz first, then its question groups and questions, or its New Quiz items, and stamps each one.
+6. For a classic quiz, the system applies =PUBLISHED= last, so Canvas computes the totals with the questions in place.
+
+*** Extensions and alternate flows
+- 2a. A question type cannot be built: that question fails with the reason, and the others are still sent.
+- 5a. An unstamped question matches one the quiz already holds: the system updates that one instead of creating a second.
+- 5b. A classic question group fails: its questions are not sent and the quiz is not published in that push.
+- 5c. A question was removed from Org: the push never deletes it on Canvas.
+- 6a. A published classic quiz falls behind its questions: the system republishes it to refresh the totals. If it has submissions, it warns instead, and the owner opens and saves the quiz in Canvas.
+- *Conflict.* Canvas changed the quiz since the last sync: the push stops as in UC-14, but offers no pull. The owner pulls separately, with =org-canvas-pull-new-quiz= or =org-canvas-pull-at-point=.
+- *Bank draws and stimuli.* A New Quiz's bank draws, bank entries and stimuli are read-only headings marked =ITEM_KIND=. No push sends or deletes them.
+- *Dry run.* The push sends and stamps nothing and reports what it would do.
+
+*** Success guarantee
+Canvas holds the quiz with every valid question, and a classic quiz has the publish state its heading asks for.
+
+*** Minimal guarantee
+A failed question is named and stops no other, and no question is deleted from Canvas.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-quiz][story-author-quiz]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/quizzes.org::#quiz-01][QUIZ-01]] [[file:specs/quizzes.org::#quiz-02][QUIZ-02]] [[file:specs/quizzes.org::#quiz-03][QUIZ-03]] [[file:specs/quizzes.org::#quiz-04][QUIZ-04]] [[file:specs/quizzes.org::#quiz-05][QUIZ-05]] [[file:specs/quizzes.org::#quiz-06][QUIZ-06]] [[file:specs/quizzes.org::#quiz-07][QUIZ-07]] [[file:specs/quizzes.org::#quiz-08][QUIZ-08]] [[file:specs/quizzes.org::#quiz-09][QUIZ-09]] [[file:specs/quizzes.org::#quiz-10][QUIZ-10]] [[file:specs/quizzes.org::#quiz-11][QUIZ-11]] [[file:specs/quizzes.org::#quiz-12][QUIZ-12]] [[file:specs/quizzes.org::#quiz-13][QUIZ-13]] [[file:specs/quizzes.org::#quiz-14][QUIZ-14]] [[file:specs/quizzes.org::#quiz-15][QUIZ-15]] [[file:specs/quizzes.org::#quiz-16][QUIZ-16]] [[file:specs/quizzes.org::#quiz-17][QUIZ-17]] [[file:specs/quizzes.org::#quiz-38][QUIZ-38]] [[file:specs/quizzes.org::#quiz-39][QUIZ-39]] [[file:specs/quizzes.org::#quiz-40][QUIZ-40]] [[file:specs/quizzes.org::#quiz-41][QUIZ-41]] [[file:specs/quizzes.org::#quiz-42][QUIZ-42]] [[file:specs/quizzes.org::#quiz-43][QUIZ-43]] [[file:specs/quizzes.org::#quiz-44][QUIZ-44]] [[file:specs/quizzes.org::#quiz-45][QUIZ-45]] [[file:specs/quizzes.org::#quiz-46][QUIZ-46]] [[file:specs/quizzes.org::#quiz-47][QUIZ-47]] [[file:specs/quizzes.org::#quiz-48][QUIZ-48]] [[file:specs/quizzes.org::#quiz-49][QUIZ-49]] [[file:specs/quizzes.org::#quiz-50][QUIZ-50]] [[file:specs/quizzes.org::#quiz-51][QUIZ-51]] [[file:specs/quizzes.org::#quiz-52][QUIZ-52]] [[file:specs/quizzes.org::#quiz-56][QUIZ-56]] [[file:specs/validation.org::#val-45][VAL-45]] [[file:specs/validation.org::#val-52][VAL-52]]
+- Manual: [[file:manual.org::*quizzes.org][quizzes.org]] [[file:manual.org::*new-quizzes.org][new-quizzes.org]] [[file:manual.org::*When to use New Quizzes vs Classic Quizzes][When to use New Quizzes vs Classic Quizzes]] [[file:manual.org::*Publishing and Point Totals][Publishing and Point Totals]] [[file:manual.org::*Bank Draws and Stimuli][Bank Draws and Stimuli]]
+- Commands: =org-canvas-validate=, =org-canvas-sync-quizzes=, =org-canvas-sync-new-quizzes=, =org-canvas-sync-new-quiz-at-point=, =org-canvas-sync-new-quiz=, =org-canvas-pull-new-quiz=, =org-canvas-pull-at-point=
+- Source: #59, #692
+
+*** Open questions
+- Bank draws, bank entries and stimuli follow the API documentation and have not been read from a live course.
+
+** UC-61 Set up how the course is graded
+:PROPERTIES:
+:CUSTOM_ID: uc-61
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: declare group weights, drop rules, the grading scheme, the late policy and the posting policy in Org and push them. Trying out a weighting change is UC-41.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: the grading rules in the syllabus and in Canvas are the same.
+- Students: totals, letter grades and late deductions follow the published rules.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven.
+
+*** Trigger
+A term is being prepared, or a grading rule changes.
+
+*** Main success scenario
+1. The course owner writes each assignment group in =assignment-groups.org= with its =WEIGHT= and any drop rules.
+2. She writes a grading scheme in =grading-schemes.org= as a table of grades and cutoffs.
+3. In =settings.org= she sets =APPLY_WEIGHTS=, =GRADING_STANDARD_ID=, the late and missing submission properties, and =POST_POLICY=.
+4. She runs =org-canvas-validate=, which checks that weights sum to 100, that drop rules leave something to count, and that the scheme gives every score a grade.
+5. She runs =org-canvas-sync=. The system pushes schemes before settings, and groups before assignments.
+6. The system sends the course settings, then the late policy, then the posting policy, and reports any part that failed.
+
+*** Extensions and alternate flows
+- 1a. A group is new, or its drop rule exceeds the assignments it holds: the rule is deferred. =org-canvas-sync= sends the groups again after the assignments.
+- 1b. Canvas holds a group no heading claims: the push reports it with its assignment count and leaves it alone.
+- 2a. A scheme already on Canvas differs from its heading: nothing is sent, because Canvas cannot edit a scheme in place, and a warning says so.
+- 2b. The scheme belongs to the account: it is never pushed.
+- 3a. The scheme is new, so its id is not known yet: she pushes it with =org-canvas-sync-grading-schemes=, copies its =CANVAS_ID= into =GRADING_STANDARD_ID=, and then pushes the settings.
+- 6a. The late policy is refused: the rest of the settings are still sent, and the push counts as failed, naming the late policy.
+- *Changed in the web UI.* A settings push always sends what =settings.org= writes and has no conflict check. =org-canvas-pull-settings= takes Canvas's values first, after asking.
+
+*** Success guarantee
+Canvas applies the declared weights, drop rules, scheme, late policy and posting policy.
+
+*** Minimal guarantee
+A rule that did not reach Canvas is reported as deferred, skipped or failed, and no assignment group is deleted.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-grading-setup][story-author-grading-setup]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/assignment-groups.org::#agrp-01][AGRP-01]] [[file:specs/assignment-groups.org::#agrp-02][AGRP-02]] [[file:specs/assignment-groups.org::#agrp-03][AGRP-03]] [[file:specs/assignment-groups.org::#agrp-04][AGRP-04]] [[file:specs/assignment-groups.org::#agrp-05][AGRP-05]] [[file:specs/assignment-groups.org::#agrp-06][AGRP-06]] [[file:specs/assignment-groups.org::#agrp-07][AGRP-07]] [[file:specs/assignment-groups.org::#agrp-08][AGRP-08]] [[file:specs/grading-schemes.org::#scheme-01][SCHEME-01]] [[file:specs/grading-schemes.org::#scheme-02][SCHEME-02]] [[file:specs/grading-schemes.org::#scheme-03][SCHEME-03]] [[file:specs/grading-schemes.org::#scheme-04][SCHEME-04]] [[file:specs/grading-schemes.org::#scheme-05][SCHEME-05]] [[file:specs/grading-schemes.org::#scheme-06][SCHEME-06]] [[file:specs/grading-schemes.org::#scheme-07][SCHEME-07]] [[file:specs/grading-schemes.org::#scheme-08][SCHEME-08]] [[file:specs/grading-schemes.org::#scheme-10][SCHEME-10]] [[file:specs/course-settings.org::#set-02][SET-02]] [[file:specs/course-settings.org::#set-03][SET-03]] [[file:specs/course-settings.org::#set-06][SET-06]] [[file:specs/course-settings.org::#set-07][SET-07]] [[file:specs/course-settings.org::#set-08][SET-08]] [[file:specs/course-settings.org::#set-09][SET-09]] [[file:specs/course-settings.org::#set-13][SET-13]] [[file:specs/course-settings.org::#set-14][SET-14]] [[file:specs/course-settings.org::#set-15][SET-15]] [[file:specs/course-settings.org::#set-19][SET-19]] [[file:specs/validation.org::#val-56][VAL-56]] [[file:specs/validation.org::#val-58][VAL-58]] [[file:specs/validation.org::#val-59][VAL-59]]
+- Manual: [[file:manual.org::*assignment-groups.org][assignment-groups.org]] [[file:manual.org::*grading-schemes.org][grading-schemes.org]] [[file:manual.org::*settings.org][settings.org]]
+- Commands: =org-canvas-validate=, =org-canvas-sync=, =org-canvas-sync-assignment-groups=, =org-canvas-sync-grading-schemes=, =org-canvas-sync-settings=, =org-canvas-pull-settings=
+- Source: the assignment-groups, grading-schemes and course-settings specs
+
+*** Open questions
+- None beyond the gaps those specs list.
+
+** UC-62 Give sections, groups or students their own dates
+:PROPERTIES:
+:CUSTOM_ID: uc-62
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: keep every date override for an assignment in one table and reconcile it with Canvas. Extending one student with a single command is UC-32.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: the table is the whole set of overrides.
+- Students: each sees the dates meant for them, and an extension given in the web UI is not lost by accident.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven. The assignment has a =CANVAS_ID=, or is pushed in the same run.
+
+*** Trigger
+Sections meet on different days, or a group or a student needs other dates.
+
+*** Main success scenario
+1. The course owner pulls whoever the table will name: =org-canvas-pull-sections=, =org-canvas-pull-groups= or =org-canvas-pull-people=.
+2. She adds a =#+NAME: overrides= table under the assignment, one row per section, group or set of students, with the dates that differ.
+3. She runs =org-canvas-validate=, which checks that each row resolves and that its dates run in order.
+4. She pushes the heading with =org-canvas-sync-assignment-at-point=, or the whole file's tables with =org-canvas-sync-overrides=.
+5. The system matches each row to the override Canvas holds for the same target, creates or updates what differs, and leaves matching rows alone.
+
+*** Extensions and alternate flows
+- 2a. A row names someone who does not resolve: the push skips that row with a warning, and the other rows go on.
+- 4a. Canvas holds an override no row claims: a push of one heading asks before deleting it, and keeps it when run in batch. =org-canvas-sync-overrides= and =org-canvas-sync= delete it without asking.
+- 4b. Extensions may have been given in the web UI: she pulls the assignments first, or reads the Assignment Overrides section of =org-canvas-diff=.
+- 5a. The overrides cannot be read: that heading's reconcile stops before any write, and the assignment itself still counts as synced.
+- 5b. The heading has no table: no override is touched, whatever Canvas holds.
+
+*** Success guarantee
+The overrides on Canvas match the table, row for row.
+
+*** Minimal guarantee
+A list that could not be read deletes nothing, and a row that did not resolve is named.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-overrides][story-author-overrides]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/assignments.org::#asgn-26][ASGN-26]] [[file:specs/assignments.org::#asgn-28][ASGN-28]] [[file:specs/assignments.org::#asgn-29][ASGN-29]] [[file:specs/assignments.org::#asgn-30][ASGN-30]] [[file:specs/assignments.org::#asgn-31][ASGN-31]] [[file:specs/assignments.org::#asgn-32][ASGN-32]] [[file:specs/assignments.org::#asgn-33][ASGN-33]] [[file:specs/assignments.org::#asgn-34][ASGN-34]] [[file:specs/assignments.org::#asgn-35][ASGN-35]] [[file:specs/assignments.org::#asgn-36][ASGN-36]] [[file:specs/assignments.org::#asgn-37][ASGN-37]] [[file:specs/validation.org::#val-39][VAL-39]] [[file:specs/validation.org::#val-57][VAL-57]] [[file:specs/validation.org::#val-72][VAL-72]]
+- Manual: [[file:manual.org::*Per-Section Date Overrides][Per-Section Date Overrides]]
+- Commands: =org-canvas-pull-sections=, =org-canvas-pull-groups=, =org-canvas-pull-people=, =org-canvas-validate=, =org-canvas-sync-assignment-at-point=, =org-canvas-sync-overrides=, =org-canvas-sync=, =org-canvas-diff=
+- Source: the assignments spec
+
+*** Open questions
+- None beyond the gaps the assignments spec lists.
+
+** UC-63 Run a graded or checkpointed discussion
+:PROPERTIES:
+:CUSTOM_ID: uc-63
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: write a discussion in Org, grade it if wanted, and give the first post and the replies their own points and due dates.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: points, dates and the prompt live in one heading.
+- Students: they see when the first post and the replies are each due.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven. For checkpoints, the account has the feature enabled in Canvas.
+
+*** Trigger
+The course needs a discussion, or its points or dates change.
+
+*** Main success scenario
+1. The course owner writes the discussion as a level-1 heading in =discussions.org=, its body the prompt, with =DISCUSSION_TYPE= and =POST_FIRST= as wanted.
+2. To grade it, she adds =POINTS=, =DUE_AT= and =GROUP=, and =RUBRIC_LINK= for a rubric.
+3. To split it into checkpoints, she writes the =CHECKPOINT_= properties instead of =DUE_AT=: points and a due date for the first post and for the replies, and how many replies are required.
+4. She runs =org-canvas-validate=, which checks that a checkpointed discussion has both point values and no =DUE_AT=.
+5. She pushes with =org-canvas-sync-discussions=. The system sends the topic, then sets the checkpoints, and attaches the rubric.
+
+*** Extensions and alternate flows
+- 1a. The discussion is for some sections only: =SPECIFIC_SECTIONS= names them, and a name that does not resolve is left out with a warning.
+- 2a. It has neither points nor checkpoints: it is sent ungraded, with its closing date on the topic.
+- 3a. =POINTS= is left out: the discussion is graded out of the two checkpoints added together.
+- 5a. Canvas refuses the checkpoints, for example because the feature is off: that heading fails with Canvas's message, though the topic itself was sent, and the next sync tries again.
+- *Checkpoints changed in the web UI.* A pull writes them into the heading. When they cannot be read, the pull warns and leaves the properties as typed.
+
+*** Success guarantee
+Canvas shows the discussion with the points, dates, checkpoints and rubric its heading declares.
+
+*** Minimal guarantee
+Checkpoints that were not set make the heading fail visibly, and a failed read never removes them from Org.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-discussion][story-author-discussion]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/discussions.org::#disc-01][DISC-01]] [[file:specs/discussions.org::#disc-03][DISC-03]] [[file:specs/discussions.org::#disc-04][DISC-04]] [[file:specs/discussions.org::#disc-05][DISC-05]] [[file:specs/discussions.org::#disc-06][DISC-06]] [[file:specs/discussions.org::#disc-07][DISC-07]] [[file:specs/discussions.org::#disc-08][DISC-08]] [[file:specs/discussions.org::#disc-09][DISC-09]] [[file:specs/discussions.org::#disc-10][DISC-10]] [[file:specs/discussions.org::#disc-11][DISC-11]] [[file:specs/discussions.org::#disc-12][DISC-12]] [[file:specs/discussions.org::#disc-13][DISC-13]] [[file:specs/discussions.org::#disc-16][DISC-16]] [[file:specs/validation.org::#val-46][VAL-46]] [[file:specs/rubrics.org::#rub-20][RUB-20]]
+- Manual: [[file:manual.org::*discussions.org][discussions.org]] [[file:manual.org::*Checkpoints][Checkpoints]]
+- Commands: =org-canvas-validate=, =org-canvas-sync-discussions=
+- Source: #202, #711, #730
+
+*** Open questions
+- Checkpoint dates apply to everyone; per-section checkpoint dates are not managed.
+
+** UC-64 Define outcomes and align work to them
+:PROPERTIES:
+:CUSTOM_ID: uc-64
+:LEVEL: user_goal
+:ACTOR: course owner
+:STATUS: shipped
+:END:
+
+*** Scope and level
+User goal: keep the course's learning outcomes in Org, push them, and align rubric criteria to them.
+
+*** Primary actor
+The course owner.
+
+*** Stakeholders and interests
+- Course owner: outcomes are written once and linked from the work that assesses them.
+- Program assessors: mastery in Canvas uses the course's stated outcomes.
+
+*** Preconditions
+The course directory and its credentials are loaded, the course is writable, and the connection can be proven.
+
+*** Trigger
+The course states its outcomes, or an outcome or its mastery level changes.
+
+*** Main success scenario
+1. The course owner writes each outcome group as a level-1 heading in =outcomes.org=, and each outcome below it with a description and =- [N] text= ratings.
+2. Where wanted, she sets =MASTERY_POINTS=, =CALCULATION_METHOD= and =CALCULATION_INT=.
+3. She pushes with =org-canvas-sync-outcomes=. The system sends the groups first, then each outcome into the group it sits under, and stamps the ids.
+4. She links a rubric criterion to an outcome with its =OUTCOME= property.
+5. She runs =org-canvas-validate= and pushes the rubric. The system sends the criterion with the outcome's id.
+
+*** Extensions and alternate flows
+- 1a. The outcomes already exist on Canvas: =org-canvas-pull-outcomes= writes the groups and outcomes into the file.
+- 3a. An outcome of the same title already exists in its group: the system updates that one instead of creating a second.
+- 3b. A new group fails to sync: every outcome under it fails with a message saying to sync the group first, and the other groups go on.
+- 3c. The heading is the course's root group: it is never sent.
+- 4a. The linked outcome has no =CANVAS_ID= yet: validation warns, and the criterion is sent without an outcome.
+- 4b. A New Quiz question has an =OUTCOME= property: it is a local note only, because Canvas's API cannot read or set it. She aligns the question in the web UI.
+
+*** Success guarantee
+Canvas holds the outcomes in their groups, and each linked rubric criterion carries its outcome.
+
+*** Minimal guarantee
+A failed outcome is named and stops no other, and the course's root group is never changed.
+
+*** Traceability
+- Stories: [[file:user-stories.org::story-author-outcomes][story-author-outcomes]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
+- Specs: [[file:specs/outcomes.org::#out-01][OUT-01]] [[file:specs/outcomes.org::#out-02][OUT-02]] [[file:specs/outcomes.org::#out-03][OUT-03]] [[file:specs/outcomes.org::#out-04][OUT-04]] [[file:specs/outcomes.org::#out-05][OUT-05]] [[file:specs/outcomes.org::#out-06][OUT-06]] [[file:specs/outcomes.org::#out-07][OUT-07]] [[file:specs/outcomes.org::#out-08][OUT-08]] [[file:specs/outcomes.org::#out-09][OUT-09]] [[file:specs/outcomes.org::#out-10][OUT-10]] [[file:specs/outcomes.org::#out-11][OUT-11]] [[file:specs/outcomes.org::#out-12][OUT-12]] [[file:specs/rubrics.org::#rub-04][RUB-04]] [[file:specs/rubrics.org::#rub-28][RUB-28]]
+- Manual: [[file:manual.org::*outcomes.org][outcomes.org]] [[file:manual.org::*Outcome Alignment][Outcome Alignment]]
+- Commands: =org-canvas-sync-outcomes=, =org-canvas-pull-outcomes=, =org-canvas-validate=, =org-canvas-sync-rubrics=
+- Source: the outcomes and rubrics specs
+
+*** Open questions
+- The drift report compares outcome groups only, so an outcome changed in the web UI is not reported (OUT-18).
+
+* Commands no use case cites
+
+Every autoloaded command is cited by a use case or listed here with the reason.  Commands the =org-canvas-define-...= macros generate (=org-canvas-sync-pages= and its like) carry no autoload cookie and are not checked one by one: UC-09, UC-13, UC-18 and UC-48 cover them as a family.
+
+| Command | Why no use case cites it |
+|---------+--------------------------|
+| =org-canvas-demo-conflict= | Shows the conflict prompt with made-up data; it does nothing to a course |
+| =org-canvas-version= | Prints the version |
+| =org-canvas-dispatch-sync-at-point= | A submenu of =org-canvas-dispatch= |
+| =org-canvas-dispatch-pull-single= | A submenu of =org-canvas-dispatch= |
+| =org-canvas-dispatch-delete-at-point= | A submenu of =org-canvas-dispatch= |
+
 * Gaps and exclusions
 
 - The [[file:architecture/coverage.org][coverage map]]'s Never Touched, No API and Deliberately Excluded sections are not use cases: Canvas has no API route for New Quiz item banks or attempts, classic question banks are read-only today, and things like enrolment, Blueprint, attendance and media stay in the web UI.  The map's ranked "Left Undone" gaps 1-5 are the Proposed use cases UC-12, UC-37, UC-38, UC-45 and UC-54; no item is built because it appears there.
@@ -3764,9 +4128,10 @@ A search with no hits prints a zero-hit report and exits 0; missing credentials,
 ** The rules
 
 - Every story in [[file:user-stories.org][user-stories.org]] carries one stable target (an inline =<<story-...>>= target, or a =CUSTOM_ID= on a Planned heading) and is cited by at least one use case.  A new story gets a new target and a citation in the use case it makes possible; when a story graduates, dies or changes status, the use cases that cite it move with it in the same pull request.
-- Every user-goal use case is listed by at least one summary use case, and its =LEVEL=, =ACTOR= and =STATUS= match the catalogue.  A new use case takes the next =UC-NN= in its area and never reuses or renumbers an old id.
+- Every user-goal use case is listed by at least one summary use case, and its =LEVEL=, =ACTOR= and =STATUS= match the catalogue.  A new use case takes the next free =UC-NN= at the end of the catalogue and never reuses or renumbers an old id.
 - Every user-goal use case cites at least one spec statement.  A new Shipped flow cites the statements that hold it; a Planned or Proposed flow gets the intended rule written in the nearest existing spec file in the same pull request, marked =- Untested (gap):= and listed in that file's Gaps, and is moved to =- Verified:= with its tests when it ships.  Where a Shipped flow has no dedicated statement, cite the applicable existing statements and keep the uncovered behaviour in Open questions.
 - Links are traceability, not decoration: story targets, spec ids, manual headings, coverage-map gap targets and commands named in steps are all kept current.  A renamed command, manual heading or spec statement is fixed here in the pull request that renames it.
+- A new autoloaded command is cited in the use case it serves, or listed under [[*Commands no use case cites][Commands no use case cites]] with the reason.  List one only when it serves no goal of its own.
 - An unbuilt use case never invents implementation detail; uncertain steps and feasibility gates stay under Open questions.  A live-verification caveat is removed when the first live use confirms the path.
 - When the coverage map is refreshed, re-read the Proposed use cases against its ranked list: a closed gap moves the use case to Shipped (with its spec statements made true) or retires it.
 
@@ -3777,4 +4142,5 @@ A search with no hits prints a zero-hit report and exits 0; missing credentials,
 - a use case is missing a property or template section, its main scenario has no numbered step, or use-case ids repeat or run out of order;
 - a story target in =user-stories.org= is cited by no use case, a cited target does not exist, its status disagrees with the use case's status, a Planned case has no issue number, or a Proposed case carries one;
 - a summary lists no child use case, or a user-goal use case is listed by no summary;
+- an autoloaded command in =lisp/= is neither cited by a use case nor listed under [[*Commands no use case cites][Commands no use case cites]], or an entry there has no reason, names no autoloaded command, or is cited after all;
 - a user-goal use case has no spec link, a spec or coverage-map link does not resolve, a shipped use case has no manual heading link, a named command is absent from the manual, or a shell subcommand is absent from the batch command table in =lisp/org-canvas-batch.el=.

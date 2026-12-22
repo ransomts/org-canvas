@@ -17,6 +17,8 @@ stale map does.  The checks, none needing the network or Emacs:
               real manual heading and documented commands; shell
               subcommands exist in lisp/org-canvas-batch.el; summary
               cases list real user-goal cases and cover every one
+  commands    every autoloaded command is cited by a use case, or listed
+              under "Commands no use case cites" with a reason
   links       every story, spec, manual, coverage and use-case link
               resolves
 
@@ -37,7 +39,8 @@ STORIES = ROOT / "documentation" / "user-stories.org"
 MANUAL = ROOT / "documentation" / "manual.org"
 COVERAGE = ROOT / "documentation" / "architecture" / "coverage.org"
 SPECS = ROOT / "documentation" / "specs"
-SHELL = ROOT / "lisp" / "org-canvas-batch.el"
+LISP = ROOT / "lisp"
+SHELL = LISP / "org-canvas-batch.el"
 
 SECTIONS = [
     "Scope and level",
@@ -63,6 +66,10 @@ MANUAL_ID_LINK = re.compile(r"manual\.org::#([\w-]+)")
 UC_LINK = re.compile(r"(?:use-cases\.org::)?#(uc-\d\d)")
 COVERAGE_LINK = re.compile(r"coverage\.org::(gap-[a-z0-9-]+)")
 COMMAND = re.compile(r"org-canvas-[a-z][a-z0-9-]*[a-z0-9]")
+AUTOLOADED = re.compile(
+    r"\((?:defun|cl-defun|transient-define-prefix) (org-canvas-[A-Za-z0-9-]+)")
+EXCEPTIONS_HEADING = "* Commands no use case cites"
+EXCEPTION_ROW = re.compile(r"^\| =(org-canvas-[A-Za-z0-9-]+)= \|(.*)\|\s*$")
 SHELL_CMD = re.compile(r"scripts/org-canvas ([a-z][a-z0-9-]*)")
 
 
@@ -337,6 +344,58 @@ def check_traceability(ucs, by_id, problems):
                 problems.append(f"{where}: missing - Stories: field")
 
 
+def autoloaded_commands():
+    """Return every command lisp/ autoloads, submenus included."""
+    commands = set()
+    for path in sorted(LISP.glob("*.el")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for n, line in enumerate(lines):
+            if not line.startswith(";;;###autoload"):
+                continue
+            form = next((l for l in lines[n + 1:n + 4] if l.strip()), "")
+            m = AUTOLOADED.match(form)
+            if m:
+                commands.add(m.group(1))
+    return commands
+
+
+def command_exceptions():
+    """Return {command: reason} from the exceptions table."""
+    rows = {}
+    inside = False
+    for line in USE_CASES.read_text(encoding="utf-8").splitlines():
+        if line.startswith("* "):
+            inside = line.strip() == EXCEPTIONS_HEADING
+        elif inside:
+            m = EXCEPTION_ROW.match(line)
+            if m:
+                rows[m.group(1)] = m.group(2).strip()
+    return rows
+
+
+def check_commands(ucs, problems):
+    """Every autoloaded command is cited, or excepted with a reason."""
+    commands = autoloaded_commands()
+    cited = set()
+    for uc in ucs:
+        cited.update(COMMAND.findall("\n".join(uc["lines"])))
+    exceptions = command_exceptions()
+    for cmd in sorted(commands - cited - set(exceptions)):
+        problems.append(
+            f"lisp: {cmd} is autoloaded but no use case cites it: cite it "
+            f"in the use case it serves, or list it under "
+            f"\"{EXCEPTIONS_HEADING[2:]}\" with the reason")
+    for cmd, reason in sorted(exceptions.items()):
+        where = f"use-cases.org: exception {cmd}"
+        if not reason:
+            problems.append(f"{where} has no reason")
+        if cmd not in commands:
+            problems.append(f"{where} is not an autoloaded command")
+        if cmd in cited:
+            problems.append(f"{where} is cited by a use case: drop the row")
+    return len(commands)
+
+
 def main():
     for path in (USE_CASES, STORIES, MANUAL, COVERAGE, SHELL):
         if not path.is_file():
@@ -352,6 +411,7 @@ def main():
     by_id = check_use_cases(ucs, problems)
     check_stories(ucs, by_id, targets, problems)
     check_traceability(ucs, by_id, problems)
+    commands = check_commands(ucs, problems)
     if problems:
         for p in problems:
             print(f"error: {p}")
@@ -359,7 +419,7 @@ def main():
     summary = sum(1 for u in ucs if parse_properties(u).get("LEVEL") == "summary")
     goals = len(ucs) - summary
     print(f"use-cases.org: {summary} summary, {goals} user-goal, "
-          f"{len(targets)} stories covered: all true")
+          f"{len(targets)} stories and {commands} commands covered: all true")
     return 0
 
 
