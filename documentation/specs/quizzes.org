@@ -792,7 +792,7 @@ An implementer may choose any of these; no statement depends on them.
 - The wording of log lines, warnings and messages, except where a statement says what one must contain.
 - The order of properties in a pulled drawer, and of the columns of a pulled accommodations table beyond Student first.
 - How a pull orders the New Quiz items it appends (today by id).
-- The choice ids a New Quiz item's =interaction_data= carries: they are minted on every push, so the same heading sends different ids each time; nothing here depends on them, though a live course may (see Gaps).
+- The choice ids a New Quiz item's =interaction_data= carries: they are minted on every push, so the same heading sends different ids each time; nothing here depends on them (see Gaps for a quiz already taken).
 - Whether the classic quiz's children are listed by one request or several, as long as each is listed at most once per quiz per push.
 - How the regrade report is laid out, beyond naming every attempt changed, kept back, failed or misread.
 
@@ -823,5 +823,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-42: a New Quiz read on a sandbox (2026-12-22) carried no =updated_at= key, so the conflict check and the restamp probably never act on a real course; the tests hold them against a reply that has one. Still to try: a title changed on Canvas, then a push from Org.
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
-- Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.
+- New Quiz items: once a student has taken the quiz, Canvas refuses every change to a question with HTTP 422, "cannot update an immutable item" (sandbox, 2026-12-22), so the choice ids minted on each push never reach it and the student's results stand. The push logs each refused item as an error but reports the quiz as synced and exits 0, so the lost edit is easy to miss. An item with a =TYPE= outside the list is dropped with the same "synced"; =org-canvas-validate= does report that one.
 - QUIZ-57, QUIZ-58: planned authoring of question banks from Org (#507), untested and behind its feasibility gate; the web UI's routes have not been captured or named, and whether they permit creating and editing banks and their questions is open (OQ-15). Until the gate clears nothing ships, and QUIZ-34 stays true as it stands.

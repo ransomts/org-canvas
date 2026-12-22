@@ -286,7 +286,7 @@ on course 297530, with the mutation sent by hand: it was accepted from a
 teacher token, the item kept its id, landed at =targetPosition= and
 left its source module, and =moduleItem(id:)= resolved.  Its completion
 requirement was dropped by Canvas; the sync now restores it with a PUT
-right after every move.  The module sync ran a move for real on 2026-12-22: the item kept its id and its requirement. Whether a student's progress survives is still to check.
+right after every move.  The module sync ran a move for real on 2026-12-22: the item kept its id and its requirement. A student's completion of it survived.
 
 What remains in "Never Touched" is rarely set at the course level or
 belongs to the institution; nothing there is known to have bitten a
