@@ -1,0 +1,2 @@
+* Fixed
+- #766 Naming a heading in a file that does not exist, as in =scripts/org-canvas pull page#SLUG= with no =pages.org=, is an error instead of a prompt that never returns.

@@ -614,8 +614,17 @@ outcome plist."
   "Name of the buffer holding the report of adopted drift.")
 
 (defun org-canvas--drift-singular (name)
-  "Return feature NAME normalized and singular, for matching any spelling."
-  (org-canvas--singularize (org-canvas--diff-normalize-name (format "%s" name))))
+  "Return feature NAME normalized and singular, for matching any spelling.
+An irregular plural is looked up as the report spells names, without
+dashes, so \"new-quiz\" means New Quizzes (issue #768)."
+  (let* ((norm (org-canvas--diff-normalize-name (format "%s" name)))
+         (irregular (cl-find norm org-canvas--singular-overrides
+                             :test #'equal
+                             :key (lambda (pair)
+                                    (org-canvas--diff-normalize-name (car pair))))))
+    (if irregular
+        (org-canvas--diff-normalize-name (cdr irregular))
+      (org-canvas--singularize norm))))
 
 (defun org-canvas--drift-named-p (entry target by)
   "Return non-nil when ENTRY is the heading TARGET names, BY title or id."

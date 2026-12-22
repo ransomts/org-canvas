@@ -303,7 +303,7 @@ never resets what Canvas holds (issue #321)."
      :values ,org-canvas--new-quiz-item-kinds
      :remote-fn org-canvas--new-quiz-item-remote-kind
      :compare-p org-canvas--new-quiz-item-carries-kind-p
-     :doc "bank, bank-entry or stimulus: an item made in Canvas, never pushed")
+     :doc "bank, bank-entry, stimulus or web-question: made in Canvas, never pushed")
     (:org-prop "BANK_ID" :data-key :bank_id :type string :pull-only t
      :remote-fn org-canvas--new-quiz-item-remote-bank-id
      :doc "Id of the item bank a bank draw or bank entry comes from")
@@ -827,6 +827,7 @@ debug filter leaves out, and ADOPTED the id of an adopted twin or nil."
                        data remote
                        (lambda (item) (org-canvas--new-quiz-item-twin-p data item))
                        claimed label))
+             (_ (org-canvas--new-quiz-item-refuse-loss data remote))
              (payload (org-canvas--new-quiz-item-build-payload data))
              (response (org-canvas--new-quiz-item-push-to-api data payload)))
         (cons (org-canvas--new-quiz-item-finalize data response) adopted)))))

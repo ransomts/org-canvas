@@ -178,6 +178,17 @@ A New Quiz's item list holds more than questions. Each item's =entry_type= says 
 - *Text through the chokepoint.* A stimulus's body and instructions, and the item a bank entry holds, are converted by =org-canvas--html-to-org-with-rewrite=, so a heading in a passage becomes a =#+begin_hN= block (Hard Rule 22).
 - *The bank's questions stay out.* The New Quizzes API has no item bank route (coverage.org, "No API"), so a bank draw names its bank and its counts and nothing more.
 
+* A Question Org Cannot Write Whole Is Mirrored, Not Reduced (issue #765)
+
+Spec: [[file:../../specs/quizzes.org::#quiz-59][QUIZ-59]]
+
+A push rebuilds a question's whole answer key from its heading, so a pull that writes only part of a question arms the next push to delete the rest. The live checks of 2026-12-22 showed it: a fill in the blank made in Canvas's editor came back with its blanks and choices gone, after an edit to another question.
+
+- *Marked, not given a new syntax.* Canvas's editor needs a =working_item_body= the API does not set reliably (#337), so an Org spelling for blanks in the text could be read but not pushed. The heading carries =ITEM_KIND: web-question= and the push leaves it alone, as it does a bank draw.
+- *=ITEM_KIND=, not a pull-only =TYPE=.* A numerical or categorization question is of a type Org does push; only this one question of it is too rich. The =TYPE= stays true, and one mark covers every case.
+- *Extra categorization choices got a spelling instead.* A bare line already means "an answer nothing takes" in a matching question, and the push can send it.
+- *The push checks too.* A heading pulled before the mark existed looks like any short answer, so the push reads the quiz's items when it is about to send a type that can be richer on Canvas, and refuses. That is one read more for such a quiz.
+
 * The Quiz Spec's Open Questions, Built (issue #692)
 
 Spec: [[file:../../specs/quizzes.org][quizzes.org]]

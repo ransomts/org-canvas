@@ -184,6 +184,16 @@ As (TEXT . COUNT), the report printed as under batch."
 
 ;;;; Named Headings
 
+(describe "org-canvas--drift-feature-named"
+  (it "takes a feature's singular, plural and undashed names (issue #768)"
+    (dolist (case '(("New Quizzes" "new-quiz" "new-quizzes" "newquizzes" "New Quizzes" new-quiz)
+                    ("Quizzes" "quiz" "quizzes")
+                    ("Group Categories" "group-category" "group-categories")
+                    ("Pages" "page" "pages")))
+      (dolist (name (cdr case))
+        (expect (plist-get (org-canvas--drift-feature-named name) :name)
+                :to-equal (car case))))))
+
 (describe "org-canvas-diff-headings (issue #670)"
   (before-each (setq test-diff-heading--read nil))
   (after-each (test-diff-heading--kill-report))

@@ -326,7 +326,12 @@ ID-PROPERTY, a string or an integer.  Any other BY is a `user-error'."
   "Return a marker at each heading of FILE selected by QUERY that PRED accepts.
 QUERY is the module's `org-map-entries' match; PRED is called with
 point at each heading.  FILE is visited through
-`org-canvas--find-file-noselect' (Hard Rule 8)."
+`org-canvas--find-file-noselect' (Hard Rule 8).  A FILE that does not
+exist is a `user-error': Org would ask what to do with it, which a
+script cannot answer (issue #766)."
+  (unless (file-exists-p file)
+    (user-error "No %s in %s" (file-name-nondirectory file)
+                (abbreviate-file-name (file-name-directory file))))
   (let ((found nil))
     (with-current-buffer (org-canvas--find-file-noselect file)
       (org-map-entries (lambda () (when (funcall pred) (push (point-marker) found)))

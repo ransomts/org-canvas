@@ -579,17 +579,19 @@ A dry run lists the groups and logs what would go, sending nothing
   (org-canvas--log-warning org-canvas--logger "========================================")
 
   ;; The groups below the root group, which Canvas keeps
-  (let ((subgroups (org-canvas-api-request-all-pages
-                    'GET (org-canvas-api-course-endpoint
-                          "outcome_groups/%s/subgroups"
-                          (org-canvas--outcome-get-root-group-id)))))
+  (let* ((root-id (org-canvas--outcome-get-root-group-id))
+         (subgroups (org-canvas-api-request-all-pages
+                     'GET (org-canvas-api-course-endpoint
+                           "outcome_groups/%s/subgroups" root-id))))
     (if org-canvas--dry-run
         (org-canvas--delete-dry-run-preview
          "outcome groups" subgroups 'id 'title)
-      (org-canvas--outcome-delete-all-listed subgroups))))
+      (org-canvas--outcome-delete-all-listed subgroups root-id))))
 
-(defun org-canvas--outcome-delete-all-listed (subgroups)
-  "Delete SUBGROUPS, the groups below the root group, and unstamp them."
+(defun org-canvas--outcome-delete-all-listed (subgroups root-id)
+  "Delete SUBGROUPS, the groups below the root group, and unstamp them.
+ROOT-ID is the root group's id: Canvas keeps that group and the
+outcomes linked into it, so their headings keep their stamps."
   (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "outcomes" subgroups))
@@ -603,10 +605,12 @@ A dry run lists the groups and logs what would go, sending nothing
                                 "outcome_groups/%s" item-id))))))
          (deleted-groups (car result)))
 
-    ;; Keep the stamps of a group still on Canvas and its outcomes (#324)
+    ;; Keep the stamps of a group still on Canvas and its outcomes
+    ;; (#324), and of the root group, which no delete touches (#767).
     (org-canvas--clean-local-sync-properties
      org-canvas-outcomes-file
-     (org-canvas--delete-kept-ids subgroups 'id (cdr result)))
+     (cons (org-canvas--normalize-id root-id)
+           (org-canvas--delete-kept-ids subgroups 'id (cdr result))))
 
     (org-canvas--log-info org-canvas--logger "========================================")
     (org-canvas--log-info org-canvas--logger ">>> MASS DELETION COMPLETE: %d groups removed" deleted-groups)

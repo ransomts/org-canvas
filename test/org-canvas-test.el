@@ -2352,6 +2352,19 @@ and a heading with no stamp.")
       (expect (org-canvas--heading-query-target (car seen)) :to-equal "Quiz 1")
       (expect (org-canvas--heading-query-by (car seen)) :to-be nil))))
 
+(describe "a heading named in a file that does not exist (issue #766)"
+  (it "is an error before any request, never Org's question about the file"
+    (with-test-course (dir :files nil)
+      (cl-letf (((symbol-function 'org-check-agenda-file)
+                 (lambda (file) (error "Org asked about %s" file)))
+                ((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "A request was sent"))))
+        (let ((err (condition-case err
+                       (org-canvas--sync-heading-markers
+                        org-canvas-pages-file "LEVEL=1" #'always)
+                     (user-error err))))
+          (expect (error-message-string err) :to-match "No pages\\.org in "))))))
+
 (describe "org-canvas-pull-headings (issue #346)"
   (before-each
     (org-canvas--pull-register-heading-fn "widget" #'ignore))
