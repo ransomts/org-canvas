@@ -1,0 +1,2 @@
+* Added
+- #737 The 1.0.0 section of =CHANGELOG.org= opens with a one-page summary: what org-canvas does, what to check before upgrading, and its known limits. =scripts/release.py --notes X.Y.Z= prints a release's summary as Markdown, or its whole section when it has none, and the =gh release create= command the script prints uses it for the GitHub release page.

@@ -6,6 +6,42 @@ Each entry names the pull request that merged it.
 
 * Unreleased
 
+** About This Release
+
+org-canvas keeps a Canvas course in Org files. You write assignments, quizzes, pages, modules, rubrics and the rest as plain text, and push them to Canvas from Emacs or from a shell. This is the first tagged release; earlier copies all came from =main= and call themselves 0.1.0.
+
+What it does:
+
+- *Push and pull.* One command syncs the whole course in dependency order, and others push or pull a single type or the heading at point. A dry run shows what a push would do and sends nothing.
+- *Protects work on both sides.* When an item changed on Canvas since your last sync, the push asks whether to push, pull or skip; from a script, it skips. Course settings are the exception: =settings.org= always wins. A course you are only borrowing can be marked read-only.
+- *Checks before students see it.* =org-canvas-validate= finds broken links, impossible dates and unreachable work offline. =org-canvas-diff= compares your files with Canvas and changes neither.
+- *Grading.* Submissions pull into an Org file where you score, fill in rubrics and draft comments, then push them back.
+- *New terms.* =org-canvas-new-semester= turns a copied course directory into next term's course.
+- *Scripting.* =scripts/org-canvas= runs the same commands from a shell.
+
+It needs Emacs 29.1 or newer. =readme.org= has the installation steps and =documentation/manual.org= is the full manual.
+
+** Before You Upgrade
+
+This part is for courses already using a copy from =main=. Run =org-canvas-validate=, then =org-canvas-sync-dry-run=, before the first real sync. These changes are the most likely to surprise you:
+
+- *Settings written as =false= now reach Canvas.* Several assignment, discussion and classic quiz settings used to be sent only when true. If your file says =false= and the setting was turned on in Canvas, the next push turns it off.
+- *Every module is pushed once more.* Removing an unlock date, a prerequisite or sequential progress from a module heading now clears it on Canvas.
+- *Misspelled values are no longer guessed at.* A setting with a value Canvas does not allow is left out of the push, with a warning. A classic quiz question with an unknown =TYPE= fails, where it used to become multiple choice.
+- *Links must match exactly.* A module item link has to name its heading in full.
+- *More commands ask first.* Pulling a whole file asks before it overwrites content. Pushing one assignment asks before it deletes a date override missing from your table. Pushing one unchanged heading now notices an edit made on Canvas.
+- *A pull can empty text.* If a description was cleared on Canvas, a pull clears it in your file too.
+- *Rubrics in use are protected.* =org-canvas-delete-rubric-at-point= refuses while assignments grade with the rubric, unless you give it a prefix argument.
+- *Scripts may need a change.* =org-canvas-get-course-name= is gone; use =org-canvas-connection-info=. =org-canvas-new-semester= writes nothing in batch unless =org-canvas-new-semester-confirmed= is =t=.
+
+** Known Limits
+
+- org-canvas is not on MELPA yet; install it from source.
+- Rosters, groups, grading periods and question banks can be pulled but not pushed. =documentation/architecture/coverage.org= lists what is covered and what is not.
+- Some behavior has only been tested against a simulated Canvas. =documentation/live-checks.org= lists what still needs checking on a real course.
+
+From 1.0.0 on, a change that breaks existing courses or scripts raises the major version, a new feature the minor and a fix the patch.
+
 ** Added
 
 - #296 The drift report says what an EXTRA assignment or assignment group is: an assignment's row gains its group, points, due date, published state and how many submissions wait to be graded; a group's its weight and assignment count, all from the list replies the report already reads. When the Org and Canvas group weights total differently, a WEIGHTS line under Assignment Groups compares them; it is not counted as drift, since every cause of the difference already has a row of its own

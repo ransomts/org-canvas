@@ -12,7 +12,6 @@
   changelog half alone, and =scripts/release.py --check= refuses a
   =Version= header that disagrees with the newest release section (CI runs
   it in the =.github/workflows/ci.yml= generated-artifacts job).
-  Releases follow semver from 0.x: a breaking change bumps the minor
-  version and everything else the patch, cut before each term and for
-  field fixes; =documentation/setup.md=, =CONTRIBUTING.md= and
+  A release is cut before each term and for field fixes;
+  =documentation/setup.md=, =CONTRIBUTING.md= and
   =changelog.d/README.org= say how.
