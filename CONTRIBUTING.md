@@ -223,10 +223,13 @@ git commit -m "release: 1.0.0"
 git push origin main
 git tag -a v1.0.0 -m "org-canvas 1.0.0"
 git push origin v1.0.0
-gh release create v1.0.0 --title "org-canvas 1.0.0" --notes-from-tag
+python3 scripts/release.py --notes 1.0.0 > /tmp/notes.md
+gh release create v1.0.0 --title "org-canvas 1.0.0" --notes-file /tmp/notes.md
 ```
 
 `scripts/release.py` folds every `changelog.d/` fragment into a dated `* 1.0.0 (YYYY-MM-DD)` section of `CHANGELOG.org`, leaves `* Unreleased` empty for the next PR, and rewrites the `;; Version:` header in `lisp/org-canvas.el`, which `org-canvas-version` reads at runtime. It refuses a dirty tree, a branch other than `main`, a version that is not newer than the last release, and a version or date it cannot parse. `--commit` and `--tag` run the two git steps; pushing and creating the GitHub release stay yours, and the script prints those commands last. `python3 scripts/release.py --check` refuses a `Version` header that disagrees with the newest release section (CI runs it in the `generated-artifacts` job).
+
+A release can open with a summary: prose under `* Unreleased` in `CHANGELOG.org`, above its first `** Added`-style section, the one thing written there by hand. The fold keeps it, and `scripts/release.py --notes 1.0.0` prints it as Markdown for the GitHub release (the whole section when there is none); it needs `pandoc`.
 
 ## Pre-push Hook
 
