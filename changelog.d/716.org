@@ -1,2 +1,0 @@
-* Fixed
-- #716 A grade push sends a =DAYS_LATE= you typed over the pulled one as Canvas's seconds-late override, with the late status =late= and before the grade, so Canvas deducts for the lateness you ruled rather than the lateness it measured. The pull writes the new baseline =CANVAS_DAYS_LATE=, the confirmation and the dry run show the ruled days, a re-pull keeps them, and the log warns when Canvas counts other days than were sent.

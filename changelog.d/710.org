@@ -1,2 +1,0 @@
-* Added
-- #710 =documentation/specs/discussions.org=, the rule layer for discussions and announcements: how the two files keep to their own topics, what each push sends, graded and checkpointed discussions, announcement comments and posting, what each pull writes, deletes, and verifying an announcement. Two behaviors it found are decided as changes, to be built in #711.

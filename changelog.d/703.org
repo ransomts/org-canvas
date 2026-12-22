@@ -1,2 +1,0 @@
-* Added
-- #703 =documentation/specs/assignments.org=, the rule layer for assignments: what a push sends and leaves out, the checks that stop it before any request, the grade post policy and posting schedule, what a pull writes, the overrides table and its reconcile, owned assignments on delete, and listing external tools. Three behaviors it found are decided as changes, to be built in #704.

@@ -1,9 +1,0 @@
-* Fixed
-
-- #689 A rubric criterion whose =OUTCOME= is a bare outcome id, as a pull writes it when =outcomes.org= has no heading for the outcome, sends that id as its outcome, so a pulled rubric pushed back keeps its alignment.
-- #689 The text under a rubric criterion heading is sent as its long description whether or not a ratings table follows; a criterion without a table no longer loses its text.
-
-* Changed
-
-- #689 =org-canvas-delete-rubric-at-point= refuses a rubric that assignments grade with, naming them, as the drift report's batch delete does; give it a prefix argument to delete it anyway.
-- #689 =org-canvas-validate= warns about a =HIDE_SCORE_TOTAL= on a rubric heading, which no push sends: hiding the total is set per assignment, by =RUBRIC_HIDE_SCORE_TOTAL=.

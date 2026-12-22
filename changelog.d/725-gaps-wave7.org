@@ -1,7 +1,0 @@
-* Fixed
-
-- #725 A graded discussion whose =AVAILABLE_FROM= is after its =DUE_AT= is warned about on push, as an assignment's =UNLOCK_AT= after =DUE_AT= is; the warning names =AVAILABLE_FROM=.
-
-* Changed
-
-- #725 The rubrics, validation, assignments, pages and discussions specs' statements are now held by direct tests of their own; their Gaps sections keep only what needs a live course.

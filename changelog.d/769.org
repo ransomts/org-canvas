@@ -1,2 +1,0 @@
-* Fixed
-- #769 A second pull of a New Quiz no longer adds blank lines between its questions.

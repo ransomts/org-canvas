@@ -1,3 +1,0 @@
-* Fixed
-- #714 A grading file's =SCORE: EX= now excuses the student on Canvas through both the single and the bulk grade push, sent as Canvas's =excuse= flag rather than as a grade of EX, which the bulk push read as no grade; a number or =none= on an excused row takes the excusal off.
-- #714 After a push, an excused or un-excused row is read back from Canvas, so =CANVAS_SCORE= shows what Canvas holds and an excusal Canvas did not take stays a change for the next push instead of being stamped =EX=.

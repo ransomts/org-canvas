@@ -1,7 +1,0 @@
-* Changed
-- #757 A classic quiz one of whose questions or question groups fails to push now fails too and is sent again next time, as a New Quiz is. Its publish state is still applied.
-- #761 =scripts/org-canvas push= exits 1 when a conflict kept a heading from being pushed.
-* Fixed
-- #759 A New Quiz push no longer overwrites an edit made on Canvas without asking. Canvas gives no update time for a New Quiz, so each push and pull stores a digest of Canvas's copy (=CANVAS_HASH=) and the next push compares it, naming what changed. A quiz synced before this has no digest, so its first push is not checked.
-- #760 =CALCULATION_INT= is sent only beside =decaying_average= and =n_mastery=. Beside =highest= it made the push of an outcome fail; it is now left out with a warning.
-- #763 A New Quiz question whose title holds an =&=, a dash or another character Canvas stores differently is recognized when its =CANVAS_ITEM_ID= is lost, instead of being created a second time.

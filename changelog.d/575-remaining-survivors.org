@@ -1,2 +1,0 @@
-* Fixed
-- #575 Specs now hold behavior of files, validation, dry runs and the course address that could have changed unnoticed: a pull downloads nothing when Canvas sends no address, a dry run counts every conflict, a column reachable for exactly the minimum passes, and decorated headings are named by their bare title.

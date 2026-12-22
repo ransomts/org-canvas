@@ -1,5 +1,0 @@
-* Fixed
-- #751 A module created from a heading that is published is published on Canvas after one push. Canvas ignores the flag on a create, so the module stayed hidden and the next push skipped it as unchanged.
-- #752 A New Quiz with several or unlimited =ALLOWED_ATTEMPTS= and no =SCORING_POLICY= pushes, keeping the highest score. Canvas refused it with HTTP 400.
-- #753 A discussion whose checkpoints Canvas accepts without an error and does not keep now fails its push, saying so, instead of being reported as synced.
-- #754 =org-canvas-delete-all-rubrics= takes rubrics off their assignments by the association's own id, not the rubric's, and lists and snapshots the rubrics first, so one that Canvas deletes with its last association is still counted and in the snapshot.

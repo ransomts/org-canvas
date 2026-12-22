@@ -4,7 +4,7 @@
 ;; Author: Tim Ransom <ransomtim8078@gmail.com>
 ;; Maintainer: Tim Ransom <ransomtim8078@gmail.com>
 ;; Created: 2026-02-08
-;; Version: 0.1.0
+;; Version: 1.0.0
 ;; Package-Requires: ((emacs "29.1") (plz "0.9") (org "9.6") (transient "0.4"))
 
 ;; Keywords: comm, tools

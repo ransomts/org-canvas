@@ -1,2 +1,0 @@
-* Changed
-- #300 The live check of a deleted grading period is recorded as done, with how it was tested, and so is the check of Turnitin reports.

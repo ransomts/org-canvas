@@ -1,2 +1,0 @@
-* Added
-- #300 =documentation/live-checks.org= gathers every check that needs a live Canvas course (the browse addresses of #300, the publish, file-link and rubric checks of #479, the bank capture of #507, and each spec Gaps entry not yet probed) into one checklist to run on a sandbox course, each item saying what to set up, what to run, what to look for and which statement it settles.
