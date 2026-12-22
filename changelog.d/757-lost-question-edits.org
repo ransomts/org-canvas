@@ -1,0 +1,6 @@
+* Changed
+- #757 A pulled =hot-spot= question of a New Quiz is skipped and named in the log instead of failing on every push.
+* Fixed
+- #757 A New Quiz whose questions did not all reach Canvas now fails its push and is sent again next time, instead of being reported as synced. That covers a question with a mistyped =TYPE= and an edit to a quiz a student has taken, whose questions Canvas locks; unchanged questions of such a quiz still pass.
+- #757 A push that fails after Canvas took the heading saves the ids it stamped, so a batch run no longer loses the id of a quiz or discussion it just created.
+- #758 =org-canvas-detach-rubric-at-point= says, before it asks and in a dry run, when no other assignment uses the rubric and Canvas will delete it.

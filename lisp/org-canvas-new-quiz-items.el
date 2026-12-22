@@ -849,6 +849,19 @@ read-only and never pushed (issue #508)."
   (let ((kind (org-entry-get (or pom (point)) "ITEM_KIND")))
     (and kind (not (string-blank-p kind)) (string-trim kind))))
 
+(defun org-canvas--new-quiz-item-mirrored-as (&optional pom)
+  "Say what the item heading at POM or point mirrors read-only, or nil.
+An ITEM_KIND heading, or a stamped one whose TYPE only a pull writes: a
+hot-spot question made in Canvas is left alone, not failed on every
+push (issue #757).  Nil is a question the push sends, or refuses."
+  (let* ((pom (or pom (point)))
+         (kind (org-canvas--new-quiz-item-heading-kind pom))
+         (type (org-entry-get pom "TYPE")))
+    (cond (kind (format "ITEM_KIND %s" kind))
+          ((and type (org-entry-get pom "CANVAS_ITEM_ID")
+                (member (string-trim type) org-canvas--new-quiz-pull-only-types))
+           (format "TYPE %s" (string-trim type))))))
+
 (defun org-canvas--new-quiz-item-split-body (html)
   "Return (FIRST . REST) of item body HTML, split after its first paragraph.
 FIRST is the text inside the <p> the body opens with and REST what
@@ -922,6 +935,118 @@ updated, so the recovery cannot make a second copy (issue #179)."
         (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
         response))))
 
+;;;; Questions of a Quiz Already Taken
+;;
+;; Once a student has taken a New Quiz, Canvas answers every PATCH of a
+;; question with a 422, "cannot update an immutable item", whether or
+;; not the PATCH changes anything (issue #757).  A push sends every
+;; question, so an unchanged one must not count as a failure and a
+;; changed one must not pass as synced: Canvas's copy decides.  The ids
+;; in a payload are minted on each build, so they are compared by the
+;; text they stand for.
+
+(defun org-canvas--new-quiz-item-locked-error-p (err)
+  "Return non-nil when ERR is Canvas refusing to change a taken quiz.
+ERR is a `condition-case' error value."
+  (string-match-p "immutable item" (error-message-string err)))
+
+(defun org-canvas--new-quiz-item-collect-ids (value names)
+  "Record in NAMES what each id inside VALUE, parsed JSON, stands for.
+NAMES maps an id to its object's `item_body', or to \"blank\"."
+  (cond
+   ((vectorp value)
+    (mapc (lambda (v) (org-canvas--new-quiz-item-collect-ids v names)) value))
+   ((consp value)
+    (let ((id (alist-get 'id value)))
+      (when (stringp id)
+        (puthash id (or (alist-get 'item_body value) "blank") names)))
+    (dolist (cell value)
+      (org-canvas--new-quiz-item-collect-ids (cdr cell) names)))))
+
+(defun org-canvas--new-quiz-item-comparable-text (text names strip)
+  "Return TEXT for a comparison, an id replaced by its text in NAMES.
+Entities are decoded, since Canvas stores its own spelling of them, and
+whitespace is squeezed; with STRIP non-nil, markup is dropped too."
+  (let* ((text (gethash text names text))
+         (text (if strip (replace-regexp-in-string "<[^>]*>" " " text) text))
+         (text (replace-regexp-in-string
+                "&#?[[:alnum:]]+;"
+                (lambda (m) (save-match-data (org-canvas--html-decode-entity m)))
+                text t t)))
+    (string-trim (replace-regexp-in-string "[ \t\n\r]+" " " text))))
+
+(defun org-canvas--new-quiz-item-comparable (value names strip)
+  "Return VALUE, parsed JSON, in a form two copies of an item share.
+NAMES and STRIP are as `org-canvas--new-quiz-item-comparable-text'
+takes them.  The keys of an object are renamed the same way, since
+some objects are keyed by id."
+  (cond
+   ((vectorp value)
+    (vconcat (mapcar (lambda (v) (org-canvas--new-quiz-item-comparable v names strip))
+                     value)))
+   ((consp value)
+    (mapcar (lambda (cell)
+              (cons (org-canvas--new-quiz-item-comparable-text
+                     (format "%s" (car cell)) names strip)
+                    (org-canvas--new-quiz-item-comparable (cdr cell) names strip)))
+            value))
+   ((stringp value)
+    (org-canvas--new-quiz-item-comparable-text value names strip))
+   ((numberp value) (float value))
+   ((null value) "")
+   (t value)))
+
+(defun org-canvas--new-quiz-item-holds-p (remote local)
+  "Return non-nil when everything in LOCAL is in REMOTE too.
+Both come from `org-canvas--new-quiz-item-comparable'.  A key only
+REMOTE has is Canvas's own and is ignored."
+  (cond
+   ((consp local)
+    (and (consp remote)
+         (cl-every (lambda (cell)
+                     (org-canvas--new-quiz-item-holds-p
+                      (alist-get (car cell) remote "" nil #'equal) (cdr cell)))
+                   local)))
+   ((vectorp local)
+    (and (vectorp remote)
+         (= (length remote) (length local))
+         (cl-every #'org-canvas--new-quiz-item-holds-p remote local)))
+   (t (equal remote local))))
+
+(defun org-canvas--new-quiz-item-same-p (remote local strip)
+  "Return non-nil when LOCAL would change nothing in REMOTE, an item read.
+LOCAL is an item in the shape of REMOTE.  STRIP non-nil compares text
+without its markup."
+  (apply #'org-canvas--new-quiz-item-holds-p
+         (mapcar (lambda (item)
+                   (let ((names (make-hash-table :test 'equal)))
+                     (org-canvas--new-quiz-item-collect-ids
+                      (alist-get 'interaction_data (alist-get 'entry item)) names)
+                     (org-canvas--new-quiz-item-comparable item names strip)))
+                 (list remote local))))
+
+(defun org-canvas--new-quiz-item-settle-locked (title endpoint wrapped)
+  "Settle the PATCH of WRAPPED that Canvas refused for a taken quiz.
+TITLE names the item and ENDPOINT is its address.  When Canvas's copy
+already says what WRAPPED does, return a reply holding it; when the
+item was edited, or its copy cannot be read, signal an error.  A
+difference in markup alone is a warning: Canvas rewrites links and
+images, so it does not prove an edit."
+  (let ((local (alist-get 'item (json-read-from-string (json-encode wrapped))))
+        (remote (condition-case nil (org-canvas-api-request 'GET endpoint)
+                  (org-canvas-api-error nil))))
+    (unless (org-canvas--new-quiz-item-same-p remote local t)
+      (org-canvas--signal 'org-canvas-api-error
+        "Canvas did not take the edit of question '%s': it locks the questions of a quiz a student has taken"
+        title))
+    (if (org-canvas--new-quiz-item-same-p remote local nil)
+        (org-canvas--log-info org-canvas--logger
+          "[New Quiz Item API] '%s' is locked, its quiz being taken, and unchanged" title)
+      (org-canvas--log-warning org-canvas--logger
+        "[New Quiz Item API] '%s' is locked, its quiz being taken; its text is what Canvas holds, but the markup differs, so check any formatting, link or image you changed"
+        title))
+    remote))
+
 (cl-defun org-canvas--new-quiz-item-push-to-api (data payload)
   "Send New Quiz item PAYLOAD (from DATA) to Canvas API.
 PAYLOAD is the flat item data from `build-payload'.  It is restructured
@@ -956,6 +1081,9 @@ Under a dry run nothing is sent and the sentinel
             method title)
           response)
       (error
+       (when (and item-id (org-canvas--new-quiz-item-locked-error-p err))
+         (cl-return-from org-canvas--new-quiz-item-push-to-api
+           (org-canvas--new-quiz-item-settle-locked title endpoint wrapped)))
        (org-canvas--log-error org-canvas--logger "[New Quiz Item API] Failed: %s"
          (error-message-string err))
        (cond

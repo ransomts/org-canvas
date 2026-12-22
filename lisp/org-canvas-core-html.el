@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'dom)
+(require 'org-entities)
 (require 'org)
 (require 'ox)
 (require 'ox-html)
@@ -1046,6 +1047,45 @@ empty."
            (rewritten (org-canvas--rewrite-toc-links text map))
            (used (org-canvas--collect-referenced-customids rewritten)))
       (org-canvas--prune-unreferenced-customids rewritten used))))
+
+(defconst org-canvas--html-named-entities
+  (append
+   (delq nil
+         (mapcar (lambda (entry)
+                   ;; org-entities holds section-header strings too.
+                   (when (listp entry)
+                     (let ((name (nth 0 entry))
+                           (html (nth 3 entry))
+                           (utf8 (nth 6 entry)))
+                       (and (stringp name) (stringp utf8)
+                            (string-match-p "\\`&[[:alnum:]]+;\\'" html)
+                            (cons name utf8)))))
+                 org-entities))
+   ;; The XML predefine org-entities does not carry.
+   '(("apos" . "'")))
+  "Named HTML entities decoded when comparing bodies as text.
+Built from `org-entities', whose HTML spellings are exactly what
+ox-html emits.  The six-entry hand list this replaces covered only
+what Canvas was known to escape, so an `&hellip;' ox-html emits for
+`...' stayed encoded on the local side while Canvas held the
+character — a permanent CHANGED row over text nobody changed (issue
+#510).  An entity neither this table nor the numeric forms know is
+kept as written, so both sides still agree when they spell it the
+same way.")
+
+(defun org-canvas--html-decode-entity (entity)
+  "Return the text ENTITY (\"&amp;\", \"&#39;\", \"&#x2019;\") stands for.
+An entity this does not know is kept as written, so both sides still
+agree when they spell it the same way."
+  (let ((name (substring entity 1 -1)))
+    (cond
+     ((assoc name org-canvas--html-named-entities)
+      (cdr (assoc name org-canvas--html-named-entities)))
+     ((string-match "\\`#[xX]\\([0-9a-fA-F]+\\)\\'" name)
+      (string (string-to-number (match-string 1 name) 16)))
+     ((string-match "\\`#\\([0-9]+\\)\\'" name)
+      (string (string-to-number (match-string 1 name))))
+     (t entity))))
 
 (defun org-canvas--html-to-org-post-process (text)
   "Clean up pandoc's Org output before insertion.

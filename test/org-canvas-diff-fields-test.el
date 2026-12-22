@@ -460,10 +460,10 @@ specs; returns the differing fields."
 
 (describe "org-canvas--diff-html-to-text (issue #510)"
   (it "decodes every named entity ox-html emits, not six of them"
-    (expect (org-canvas--diff-decode-entity "&hellip;") :to-equal "…")
-    (expect (org-canvas--diff-decode-entity "&rsquo;") :to-equal "’")
-    (expect (org-canvas--diff-decode-entity "&mdash;") :to-equal "—")
-    (expect (org-canvas--diff-decode-entity "&Aacute;") :to-equal "Á"))
+    (expect (org-canvas--html-decode-entity "&hellip;") :to-equal "…")
+    (expect (org-canvas--html-decode-entity "&rsquo;") :to-equal "’")
+    (expect (org-canvas--html-decode-entity "&mdash;") :to-equal "—")
+    (expect (org-canvas--html-decode-entity "&Aacute;") :to-equal "Á"))
 
   (it "compares an exported ellipsis against Canvas's character"
     (expect (org-canvas--diff-html-to-text "a &hellip; b &rsquo; c &mdash; d")

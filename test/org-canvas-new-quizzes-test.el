@@ -1175,7 +1175,7 @@ Put these in order.
     (expect (org-canvas--new-quiz-slug-to-type "hot-spot")
             :to-equal "hot-spot"))
 
-  (it "fails only the refused items and syncs the rest of the quiz"
+  (it "fails only the mistyped item, leaves a pulled hot-spot alone, and syncs the rest"
     (with-temp-org-buffer
      "* Quiz
 :PROPERTIES:
@@ -1217,8 +1217,162 @@ Click the heart.
            (let ((results (org-canvas--sync-new-quiz-items
                            (point-marker) "42")))
              (expect (car results) :to-equal 1)
-             (expect (cdr results) :to-equal 2)
+             (expect (cdr results) :to-equal 1)
              (expect writes :to-equal 1))))))))
+
+;;;; Questions Canvas did not take (issue #757)
+
+(defconst test-new-quiz--757-file "* Quiz
+:PROPERTIES:
+:CANVAS_ASSIGNMENT_ID: 42
+:END:
+
+** Pick \"one\" & go
+:PROPERTIES:
+:CANVAS_ITEM_ID: 7
+:POINTS: 2
+:END:
+
+It's *easy* -- really.
+
+- [X] Blue & green
+- [ ] Red
+"
+  "A stamped New Quiz with one stamped question.")
+
+(defun test-new-quiz--757-item (&rest overrides)
+  "Return Canvas's copy of the question, with its own ids and spelling.
+OVERRIDES is a plist: :body, :right (the id scored correct), :points."
+  `((id . "7") (entry_type . "Item") (position . 1)
+    (points_possible . ,(or (plist-get overrides :points) 2.0))
+    (entry
+     (title) (calculator_type . "none")
+     (item_body . ,(or (plist-get overrides :body)
+                       "<p>\nPick \"one\" &amp; go\n</p>\n\n<p>\nIt's <b>easy</b> – really.</p>\n"))
+     (interaction_type_slug . "choice")
+     (interaction_data
+      (choices . [((id . "aa") (position . 1) (item_body . "<p>Blue &amp; green</p>"))
+                  ((id . "bb") (position . 2) (item_body . "<p>Red</p>"))]))
+     (scoring_data (value . ,(or (plist-get overrides :right) "aa")))
+     (scoring_algorithm . "Equivalence"))))
+
+(defun test-new-quiz--757-push (item)
+  "Push the quiz at point while Canvas locks its question.
+ITEM is Canvas's copy, or `unreadable'.  Return (VALUE LOGGED): the
+push's value or the error, and the errors and warnings logged."
+  (let ((logged nil) (value nil))
+    (cl-letf (((symbol-function 'org-canvas--sync-preflight) #'ignore)
+              ((symbol-function 'org-canvas--log-error)
+               (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
+              ((symbol-function 'org-canvas--log-warning)
+               (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
+              ((symbol-function 'org-canvas-api-request)
+               (lambda (method url &rest _)
+                 (cond
+                  ((not (string-match-p "/items/7\\'" url)) '((assignment_id . "42")))
+                  ((eq method 'PATCH)
+                   (signal 'org-canvas-api-error
+                           '("cannot update an immutable item (HTTP 422)")))
+                  ((eq item 'unreadable) (signal 'org-canvas-api-error '("HTTP 500")))
+                  (t item)))))
+      (setq value (condition-case err (org-canvas-sync-new-quiz-at-point)
+                    (error err))))
+    (list value logged)))
+
+(defmacro test-new-quiz--757-with-file (&rest body)
+  "Run BODY at the quiz heading of `test-new-quiz--757-file'."
+  `(with-org-canvas-test-config
+     (with-temp-org-buffer test-new-quiz--757-file
+       (re-search-forward "^\\* ")
+       (beginning-of-line)
+       ,@body)))
+
+(describe "a New Quiz question Canvas locks (issue #757)"
+  (it "passes when Canvas's copy already says what the heading does"
+    (test-new-quiz--757-with-file
+     (pcase-let ((`(,value ,logged) (test-new-quiz--757-push (test-new-quiz--757-item))))
+       (expect value :to-be 'synced)
+       (expect logged :to-be nil))))
+
+  (it "fails the quiz when the prompt, the right answer or the points were edited"
+    (dolist (edit '((:body "<p>Pick another</p>") (:right "bb") (:points 3.0)))
+      (test-new-quiz--757-with-file
+       (pcase-let ((`(,value ,logged)
+                    (test-new-quiz--757-push (apply #'test-new-quiz--757-item edit))))
+         (expect (car-safe value) :to-be 'org-canvas-api-error)
+         (expect (error-message-string value) :to-match "1 question(s) of New Quiz 'Quiz'")
+         (expect (string-join logged "\n") :to-match "a quiz a student has taken")))))
+
+  (it "fails the quiz when Canvas's copy cannot be read"
+    (test-new-quiz--757-with-file
+     (expect (car-safe (car (test-new-quiz--757-push 'unreadable)))
+             :to-be 'org-canvas-api-error)))
+
+  (it "warns, and passes, when only the markup differs"
+    (test-new-quiz--757-with-file
+     (pcase-let ((`(,value ,logged)
+                  (test-new-quiz--757-push
+                   (test-new-quiz--757-item
+                    :body "<p>\nPick \"one\" &amp; go\n</p>\n\n<p>\nIt's easy – really.</p>\n"))))
+       (expect value :to-be 'synced)
+       (expect (length logged) :to-equal 1)
+       (expect (car logged) :to-match "the markup differs"))))
+
+  (it "tells a true answer from a false one"
+    (let ((copy (lambda (answer) `((entry (scoring_data (value . ,answer)))))))
+      (expect (org-canvas--new-quiz-item-same-p (funcall copy t) (funcall copy t) nil)
+              :to-be-truthy)
+      (expect (org-canvas--new-quiz-item-same-p
+               (funcall copy :json-false) (funcall copy t) nil)
+              :to-be nil)))
+
+  (it "compares objects keyed by id by the text the ids stand for"
+    (let ((copy (lambda (a b order)
+                  `((entry (interaction_data
+                            (choices (,(intern a) (id . ,a) (item_body . "First"))
+                                     (,(intern b) (id . ,b) (item_body . "Second"))))
+                           (scoring_data (value . ,order)))))))
+      (expect (org-canvas--new-quiz-item-same-p
+               (funcall copy "a1" "b1" ["a1" "b1"]) (funcall copy "x9" "y9" ["x9" "y9"]) nil)
+              :to-be-truthy)
+      (expect (org-canvas--new-quiz-item-same-p
+               (funcall copy "a1" "b1" ["b1" "a1"]) (funcall copy "x9" "y9" ["x9" "y9"]) nil)
+              :to-be nil))))
+
+(describe "a New Quiz push some question failed (issue #757)"
+  (it "fails the heading in a file sync, stores no hash and saves the stamps"
+    (let ((dir (make-temp-file "org-canvas-757-" t)))
+      (unwind-protect
+          (with-org-canvas-test-config
+            (let ((org-canvas-new-quizzes-file (expand-file-name "new-quizzes.org" dir))
+                  (org-canvas-detect-conflicts nil)
+                  (org-canvas--sync-summary nil)
+                  (logged nil))
+              (with-temp-file org-canvas-new-quizzes-file
+                (insert "* Quiz\n\n** Good\n\n- [X] Yes\n- [ ] No\n\n** Typo\n:PROPERTIES:\n:TYPE: mutliple-choice\n:END:\n\n- [X] Yes\n"))
+              (cl-letf (((symbol-function 'org-canvas--sync-preflight) #'ignore)
+                        ((symbol-function 'org-canvas--log-error)
+                         (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
+                        ((symbol-function 'org-canvas-api-request-all-pages)
+                         (lambda (&rest _) nil))
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _)
+                           (cond ((eq method 'GET) nil)
+                                 ((string-match-p "/items" url) '((id . "7")))
+                                 (t '((id . "42") (assignment_id . "42")))))))
+                (org-canvas-sync-new-quizzes))
+              (expect (string-join logged "\n")
+                      :to-match "'Quiz' reached Canvas, but not all of it")
+              (expect (string-join logged "\n") :not :to-match "\\[Stamp\\]")
+              (let ((text (with-temp-buffer
+                            (insert-file-contents org-canvas-new-quizzes-file)
+                            (buffer-string))))
+                (expect text :to-match ":CANVAS_ASSIGNMENT_ID: +42")
+                (expect text :to-match ":CANVAS_ITEM_ID: +7")
+                (expect text :not :to-match "PAYLOAD_HASH"))))
+        (let ((buf (find-buffer-visiting (expand-file-name "new-quizzes.org" dir))))
+          (when buf (with-current-buffer buf (set-buffer-modified-p nil)) (kill-buffer buf)))
+        (delete-directory dir t)))))
 
 ;;;; A prompt-only item keeps its lists (issue #337)
 
@@ -4577,7 +4731,7 @@ COUNT is its `hotspots_count', the number of REGIONS by default."
             :to-equal "HotSpot")))
 
 (describe "the push of a pulled hot-spot item (issue #365)"
-  (it "refuses the item and sends nothing, so Canvas keeps it untouched"
+  (it "skips the item and sends nothing, so Canvas keeps it untouched"
     (with-temp-org-buffer test-nq-365--quiz
       (test-nq-333--pull (test-nq-365--item (list test-nq-365--square)))
       (goto-char (point-min))
@@ -4590,8 +4744,7 @@ COUNT is its `hotspots_count', the number of REGIONS by default."
                        [])))
             (let ((results (org-canvas--sync-new-quiz-items
                             (point-marker) "42")))
-              (expect (car results) :to-equal 0)
-              (expect (cdr results) :to-equal 1)
+              (expect results :to-equal '(0 . 0))
               (expect writes :to-be nil)))))))
 
   (it "never reads HOTSPOTS into an item's payload"

@@ -665,10 +665,10 @@ A level-2 heading with a non-blank =ITEM_KIND= (a bank draw, a bank entry or a s
 :CUSTOM_ID: quiz-49
 :END:
 
-An item whose =TYPE= is =fill-in-the-blank= (the error naming =short-answer=), =hot-spot= (the error saying to edit it in Canvas), or any value outside the valid types (the error naming them) must send nothing and fail with an =org-canvas-validation-error=; a stamped one must keep what Canvas holds. The other items of the quiz must still be sent. =HOTSPOTS= and =HOTSPOTS_COUNT= must never be sent.
+An item whose =TYPE= is =fill-in-the-blank= (the error naming =short-answer=), =hot-spot= (the error saying to edit it in Canvas), or any value outside the valid types (the error naming them) must send nothing and fail with an =org-canvas-validation-error=, except a stamped =hot-spot= item, which a pull wrote: it must be counted a skip and named in one log line, as QUIZ-48 says of =ITEM_KIND=. Either way Canvas keeps what it holds. The other items of the quiz must still be sent. =HOTSPOTS= and =HOTSPOTS_COUNT= must never be sent.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item whose TYPE a push cannot build (issue #340)" › "refuses a mistyped TYPE, naming the valid ones"
-- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item whose TYPE a push cannot build (issue #340)" › "fails only the refused items and syncs the rest of the quiz"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item whose TYPE a push cannot build (issue #340)" › "fails only the mistyped item, leaves a pulled hot-spot alone, and syncs the rest"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "the New Quiz item type tables (issue #337)" › "refuse to push a fill-in-the-blank item, naming short-answer"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "the push of a pulled hot-spot item (issue #365)"
 - Source: #337, #340, #365; [[file:../architecture/decisions/quizzes.org::*A New Quiz Item Is Pushed Only as a Type It Can Build (issues #337, #340)][quiz decisions, "A New Quiz Item Is Pushed Only as a Type It Can Build"]]
@@ -695,16 +695,25 @@ When an item's PATCH returns 404, the push must read the quiz's items and PATCH 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "New Quiz item adoption (issue #179)" › "does not create a second copy when the twin lookup fails (issue #624)"
 - Source: hard rule 16; #179, #624
 
-*** QUIZ-52 A failed item never stops the others or fails the quiz, and no item is deleted
+*** QUIZ-52 A failed item never stops the others but fails the quiz, and no item is deleted
 :PROPERTIES:
 :CUSTOM_ID: quiz-52
 :END:
 
-When one item fails, the push must log one error line for it and go on; the quiz heading must still count as pushed. A push must never delete an item Canvas holds, whether or not a heading names it.
+When one item fails, the push must go on to the next, and associate the rubric. At the end the quiz heading must fail with an =org-canvas-api-error= that counts the failed items, at point and in the file sync, so the run exits non-zero; no new =PAYLOAD_HASH= is stored, so the next push sends the quiz again, and the ids stamped so far must be saved. A classic quiz differs (QUIZ-16). A push must never delete an item Canvas holds, whether or not a heading names it.
+
+Once a student has taken the quiz, Canvas refuses every PATCH of a question with HTTP 422, "cannot update an immutable item", even one that changes nothing. The push must then read the item and compare it with the payload, taking each minted id for the text it stands for: the same text, answers, scoring and points must count as pushed; a difference, or a failed read, must fail the item with an error saying that Canvas locks the quiz. When only the markup differs, the item must count as pushed with a warning, since Canvas rewrites links and images itself.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--sync-new-quiz-items" › "handles item sync failures gracefully"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push some question failed (issue #757)" › "fails the heading in a file sync, stores no hash and saves the stamps"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "passes when Canvas's copy already says what the heading does"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "fails the quiz when the prompt, the right answer or the points were edited"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "fails the quiz when Canvas's copy cannot be read"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "warns, and passes, when only the markup differs"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "tells a true answer from a false one"
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Canvas locks (issue #757)" › "compares objects keyed by id by the text the ids stand for"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-sync-new-quizzes" › "deletes no item Canvas holds that no heading names (issue #725)"
-- Source: hard rule 16
+- Source: hard rule 16; #757
 
 ** New Quizzes: What a Pull Writes
 
@@ -823,5 +832,6 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-42: a New Quiz read on a sandbox (2026-12-22) carried no =updated_at= key, so the conflict check and the restamp probably never act on a real course; the tests hold them against a reply that has one. Still to try: a title changed on Canvas, then a push from Org.
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
-- New Quiz items: once a student has taken the quiz, Canvas refuses every change to a question with HTTP 422, "cannot update an immutable item" (sandbox, 2026-12-22), so the choice ids minted on each push never reach it and the student's results stand. The push logs each refused item as an error but reports the quiz as synced and exits 0, so the lost edit is easy to miss. An item with a =TYPE= outside the list is dropped with the same "synced"; =org-canvas-validate= does report that one.
+- QUIZ-52: that Canvas locks the questions of a taken quiz was seen on a sandbox (2026-12-22), and so was the comparison, on an unpublished quiz with one item of each type a push builds except =file-upload= and =categorization=. The two were not run together on a taken quiz.
+- QUIZ-16 and QUIZ-52 differ: a failed question fails a New Quiz but leaves a classic quiz counted as pushed. Whether a classic quiz should fail too is undecided.
 - QUIZ-57, QUIZ-58: planned authoring of question banks from Org (#507), untested and behind its feasibility gate; the web UI's routes have not been captured or named, and whether they permit creating and editing banks and their questions is open (OQ-15). Until the gate clears nothing ships, and QUIZ-34 stays true as it stands.

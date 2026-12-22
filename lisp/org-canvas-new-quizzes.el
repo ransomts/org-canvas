@@ -641,7 +641,9 @@ Returns response with assignment_id, or under a dry run the sentinel
 
 (defun org-canvas--new-quiz-sync-children (data response &optional _ctx)
   "Sync items and associate rubric for the new quiz in DATA/RESPONSE.
-CTX, the run context, is accepted for the post-fn contract and unused."
+CTX, the run context, is accepted for the post-fn contract and unused.
+Signal an error at the end when an item failed, so the quiz is not
+reported synced and is pushed again (issue #757)."
   (let* ((quiz-id (or (alist-get 'assignment_id response)
                       (alist-get 'id response)
                       (plist-get data :canvas-id)))
@@ -653,7 +655,11 @@ CTX, the run context, is accepted for the post-fn contract and unused."
       (org-canvas--associate-rubric
        (alist-get 'assignment_id response) rubric-id "Assignment"))
     (when (and quiz-id (or rubric-id (and (consp items) (> (car items) 0))))
-      (org-canvas--new-quiz-restamp data quiz-id))))
+      (org-canvas--new-quiz-restamp data quiz-id))
+    (when (and (consp items) (> (cdr items) 0))
+      (org-canvas--signal 'org-canvas-api-error
+        "%d question(s) of New Quiz '%s' did not sync; the log names each"
+        (cdr items) (plist-get data :title)))))
 
 (defun org-canvas--new-quiz-restamp (data quiz-id)
   "Re-read New Quiz QUIZ-ID and stamp its `updated_at' on DATA's heading.
@@ -704,11 +710,12 @@ A level-2 heading under the quiz."
   "Log that the read-only item heading at point is not pushed; return its title.
 A heading carrying ITEM_KIND is a bank draw or a stimulus made in the
 web interface (issue #508): it is never sent, never deleted and never
-counted as missing, whether or not it carries a CANVAS_ITEM_ID."
+counted as missing, whether or not it carries a CANVAS_ITEM_ID.  A
+pulled hot-spot question is left alone the same way (issue #757)."
   (let ((title (org-get-heading t t t t))
-        (kind (org-canvas--new-quiz-item-heading-kind)))
+        (kind (org-canvas--new-quiz-item-mirrored-as)))
     (org-canvas--log-info org-canvas--logger
-      "[New Quiz Item] '%s' is not pushed: ITEM_KIND %s is made in the Canvas web interface and mirrored read-only"
+      "[New Quiz Item] '%s' is not pushed: %s is made in the Canvas web interface and mirrored read-only"
       title kind)
     title))
 
@@ -755,7 +762,8 @@ QUIZ-ASSIGNMENT-ID is the assignment ID of the parent quiz.  An item
 heading without a CANVAS_ITEM_ID adopts the item of its title the quiz
 already holds, when one is unclaimed, instead of creating a second
 \(issue #179).  A heading carrying ITEM_KIND, a bank draw or a stimulus,
-is skipped and named in the log (issue #508)."
+is skipped and named in the log (issue #508), and so is a pulled
+hot-spot question (issue #757)."
   (let* ((label "[New Quiz Item]")
          (item-markers (org-canvas--collect-subtree-markers
                         quiz-marker #'org-canvas--new-quiz-item-heading-p))
@@ -766,7 +774,7 @@ is skipped and named in the log (issue #508)."
          (counts (org-canvas--sync-children
                   item-markers label
                   (lambda ()
-                    (if (org-canvas--new-quiz-item-heading-kind)
+                    (if (org-canvas--new-quiz-item-mirrored-as)
                         (progn (push (org-canvas--new-quiz-item-skip-read-only)
                                      read-only)
                                'skip)
@@ -903,8 +911,13 @@ when Canvas's copy changed since the last sync."
   "Finalize the New Quiz DATA at point with RESPONSE; return `synced'.
 Finalize stamps the quiz, pushes its items and associates its rubric
 \(`org-canvas--new-quiz-sync-children'), once: the command used to do
-both again after it (issue #692)."
-  (org-canvas--new-quiz-finalize data response)
+both again after it (issue #692).  A failure is logged, what was
+stamped is saved, and the error goes on (issue #757)."
+  (condition-case err
+      (org-canvas--new-quiz-finalize data response)
+    (error
+     (org-canvas--finalize-log-failure (plist-get data :title) err)
+     (signal (car err) (cdr err))))
   (org-canvas--sync-advance-header-from-entry)
   (org-canvas--save-buffer)
   (message "New Quiz '%s' synced." (plist-get data :title))
