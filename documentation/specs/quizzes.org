@@ -523,18 +523,18 @@ In =new-quizzes.org= each level-1 heading must be a New Quiz and each level-2 he
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-build-payload GROUP" › "includes assignment_group_id when present"
 - Source: #297, #309
 
-*** QUIZ-39 A New Quiz's settings travel under quiz_settings, only those the heading sets
+*** QUIZ-39 A New Quiz's settings travel under quiz_settings, only those the heading sets and a score to keep
 :PROPERTIES:
 :CUSTOM_ID: quiz-39
 :END:
 
-=TIME_LIMIT=, =SHUFFLE_ANSWERS=, =ONE_AT_A_TIME=, =ALLOWED_ATTEMPTS= and =SCORING_POLICY= must be sent inside =quiz_settings= and never at the top level of =quiz=, and only those the heading sets: =quiz_settings= must be left out when it sets none. =false= must be sent for a boolean written false. =TIME_LIMIT= in minutes must be sent as =has_time_limit= and whole seconds, 0 or less turning the limit off; =ONE_AT_A_TIME= as =one_at_a_time_type= =question= or =none=; =ALLOWED_ATTEMPTS= as =multiple_attempts= (1 or less a single attempt, more a limit, -1 unlimited); =SCORING_POLICY= as =score_to_keep= (=highest=, =latest=, =average=; a value with no mapping passes through), and a =SCORING_POLICY= outside its list must send no =score_to_keep=, with a warning (#730).
+=TIME_LIMIT=, =SHUFFLE_ANSWERS=, =ONE_AT_A_TIME=, =ALLOWED_ATTEMPTS= and =SCORING_POLICY= must be sent inside =quiz_settings= and never at the top level of =quiz=, and only those the heading sets: =quiz_settings= must be left out when it sets none. =false= must be sent for a boolean written false. =TIME_LIMIT= in minutes must be sent as =has_time_limit= and whole seconds, 0 or less turning the limit off; =ONE_AT_A_TIME= as =one_at_a_time_type= =question= or =none=; =ALLOWED_ATTEMPTS= as =multiple_attempts= (1 or less a single attempt, more a limit, -1 unlimited); =SCORING_POLICY= as =score_to_keep= (=highest=, =latest=, =average=; a value with no mapping passes through). When =ALLOWED_ATTEMPTS= allows several attempts and no =SCORING_POLICY= is sent, =score_to_keep= must be sent as =highest=, since the quiz service refuses several attempts without one (HTTP 400, #752); a single attempt must be sent without it. A =SCORING_POLICY= outside its list must be treated as unset, with a warning (#730).
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-settings-payload (issue #321)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-transform-props" › "sends nothing for a scoring policy not allowed (issue #730)"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-build-payload" › "builds payload with all fields, the settings under quiz_settings"
-- Verified: manual, live course: only a limited attempt count with =highest= kept has been read back (2026-09-25); the =latest= and =average= mappings rest on the pattern.
-- Source: #321; [[file:../architecture/decisions/quizzes.org::*New Quiz Settings Live Under quiz_settings (issue #321)][quiz decisions, "New Quiz Settings Live Under quiz_settings"]]
+- Verified: manual, live course: on a sandbox (2026-12-22) one attempt, three attempts with =latest= and with =average=, unlimited attempts with =highest=, a policy without =ALLOWED_ATTEMPTS=, and unlimited attempts with no policy each read back as sent.
+- Source: #321, #752; [[file:../architecture/decisions/quizzes.org::*New Quiz Settings Live Under quiz_settings (issue #321)][quiz decisions, "New Quiz Settings Live Under quiz_settings"]]
 
 *** QUIZ-40 An unstamped New Quiz is checked against the course's New Quizzes before it is created
 :PROPERTIES:

@@ -482,14 +482,28 @@ are not managed."
            (plist-get checkpoints :reply-due-at)
            (or (plist-get checkpoints :replies-required) 1))))
 
+(defun org-canvas--discussion-verify-checkpoints (title topic-id)
+  "Signal an error when Canvas kept no checkpoints on TOPIC-ID.
+TITLE names the discussion.  Where the checkpoints feature is off,
+Canvas can answer the mutation with no error and keep nothing (issue
+#753), so they are read back.  A refused read proves nothing and
+passes, having warned."
+  (let ((map (org-canvas--discussion-checkpoints-map)))
+    (unless (or (eq map 'refused) (gethash (format "%s" topic-id) map))
+      (org-canvas--signal 'org-canvas-api-error
+        "Checkpoints of '%s': Canvas reported no error but kept none; discussion checkpoints may be off for this course or account"
+        title))))
+
 (defun org-canvas--discussion-push-checkpoints (data topic-id)
   "Set TOPIC-ID's checkpoints from DATA's :checkpoints, when given.
 The `updateDiscussionTopic' GraphQL mutation (issue #216), after the
 REST write has created or updated the topic.  A mutation that answers
 with validation errors — the feature is off for the account, say —
 signals `org-canvas-api-error', so the entry fails with Canvas's
-words and is pushed again next time.  Returns non-nil when a write
-went out, so the caller can note it on the run."
+words and is pushed again next time.  So does a reply without errors
+that set nothing; `org-canvas--discussion-verify-checkpoints' looks.
+Returns non-nil when a write went out, so the caller can note it on
+the run."
   (let ((checkpoints (plist-get data :checkpoints)))
     (when (and checkpoints topic-id)
       (let ((reply (org-canvas--graphql-mutate
@@ -505,6 +519,9 @@ went out, so the caller can note it on the run."
             (org-canvas--signal 'org-canvas-api-error
               "Checkpoints of '%s': %s" (plist-get data :title)
               (org-canvas--graphql-errors-message errors))))
+        (unless org-canvas--dry-run
+          (org-canvas--discussion-verify-checkpoints
+           (plist-get data :title) topic-id))
         t))))
 
 (defun org-canvas--discussion-post-finalize (data response &optional ctx)

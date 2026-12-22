@@ -1744,4 +1744,37 @@ My draft notes.
       ;; Week 2: its one Canvas item, directly under its drawer.
       (expect text :to-match ":CANVAS_ID: +11\n:END:\n\\*\\* Quiz Day\n"))))
 
+(describe "a module Canvas creates unpublished (issue #751)"
+  (defun test-modules-751--requests (published answer)
+    "Return the steps finalizing a module takes.
+PUBLISHED is the heading's state and ANSWER what Canvas replied."
+    (let ((steps nil))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest args)
+                     (push (list method (string-match-p "modules/50\\'" url)
+                                 (plist-get args :data))
+                           steps)
+                     nil))
+                  ((symbol-function 'org-canvas--module-sync-items)
+                   (lambda (&rest _) (push 'items steps))))
+          (org-canvas--module-sync-children
+           (list :title "Week 1" :published published)
+           (list '(id . 50) (cons 'published answer))
+           (org-canvas--sync-make-ctx))))
+      (nreverse steps)))
+
+  (it "is published after its items, leaving their content alone"
+    (let ((steps (test-modules-751--requests t :json-false)))
+      (expect (length steps) :to-equal 2)
+      (expect (nth 0 steps) :to-be 'items)
+      (expect (nth 0 (nth 1 steps)) :to-be 'PUT)
+      (expect (nth 1 (nth 1 steps)) :to-be-truthy)
+      (expect (nth 2 (nth 1 steps))
+              :to-equal '((module . ((published . t) (skip_content_tags . t)))))))
+
+  (it "is left alone when Canvas published it or the heading says false"
+    (expect (test-modules-751--requests t t) :to-equal '(items))
+    (expect (test-modules-751--requests nil :json-false) :to-equal '(items))))
+
 ;;; org-canvas-modules-test.el ends here

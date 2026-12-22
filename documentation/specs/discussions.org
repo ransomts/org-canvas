@@ -159,10 +159,11 @@ A discussion heading that writes any of =CHECKPOINT_TOPIC_POINTS=, =CHECKPOINT_T
 :CUSTOM_ID: disc-09
 :END:
 
-After a checkpointed discussion's REST write, the push must send one =updateDiscussionTopic= mutation setting both checkpoints, =reply_to_topic= and =reply_to_entry=, each with its points (0 when unwritten) and its due date for everyone, the second with its replies required; and must note it as a remote write so the baseline is re-read. When Canvas answers with errors (the checkpoints feature is off for the account, say), the heading's push must fail with Canvas's words, so it is sent again next time. A heading without checkpoints must send no mutation. Under a dry run the mutation is logged and not sent.
+After a checkpointed discussion's REST write, the push must send one =updateDiscussionTopic= mutation setting both checkpoints, =reply_to_topic= and =reply_to_entry=, each with its points (0 when unwritten) and its due date for everyone, the second with its replies required; and must note it as a remote write so the baseline is re-read. When Canvas answers with errors (the checkpoints feature is off for the account, say), the heading's push must fail with Canvas's words, so it is sent again next time. When Canvas answers without errors, the push must read the course's checkpoints back and fail the heading, saying that Canvas kept none, when the discussion has none; a read-back that is refused proves nothing and must not fail it. A heading without checkpoints must send no mutation. Under a dry run the mutation is logged and not sent.
 
 - Verified: =test/org-canvas-discussions-test.el= › "discussion checkpoints: push (issue #216)"
-- Source: #216
+- Verified: manual, live course: on a sandbox without the feature (2026-12-22) Canvas answered without errors and kept nothing, and the push failed the heading.
+- Source: #216, #753
 
 *** DISC-10 A checkpoint edit makes the heading changed
 :PROPERTIES:

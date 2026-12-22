@@ -1145,96 +1145,64 @@ back.  Return (FILE-TEXT . CALLS)."
 
 ;;;; Rubric Dissociation
 
-(describe "org-canvas--rubric-dissociate-all (mocked)"
-  (it "dissociates rubrics from assignments with rubric_settings"
-    (with-org-canvas-test-config
-      (let ((delete-calls nil))
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (method url &rest _args)
-                     (cond
-                      ((eq method 'GET)
-                       [((id . 1) (name . "Assignment A")
-                         (rubric_settings . ((id . 501))))
-                        ((id . 2) (name . "Assignment B")
-                         (rubric_settings . ((id . 502))))
-                        ((id . 3) (name . "No Rubric"))])
-                      ((eq method 'DELETE)
-                       (push url delete-calls)
-                       nil)))))
-          (let ((count (org-canvas--rubric-dissociate-all)))
-            (expect count :to-equal 2)
-            (expect (length delete-calls) :to-equal 2))))))
-
-  (it "skips assignments without rubric_settings"
-    (with-org-canvas-test-config
-      (let ((delete-calls nil))
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (method _url &rest _args)
-                     (cond
-                      ((eq method 'GET)
-                       [((id . 1) (name . "Plain Assignment"))])
-                      ((eq method 'DELETE)
-                       (push t delete-calls)
-                       nil)))))
-          (let ((count (org-canvas--rubric-dissociate-all)))
-            (expect count :to-equal 0)
-            (expect delete-calls :to-be nil))))))
-
-  (it "continues when dissociation fails for one assignment"
-    (with-org-canvas-test-config
-      (let ((delete-count 0))
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (method url &rest _args)
-                     (cond
-                      ((eq method 'GET)
-                       [((id . 1) (name . "Fail") (rubric_settings . ((id . 601))))
-                        ((id . 2) (name . "Succeed") (rubric_settings . ((id . 602))))])
-                      ((eq method 'DELETE)
-                       (if (string-match "601" url)
-                           (signal 'error '("500 Internal Server Error"))
-                         (setq delete-count (1+ delete-count))
-                         nil))))))
-          (let ((count (org-canvas--rubric-dissociate-all)))
-            (expect count :to-equal 1)
-            (expect delete-count :to-equal 1))))))
-
-  (it "handles empty assignment list"
+(defun test-rubrics-754--dissociate (rubrics &optional failing)
+  "Dissociate RUBRICS, a list of (ID . ASSOCIATIONS), on a mocked Canvas.
+A request whose URL matches FAILING signals.  Return (COUNT DELETED
+WARNINGS), DELETED the association ids sent, in order."
+  (let ((deleted nil) (warnings nil))
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method _url &rest _args) [])))
-        (expect (org-canvas--rubric-dissociate-all) :to-equal 0))))
+                 (lambda (method url &rest _)
+                   (when (and failing (string-match-p failing url))
+                     (error "500 Internal Server Error"))
+                   (let ((id (string-to-number (car (last (split-string url "/"))))))
+                     (if (eq method 'GET)
+                         `((id . ,id) (associations . ,(vconcat (cdr (assq id rubrics)))))
+                       (expect url :to-match "/rubric_associations/")
+                       (push id deleted)
+                       nil))))
+                ((symbol-function 'org-canvas--log-warning)
+                 (lambda (_logger fmt &rest args)
+                   (push (apply #'format fmt args) warnings))))
+        (list (org-canvas--rubric-dissociate-all
+               (mapcar (lambda (r) `((id . ,(car r)) (title . ,(format "R%s" (car r)))))
+                       rubrics))
+              (nreverse deleted) warnings)))))
 
-  (it "dissociates rubrics from assignments across multiple pages"
-    (with-org-canvas-test-config
-      (let ((get-calls 0)
-            (delete-urls nil))
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (method url &rest _args)
-                     (cond
-                      ((eq method 'GET)
-                       (cl-incf get-calls)
-                       (pcase get-calls
-                         (1 (vconcat
-                             (cl-loop for i from 1 to 100
-                                      collect (if (zerop (mod i 2))
-                                                  `((id . ,i)
-                                                    (name . ,(format "Assn %d" i))
-                                                    (rubric_settings . ((id . ,(+ 500 i)))))
-                                                `((id . ,i)
-                                                  (name . ,(format "Assn %d" i)))))))
-                         (2 (vector '((id . 101) (name . "Late Assn"))
-                                    '((id . 102) (name . "Final")
-                                      (rubric_settings . ((id . 999))))))
-                         (_ (vector))))
-                      ((eq method 'DELETE)
-                       (push url delete-urls)
-                       nil)))))
-          (let ((count (org-canvas--rubric-dissociate-all)))
-            (expect count :to-equal 51)
-            (expect (length delete-urls) :to-equal 51)
-            (expect (cl-some (lambda (u) (string-match-p "999" u)) delete-urls)
-                    :to-be-truthy)
-            (expect get-calls :to-equal 2)))))))
+(defun test-rubrics-754--assoc (id type)
+  "Return the association ID of TYPE as Canvas lists it."
+  `((id . ,id) (association_type . ,type) (association_id . ,(+ 1000 id))))
+
+(describe "org-canvas--rubric-dissociate-all (issue #754)"
+  (it "deletes each assignment's association by its own id, never the rubric's"
+    (let ((run (test-rubrics-754--dissociate
+                (list (list 7 (test-rubrics-754--assoc 501 "Course")
+                            (test-rubrics-754--assoc 502 "Assignment")
+                            (test-rubrics-754--assoc 503 "Assignment"))
+                      (list 8 (test-rubrics-754--assoc 504 "Assignment"))
+                      (list 9)))))
+      (expect (nth 0 run) :to-equal 3)
+      (expect (nth 1 run) :to-equal '(502 503 504))))
+
+  (it "warns about a delete that fails and goes on"
+    (let ((run (test-rubrics-754--dissociate
+                (list (list 7 (test-rubrics-754--assoc 502 "Assignment")
+                            (test-rubrics-754--assoc 503 "Assignment")))
+                "rubric_associations/502")))
+      (expect (nth 0 run) :to-equal 1)
+      (expect (nth 1 run) :to-equal '(503))
+      (expect (car (nth 2 run)) :to-match "Dissociation failed: 500")))
+
+  (it "warns about a rubric it cannot read and goes on"
+    (let ((run (test-rubrics-754--dissociate
+                (list (list 7 (test-rubrics-754--assoc 502 "Assignment"))
+                      (list 8 (test-rubrics-754--assoc 504 "Assignment")))
+                "rubrics/7\\'")))
+      (expect (nth 1 run) :to-equal '(504))
+      (expect (car (nth 2 run)) :to-match "assignments of rubric 7 'R7'")))
+
+  (it "does nothing in a course with no rubrics"
+    (expect (test-rubrics-754--dissociate nil) :to-equal '(0 nil nil))))
 
 (describe "org-canvas--rubric-log-diagnostics (mocked)"
   (it "fetches rubric detail and assignments on failure"
@@ -1294,7 +1262,7 @@ back.  Return (FILE-TEXT . CALLS)."
               (with-sync-test-env
                 (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                           ((symbol-function 'org-canvas--rubric-dissociate-all)
-                           (lambda () (setq dissociate-called t) 0))
+                           (lambda (_) (setq dissociate-called t) 0))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (method _url &rest _args)
                              (cond
@@ -1314,7 +1282,7 @@ back.  Return (FILE-TEXT . CALLS)."
         (with-sync-test-env
           (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
-                     (lambda () 0))
+                     (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method _url &rest _args)
                        (when (eq method 'GET)
@@ -1328,13 +1296,42 @@ back.  Return (FILE-TEXT . CALLS)."
             (expect (test-org-canvas-delete--snapshot-titles (car files))
                     :to-equal '("Web-made Rubric")))))))
 
+  (it "counts and snapshots a rubric Canvas deletes with its last association (issue #754)"
+    (with-org-canvas-test-config
+      (with-delete-snapshot-dir
+        (with-sync-test-env
+          (let ((gone nil) (said nil))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                      ((symbol-function 'message)
+                       (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
+                      ((symbol-function 'org-canvas-api-request)
+                       (lambda (method url &rest _args)
+                         (cond
+                          ((string-match-p "rubrics\\'" url)
+                           (if gone [] [((id . 111) (title . "Only on A"))]))
+                          ((string-match-p "rubric_associations/502\\'" url)
+                           (setq gone t) nil)
+                          (gone (error "Rubric not found (HTTP 404)"))
+                          ((eq method 'GET)
+                           '((id . 111)
+                             (associations . [((id . 502) (association_type . "Assignment")
+                                               (association_id . 9))])))))))
+              (let ((org-canvas-rubrics-file "/nonexistent"))
+                (org-canvas-delete-all-rubrics)))
+            (expect gone :to-be t)
+            (expect (cl-some (lambda (m) (string-match-p "complete\\. 1 removed" m)) said)
+                    :to-be-truthy)
+            (expect (test-org-canvas-delete--snapshot-titles
+                     (car (directory-files snapshot-dir t "-rubrics-all\\.json\\'")))
+                    :to-equal '("Only on A")))))))
+
   (it "calls diagnostics when rubric still exists after failed deletion"
     (with-org-canvas-test-config
       (let ((diagnostics-called nil))
         (with-sync-test-env
           (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
-                     (lambda () 0))
+                     (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
                      (lambda (id _data)
                        (push id diagnostics-called)))
@@ -1361,7 +1358,7 @@ back.  Return (FILE-TEXT . CALLS)."
         (with-sync-test-env
           (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
-                     (lambda () 0))
+                     (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
                      (lambda (id _data)
                        (push id diagnostics-called)))
@@ -1737,7 +1734,7 @@ Keep this body
         (with-sync-test-env
           (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
-                     (lambda () 0))
+                     (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method _url &rest _)
                        (when (eq method 'GET)

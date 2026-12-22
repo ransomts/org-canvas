@@ -1102,6 +1102,7 @@ Take a side.
         (setq org-canvas--discussion-checkpoints-cache (cons "x" (make-hash-table)))
         (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
                    (lambda (what doc vars) (setq seen (list what doc vars)) nil))
+                  ((symbol-function 'org-canvas--discussion-verify-checkpoints) #'ignore)
                   ((symbol-function 'org-canvas--associate-rubric) #'ignore))
           (org-canvas--discussion-post-finalize
            '(:title "Debate"
@@ -1149,6 +1150,26 @@ Take a side.
                      '(:title "Debate" :checkpoints (:topic-points 6 :reply-points 4)) 7)
                   (org-canvas-api-error (error-message-string err)))
                 :to-match "Checkpoints of 'Debate': Checkpoints are not enabled"))))
+
+  (it "fails the entry when Canvas reports no error and keeps nothing (issue #753)"
+    (with-org-canvas-test-config
+      (cl-flet ((push-with (answer)
+                  (org-canvas--discussion-checkpoints-forget)
+                  (unwind-protect
+                      (cl-letf (((symbol-function 'org-canvas--graphql-mutate) #'ignore)
+                                ((symbol-function 'org-canvas--discussion-checkpoints-fetch)
+                                 (lambda () answer)))
+                        (condition-case err
+                            (org-canvas--discussion-push-checkpoints
+                             '(:title "Debate" :checkpoints (:topic-points 6 :reply-points 4)) 7)
+                          (org-canvas-api-error (error-message-string err))))
+                    (org-canvas--discussion-checkpoints-forget))))
+        (let ((kept (make-hash-table :test 'equal)))
+          (puthash "7" '(:topic-points 6) kept)
+          (expect (push-with (make-hash-table :test 'equal))
+                  :to-match "Checkpoints of 'Debate': Canvas reported no error but kept none")
+          (expect (push-with kept) :to-be t)
+          (expect (push-with 'refused) :to-be t)))))
 
   (it "previews the mutation under a dry run and sends nothing"
     (with-org-canvas-test-config

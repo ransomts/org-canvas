@@ -29,12 +29,14 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: mod-01
 :END:
 
-A module push must send the heading's title as =name=, =published= (true unless =PUBLISHED= is =false=), and =skip_content_tags= true on every create and update, so the module's publish state never cascades to the content its items point at. It must send =position= only when =POSITION= is a positive number. It must send =unlock_at=, =prerequisite_module_ids= (the Canvas ids in =PREREQUISITE_MODULE_IDS=, comma separated), =require_sequential_progress= and =publish_final_grade= on every create and update, so a property set to =false= or removed is sent as false, null (=unlock_at=) or an empty list (=prerequisite_module_ids=) and Canvas clears what the heading no longer says. =PUBLISH_AT= must never be sent.
+A module push must send the heading's title as =name=, =published= (true unless =PUBLISHED= is =false=), and =skip_content_tags= true on every create and update, so the module's publish state never cascades to the content its items point at. It must send =position= only when =POSITION= is a positive number. It must send =unlock_at=, =prerequisite_module_ids= (the Canvas ids in =PREREQUISITE_MODULE_IDS=, comma separated), =require_sequential_progress= and =publish_final_grade= on every create and update, so a property set to =false= or removed is sent as false, null (=unlock_at=) or an empty list (=prerequisite_module_ids=) and Canvas clears what the heading no longer says. =PUBLISH_AT= must never be sent. Canvas ignores =published= on a create, so when the reply to the push says =published= false and the heading is published, the push must send one more PUT, after the module's items, carrying only =published= and =skip_content_tags= true, and note it as a remote write; a failure of that PUT must fail the heading.
 
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload"
+- Verified: =test/org-canvas-modules-test.el= › "a module Canvas creates unpublished (issue #751)"
+- Verified: manual, live course: on a sandbox (2026-12-22) a module created from a published heading was published after one push, and one from =PUBLISHED: false= stayed unpublished.
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload" › "sends every attribute the heading no longer sets, so Canvas clears it (issue #688)"
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-transform-props" › "converts position to number and omits zero"
-- Source: #47, #137, #688; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
+- Source: #47, #137, #688, #751; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
 
 *** MOD-02 A module is found again by its exact name
 :PROPERTIES:
