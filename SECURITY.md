@@ -72,5 +72,8 @@ have moved it.
 
 ## Supported versions
 
-Only `main` is supported. There is no release line yet; a fix lands on
-`main` and the changelog names it.
+The latest release and `main` are supported; before 1.0.0, that is `main`
+alone. A fix lands on `main`, ships in a new patch release, and the
+changelog names it under Security. Older releases get no fixes of their
+own: upgrade to the latest one. `documentation/compatibility.org` says
+what an upgrade may change.

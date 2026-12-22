@@ -972,6 +972,27 @@ cache. If a course has no images, no extra API call is made.
 
 Since #691 the listing keeps each file object, so an image held by name is compared with Canvas's copy (size, then content time, then bytes) and uploaded again when it differs, and two images of one file name in different directories are given distinct Canvas names; see the push decisions, "Files Adopt Their Twins and Follow the Pipeline's Conflict Rules".
 
+* Quality Targets
+
+What org-canvas has to be good at, beyond what each command does. Most are rules with tests, and the spec statement is the authority; the speed and size targets are goals, and no test holds them.
+
+| Quality | Target | Held by |
+|---------+--------+---------|
+| Safe rehearsal | A dry run writes nothing, on Canvas or on disk | [[file:../specs/push-pipeline.org::#push-10][PUSH-10]] |
+| Repeatable | A second push of an unchanged heading sends nothing; a second pull changes nothing | [[file:../specs/push-pipeline.org::#push-15][PUSH-15]], [[file:../specs/pull.org::#pull-08][PULL-08]] |
+| No lost edits | A push never overwrites a newer change on Canvas without a conflict check, unless =org-canvas-detect-conflicts= is off | [[file:../specs/push-pipeline.org::#push-16][PUSH-16]], [[file:../specs/push-pipeline.org::#push-20][PUSH-20]] |
+| No lost text | A pull never deletes a heading | [[file:../specs/pull.org::#pull-04][PULL-04]] |
+| No duplicates | Every create looks for a twin first | [[file:../specs/push-pipeline.org::#push-30][PUSH-30]] |
+| Fault isolation | One heading's failure never stops the others | [[file:../specs/push-pipeline.org::#push-38][PUSH-38]] |
+| Never stuck | An unattended run never waits at a conflict question, and waits out a rate limit a bounded number of times | [[file:../specs/push-pipeline.org::#push-24][PUSH-24]], [[file:../specs/push-pipeline.org::#push-35][PUSH-35]] |
+| Offline checking | Validation sends no request | [[file:../specs/validation.org::#val-01][VAL-01]] |
+| Speed | Validating a course of about 600 headings from the shell takes under 5 seconds | goal |
+| Course size | Everything works on a course of 600 headings and 300 students, with lists read in pages rather than one request per item where Canvas allows it | goal |
+
+Course settings are the deliberate exception to "no lost edits": =settings.org= always wins ([[file:../specs/course-settings.org::#set-06][SET-06]]).
+
+The speed goal comes from a measurement on 2026-12-22, on a desktop machine under Emacs 32: the demo course (169 headings) took 0.7 s and a copy enlarged to 628 headings 1.1 s, startup included. Network time is left out on purpose, since Canvas sets it.
+
 * Complexity Management
 
 The codebase targets no new function above cognitive complexity 15

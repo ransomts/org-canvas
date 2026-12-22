@@ -1,0 +1,60 @@
+#+TITLE: Compatibility Policy
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+
+org-canvas follows semantic versioning from 1.0.0 on: a breaking change raises the major version, a new feature the minor and a fix the patch. This page says what counts as breaking, so you know what an upgrade can and cannot do to your course files and scripts.
+
+The rule behind the tables: a course that syncs cleanly today, and a script that uses only what is listed under "What Is Covered", keep working until the next major version.
+
+* What Is Covered
+
+| Surface | What stays the same within a major version |
+|---------+--------------------------------------------|
+| Course files | File names, heading levels, named tables and their columns, and the Org properties in the manual's Property Reference: their names, their accepted values and what they send to Canvas |
+| Sync stamps | A file stamped by an earlier version is still recognized: =CANVAS_ID=, =CANVAS_URL= and the other id properties keep their names and meaning, so an upgrade never makes a push create a second copy |
+| Commands | The names of the commands in the manual's Commands Reference, and what they do when called without arguments |
+| Lisp functions | The functions the Commands Reference marks as "Lisp and batch": their names, their existing arguments and the values the manual says they return |
+| Settings | The names, accepted values and defaults of the =org-canvas-= options the manual documents, and the names of the files they are read from |
+| =scripts/org-canvas= | Command names, options and arguments, and the exit status: 0 done, 1 as the manual's table says for each command, 2 usage, 3 error |
+| =--json= output | Existing keys, their types and the meaning of their values |
+
+* What Is Not Covered
+
+- Any name with a double dash (=org-canvas--...=), and any function the manual does not mention.
+- The wording and layout of messages, logs and text reports. A script should read =--json= or the exit status instead.
+- The keys in the menu. A key may move when the menu gains a command.
+- The value of =PAYLOAD_HASH=. When it changes, the next sync sends the affected headings again, and the changelog says so.
+- Everything under =test/=, =documentation/= and =scripts/=, except =scripts/org-canvas=.
+- What Canvas itself changes. When Canvas drops or alters part of its API, org-canvas follows in whichever version fits the size of the change, and the changelog says what happened.
+
+* Which Version a Change Belongs In
+
+| Change | Version |
+|--------+---------|
+| Removing or renaming anything covered, without its old name still working | major |
+| Changing what an unchanged course file sends to Canvas | major, unless the old behavior was a bug (see below) |
+| Changing a default so that a push, pull or delete does something different | major |
+| Raising the minimum version of Emacs, Org, =plz= or =transient= | major |
+| Adding a command, property, setting, file type, option or =--json= key | minor |
+| Adding a validation check, even when it reports an error in a file that used to pass | minor |
+| Adding a question before a command overwrites or deletes something | minor |
+| Making the code do what the manual or a spec already says | patch |
+
+*Bugs.* A fix that brings org-canvas in line with its manual or its specs is not breaking, even when someone relied on the bug. If it changes what an existing file sends to Canvas, the changelog entry says so and the release summary names it under "Before You Upgrade".
+
+*Security.* A fix that has to break something covered may ship in any version. The changelog says what broke and why.
+
+*Reading JSON.* A script should ignore keys it does not know, since a minor version may add some.
+
+* How Something Is Retired
+
+1. The replacement ships in a minor version. The old name keeps working: a command or setting as an obsolete alias, which Emacs warns about; a property still read, with a finding from =org-canvas-validate= that names the new one.
+2. The changelog lists it under Deprecated, with what to use instead.
+3. It is removed in the next major version at the earliest, and never less than one school term after the release that deprecated it.
+
+* Supported Versions
+
+- *org-canvas:* the latest release and =main=. Fixes are not carried back to older releases; upgrading within a major version is meant to be safe.
+- *Emacs:* 29.1 or newer. Continuous integration runs 29.3, 29.4, 30.2 and 31.1, so problems specific to 29.1 and 29.2 are fixed when reported rather than caught beforehand.
+- *Org, =plz= and =transient=:* the minimum versions are in the =Package-Requires= header of =lisp/org-canvas.el=.
+- *Canvas:* the hosted service as it is today. Canvas does not version its API beyond =v1=, so there is no older Canvas to support.
