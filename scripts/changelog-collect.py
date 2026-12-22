@@ -31,7 +31,8 @@ once, one commit and one fragment each, and carries a date rather than
 an issue in its name, so it must bring at least one *new* fragment
 against `--base` (default `origin/main`); every fragment it brings is
 validated like any other.  A branch with no issue number in its name
-is only validated, exactly as `--check` does.
+is only validated, exactly as `--check` does, and so is one named for
+a version, `release/1.0.0`: a release folds the fragments away.
 
 Entries land at the top of their section under `* Unreleased`, newest
 (highest number) first, a missing section created in the order above.
@@ -53,6 +54,8 @@ ITEM = re.compile(r"^- #\d+\b")
 # A branch named for an issue: `fix/601-...`, `docs/598`, `chore/575_...`.
 BRANCH_ISSUE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*/(\d+)(?:[-_.]|$)")
 INTEGRATION = "integration/"
+# A branch named for the version it releases, not for an issue.
+RELEASE_BRANCH = re.compile(r"^release/v?\d+\.\d+\.\d+$")
 
 
 class FragmentError(Exception):
@@ -64,7 +67,10 @@ def branch_issue(branch):
 
     An `integration/` branch carries a date, not an issue: it lands
     several issues at once, and its name must not be read as one
-    (issue #598 read `integration/2026-10-31` as issue 2026)."""
+    (issue #598 read `integration/2026-10-31` as issue 2026).  A `release/X.Y.Z` branch carries a version (issue
+    #773 read `release/1.0.0` as issue 1)."""
+    if RELEASE_BRANCH.match(branch):
+        return None
     if branch == INTEGRATION.rstrip("/") or branch.startswith(INTEGRATION):
         return None
     match = BRANCH_ISSUE.match(branch)
