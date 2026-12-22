@@ -191,11 +191,31 @@ path is under =/api/= (=API_REQUEST_REGEX=, =application_controller.rb=
 bank controller does.  A bank write therefore needs a browser session
 and its CSRF token — what the 2026-09-11 probe met as a 401.
 
-These routes are read, not captured: a HAR from a browser session still
-has to confirm the =form_question_data= shape each question type sends,
-and that the hosted instance serves these routes at the commit above;
-they are undocumented and may change at any release.  Whether to build
-on them is a separate decision (see "Which Gaps Bite").
+*Recorded in a browser (2026-12-22, sandbox).*  The hosted instance serves the routes above for creating, renaming and deleting a bank and for adding, editing, moving and deleting a question; reordering, bookmarking and outcome alignment were not tried.  What the page sends differs from the table in these ways:
+
+- A question is sent as form fields under =question[...]=, not =form_question_data=: =question[question_name]=, =[question_type]=, =[question_text]=, =[points_possible]= and, for each answer N, =question[answers][N][answer_text]= and =[answer_weight]= (100 for a right answer, 0 for a wrong one). A create adds =assessment_question[assessment_question_bank_id]=.
+- Every type sends the same full set of fields, unused ones empty or at their default; an essay sends no answers. Matching fills =[answer_match_left]= and =[answer_match_right]=, and a numerical answer =[numerical_answer_type]=, =[answer_exact]= and =[answer_error_margin]=.
+- An edit is a PUT of the whole question with each answer's =[id]=. Renaming and deleting are a POST with =_method=.
+- A move sends =questions[ID]=1=, =move=1= and =assessment_question_bank_id=.
+- Creating a bank with an API token answered HTTP 422, not the 401 of the 2026-09-11 probe; either way the token does not work here.
+
+The routes are undocumented and may change at any release.  Whether to build on them is a separate decision (see "Which Gaps Bite").
+
+** The New Quizzes Item Bank's Writes (issue #507)
+
+The New Quizzes API has no route for item banks.  The web UI (recorded 2026-12-22 on a sandbox) calls the quiz service's own host, =INSTITUTION.quiz-api-REGION-prod.instructure.com=, not Canvas:
+
+| Action            | Method and route                          | Sent |
+|-------------------+-------------------------------------------+------|
+| create a bank     | =POST /api/banks=                         | =bank.title= |
+| share with a course | =POST /api/banks/ID/shared_banks=       | =shared_bank= with the course as =entity_id= and =permission: read= |
+| add a question    | a =POST= creating the item, then =POST /api/banks/ID/bank_entries= | the item's body, type, answers and scoring; then =bank_entry.entry_id= and =entry_type: Item= |
+| edit a question   | a =PATCH= of the item                     | the same item fields |
+| delete a question | =DELETE /api/banks/ID/bank_entries/ENTRY= | — |
+| rename a bank     | =PATCH /api/banks/ID=                     | =bank.title= |
+| delete a bank     | =DELETE /api/banks/ID=                    | — |
+
+The address of the item's own POST and PATCH was not recorded.  Whether an API token is accepted there was not tried.  A bank belongs to a person, not a course, so a course sees only the banks shared with it.
 
 * Deliberately Excluded
 
@@ -276,7 +296,7 @@ A run on a sandbox course on 2026-12-22 settled these; each result is in the spe
 
 These have still never met a live course:
 
-- The comment bank's query and three mutations (#352): whether they take a legacy id, and whether SpeedGrader lists an item saved with an =assignmentId= on other columns.
+- The comment bank's query and three mutations (#352) take the legacy id, and SpeedGrader lists an item saved with an =assignmentId= on other columns (2026-12-22).
 - The document processor reports (#351): the pull request that added them (#362) records no run against a column with a processor attached.
 
 The module item move (#352), =reorderModuleItems=, one item per call,

@@ -1,0 +1,2 @@
+* Changed
+- #507 The coverage map records the requests Canvas's web pages send to write classic question banks and New Quizzes item banks, and the list of live checks records ten more results.
