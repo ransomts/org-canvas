@@ -307,11 +307,14 @@ ID via `string-to-number'.  Pass-through keys: :canvas-id,
                          `((calculation_method
                             . ,(plist-get data :calculation_method)))))))
 
-      ;; Add calculation_int if method requires it
-      (when (and (plist-get data :calculation_int)
-                 (member (plist-get data :calculation_method)
-                         '("decaying_average" "n_mastery" "highest" "latest")))
-        (push `(calculation_int . ,(plist-get data :calculation_int)) payload))
+      ;; Canvas refuses a calculation_int beside any other method (#760).
+      (when (plist-get data :calculation_int)
+        (if (member (plist-get data :calculation_method)
+                    '("decaying_average" "n_mastery"))
+            (push `(calculation_int . ,(plist-get data :calculation_int)) payload)
+          (org-canvas--log-warning org-canvas--logger
+            "[Outcome] '%s': CALCULATION_INT is not sent, only decaying_average and n_mastery use it"
+            title)))
 
       ;; Add mastery_points
       (when (plist-get data :mastery_points)

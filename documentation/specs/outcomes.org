@@ -93,18 +93,18 @@ The body of an outcome's create or update must carry =title= and =description=: 
 - Verified: =test/org-canvas-outcomes-test.el= › "an outcome's description is exported to HTML (issue #728)" › "sends Org markup as HTML, never as Org text"
 - Source: #728; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]
 
-*** OUT-05 CALCULATION_INT is sent only beside a known method
+*** OUT-05 CALCULATION_INT is sent only beside a method that uses it
 :PROPERTIES:
 :CUSTOM_ID: out-05
 :END:
 
-=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent (OUT-04) is one of =highest=, =latest=, =decaying_average= and =n_mastery=; beside any other method, or none, it must be left out. Canvas applies it only to =decaying_average= and =n_mastery= (=canvas-openapi3.yaml=) and refuses it beside =highest=, so such a heading fails to push (see [[*Gaps][Gaps]]).
+=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent (OUT-04) is =decaying_average= or =n_mastery=. Beside any other method, or none, it must be left out with one warning naming the outcome, since Canvas refuses it there and the push would fail.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes calculation_int when appropriate"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes calculation_int when nil"
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload calculation methods" › "leaves calculation_int out beside highest and latest, with a warning (issue #760)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload calculation methods"
-
-** Where Each Level Goes
+- Source: #728, #760
 
 *** OUT-06 Groups are pushed before outcomes, a new group goes under the root group, and the root group is never sent
 :PROPERTIES:
@@ -309,7 +309,7 @@ None open. OQ-1 to OQ-5, settled on 2026-12-15, were built in #728: OUT-04, OUT-
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - OUT-04: no test pushes a description holding a link to a course file or heading and checks it is resolved; the shared exporter's own specs hold that.
-- OUT-05: on a sandbox (2026-12-22) Canvas refused =calculation_int= beside =highest= with HTTP 400, "A calculation value is not used with this calculation method"; beside =latest= it was not tried. The statement describes the code, which still sends it. The likely fix is to send it only for =decaying_average= and =n_mastery=, with a warning when the heading writes it beside another method.
+- OUT-05: Canvas refused =calculation_int= beside =highest= on a sandbox (2026-12-22, HTTP 400); that it refuses it beside =latest= too was not tried, and is taken from the methods the API documents it for.
 - OUT-08: no test checks the reply nesting beyond the create helper, nor that a group's PUT goes to the course's =outcome_groups/ID= and an outcome's to =/api/v1/outcomes/ID= in a whole sync.
 - OUT-11: no test lists a nested group and checks it is written at level 1.
 - OUT-17: no test checks that outcomes linked directly into the root group survive the delete-all; that Canvas deletes a group's descendants with it rests on =canvas-openapi3.yaml=.

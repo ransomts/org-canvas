@@ -638,95 +638,160 @@ Quiz description.
 
 ;;;; Quiz Push to API
 
-(describe "a New Quiz push checks for a conflict (issue #692)"
-  (defun test-org-canvas-692-nq--push (remote-updated &optional detect)
-    "Push a stamped New Quiz whose Canvas copy was updated at REMOTE-UPDATED.
-The heading's baseline is 2026-01-01; DETECT binds
-`org-canvas-detect-conflicts' (t when omitted).  Returns the push's
-value and the requests as (METHOD URL)."
-    (let ((requests nil)
-          (org-canvas-detect-conflicts (if (eq detect 'off) nil t))
-          (org-canvas-conflict-strategy 'skip))
-      (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (method url &rest _)
-                   (push (list method url) requests)
-                   (if (eq method 'GET)
-                       `((id . "55") (assignment_id . "55") (title . "Exam")
-                         (updated_at . ,remote-updated))
-                     '((assignment_id . "55"))))))
-        (with-temp-org-buffer "* Exam
+(defvar test-nq-759--canvas nil
+  "The New Quiz Canvas holds, as (QUIZ . ITEMS), or `unreadable'.")
+
+(defvar test-nq-759--writes nil
+  "The (METHOD . URL) of each write sent, newest first.")
+
+(defun test-nq-759--request (method url &rest _)
+  "Answer METHOD on URL from `test-nq-759--canvas', recording a write.
+A write changes nothing: the test edits Canvas's copy itself."
+  (unless (eq method 'GET) (push (cons method url) test-nq-759--writes))
+  (cond
+   ((and (eq method 'GET) (eq test-nq-759--canvas 'unreadable))
+    (signal 'org-canvas-api-error '("HTTP 500")))
+   ((string-match "/items/\\([0-9]+\\)\\'" url) `((id . ,(match-string 1 url))))
+   ((eq test-nq-759--canvas 'unreadable) '((assignment_id . "55")))
+   (t (car-safe test-nq-759--canvas))))
+
+(defun test-nq-759--copy (&rest edits)
+  "Return Canvas's copy of the quiz with EDITS, a plist.
+:instructions and :points change the quiz and its question 7."
+  (cons `((id . "55") (assignment_id . "55") (title . "Exam") (published . t)
+          (instructions . ,(or (plist-get edits :instructions) "<p>Read.</p>"))
+          (quiz_settings (has_time_limit . :json-false)))
+        `(((id . "7") (points_possible . ,(or (plist-get edits :points) 1.0))
+           (entry (item_body . "<p>Why?</p>") (interaction_type_slug . "essay")
+                  (scoring_data (value . "")))))))
+
+(defmacro test-nq-759--with-quiz (&rest body)
+  "Run BODY at the heading of a stamped New Quiz with one question."
+  `(with-org-canvas-test-config
+     (let ((test-nq-759--canvas (test-nq-759--copy))
+           (test-nq-759--writes nil)
+           (org-canvas-detect-conflicts t)
+           (org-canvas-conflict-strategy 'skip)
+           (logged nil))
+       (cl-letf (((symbol-function 'org-canvas-api-request) #'test-nq-759--request)
+                 ((symbol-function 'org-canvas-api-request-all-pages)
+                  (lambda (&rest _)
+                    (when (eq test-nq-759--canvas 'unreadable)
+                      (signal 'org-canvas-api-error '("HTTP 500")))
+                    (cdr test-nq-759--canvas)))
+                 ((symbol-function 'org-canvas--log-warning)
+                  (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
+                 ((symbol-function 'org-canvas--sync-preflight) #'ignore))
+         (with-temp-org-buffer "* Exam
 :PROPERTIES:
 :CANVAS_ASSIGNMENT_ID: 55
-:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
 :END:
-"
-          (org-back-to-heading t)
-          (let ((value (org-canvas--new-quiz-push-to-api
-                        (list :title "Exam" :canvas-id "55" :pom (point-marker))
-                        (make-hash-table :test 'equal))))
-            (list value (reverse requests)))))))
 
-  (it "reads the quiz and stops at a newer remote copy, sending no PATCH"
-    (with-org-canvas-test-config
-      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z")))
-        (expect value :to-be 'conflict)
-        (expect (car requests) :to-equal
-                (list 'GET (org-canvas--new-quiz-api-endpoint "quizzes/55")))
-        (expect (assoc 'PATCH requests) :to-be nil))))
+Read.
 
-  (it "pushes when Canvas's copy is older than the baseline"
-    (with-org-canvas-test-config
-      (pcase-let ((`(,value ,requests) (test-org-canvas-692-nq--push "2025-12-01T00:00:00Z")))
-        (expect (alist-get 'assignment_id value) :to-equal "55")
-        (expect (assoc 'PATCH requests) :to-be-truthy))))
-
-  (it "reads nothing when conflict detection is off"
-    (with-org-canvas-test-config
-      (pcase-let ((`(,_value ,requests)
-                   (test-org-canvas-692-nq--push "2026-03-01T00:00:00Z" 'off)))
-        (expect (assoc 'GET requests) :to-be nil)
-        (expect (assoc 'PATCH requests) :to-be-truthy))))
-
-  (it "restamps the baseline after the items' writes, and keeps it when the read fails"
-    (with-org-canvas-test-config
-      (with-temp-org-buffer "* Exam
+** Why?
 :PROPERTIES:
-:CANVAS_ASSIGNMENT_ID: 55
-:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:CANVAS_ITEM_ID: 7
+:TYPE: essay
 :END:
 "
-        (org-back-to-heading t)
-        (let ((data (list :title "Exam" :canvas-id "55" :pom (point-marker))))
-          (cl-letf (((symbol-function 'org-canvas-api-request)
-                     (lambda (&rest _) '((updated_at . "2026-02-02T00:00:00Z")))))
-            (org-canvas--new-quiz-restamp data "55"))
-          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")
-          (cl-letf (((symbol-function 'org-canvas-api-request)
-                     (lambda (&rest _) (error "Refused")))
-                    ((symbol-function 'org-canvas--log-warning) #'ignore))
-            (org-canvas--new-quiz-restamp data "55"))
-          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "2026-02-02T00:00:00Z")))))
+           (re-search-forward "^\\* ")
+           (beginning-of-line)
+           ,@body)))))
 
-  (it "returns conflict from the push at point without stamping anything"
-    (with-org-canvas-test-config
-      (let ((org-canvas-detect-conflicts t)
-            (org-canvas-conflict-strategy 'skip))
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (method _url &rest _)
-                     (if (eq method 'GET)
-                         '((assignment_id . "55") (updated_at . "2026-03-01T00:00:00Z"))
-                       (error "No write expected"))))
-                  ((symbol-function 'org-canvas--sync-preflight) #'ignore))
-          (with-temp-org-buffer "* Exam
-:PROPERTIES:
-:CANVAS_ASSIGNMENT_ID: 55
-:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
-:END:
-"
-            (org-back-to-heading t)
-            (let ((before (buffer-string)))
-              (expect (org-canvas-sync-new-quiz-at-point) :to-be 'conflict)
-              (expect (buffer-string) :to-equal before))))))))
+(describe "a New Quiz push checks for a conflict by content (issue #759)"
+  (it "stops at settings, instructions or a question edited on Canvas since the last push"
+    (dolist (edit '((:instructions "<p>Edited.</p>" "its settings or instructions")
+                    (:points 5.0 "question 'Why?'")))
+      (test-nq-759--with-quiz
+       (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)
+       (setq test-nq-759--canvas (test-nq-759--copy (nth 0 edit) (nth 1 edit))
+             test-nq-759--writes nil)
+       (let ((before (buffer-string)))
+         (expect (org-canvas-sync-new-quiz-at-point) :to-be 'conflict)
+         (expect test-nq-759--writes :to-be nil)
+         (expect (buffer-string) :to-equal before)
+         (expect (string-join logged "\n") :to-match (regexp-quote (nth 2 edit)))))))
+
+  (it "pushes again when nothing but the publish state changed on Canvas"
+    (test-nq-759--with-quiz
+     (org-canvas-sync-new-quiz-at-point)
+     (setf (alist-get 'published (car test-nq-759--canvas)) :json-false)
+     (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)
+     (expect logged :to-be nil)))
+
+  (it "overwrites Canvas and stamps its copy anew when the answer is push"
+    (test-nq-759--with-quiz
+     (org-canvas-sync-new-quiz-at-point)
+     (let ((old (org-entry-get (point) "CANVAS_HASH")))
+       (setq test-nq-759--canvas (test-nq-759--copy :instructions "<p>Edited.</p>"))
+       (let ((org-canvas-conflict-strategy 'push))
+         (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced))
+       (expect (org-entry-get (point) "CANVAS_HASH") :not :to-equal old))
+     (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)))
+
+  (it "returns pulled when the answer is pull"
+    (test-nq-759--with-quiz
+     (org-canvas-sync-new-quiz-at-point)
+     (setq test-nq-759--canvas (test-nq-759--copy :instructions "<p>Edited.</p>"))
+     (cl-letf (((symbol-function 'org-canvas--push-settle-conflict)
+                (lambda (&rest _) 'pulled)))
+       (expect (org-canvas-sync-new-quiz-at-point) :to-be 'pulled))))
+
+  (it "pushes a heading that has no digest yet, and one while detection is off"
+    (test-nq-759--with-quiz
+     (setq test-nq-759--canvas (test-nq-759--copy :points 9.0))
+     (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced)
+     (setq test-nq-759--canvas (test-nq-759--copy :points 3.0))
+     (let ((org-canvas-detect-conflicts nil))
+       (expect (org-canvas-sync-new-quiz-at-point) :to-be 'synced))))
+
+  (it "goes on, having warned, when Canvas's copy cannot be read, and drops the digests"
+    (test-nq-759--with-quiz
+     (org-canvas-sync-new-quiz-at-point)
+     (expect (buffer-string) :to-match ":CANVAS_HASH:")
+     (setq test-nq-759--canvas 'unreadable)
+     (org-canvas-sync-new-quiz-at-point)
+     (expect (assq 'PATCH test-nq-759--writes) :to-be-truthy)
+     (expect (buffer-string) :not :to-match ":CANVAS_HASH:")
+     (expect (string-join logged "\n") :to-match "pushing without a conflict check")
+     (expect (string-join logged "\n") :to-match "cannot tell whether it was edited")))
+
+  (it "counts a reply that is not a quiz and its items as unreadable"
+    (test-nq-759--with-quiz
+     (setq test-nq-759--canvas (cons (car test-nq-759--canvas) '("nonsense")))
+     (expect (org-canvas--new-quiz-read-copy "55") :to-throw 'org-canvas-api-error)))
+
+  (it "stamps on a pull what the push compares"
+    (test-nq-759--with-quiz
+     (org-canvas-sync-new-quiz-at-point)
+     (let ((pushed (org-entry-get (point) "CANVAS_HASH")))
+       (org-canvas--new-quiz-forget-digests (point))
+       (org-canvas--new-quiz-pull-item (car test-nq-759--canvas) (point))
+       (expect (org-entry-get (point) "CANVAS_HASH") :to-equal pushed)
+       (expect (test-org-canvas-count-matches ":CANVAS_HASH:" (buffer-string))
+               :to-equal 2))))
+
+  (it "leaves the digests out of the children digest and clears them with the stamps"
+    (expect org-canvas--children-digest-excluded-props :to-contain "CANVAS_HASH")
+    (expect (org-canvas--delete-cleared-property-names) :to-contain "CANVAS_HASH")
+    (expect (org-canvas--semester-strip-property-names) :to-contain "CANVAS_HASH")))
+
+(describe "org-canvas--new-quiz-item-digest (issue #759)"
+  (it "ignores the order of keys, minted ids and the query of an address"
+    (let ((item (lambda (id sign flip)
+                  (let ((entry `((item_body . ,(format "<img src=\"https://x/i.png?sig=%s\">" sign))
+                                 (interaction_data (choices . [((id . ,id) (item_body . "<p>A</p>"))]))
+                                 (scoring_data (value . ,id)))))
+                    `((points_possible . 1) (entry . ,(if flip (reverse entry) entry)))))))
+      (expect (org-canvas--new-quiz-item-digest (funcall item "aa" "1" nil))
+              :to-equal (org-canvas--new-quiz-item-digest (funcall item "bb" "2" t)))))
+
+  (it "tells one image from another"
+    (let ((item (lambda (name)
+                  `((entry (item_body . ,(format "<img src=\"https://x/%s.png\">" name)))))))
+      (expect (org-canvas--new-quiz-item-digest (funcall item "a"))
+              :not :to-equal (org-canvas--new-quiz-item-digest (funcall item "b"))))))
 
 (describe "org-canvas--new-quiz-push-to-api"
   (it "uses POST for new quizzes"
@@ -809,6 +874,8 @@ value and the requests as (METHOD URL)."
 ;;;; Quiz Finalize
 
 (describe "org-canvas--new-quiz-finalize"
+  (before-each (spy-on 'org-canvas--new-quiz-restamp))
+
   (it "saves CANVAS_ASSIGNMENT_ID from response"
     (with-temp-org-buffer
      "* Finalize Test Quiz
@@ -1266,6 +1333,8 @@ push's value or the error, and the errors and warnings logged."
                (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
               ((symbol-function 'org-canvas--log-warning)
                (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged)))
+              ((symbol-function 'org-canvas-api-request-all-pages)
+               (lambda (&rest _) (and (listp item) (list item))))
               ((symbol-function 'org-canvas-api-request)
                (lambda (method url &rest _)
                  (cond
@@ -4286,10 +4355,11 @@ collects every request."
   (org-back-to-heading t))
 
 (defun test-nq-309--sans-stamp (text)
-  "Return TEXT without its #+LAST_SYNCED line.
+  "Return TEXT without its #+LAST_SYNCED line and CANVAS_HASH stamps.
 Each pull stamps the minute it ran, so two pulls either side of a minute
-boundary differ there and nowhere else."
-  (replace-regexp-in-string "^#\\+LAST_SYNCED: .*\n" "" text))
+boundary differ there; the digest follows Canvas's own markup, which a
+push rewrites without changing the text."
+  (replace-regexp-in-string "^\\(?:#\\+LAST_SYNCED\\|:CANVAS_HASH\\): .*\n" "" text))
 
 (defun test-nq-309--file-text ()
   "Return the current buffer's file as it is on disk."
@@ -4479,7 +4549,7 @@ SLUG is its interaction_type_slug, \"choice\" by default."
   (it "pulls a one-paragraph item into a heading alone, as before"
     (with-temp-org-buffer test-nq-333--quiz
       (test-nq-333--pull (test-nq-333--item "<p>Which framework?</p>"))
-      (expect (buffer-string)
+      (expect (test-nq-309--sans-stamp (buffer-string))
               :to-equal (concat test-nq-333--quiz
                                 "** Which framework?\n:PROPERTIES:\n"
                                 ":CANVAS_ITEM_ID: 7\n:TYPE: choice\n"
@@ -4489,7 +4559,7 @@ SLUG is its interaction_type_slug, \"choice\" by default."
     (with-temp-org-buffer test-nq-333--quiz
       (let ((canvas "<p>Read the passage.</p><p>Which claim is <strong>weakest</strong>?</p>"))
         (test-nq-333--pull (test-nq-333--item canvas))
-        (let* ((before (buffer-string))
+        (let* ((before (test-nq-309--sans-stamp (buffer-string)))
                (pushed (test-nq-333--pushed-html)))
           ;; The drift report compares as text: a pulled item reads clean.
           (expect (org-canvas--diff-html-to-text pushed)
@@ -4499,16 +4569,16 @@ SLUG is its interaction_type_slug, \"choice\" by default."
           ;; Canvas now holds what the push sent; pulling it is a no-op,
           ;; and pushing again sends the same HTML.
           (test-nq-333--pull (test-nq-333--item pushed))
-          (expect (buffer-string) :to-equal before)
+          (expect (test-nq-309--sans-stamp (buffer-string)) :to-equal before)
           (expect (test-nq-333--pushed-html) :to-equal pushed)))))
 
   (it "is byte-identical on a re-pull"
     (with-temp-org-buffer test-nq-333--quiz
       (let ((item (test-nq-333--item "<p>First.</p><p>Second.</p><p>Third.</p>")))
         (test-nq-333--pull item)
-        (let ((before (buffer-string)))
+        (let ((before (test-nq-309--sans-stamp (buffer-string))))
           (test-nq-333--pull item)
-          (expect (buffer-string) :to-equal before)))))
+          (expect (test-nq-309--sans-stamp (buffer-string)) :to-equal before)))))
 
   (it "keeps a list in the body inside an export block the push sends whole"
     (with-temp-org-buffer test-nq-333--quiz
@@ -4516,12 +4586,12 @@ SLUG is its interaction_type_slug, \"choice\" by default."
         (test-nq-333--pull (test-nq-333--item canvas))
         (expect (buffer-string) :to-match "^#\\+begin_export html\n<ul>")
         (let ((pushed (test-nq-333--pushed-html))
-              (before (buffer-string)))
+              (before (test-nq-309--sans-stamp (buffer-string))))
           (expect pushed :to-match "<ul><li>one</li><li>two</li></ul>")
           (test-nq-333--goto-item)
           (expect (org-canvas--parse-checkbox-list) :to-equal nil)
           (test-nq-333--pull (test-nq-333--item pushed))
-          (expect (buffer-string) :to-equal before)))))
+          (expect (test-nq-309--sans-stamp (buffer-string)) :to-equal before)))))
 
   (it "ends an ordering item's prompt at a numbered line too, as its parse does (#335)"
     (with-temp-org-buffer test-nq-333--quiz
@@ -4530,10 +4600,10 @@ SLUG is its interaction_type_slug, \"choice\" by default."
         (expect (buffer-string) :to-match ":TYPE: ordering")
         (expect (buffer-string) :to-match "^#\\+begin_export html\n<ol>")
         (let ((pushed (test-nq-333--pushed-html))
-              (before (buffer-string)))
+              (before (test-nq-309--sans-stamp (buffer-string))))
           (expect pushed :to-match "<ol><li>one</li><li>two</li></ol>")
           (test-nq-333--pull (test-nq-333--item pushed nil "ordering"))
-          (expect (buffer-string) :to-equal before)))))
+          (expect (test-nq-309--sans-stamp (buffer-string)) :to-equal before)))))
 
   (it "writes an essay's list as Org, since its prompt ends at no line (#337)"
     (with-temp-org-buffer test-nq-333--quiz
@@ -4541,11 +4611,11 @@ SLUG is its interaction_type_slug, \"choice\" by default."
         (test-nq-333--pull (test-nq-333--item canvas nil "essay"))
         (expect (buffer-string) :not :to-match "begin_export")
         (expect (buffer-string) :to-match "^- one\n- two")
-        (let ((before (buffer-string)))
+        (let ((before (test-nq-309--sans-stamp (buffer-string))))
           (expect (org-canvas--diff-html-to-text (test-nq-333--pushed-html))
                   :to-equal (org-canvas--diff-html-to-text canvas))
           (test-nq-333--pull (test-nq-333--item canvas nil "essay"))
-          (expect (buffer-string) :to-equal before)))))
+          (expect (test-nq-309--sans-stamp (buffer-string)) :to-equal before)))))
 
   (it "ends the prompt by the heading's own TYPE when the reply names none"
     (with-temp-org-buffer
@@ -4595,6 +4665,19 @@ SLUG is its interaction_type_slug, \"choice\" by default."
       (expect (buffer-string) :to-match "^\\*\\* Only this\\.$")
       (expect (test-org-canvas-count-matches "Only this" (buffer-string))
               :to-equal 1)))
+
+  (it "pairs a twin whose title Canvas holds with entities or a dash (issue #763)"
+    (dolist (case '(("Pick \"one\" & only one" . "<p>\nPick \"one\" &amp; only one\n</p>")
+                    ("Yes -- or no" . "<p>\nYes – or no\n</p>")))
+      (with-temp-org-buffer (format "* Quiz\n** %s\n\n- [X] A\n" (car case))
+        (test-nq-333--goto-item)
+        (let ((data (org-canvas--new-quiz-item-parse-entry "42")))
+          (expect (org-canvas--new-quiz-item-twin-p
+                   data `((id . "7") (item_body . ,(cdr case))))
+                  :to-be-truthy)
+          (expect (org-canvas--new-quiz-item-twin-p
+                   data '((id . "8") (item_body . "<p>Pick another</p>")))
+                  :to-be nil)))))
 
   (it "pairs a twin on the paragraph the body opens with, not a later one"
     (let ((data '(:title "Second")))

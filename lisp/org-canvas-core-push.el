@@ -822,28 +822,32 @@ Returns `push', `skip', or `pulled'."
          (conflict-result (org-canvas--conflict-check request)))
     (if (not (and conflict-result (eq (car conflict-result) 'conflict)))
         'push
-      (let* ((remote-response (cdr conflict-result))
-             (effective-pull-fn (org-canvas--ctx-get ctx :pull-item-fn))
-             (resolution (org-canvas--resolve-conflict data remote-response ctx)))
-        (pcase resolution
-          ('skip
-           (org-canvas--log-warning org-canvas--logger
-             "[Conflict] Skipping '%s' — remote item was modified since last sync" title)
-           'skip)
-          ('pull
-           (if effective-pull-fn
-               (progn
-                 (org-canvas--conflict-pull-local data remote-response effective-pull-fn)
-                 (org-canvas--log-info org-canvas--logger
-                   "[Conflict] Pulled remote version of '%s'" title)
-                 'pulled)
-             (org-canvas--log-warning org-canvas--logger
-               "[Conflict] No pull function available, skipping '%s'" title)
-             'skip))
-          ('push
-           (org-canvas--log-info org-canvas--logger
-             "[Conflict] Force-pushing '%s' (user chose overwrite)" title)
-           'push))))))
+      (org-canvas--push-settle-conflict data (cdr conflict-result) title ctx))))
+
+(defun org-canvas--push-settle-conflict (data remote-response title ctx)
+  "Ask how to settle a conflict on DATA's heading and act on the answer.
+REMOTE-RESPONSE is Canvas's copy, TITLE the name in the log and CTX the
+run context.  Returns `push', `skip', or `pulled'."
+  (let ((pull-fn (org-canvas--ctx-get ctx :pull-item-fn)))
+    (pcase (org-canvas--resolve-conflict data remote-response ctx)
+      ('skip
+       (org-canvas--log-warning org-canvas--logger
+         "[Conflict] Skipping '%s' — remote item was modified since last sync" title)
+       'skip)
+      ('pull
+       (if pull-fn
+           (progn
+             (org-canvas--conflict-pull-local data remote-response pull-fn)
+             (org-canvas--log-info org-canvas--logger
+               "[Conflict] Pulled remote version of '%s'" title)
+             'pulled)
+         (org-canvas--log-warning org-canvas--logger
+           "[Conflict] No pull function available, skipping '%s'" title)
+         'skip))
+      ('push
+       (org-canvas--log-info org-canvas--logger
+         "[Conflict] Force-pushing '%s' (user chose overwrite)" title)
+       'push))))
 
 ;;;; 7a. Duplicate-Title Guard
 ;;

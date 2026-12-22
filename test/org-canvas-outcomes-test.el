@@ -1079,10 +1079,18 @@ Just description, no ratings.
            (payload (org-canvas--outcome-build-payload data)))
       (expect (alist-get 'calculation_int payload) :to-equal 3)))
 
-  (it "includes calculation_int for latest"
-    (let* ((data '(:title "Test" :description "" :calculation_method "latest" :calculation_int 1))
-           (payload (org-canvas--outcome-build-payload data)))
-      (expect (alist-get 'calculation_int payload) :to-equal 1)))
+  (it "leaves calculation_int out beside highest and latest, with a warning (issue #760)"
+    (dolist (method '("highest" "latest"))
+      (let ((logged nil))
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged))))
+          (let ((payload (org-canvas--outcome-build-payload
+                          (list :title "Test" :calculation_method method
+                                :calculation_int 65))))
+            (expect (alist-get 'calculation_method payload) :to-equal method)
+            (expect (assoc 'calculation_int payload) :to-be nil)))
+        (expect logged :to-equal
+                '("[Outcome] 'Test': CALCULATION_INT is not sent, only decaying_average and n_mastery use it")))))
 
   (it "excludes calculation_int for unsupported methods"
     (let* ((data '(:title "Test" :description "" :calculation_method "average" :calculation_int 5))
