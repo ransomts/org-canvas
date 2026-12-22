@@ -179,7 +179,9 @@ Negative is unlimited, 1 or less a single attempt, more a limit."
 ATTEMPTS is ALLOWED_ATTEMPTS as a number: negative for unlimited, 1 or
 less for a single attempt, more for a limit.  SCORING is a
 SCORING_POLICY value, sent as `score_to_keep'.  Either may be nil,
-and is then left out."
+and is then left out, except that several attempts are sent with
+`highest': the quiz service refuses them without a score to keep
+\(issue #752)."
   (when (or attempts scoring)
     (let ((payload (make-hash-table :test 'equal)))
       (when attempts
@@ -189,6 +191,9 @@ and is then left out."
                  (or (cdr (assoc scoring org-canvas--new-quiz-score-to-keep))
                      scoring)
                  payload))
+      (when (and (not scoring)
+                 (eq (gethash "multiple_attempts_enabled" payload) t))
+        (puthash "score_to_keep" "highest" payload))
       payload)))
 
 (defun org-canvas--new-quiz-settings-payload (data)

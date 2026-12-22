@@ -881,12 +881,14 @@ page of discussions."
   (it "org-canvas--discussion-push-checkpoints sends what its mutation declares"
     (with-org-canvas-test-config
       (let ((sent (org-canvas-graphql-contract--capturing
-                    (org-canvas--discussion-push-checkpoints
-                     (list :title "Week 3"
-                           :checkpoints (list :topic-points 5 :topic-due-at "2026-10-01T04:59:59Z"
-                                              :reply-points 3 :reply-due-at "2026-10-03T04:59:59Z"
-                                              :replies-required 2))
-                     4242))))
+                    (cl-letf (((symbol-function 'org-canvas--discussion-verify-checkpoints)
+                               #'ignore))
+                      (org-canvas--discussion-push-checkpoints
+                       (list :title "Week 3"
+                             :checkpoints (list :topic-points 5 :topic-due-at "2026-10-01T04:59:59Z"
+                                                :reply-points 3 :reply-due-at "2026-10-03T04:59:59Z"
+                                                :replies-required 2))
+                       4242)))))
         (expect (length sent) :to-equal 1)
         (expect (caar sent) :to-be org-canvas--discussion-checkpoints-mutation)
         (expect (org-canvas-graphql-contract--check-variables (caar sent) (cdar sent)) :to-equal nil)

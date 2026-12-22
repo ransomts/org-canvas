@@ -319,15 +319,35 @@ so a push at point there pushes that module with its items (issue
 
 ;;;; 4. Stage: Finalization
 
-(defun org-canvas--module-sync-children (_data response &optional ctx)
-  "Sync module items for the module described by DATA and RESPONSE.
-CTX is the run context the items record their moves and skips in."
+(defun org-canvas--module-publish-created (data response ctx)
+  "Publish module DATA when Canvas's RESPONSE left it unpublished.
+Canvas ignores `published' on a create, so a module made from a
+published heading stayed hidden, and the next push skipped it as
+unchanged (issue #751).  An update honors the flag; this one carries
+`skip_content_tags', so nothing the items point at changes.  A failed
+write signals, so the entry fails and is pushed again next time.  CTX
+is the run context the write is declared on."
+  (when (and (plist-get data :published)
+             (eq (alist-get 'published response) :json-false))
+    (org-canvas--log-info org-canvas--logger
+      "[Finalize] Canvas created module '%s' unpublished; publishing it"
+      (plist-get data :title))
+    (org-canvas-api-request
+     'PUT (org-canvas-api-course-endpoint "modules/%s" (alist-get 'id response))
+     :data '((module . ((published . t) (skip_content_tags . t)))))
+    (org-canvas--finalize-note-remote-write ctx)))
+
+(defun org-canvas--module-sync-children (data response &optional ctx)
+  "Sync the items of the module DATA and RESPONSE describe, then publish it.
+CTX is the run context the items record their moves and skips in.  The
+module is published last, so students never see it half filled."
   (let ((module-id (alist-get 'id response))
         (modules-file-dir (file-name-directory
                            (expand-file-name org-canvas-modules-file))))
     (when module-id
       (org-canvas--log-info org-canvas--logger "[Module Items] Syncing items for module %s..." module-id)
-      (org-canvas--module-sync-items module-id (point) modules-file-dir ctx))))
+      (org-canvas--module-sync-items module-id (point) modules-file-dir ctx)
+      (org-canvas--module-publish-created data response ctx))))
 
 (defun org-canvas--module-dry-run-items (data ctx)
   "Preview the item pass a push of module DATA would make, in run context CTX.

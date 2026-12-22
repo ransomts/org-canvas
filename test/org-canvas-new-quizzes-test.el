@@ -604,7 +604,16 @@ Quiz description.
       (expect (gethash "multiple_attempts_enabled" unlimited) :to-be t)
       (expect (gethash "attempt_limit" unlimited) :to-be :json-false)
       (expect (gethash "max_attempts" unlimited 'absent) :to-be 'absent)
-      (expect (gethash "score_to_keep" four 'absent) :to-be 'absent)))
+      (expect (gethash "score_to_keep" one 'absent) :to-be 'absent)))
+
+  (it "keeps the highest score when several attempts name no policy (issue #752)"
+    (dolist (attempts '(4 -1))
+      (expect (gethash "score_to_keep"
+                       (org-canvas--new-quiz-attempts-payload attempts nil))
+              :to-equal "highest")
+      (expect (gethash "score_to_keep"
+                       (org-canvas--new-quiz-attempts-payload attempts "keep_latest"))
+              :to-equal "latest")))
 
   (it "maps each scoring policy to score_to_keep, alone when attempts are unset"
     (dolist (case '(("keep_highest" . "highest") ("keep_latest" . "latest")

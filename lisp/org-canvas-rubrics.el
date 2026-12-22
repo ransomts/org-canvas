@@ -985,22 +985,35 @@ Returns t on success, nil on failure."
                    "  -> Dissociation failed: %s" (error-message-string err))
      nil)))
 
-(defun org-canvas--rubric-dissociate-all ()
-  "Remove all rubric associations from assignments in the course.
+(defun org-canvas--rubric-dissociate-one (rubric)
+  "Take RUBRIC, an item of the course's list, off its assignments.
+Its associations are read and each assignment's is deleted by its own
+id: an assignment's `rubric_settings.id' is the rubric's id, not the
+association's (issue #754).  Returns how many were deleted; a failed
+read is a warning and counts none."
+  (let* ((id (alist-get 'id rubric))
+         (live (condition-case err
+                   (org-canvas-api-request
+                    'GET (org-canvas-api-course-endpoint "rubrics/%s" id)
+                    :params '(("include[]" . "associations")))
+                 (error
+                  (ignore
+                   (org-canvas--log-warning org-canvas--logger
+                     "Could not read the assignments of rubric %s '%s' (%s)"
+                     id (alist-get 'title rubric) (error-message-string err)))))))
+    (cl-count-if
+     (lambda (assoc)
+       (org-canvas--rubric-delete-association
+        (alist-get 'id assoc) (org-canvas--rubric-association-name assoc)))
+     (org-canvas--rubric-assignment-associations live))))
+
+(defun org-canvas--rubric-dissociate-all (rubrics)
+  "Remove every assignment association of RUBRICS, the course's list.
 Canvas returns 500 when deleting a rubric still associated with
 an assignment, so this must run before rubric deletion."
   (org-canvas--log-info org-canvas--logger "Dissociating rubrics from assignments...")
-  (let* ((endpoint (org-canvas-api-course-endpoint "assignments"))
-         (assignments (org-canvas-api-request-all-pages 'GET endpoint))
-         (dissociated 0))
-    (dolist (assignment assignments)
-      (let ((rubric-settings (alist-get 'rubric_settings assignment)))
-        (when rubric-settings
-          (let ((assoc-id (alist-get 'id rubric-settings))
-                (title (alist-get 'name assignment)))
-            (when (and assoc-id
-                       (org-canvas--rubric-delete-association assoc-id title))
-              (setq dissociated (1+ dissociated)))))))
+  (let ((dissociated
+         (apply #'+ (mapcar #'org-canvas--rubric-dissociate-one rubrics))))
     (org-canvas--log-info org-canvas--logger "Dissociated %d rubric associations" dissociated)
     dissociated))
 
@@ -1013,7 +1026,7 @@ an assignment, so this must run before rubric deletion."
 ;; associations, and deletes the one association whose
 ;; `association_id' is this assignment, by the association's own id as
 ;; the rubric update does (RUB-15) — never `rubric_settings.id', which
-;; may be the rubric's (OQ-3).  No match, or several, is a refusal with
+;; is the rubric's.  No match, or several, is a refusal with
 ;; nothing sent: a list that did not read as expected is unknown, never
 ;; empty (hard rule 16).  Canvas resets `points_possible' to the
 ;; rubric's total on a detach, so the heading's POINTS goes back with a
@@ -1299,15 +1312,18 @@ nothing (issue #695)."
        "rubrics" (org-canvas-api-request-all-pages
                   'GET (org-canvas-api-course-endpoint "rubrics"))
        'id 'title)
-    ;; Step 1: Dissociate rubrics from assignments
-    (org-canvas--rubric-dissociate-all)
-    ;; Step 2: Fetch all rubrics and delete with diagnostics on failure
+    ;; Listed before anything is written: Canvas deletes a rubric whose
+    ;; last assignment association goes, so a list read after the
+    ;; dissociation would miss it (issue #754).
     (org-canvas--rubric-delete-all-listed
      (org-canvas-api-request-all-pages
       'GET (org-canvas-api-course-endpoint "rubrics")))))
 
 (defun org-canvas--rubric-delete-all-listed (remote-items)
-  "Delete REMOTE-ITEMS, every rubric the course lists, and unstamp them."
+  "Delete REMOTE-ITEMS, every rubric the course lists, and unstamp them.
+They are written to a snapshot, then taken off their assignments, then
+deleted; one Canvas already deleted with its last association fails
+its DELETE, is read back as gone, and counts as deleted."
   (let* (;; What is about to go is written down before the deletes
          ;; (issue #555).
          (snapshot (org-canvas--delete-all-snapshot "rubrics" remote-items))
@@ -1315,6 +1331,7 @@ nothing (issue #695)."
          (deleted-ids nil))
 
     (org-canvas--log-info org-canvas--logger "Found %d rubrics on Canvas" (length remote-items))
+    (org-canvas--rubric-dissociate-all remote-items)
 
     (dolist (item remote-items)
       (let* ((item-id (alist-get 'id item))

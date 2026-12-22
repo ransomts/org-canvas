@@ -1604,7 +1604,8 @@ Org and in seconds on Canvas (=0= turns the limit off).  =ONE_AT_A_TIME= is
 =ALLOWED_ATTEMPTS= of 1 is a single attempt, a larger number that many, and
 -1 unlimited, and a pull writes nothing for a single attempt;
 =SCORING_POLICY= is sent as =score_to_keep= (=highest=, =latest=, =average=;
-only =highest= has been read back from a live course).  =false= on either
+and =highest= when several attempts are allowed and the heading names no
+policy, since Canvas requires one).  =false= on either
 boolean is sent, not dropped.  A pull reads the same fields back, and the
 drift report compares them (issue #321).
 
