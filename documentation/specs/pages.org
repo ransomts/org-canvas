@@ -260,6 +260,6 @@ OQ-1 (hard rule 12 said a push skips the front page) was settled on 2026-12-14: 
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PAGE-08: the Canvas behavior that a second page's =front_page= true moves the front page rests on the API documentation, not a live probe.
+- PAGE-08: no test holds that a second page's =front_page= true moves the front page; it did on a sandbox (2026-12-22).
 - PAGE-16: proposed behaviour from the coverage map; no implementation or test yet.
 - PAGE-17: proposed behaviour from the coverage map; no implementation or test yet.
