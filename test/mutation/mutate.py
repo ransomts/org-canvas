@@ -150,7 +150,12 @@ def warm_cache(root):
 
 
 def run_suite(cwd, pattern, timeout):
-    """Run the suite in CWD, returning (status, failed-count).
+    """Run the suite in CWD, returning (status, failed-count, failed-specs).
+
+    Coverage is switched off by name: undercover turns itself on when it
+    sees `CI', and instrumenting every module made a passing suite three
+    times slower, past the timeout.  Every survivor then read as a
+    timeout, and the ratchet could not fail (#677).
 
     The child is started in its own process group so a timeout can kill
     the whole tree.  `eldev' is a shell wrapper that spawns
@@ -159,7 +164,7 @@ def run_suite(cwd, pattern, timeout):
     timed-out mutation — until they saturate the machine, which makes
     further suites time out, which leaks more orphans.  Reap the group.
     """
-    cmd = ["eldev", "test"]
+    cmd = ["eldev", "test", "-u", "off"]
     if pattern:
         cmd.append(pattern)
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE,
@@ -224,6 +229,7 @@ def execute(sites, root, pattern, timeout, quiet=False):
     killed = survived = errored = 0
     survivors = []
     timed_out = []
+    timed_out_keys = []
     survivor_keys = []
     suspect_kills = []
     try:
@@ -245,6 +251,7 @@ def execute(sites, root, pattern, timeout, quiet=False):
                 errored += 1
             elif status == "timeout":
                 timed_out.append(label_of(site))
+                timed_out_keys.append(key_of(site))
             else:
                 killed += 1
                 # Forensics for the ~1-flake-per-pass hazard (#44): a kill
@@ -264,16 +271,71 @@ def execute(sites, root, pattern, timeout, quiet=False):
                 fh.write(text)
     return {"killed": killed, "survived": survived, "errored": errored,
             "timeouts": len(timed_out), "timed_out": timed_out,
+            "timed_out_keys": timed_out_keys,
             "suspect_kills": suspect_kills,
             "survivors": survivors, "survivor_keys": survivor_keys}
 
 
-def run_one_worker(idx, shard, timeout, pattern):
-    """Copy the repo to a temp dir and run mutate.py on SHARD there."""
+def copy_repo(idx):
+    """Copy the repo to a temp dir, returning (temp dir, repo copy)."""
     dest = tempfile.mkdtemp(prefix=f"mut-w{idx}-")
     workdir = os.path.join(dest, "repo")
     shutil.copytree(ROOT, workdir,
                     ignore=shutil.ignore_patterns(".git", "coverage"))
+    return dest, workdir
+
+
+# The unmutated suite must finish this many times over within the
+# timeout, or an ordinary slow run would read as a hung mutant.
+HEADROOM = 1.5
+
+
+def preflight_problem(status, failed_specs, elapsed, timeout):
+    """Return why the unmutated suite's run rules out a pass, or None."""
+    if status == "timeout":
+        return (f"the unmutated suite did not finish in {timeout}s, so every "
+                f"survivor would read as a timeout")
+    if status == "error":
+        return "the unmutated suite printed no result"
+    if status == "killed":
+        names = "".join(f"\n  failed: {name}" for name in failed_specs)
+        return ("the unmutated suite fails, so every mutant would read as "
+                "killed:" + names)
+    if elapsed * HEADROOM > timeout:
+        return (f"the unmutated suite took {elapsed:.0f}s of a {timeout}s "
+                f"timeout; allow at least {elapsed * HEADROOM:.0f}s")
+    return None
+
+
+def preflight(jobs, timeout, pattern):
+    """Run the unmutated suite as the mutants will run, or exit 2.
+
+    With JOBS above 1 that is JOBS isolated copies at once, so the time
+    measured is the time under the pass's own load."""
+    def one(idx):
+        dest, workdir = copy_repo(idx) if jobs > 1 else (None, ROOT)
+        began = time.time()
+        try:
+            status, _failed, specs = run_suite(workdir, pattern, timeout)
+        finally:
+            elapsed = time.time() - began
+            if dest:
+                shutil.rmtree(dest, ignore_errors=True)
+        return elapsed, preflight_problem(status, specs, elapsed, timeout)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        runs = list(ex.map(one, range(jobs)))
+    for _elapsed, problem in runs:
+        if problem:
+            print(f"Preflight: {problem}")
+            sys.exit(2)
+    print(f"Preflight: the unmutated suite passes in "
+          f"{max(elapsed for elapsed, _ in runs):.0f}s.", flush=True)
+
+
+def run_one_worker(idx, shard, timeout, pattern):
+    """Copy the repo to a temp dir and run mutate.py on SHARD there."""
+    dest, workdir = copy_repo(idx)
     sites_file = os.path.join(workdir, "mut-sites.json")
     result_file = os.path.join(workdir, "mut-result.json")
     with open(sites_file, "w") as fh:
@@ -345,7 +407,7 @@ def run_parallel(sites, jobs, timeout, pattern):
     print(f"Running {len(sites)} mutations across {len(groups)} parallel "
           f"workers (isolated copies)...\n", flush=True)
     merged = {"killed": 0, "survived": 0, "errored": 0, "timeouts": 0,
-              "timed_out": [], "suspect_kills": [],
+              "timed_out": [], "timed_out_keys": [], "suspect_kills": [],
               "survivors": [], "survivor_keys": []}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(groups)) as ex:
         futs = {ex.submit(run_one_worker, i, g, timeout, pattern): i
@@ -357,10 +419,13 @@ def run_parallel(sites, jobs, timeout, pattern):
             merged["survivors"] += res["survivors"]
             merged["survivor_keys"] += res.get("survivor_keys", [])
             merged["timed_out"] += res.get("timed_out", [])
+            merged["timed_out_keys"] += res.get("timed_out_keys", [])
             merged["suspect_kills"] += res.get("suspect_kills", [])
-            done = merged["killed"] + merged["survived"] + merged["errored"]
+            done = sum(merged[k] for k in
+                       ("killed", "survived", "errored", "timeouts"))
             print(f"  worker {futs[fut]} done "
-                  f"({res['killed']}k/{res['survived']}s/{res['errored']}e) "
+                  f"({res['killed']}k/{res['survived']}s/{res['errored']}e/"
+                  f"{res['timeouts']}t) "
                   f"— {done}/{len(sites)} total", flush=True)
     return merged
 
@@ -440,11 +505,38 @@ def write_baseline(path, result):
             fh.write("\n" + key + "\n")
 
 
+# Above this share of timeouts the machine was slow, not the mutants.
+MAX_TIMEOUT_SHARE = 0.10
+# With at least this many accepted survivors in scope, half must survive.
+MIN_EXPECTED = 5
+
+
+def evidence_problems(accepted, result, sites):
+    """Return the reasons RESULT cannot show that no mutant is new.
+
+    "No new survivors" is also what a run that saw nothing says: for
+    weeks every survivor timed out or was misread as killed, and the
+    ratchet stayed green (#677).  The accepted survivors are the control:
+    they are known to survive, so a run that finds few of them is not
+    finding the new ones either."""
+    problems = []
+    timeouts = result.get("timeouts", 0)
+    if sites and timeouts > max(1, MAX_TIMEOUT_SHARE * len(sites)):
+        problems.append(f"{timeouts} of {len(sites)} mutants timed out, over "
+                        f"the {MAX_TIMEOUT_SHARE:.0%} a sound run stays under")
+    expected = set(accepted) & {key_of(s) for s in sites}
+    found = expected & set(result.get("survivor_keys", []))
+    if len(expected) >= MIN_EXPECTED and 2 * len(found) < len(expected):
+        problems.append(f"only {len(found)} of the {len(expected)} accepted "
+                        f"survivors in scope survived; they are known to")
+    return problems
+
+
 def check_baseline(path, result, sites):
     """Compare this run's survivors against the accepted list at PATH.
 
-    Returns a process exit status: non-zero when a survivor is not in the
-    baseline.  Entries in the baseline that no longer survive are
+    Returns a process exit status: 1 when a survivor is not in the
+    baseline, 2 when the run is no evidence either way.  Entries in the baseline that no longer survive are
     reported too — they are not failures, but leaving them in place would
     let a real regression hide behind a stale accept.
     """
@@ -454,7 +546,9 @@ def check_baseline(path, result, sites):
     new = sorted(current - accepted)
     # Only consider accepted entries that this run actually covered;
     # a partial run must not report every out-of-scope entry as stale.
-    stale = sorted((accepted & scoped) - current)
+    # A timed-out entry was not seen to be killed.
+    stale = sorted((accepted & scoped) - current
+                   - set(result.get("timed_out_keys", [])))
 
     print("\n" + "=" * 60)
     print(f"Baseline: {len(accepted)} accepted, {len(current)} surviving now.")
@@ -471,6 +565,12 @@ def check_baseline(path, result, sites):
         print("\nEither add an assertion that kills it, or record it in "
               f"{path} with the reason it is acceptable.")
         return 1
+    problems = evidence_problems(accepted, result, sites)
+    if problems:
+        print("\nNo new survivors, but this run cannot show that:")
+        for problem in problems:
+            print(f"  - {problem}")
+        return 2
     print("\nNo new survivors.")
     return 0
 
@@ -536,11 +636,12 @@ def main():
     if skipped:
         print(f"Running a sample of {len(sites)} (seed={args.seed}); "
               f"{skipped} not run this pass. Use --max 0 to run all.")
-    print(f"Test command: eldev test{(' ' + args.pattern) if args.pattern else ''}"
+    print(f"Test command: eldev test -u off{(' ' + args.pattern) if args.pattern else ''}"
           f"  (timeout {args.timeout}s each)\n", flush=True)
 
     print("Warming bytecode cache (eldev compile)...", flush=True)
     warm_cache(ROOT)
+    preflight(max(1, args.jobs), args.timeout, args.pattern)
 
     if args.jobs > 1:
         result = run_parallel(sites, args.jobs, args.timeout, args.pattern)

@@ -192,6 +192,21 @@ keys, so a file is split across shards while sites sharing a key stay together,
 and `--baseline` only treats an entry as stale when the shard covered its key,
 so shards do not accuse each other of leaving entries behind.
 
+A green shard has to be earned, because "no new survivors" is also what a run
+that saw nothing reports. Until December 2026 `CI=true` switched coverage on, a
+passing suite outlasted the timeout, and every shard was green with no survivor
+at all. So the runner now:
+
+- runs the suite with coverage off (`eldev test -u off`);
+- runs the unmutated suite first, in as many copies as there are workers, and
+  exits 2 if it fails or leaves too little headroom under `--timeout`;
+- exits 2 with `--baseline` when more than a tenth of the mutants time out, or
+  when fewer than half of the accepted survivors in scope survive. Those are the
+  control: a run that cannot see the known survivors cannot see a new one.
+
+`test/mutation/test_mutate.py` holds these rules, and CI runs it on every PR:
+`python3 -m unittest discover -s test/mutation -p 'test_*.py'`.
+
 There is no score floor any more: a sampled score was never a measurement (see
 above), and every file the job runs now has a triaged baseline.
 
