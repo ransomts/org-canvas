@@ -832,3 +832,7 @@ lisp/org-canvas-sections.el :: equal->eq :: (equal (alist-get 'group_id item)
 # shares the key; the named-command specs fail without it.
 lisp/org-canvas-sections.el :: t->nil :: (due-time (org-read-date t t due))
 lisp/org-canvas-sections.el :: t->nil :: (lock-time (if lock (org-read-date t t lock)
+
+# Equivalent: `:null' is a symbol, and an id is an integer or a string,
+# so `eq' and `equal' agree on whether the id is `:null'.
+lisp/org-canvas-core-push.el :: equal->eq :: (when (and id (not (equal id :null)))
