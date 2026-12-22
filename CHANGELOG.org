@@ -32,13 +32,16 @@ This part is for courses already using a copy from =main=. Run =org-canvas-valid
 - *More commands ask first.* Pulling a whole file asks before it overwrites content. Pushing one assignment asks before it deletes a date override missing from your table. Pushing one unchanged heading now notices an edit made on Canvas.
 - *A pull can empty text.* If a description was cleared on Canvas, a pull clears it in your file too.
 - *Rubrics in use are protected.* =org-canvas-delete-rubric-at-point= refuses while assignments grade with the rubric, unless you give it a prefix argument.
-- *Scripts may need a change.* =org-canvas-get-course-name= is gone; use =org-canvas-connection-info=. =org-canvas-new-semester= writes nothing in batch unless =org-canvas-new-semester-confirmed= is =t=.
+- *Pull New Quizzes before you push them.* An older copy of a quiz made or edited on Canvas can be missing categorization choices or whole questions. The first push of a quiz synced before this release does not check for edits made on Canvas; later ones do.
+- *A quiz with a failed question now fails.* It used to be reported as synced. It is sent again on the next push.
+- *Scripts may need a change.* =scripts/org-canvas push= exits 1 when a conflict kept a heading from being pushed. =org-canvas-get-course-name= is gone; use =org-canvas-connection-info=. =org-canvas-new-semester= writes nothing in batch unless =org-canvas-new-semester-confirmed= is =t=.
 
 ** Known Limits
 
 - org-canvas is not on MELPA yet; install it from source.
 - Rosters, groups, grading periods and question banks can be pulled but not pushed. =documentation/architecture/coverage.org= lists what is covered and what is not.
-- Some behavior has only been tested against a simulated Canvas. =documentation/live-checks.org= lists what still needs checking on a real course.
+- The live checks ran on one Canvas instance, on a sandbox course with only its test student. A bulk grade push was forced through with that one student, and a failed Turnitin report was never seen. =documentation/live-checks.org= says how each check was run.
+- Some New Quiz questions made in Canvas's editor, such as a fill in the blank with dropdowns, are pulled for reading only. Edit those on Canvas.
 
 From 1.0.0 on, a change that breaks existing courses or scripts raises the major version, a new feature the minor and a fix the patch.
 

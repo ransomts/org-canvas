@@ -366,7 +366,7 @@ command) shows what was loaded, with no course needed:
 
 #+begin_example
 $ scripts/org-canvas --version
-org-canvas 0.1.0 (commit c6ff558)
+org-canvas 1.0.0 (commit c6ff558)
 Loaded from /home/me/.emacs.d/straight/repos/org-canvas/lisp/ (source)
 #+end_example
 
