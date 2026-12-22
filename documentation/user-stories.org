@@ -37,6 +37,12 @@ This file says what org-canvas is *for*, in the voice of the people using it: on
 - As a course owner, I can let the sync order pushes by dependency -- groups before outcomes before rubrics before assignments, pages and files before modules -- so that cross-references resolve on the first run of a fresh course. <<story-author-dependency-order>>
 - As a course owner, I can give one student a new deadline on the assignment at point (=org-canvas-extend-student=), sending that override alone, so that an accommodation is a keystroke, not an override-table edit and a push. <<story-author-extend-student>>
 - As a course owner, I can list the course's LTI tools with their launch URLs (=org-canvas-list-external-tools=), so that wiring a Gradescope column does not require the web UI. <<story-author-external-tools>>
+- As a course owner, I can revise a rubric in place and take it off one assignment with =org-canvas-detach-rubric-at-point=, so that a change of mind costs neither the assessments already entered nor the other assignments it grades. <<story-author-rubric>>
+- As a course owner, I can write a quiz with its answer key in Org, classic or New, and have a classic quiz published only after its questions are sent, so that Canvas works out its points with every question in place. <<story-author-quiz>>
+- As a course owner, I can declare group weights, drop rules, the grading scheme, the late policy and the posting policy in Org, so that the rules in the syllabus are the ones Canvas applies. <<story-author-grading-setup>>
+- As a course owner, I can keep each section's, group's or student's own dates in one table under the assignment, so that who has which deadline is read in one place. <<story-author-overrides>>
+- As a course owner, I can grade a discussion's first post and its replies as separate checkpoints, each with its own points and due date, so that students post in time for others to answer. <<story-author-discussion>>
+- As a course owner, I can define learning outcomes in Org and link rubric criteria to them, so that mastery is recorded as the work is graded. <<story-author-outcomes>>
 
 ** Publishing to Canvas
 

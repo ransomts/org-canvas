@@ -1,0 +1,5 @@
+* Added
+- #737 Six use cases for authoring tasks (rubrics, quizzes, grading rules,
+  date overrides, discussions with checkpoints, outcomes), each with a user
+  story.  =scripts/use-cases-check.py= fails when an autoloaded command is
+  neither cited by a use case nor listed as an exception with a reason.
