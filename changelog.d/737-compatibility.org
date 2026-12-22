@@ -1,0 +1,4 @@
+* Added
+- #737 =documentation/compatibility.org= says what a release may change: which course file formats, commands, settings, script output and exit codes stay the same within a major version, what counts as breaking, and how something is retired. =CONTRIBUTING.md= gains a release checklist and =design.org= the quality targets.
+* Changed
+- #737 =SECURITY.md= names the latest release and =main= as the supported versions.

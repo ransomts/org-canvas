@@ -169,6 +169,7 @@ Each document under `documentation/architecture/`, then the topics it holds, one
 - payload builder
 - payload formats, and why they are not converged (#142)
 - Pipeline macros
+- quality targets
 - registry property specs (`:remote-fn` #61/#62, `:compare-p` #93)
 - the grading subsystem map
 - the pipeline as a data flow

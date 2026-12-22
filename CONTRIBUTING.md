@@ -211,7 +211,19 @@ docs: update manual for new quiz properties
 
 ## Releasing
 
-Releases follow semantic versioning: from 1.0.0 on, a breaking change bumps the major version, a new feature the minor, and a fix the patch. Cut a release before each term starts, plus a patch release for field fixes.
+Releases follow semantic versioning: from 1.0.0 on, a breaking change bumps the major version, a new feature the minor, and a fix the patch; [the compatibility policy](documentation/compatibility.org) says what counts as breaking. Cut a release before each term starts, plus a patch release for field fixes.
+
+### Before you cut one
+
+- [ ] CI is green on the exact commit of `main` you will release. A bot merge starts no run, so dispatch one: `gh workflow run ci.yml --ref main`.
+- [ ] The latest [mutation run](.github/workflows/mutation.yml) covers the current code, passed, and reported the known survivors. A run with no survivors at all is broken, not perfect.
+- [ ] Every breaking change since the last release is named, and the version number fits [the policy](documentation/compatibility.org).
+- [ ] The checks in [live-checks.org](documentation/live-checks.org) for the areas this release changed were run on a sandbox course, or the summary's "Known Limits" says they were not.
+- [ ] No open issue describes lost course content, a write that should not have happened, or a leaked token.
+- [ ] The summary under `* Unreleased` is current: "Before You Upgrade" names every change that sends something different to Canvas.
+- [ ] `python3 scripts/release.py X.Y.Z --dry-run` runs clean.
+
+### Cutting it
 
 Only the maintainer cuts a release, and only from a clean `main`:
 
@@ -251,6 +263,7 @@ git push --no-verify
 - **[Use cases](documentation/use-cases.org)** — Formal actor-goal flows, preconditions, failure branches and traceability
 - **[User stories](documentation/user-stories.org)** — Shipped, planned and proposed user-visible capabilities
 - **[Workflows guide](documentation/workflows.org)** — Semester/weekly/daily/per-assignment workflows
+- **[Compatibility policy](documentation/compatibility.org)** — What a release may change, what counts as breaking, and how something is retired
 - **[FAQ & Recipes](documentation/faq.org)** — Quick answers to "how do I..." questions
 
 When adding features, update the relevant documentation files.
