@@ -1,6 +1,0 @@
-* Fixed
-- #690 Downloading submission attachments (=d=, =D=, a pull with =--download=) sends the Canvas token only to the configured instance. An Attachments line whose link is on another scheme, host or port, or has no host at all, as a hand edit or an import can leave, is no longer fetched with the token appended: the closing message names it, with its student and its link, as not downloaded, and the student's other attachments download as before.
-- #690 Answering no to the grade push's question (=S=, =s=) leaves the grading file as it was: the conflicts it found are counted in the question but marked =CONFLICT= only once the push goes ahead.
-- #690 A drafted comment Canvas refuses no longer ends the grade push before anything is recorded. It is one warning, named in the closing message, and its draft stays drafted; the other drafts post, the baselines are recorded and the file is saved, so running the push again never posts a comment twice.
-- #690 The grade push saves the grading file through the same freshness check as the comment-only push, so a script pushing a file that changed on disk meets no "changed since visited" question it cannot answer.
-- #690 =c= (=org-canvas-submissions-add-comment=) posts nothing and writes nothing under a dry run; it names the comment it would post.

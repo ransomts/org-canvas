@@ -1,2 +1,0 @@
-* Fixed
-- #677 The weekly mutation run can fail again. On GitHub coverage switched itself on, a passing suite ran past the timeout, and the job lacked pandoc, so specs failed without any mutation; no surviving mutant was ever reported, so every shard was green. The runner now switches coverage off, runs the unmutated suite first, and refuses to call a run clean when too many mutants time out or the known survivors do not survive.

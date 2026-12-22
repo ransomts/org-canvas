@@ -1,2 +1,0 @@
-* Added
-- #726 Specs for calendar events (=documentation/specs/calendar-events.org=), group categories and the groups pull (=group-categories.org=) and assignment groups (=assignment-groups.org=): numbered statements each naming its test, with the behavior the code leaves undecided as open questions for the maintainer and the untested statements listed as gaps.

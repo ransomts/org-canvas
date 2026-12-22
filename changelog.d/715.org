@@ -1,3 +1,0 @@
-* Fixed
-
-- #715 Refreshing a grading file keeps =SCORE_REASON= and every other property you typed on a student's heading that the pull does not write itself, so a reasoned score is no longer refused on the next push; =FINAL_SCORE= is still rewritten from Canvas.

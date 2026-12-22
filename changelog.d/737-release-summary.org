@@ -1,2 +1,0 @@
-* Changed
-- #737 The readme no longer calls org-canvas a beta, and the 1.0.0 release summary covers the live checks and the fixes that came out of them.

@@ -1,8 +1,0 @@
-* Changed
-
-- #730 An enum property written with a value Canvas does not allow now sends nothing for that field, with a warning, so Canvas keeps what it has; it used to send the first allowed value in its place. A mistyped =DEFAULT_VIEW= no longer moves the course home page to the activity stream, and the same holds for =LICENSE=, =LATE_SUBMISSION_INTERVAL=, an assignment's =GRADING_TYPE=, a discussion's =DISCUSSION_TYPE=, a classic quiz's =QUIZ_TYPE=, =HIDE_RESULTS= and =SCORING_POLICY=, and a New Quiz's =SCORING_POLICY=. =org-canvas-validate= still reports the value.
-- #730 The manual says that a settings push always overwrites what changed in Canvas, which is intended: =settings.org= is the source of truth.
-
-* Fixed
-
-- #730 A settings push whose late policy or one of whose navigation tabs did not reach Canvas is now counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; it used to say "Settings sync complete." and count a success. The other parts are still sent.

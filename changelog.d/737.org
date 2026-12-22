@@ -1,3 +1,0 @@
-* Changed
-
-- #737 Releases follow semantic versioning proper from 1.0.0: a breaking change bumps the major version, a new feature the minor, a fix the patch.

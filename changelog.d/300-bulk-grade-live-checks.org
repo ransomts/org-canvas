@@ -1,2 +1,0 @@
-* Changed
-- #300 The live checks of a bulk grade push and a bulk excusal are recorded as done, with how they were tested; none is left open.

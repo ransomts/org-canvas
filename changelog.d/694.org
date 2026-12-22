@@ -1,6 +1,0 @@
-* Changed
-- #694 The drift report counts each section it could not read (a timeout, a refusal) once, so =org-canvas-diff-batch= and =scripts/org-canvas diff= exit 1 instead of reading as clean, and the closing line says how many sections could not be checked. The JSON object's =drift= counts them too.
-- #694 The drift report compares =GROUP=, =RUBRIC_LINK= and a New Quiz item's =OUTCOME= by the id of the heading they link, resolved offline, so an assignment moved to another group or given another rubric in the web UI is a CHANGED field. =A= never writes a link: it holds the field, and =a= refuses the row.
-
-* Fixed
-- #694 Every drift report verb that writes honours a dry run: =a=, =s=, =S=, =k=, =p=, =org-canvas-diff-adopt-stamps= and =org-canvas-diff-stamp-moves= name what they would write and write nothing, and =k= deletes nothing.

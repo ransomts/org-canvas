@@ -1,4 +1,0 @@
-* Added
-- #737 =documentation/use-cases.org= lists what org-canvas does as formal
-  use cases, each naming its story, its spec statements, its manual section
-  and its commands; =scripts/use-cases-check.py= checks the references in CI.
