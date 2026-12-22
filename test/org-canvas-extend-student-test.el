@@ -352,6 +352,11 @@ The overrides endpoint answers OVERRIDES; the assignment answers
         (goto-char (point-max))
         (expect (org-canvas--extend-heading) :to-equal '("456" . "Lab 1")))))
 
+  (it "reads the assignment's bare title (issue #575)"
+    (test-extend--with-course
+        "* TODO [#A] COMMENT Lab 1 :lab:\n:PROPERTIES:\n:CANVAS_ID: 456\n:END:\n"
+      (expect (org-canvas--extend-heading) :to-equal '("456" . "Lab 1"))))
+
   (it "refuses a heading with no CANVAS_ID, and a buffer not in Org"
     (test-extend--with-course "* Draft\nNo id yet.\n"
       (expect (org-canvas--extend-heading) :to-throw 'user-error))
@@ -367,6 +372,21 @@ The overrides endpoint answers OVERRIDES; the assignment answers
     (expect (org-canvas--extend-cell '("a" " <2026-10-16 Fri> ") 1)
             :to-equal "<2026-10-16 Fri>")
     (expect (org-canvas--extend-cell '("a" "soon") 1) :to-be nil))
+
+  (it "a section row counts only when it names one of the student's sections"
+    (expect (org-canvas--extend-section-row-p "Section A" '("Section A"))
+            :to-be-truthy)
+    (expect (org-canvas--extend-section-row-p "Section B" '("Section A"))
+            :to-be nil))
+
+  (it "only an override naming the student beside others is shared"
+    (let ((alone '((id . 1) (student_ids . [1])))
+          (strangers '((id . 2) (student_ids . [2 3])))
+          (shared '((id . 3) (student_ids . [1 2]))))
+      (expect (org-canvas--override-shared-remote "1" (list alone strangers))
+              :to-be nil)
+      (expect (org-canvas--override-shared-remote "1" (list alone strangers shared))
+              :to-equal shared)))
 
   (it "a new row reaches its last date column, however narrow the table"
     (expect (org-canvas--extend-build-row 1 '(1 2 3) "#1" '("due" nil "lock"))
