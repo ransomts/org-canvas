@@ -297,7 +297,7 @@ A run on a sandbox course on 2026-12-22 settled these; each result is in the spe
 These have still never met a live course:
 
 - The comment bank's query and three mutations (#352) take the legacy id, and SpeedGrader lists an item saved with an =assignmentId= on other columns (2026-12-22).
-- The document processor reports (#351): the pull request that added them (#362) records no run against a column with a processor attached.
+- The document processor reports (#351) read as SpeedGrader shows them on a column with Turnitin attached: pending, then both percentages (2026-12-22). A failed report has not been seen live.
 
 The module item move (#352), =reorderModuleItems=, one item per call,
 with =oldModuleId= and =targetPosition= (decisions.org, "A Module Item
