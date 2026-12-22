@@ -851,9 +851,9 @@ OQ-3 (a download sends the token to any host) was built in #690 on 2026-12-02; G
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- GRADE-24: the bulk job's behavior rests on one live observation (Attendance 01, 2026-09-28); the timeout and interval are not probed against a slow instance.
+- GRADE-24: the bulk job was seen to complete on a live course (Attendance 01, 2026-09-28) and three times on a sandbox, in 18 to 42 seconds (2026-12-22, one student, the bulk path forced). A job that fails or outlasts the timeout has not been seen live.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.
-- GRADE-16: that =update_grades= excuses on =excuse= true, and that =excuse= false beside a grade lifts an excusal, are built from the Canvas API spec and not probed live (#714). The same two fields work through the single PUT, seen on a sandbox (2026-12-22). The read-back of GRADE-27 makes a refusal a change rather than a match.
+- GRADE-16: =update_grades= excused a student on =excuse= true, and =excuse= false beside a grade lifted it, on a sandbox (2026-12-22), as the single PUT does. One request carrying an excusal and another student's score was not tried. The read-back of GRADE-27 makes a refusal a change rather than a match.
 - GRADE-53: the issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
 - GRADE-56: an upload that lands before a later one fails leaves its file on Canvas, on no comment, and the next push uploads it again.
 - GRADE-57: proposed behaviour; not built. The per-submission =POST/DELETE .../submissions/:id/peer_reviews?user_id= routes are named from the coverage map, not exercised here.
