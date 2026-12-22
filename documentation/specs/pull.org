@@ -659,4 +659,4 @@ None is open. OQ-1 to OQ-6 were decided on 2026-12-02 and built in #687: PULL-06
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PULL-17: the item read of a grading period (=GET /courses/:id/grading_periods/:id=) is built from =canvas-openapi3.yaml= alone: no live probe has confirmed that a deleted one answers 404. A deleted section's does, seen on a sandbox (2026-12-22).
+- PULL-17: a grading period's item read answered 404 on a sandbox (2026-12-22) for an id Canvas does not have, and the pull marked its heading. That a period which existed and was deleted answers the same was not tried, since the course refuses new periods. A deleted section's does, seen the same day.

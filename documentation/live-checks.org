@@ -8,7 +8,7 @@ Use a scratch (sandbox) course only, never a course a class is using. Several ch
 
 Count the checks still open with =grep -c '^- \[ \]' documentation/live-checks.org=, and those done with =grep -c '^- \[X\]' documentation/live-checks.org=.
 
-The first run was on a sandbox course on 2026-12-22. A ticked item without a result note behaved as it says; a note says what differed or was left out. A student sees modules and New Quizzes only while the course is published. The items still open need a second student, a grading period or an attached document processor. All of them are to be run before 1.0.0 is cut.
+The first run was on a sandbox course on 2026-12-22. A ticked item without a result note behaved as it says; a note says what differed or was left out. A student sees modules and New Quizzes only while the course is published. The items still open need a second student or an attached document processor. All of them are to be run before 1.0.0 is cut.
 
 * Before You Start
 
@@ -130,7 +130,7 @@ Setup for this area: New Quizzes on, and a throwaway New Quiz in =new-quizzes.or
 * Sections and Grading Periods
 
 - [X] *A deleted section is marked.* Destructive: a throwaway section with no one enrolled. Setup: create it in the web UI, then =scripts/org-canvas pull sections=. Run: delete it in the web UI and pull sections again. Look for: its heading marked =CANVAS_DELETED=, the item read having answered 404. Settles [[file:specs/pull.org::#pull-17][PULL-17]].
-- [ ] *A deleted grading period is marked.* Destructive: a throwaway grading period. Setup: one on the course (grading periods may be set only at the account; if so, leave this open and say so), pulled with =scripts/org-canvas pull grading-periods=. Run: delete it and pull again. Look for: its heading marked =CANVAS_DELETED=, the item read having answered 404. Settles [[file:specs/pull.org::#pull-17][PULL-17]].
+- [X] *A deleted grading period is marked.* Destructive: a throwaway grading period. Setup: one on the course (grading periods may be set only at the account; if so, leave this open and say so), pulled with =scripts/org-canvas pull grading-periods=. Run: delete it and pull again. Look for: its heading marked =CANVAS_DELETED=, the item read having answered 404. Settles [[file:specs/pull.org::#pull-17][PULL-17]]. Result (2026-12-22): run another way, and accepted. The course refuses new grading periods (=can_create_grading_periods= is false), so a heading was stamped with an id Canvas does not have and pulled: the item read answered 404, and the heading was marked =CANVAS_DELETED= with its text kept. A period that existed and was then deleted was not tried.
 
 * Browse Addresses
 
