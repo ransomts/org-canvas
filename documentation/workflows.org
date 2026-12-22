@@ -2,7 +2,7 @@
 #+AUTHOR: Tim Ransom
 #+OPTIONS: toc:3 num:t
 
-This guide describes how to use org-canvas at different time scales -- from setting up a course at the start of the semester to grading a single assignment on a Tuesday afternoon.  It complements the [[file:manual.org][reference manual]], which documents every property and command.
+This guide describes how to use org-canvas at different time scales -- from setting up a course at the start of the semester to grading a single assignment on a Tuesday afternoon.  It complements the [[file:manual.org][reference manual]], which documents every property and command, and the [[file:use-cases.org][use cases]], which state the actor goals, preconditions, failure branches and guarantees behind these walkthroughs.
 
 * Semester Setup
 

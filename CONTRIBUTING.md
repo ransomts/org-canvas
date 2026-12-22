@@ -61,7 +61,7 @@ The full walkthrough is [documentation/architecture/module-developer-guide.org](
 5. Add the file to `eldev-undercover-fileset` in `Eldev`.
 6. Mock the new sync/delete functions in `test/org-canvas-test.el`.
 7. Add documentation to `documentation/manual.org`.
-8. Add or update the story in `documentation/user-stories.org`: the content type joins the authoring story's list, and each distinct capability it adds gets a story of its own. `python3 scripts/stories-check.py` must pass.
+8. Add or update the story in `documentation/user-stories.org`: the content type joins the authoring story's list, and each distinct capability it adds gets a story of its own. Update or add the matching use case in `documentation/use-cases.org`. `python3 scripts/stories-check.py` and `python3 scripts/use-cases-check.py` must pass.
 
 ## Code Conventions
 
@@ -245,6 +245,8 @@ git push --no-verify
 
 - **[Reference manual](documentation/manual.org)** — Complete property specs, command reference, file formats
 - **[Architecture notes](documentation/architecture/)** — `design.org`, `api-interaction.org`, `pull-system.org`, `testing.org`, `module-developer-guide.org`, `decisions.org` and its `decisions/` subject files, `coverage.org`; historical plans and specs under `plans/` and `specs/`
+- **[Use cases](documentation/use-cases.org)** — Formal actor-goal flows, preconditions, failure branches and traceability
+- **[User stories](documentation/user-stories.org)** — Shipped, planned and proposed user-visible capabilities
 - **[Workflows guide](documentation/workflows.org)** — Semester/weekly/daily/per-assignment workflows
 - **[FAQ & Recipes](documentation/faq.org)** — Quick answers to "how do I..." questions
 

@@ -2,11 +2,11 @@
 #+AUTHOR: org-canvas
 #+STARTUP: showall
 
-The rules for =pages.org= and the wiki pages it holds: the Org shape of a page, how a page is identified by its slug, what a push sends (=org-canvas-sync-pages=, =org-canvas-sync-page-at-point=), the front page, scheduled publication, what =org-canvas-pull-pages= writes, including when the course has turned its Pages tab off, and deleting pages. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
+The rules for =pages.org= and the wiki pages it holds: the Org shape of a page, how a page is identified by its slug, what a push sends (=org-canvas-sync-pages=, =org-canvas-sync-page-at-point=), the front page, scheduled publication, what =org-canvas-pull-pages= writes, including when the course has turned its Pages tab off, deleting pages, and the proposed boundary for planner notes and to-do items. Each statement is numbered, says what must or must never be observable, and names the test that holds it. The reasoning lives in the documents each statement links to; this file says only what is true. [[file:README.org][README.org]] explains the format, and [[file:../architecture/writing-specs.org][writing-specs.org]] says what makes a statement a spec.
 
 * Problem
 
-Pages are the one content type Canvas identifies by a slug derived from the title rather than by a number, so a page is stamped with =CANVAS_URL=, not =CANVAS_ID=, and every rule that assumes an id has a page-shaped exception. The front page is a page with rules of its own: pull once skipped it and left the course home page out of the source of truth (#82), a delete-all must never take it, and Canvas refuses to unpublish it. Scheduled publication (#379) is Canvas's own =publish_at=, which any request that changes the published state silently clears. A course can turn its Pages tab off and 404 the list while still serving every page a module links (#485). Those rules lived in the module's commentary, the registry entry and four decision entries; this file is the one list.
+Pages are the one content type Canvas identifies by a slug derived from the title rather than by a number, so a page is stamped with =CANVAS_URL=, not =CANVAS_ID=, and every rule that assumes an id has a page-shaped exception. The front page is a page with rules of its own: pull once skipped it and left the course home page out of the source of truth (#82), a delete-all must never take it, and Canvas refuses to unpublish it. Scheduled publication (#379) is Canvas's own =publish_at=, which any request that changes the published state silently clears. A course can turn its Pages tab off and 404 the list while still serving every page a module links (#485). Planner notes and the to-do list are not written yet; PAGE-16 and PAGE-17 record the proposed boundary beside the page's student-to-do date. Those rules lived in the module's commentary, the registry entry and four decision entries; this file is the one list.
 
 * Reader
 
@@ -14,7 +14,7 @@ An agent or contributor changing =lisp/org-canvas-pages.el= or a property the pa
 
 * Scope and Non-Goals
 
-In scope: the Org shape of a page heading; its identity; the payload a push sends and what it leaves out; the front page on push, pull and delete; =PUBLISH_AT= on push and pull; what a pull reads and writes; the fallback when the pages list is refused; deleting a page at point.
+In scope: the Org shape of a page heading; its identity; the payload a push sends and what it leaves out; the front page on push, pull and delete; =PUBLISH_AT= on push and pull; what a pull reads and writes; the fallback when the pages list is refused; deleting a page at point; the proposed push boundary for planner notes and to-do items.
 
 Not in scope, each specified elsewhere:
 
@@ -218,6 +218,28 @@ When Canvas refuses the pages list, the pull must read the course's modules, and
 
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas-delete-page-at-point (mocked)"
 
+** Planner Notes and the To-do List
+
+*** PAGE-16 A planner note is written from its own Org heading, never as a page
+:PROPERTIES:
+:CUSTOM_ID: page-16
+:END:
+
+A planner note must be written from an Org heading of its own, carrying its title, body, date and course, and a push must create or update it on Canvas as a planner note. It must never be sent as a page, and a planner note push must never set, change or clear a page's =TODO_DATE= (PAGE-04).
+
+- Untested (gap): proposed behaviour from the coverage map; not built
+- Source: [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage.org, "Left Undone, Ranked"]]; [[file:../architecture/coverage.org::*Touched in One Direction, or by Reference Only][coverage.org, "Touched in One Direction, or by Reference Only"]]
+
+*** PAGE-17 A to-do item is written from its own Org heading, never as a page
+:PROPERTIES:
+:CUSTOM_ID: page-17
+:END:
+
+A to-do item must be written from an Org heading of its own, carrying its title, due date and course, and a push must create or update it on Canvas as a to-do item. It must never be sent as a page, and a to-do push must never set, change or clear a page's =TODO_DATE= (PAGE-04).
+
+- Untested (gap): proposed behaviour from the coverage map; not built
+- Source: [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage.org, "Left Undone, Ranked"]]; [[file:../architecture/coverage.org::*Touched in One Direction, or by Reference Only][coverage.org, "Touched in One Direction, or by Reference Only"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -238,3 +260,5 @@ OQ-1 (hard rule 12 said a push skips the front page) was settled on 2026-12-14: 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - PAGE-08: the Canvas behavior that a second page's =front_page= true moves the front page rests on the API documentation, not a live probe.
+- PAGE-16: proposed behaviour from the coverage map; no implementation or test yet.
+- PAGE-17: proposed behaviour from the coverage map; no implementation or test yet.

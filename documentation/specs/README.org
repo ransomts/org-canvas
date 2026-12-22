@@ -2,7 +2,7 @@
 #+AUTHOR: org-canvas
 #+STARTUP: showall
 
-This directory holds the rules org-canvas follows, one numbered statement at a time, each naming the test that holds it. It is the rule layer: the hard rules summarize it, and the architecture documents and the decision log keep the reasoning and link here. [[file:../architecture/writing-specs.org][writing-specs.org]] says what a spec is and how to write and check one; this file says how the specs here are laid out.
+This directory holds the rules org-canvas follows, one numbered statement at a time, each naming the test that holds it. It is the rule layer: the hard rules summarize it, and the architecture documents and the decision log keep the reasoning and link here. [[file:../architecture/writing-specs.org][writing-specs.org]] says what a spec is and how to write and check one; this file says how the specs here are laid out. The actor-goal flows these statements back are in [[file:../use-cases.org][use-cases.org]], whose checker resolves every spec link a use case cites.
 
 * The Specs
 

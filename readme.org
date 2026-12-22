@@ -242,6 +242,7 @@ In detail view, edit the =:SCORE:= property on any student heading and press =S=
 * Documentation
 
 - [[file:documentation/manual.org][Reference Manual]] -- Complete file format specs, all properties, command reference, architecture
+- [[file:documentation/use-cases.org][Use Cases]] -- Formal actor-goal flows, preconditions, failure branches and traceability
 - [[file:documentation/workflows.org][Workflows Guide]] -- Semester setup, weekly/daily/per-assignment workflows, grading, multi-instructor collaboration
 - [[file:documentation/faq.org][FAQ & Recipes]] -- Quick answers to "how do I..." questions for assignments, quizzes, modules, grading, and more
 - [[file:documentation/cheatsheet.org][Quick Reference Card]] -- All properties, commands, and keybindings on one page
