@@ -1,0 +1,2 @@
+* Fixed
+- #575 Specs now hold behavior in the date override and =org-canvas-extend-student= code that could have changed unnoticed: titles read without their keyword, priority and tags, a trailing =;= in a student list, a comma after the last day of =MEETS=, hour 24 and minute 60 refused, students with no id passed over, and what the extension prompts ask for.

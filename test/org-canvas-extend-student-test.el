@@ -110,6 +110,15 @@ The overrides endpoint answers OVERRIDES; the assignment answers
         (expect (nth 1 (car students)) :to-equal "1")
         (expect (nth 2 (car students)) :to-match "Section A"))))
 
+  (it "passes over a student with no id, and reads a bare title (issue #575)"
+    (test-extend--with-course (test-extend--assignment)
+      (with-temp-file org-canvas-people-file
+        (insert "* Students\n"
+                "** No Id Yet\n:PROPERTIES:\n:ROLE: student\n:END:\n"
+                "** TODO [#A] COMMENT Adams, Alice :late:\n"
+                ":PROPERTIES:\n:USER_ID: 1\n:ROLE: student\n:END:\n"))
+      (expect (org-canvas--extend-students) :to-equal '(("Adams, Alice" "1" nil)))))
+
   (it "says to pull the roster when people.org is missing or names no student"
     (let ((org-canvas-people-file "/nonexistent/people-xyzzy.org"))
       (expect (org-canvas--extend-students) :to-throw 'user-error))
@@ -349,7 +358,35 @@ The overrides endpoint answers OVERRIDES; the assignment answers
     (with-temp-buffer
       (expect (org-canvas--extend-heading) :to-throw 'user-error))))
 
+(describe "the pieces of an extension row (issue #575)"
+  (it "a row is the student's alone with or without a trailing semicolon"
+    (expect (org-canvas--extend-row-claim "Students: #1;" "1") :to-be 'exact)
+    (expect (org-canvas--extend-row-claim "Students: #1; #2;" "1") :to-be 'shared))
+
+  (it "a cell is a timestamp or nothing"
+    (expect (org-canvas--extend-cell '("a" " <2026-10-16 Fri> ") 1)
+            :to-equal "<2026-10-16 Fri>")
+    (expect (org-canvas--extend-cell '("a" "soon") 1) :to-be nil))
+
+  (it "a new row reaches its last date column, however narrow the table"
+    (expect (org-canvas--extend-build-row 1 '(1 2 3) "#1" '("due" nil "lock"))
+            :to-equal '("#1" "due" "" "lock"))))
+
 (describe "org-canvas--extend-report (issue #526)"
+  (it "logs the outcome, or that it failed (issue #575)"
+    (let (logged)
+      (cl-letf (((symbol-function 'message) #'ignore)
+                ((symbol-function 'org-canvas--log-info)
+                 (lambda (_logger fmt &rest args)
+                   (push (apply #'format fmt args) logged))))
+        (dolist (outcome '(created nil))
+          (org-canvas--extend-report '("Adams, Alice" "1") "Lab 1"
+                                     '("<due>" nil nil) outcome)))
+      (expect (nreverse logged)
+              :to-equal
+              '("[Extend] Adams, Alice on 'Lab 1': due <due>, lock none: created"
+                "[Extend] Adams, Alice on 'Lab 1': due <due>, lock none: failed"))))
+
   (it "names each outcome"
     (let (said)
       (cl-letf (((symbol-function 'message)
@@ -373,7 +410,9 @@ The overrides endpoint answers OVERRIDES; the assignment answers
       (let ((asked nil) (got nil)
             (org-canvas-extend-student-late-hours 24))
         (cl-letf (((symbol-function 'completing-read)
-                   (lambda (_prompt collection &rest _)
+                   (lambda (_prompt collection predicate require-match &rest _)
+                     ;; Only a name on the roster is an answer.
+                     (expect (list predicate require-match) :to-equal '(nil t))
                      (push collection asked) "Beta, Bob"))
                   ((symbol-function 'org-read-date)
                    (lambda (&rest args)
@@ -384,8 +423,10 @@ The overrides endpoint answers OVERRIDES; the assignment answers
           (expect (org-canvas-extend-student) :to-equal 'created))
         (expect (car (nth 0 got)) :to-equal "Beta, Bob")
         (expect (nth 2 got) :to-equal (test-extend--time 24 9))
-        ;; The lock prompt's default input is the due time plus 24 hours.
-        (expect (nth 5 (car asked)) :to-equal "2026-10-24 16:00")
+        ;; Both prompts take a time of day and answer a time value; the
+        ;; lock's default input is the due time plus 24 hours.
+        (expect (nth 1 asked) :to-equal '(t t nil "Due for Beta, Bob: "))
+        (expect (nth 0 asked) :to-equal '(t t nil "Lock: " nil "2026-10-24 16:00"))
         (expect (car (last asked)) :to-equal '("Adams, Alice" "Beta, Bob"))))))
 
 (describe "org-canvas-extend-student-named (issue #526)"

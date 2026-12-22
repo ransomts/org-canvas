@@ -2219,4 +2219,106 @@ step returned, the prompt it asked or nil, and the API calls made."
         (expect (assq everyone (car result)) :to-be nil)
         (expect (cdr result) :to-equal '(("Group: Team B" "lock-window Gone")))))))
 
+;;;; Gaps the mutation run named (issue #575)
+
+(defun test-sections--logged (log-fn fn)
+  "Return the lines LOG-FN is handed while FN runs, oldest first."
+  (let ((lines nil))
+    (cl-letf (((symbol-function log-fn)
+               (lambda (_logger fmt &rest args)
+                 (push (apply #'format fmt args) lines))))
+      (funcall fn))
+    (nreverse lines)))
+
+(describe "a heading's title is read without its Org decorations (issue #575)"
+  (it "adopts an unstamped section that carries a keyword, a priority and a tag"
+    (with-temp-org-buffer
+     "* TODO [#A] COMMENT Section 01 :lab:\n"
+     (expect (org-canvas--section-find-unstamped-heading "Section 01")
+             :to-be-truthy)))
+
+  (it "names a failed assignment by its bare title"
+    (with-temp-org-buffer
+     "* TODO [#A] COMMENT Lab 1 :lab:\n"
+     (let ((said nil))
+       (cl-letf (((symbol-function 'org-canvas--override-sync-entry)
+                  (lambda (&rest _) (error "HTTP 500")))
+                 ((symbol-function 'org-canvas--user-message)
+                  (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+         (expect (test-sections--logged
+                  'org-canvas--log-error
+                  (lambda ()
+                    (org-canvas--override-sync-entry-safely (point-min-marker) "/c/")))
+                 :to-equal '("[Override] Overrides for 'Lab 1' failed: HTTP 500")))
+       (expect said :to-match "\\`Assignment 'Lab 1': ")))))
+
+(describe "an override's student list (issue #575)"
+  (it "ignores a trailing semicolon"
+    (expect (org-canvas--override-parse-students "#1; #2;")
+            :to-equal '("1" "2")))
+
+  (it "is nil when it names no one"
+    (expect (org-canvas--override-parse-students " ; ") :to-be nil))
+
+  (it "is written out in a log line"
+    (expect (org-canvas--override-label '(:student-ids ("1" "2")))
+            :to-equal "students 1, 2")))
+
+(describe "org-canvas--override-match-accepts with nothing to pair (issue #575)"
+  (it "resolves no left-over row, so it warns of none"
+    (cl-letf (((symbol-function 'org-canvas--override-target-cell)
+               (lambda (_ov) "Section A")))
+      (let ((result nil))
+        (expect (test-sections--logged
+                 'org-canvas--log-warning
+                 (lambda ()
+                   (setq result (org-canvas--override-match-accepts
+                                 '(((id . 1)))
+                                 '(("Section A" "why") ("Gone" "old reason"))
+                                 "/c/"))))
+                :to-equal nil)
+        (expect result :to-equal
+                '((((( id . 1)) . "why")) . (("Gone" "old reason"))))))))
+
+(describe "org-canvas--override-confirm-deletes with nothing to delete (issue #575)"
+  (it "agrees without asking"
+    (expect (org-canvas--override-confirm-deletes nil) :to-be t)))
+
+(describe "org-canvas--override-sync-heading on an unexplained drift (issue #575)"
+  (it "leaves the stamp alone and logs that it did"
+    (cl-letf (((symbol-function 'org-canvas--override-baseline-clean-p)
+               (lambda (&rest _) nil))
+              ((symbol-function 'org-canvas--override-sync-for-assignment)
+               (lambda (&rest _) '(:created 1 :updated 0 :deleted 0 :kept 0)))
+              ((symbol-function 'org-canvas--override-restamp)
+               (lambda (&rest _) (error "Restamped a drifted heading"))))
+      (expect (test-sections--logged
+               'org-canvas--log-debug
+               (lambda () (org-canvas--override-sync-heading nil "456" nil "Lab 1")))
+              :to-equal
+              '("[Override] 'Lab 1' had drifted from Canvas before its override writes; stamp left alone")))))
+
+(describe "org-canvas--override-sync-entry's section links (issue #575)"
+  (it "resolve against the directory given, else the file's own"
+    (let ((dirs nil) (own nil))
+      (cl-letf (((symbol-function 'org-canvas--override-parse-table)
+                 (lambda (_table dir) (push dir dirs) nil))
+                ((symbol-function 'org-canvas--override-sync-heading) #'ignore))
+        (test-ovr380-call-in-file
+         "Attendance 02"
+         (lambda ()
+           (setq own (file-name-directory (buffer-file-name)))
+           (org-canvas--override-sync-entry (point-marker) "/elsewhere/")
+           (org-canvas--override-sync-entry (point-marker)))))
+      (expect (nreverse dirs) :to-equal (list "/elsewhere/" own)))))
+
+(describe "org-canvas--section-meets-parse at the edges (issue #575)"
+  (it "allows a comma after the last day"
+    (expect (org-canvas--section-meets-parse "Mon, Wed, 9:05-9:55")
+            :to-equal '(((1 3) 545 595))))
+
+  (it "refuses hour 24 and minute 60"
+    (dolist (bad '("M 23:00-24:00" "M 10:60-11:30"))
+      (expect (org-canvas--section-meets-parse bad) :to-be nil))))
+
 ;;; org-canvas-sections-test.el ends here
