@@ -216,6 +216,12 @@ jobs:
         # (documentation/specs/README.org, issue #685).
         run: python3 scripts/specs-check.py
 
+      - name: Check use cases
+        # The actor-goal catalogue must stay true to the stories, specs,
+        # manual, commands and coverage map (use-cases.org, "Keeping
+        # this file true").
+        run: python3 scripts/use-cases-check.py
+
       - name: Check API replies are treated as vectors
         # Canvas sends a JSON array, `json-read' hands back a vector, so
         # `car', `nth', `last' or `dolist' on a whole reply fails on a

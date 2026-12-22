@@ -6,7 +6,7 @@ The rules for =group-categories.org= and the group sets it holds, and for =group
 
 * Problem
 
-A group category is created under the course but updated, read and deleted at the unscoped =/api/v1/group_categories/:id=; a course-scoped read of one 404s, which a pull took for a category deleted on Canvas (#392). Its groups are made by Canvas, from =CREATE_GROUP_COUNT=, by student self-signup or by hand, so =groups.org= is read from Canvas and never written back, and its member lists are student names that must stay out of a course repository (#549). Assignments, discussions and override rows name categories and groups by their headings in these two files. Those rules lived in two modules' commentary, the registry entries, the manual and the issues; this file is the one list.
+A group category is created under the course but updated, read and deleted at the unscoped =/api/v1/group_categories/:id=; a course-scoped read of one 404s, which a pull took for a category deleted on Canvas (#392). Its groups are made by Canvas, from =CREATE_GROUP_COUNT=, by student self-signup or by hand, so =groups.org= is today read from Canvas and never written back, and its member lists are student names that must stay out of a course repository (#549). Assignments, discussions and override rows name categories and groups by their headings in these two files. Those rules lived in two modules' commentary, the registry entries, the manual and the issues; this file is the one list.
 
 * Reader
 
@@ -14,7 +14,7 @@ An agent or contributor changing =lisp/org-canvas-group-categories.el= or =lisp/
 
 * Scope and Non-Goals
 
-In scope: the Org shape of a category heading; the URLs a category is created, updated, read and deleted at; the payload a push sends and what it leaves out; how a push recovers from a 404 or a timeout; what the category pull writes; delete at point and delete-all; the groups pull: its file's shape, what it writes and keeps, and how it keeps the file out of git.
+In scope: the Org shape of a category heading; the URLs a category is created, updated, read and deleted at; the payload a push sends and what it leaves out; how a push recovers from a 404 or a timeout; what the category pull writes; delete at point and delete-all; the groups pull: its file's shape, what it writes and keeps, and how it keeps the file out of git; and the proposed, unbuilt management of groups from =group-categories.org= and membership from =groups.org= (GROUP-18, GROUP-19).
 
 Not in scope, each specified elsewhere:
 
@@ -26,7 +26,7 @@ Not in scope, each specified elsewhere:
 - Delete-all, prune and the orphan scan in general: [[file:course-lifecycle.org][course-lifecycle.org]].
 - The setup wizard's offer to keep student data out of git: [[file:course-lifecycle.org::#life-06][LIFE-06]].
 
-Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
+Non-goal: this file does not change behavior, and a statement marked =Untested (gap): proposed behaviour; not built= promises nothing until an issue builds it. Where the code and an older document disagree, the other statements say what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
 
 * Statements
 
@@ -253,6 +253,28 @@ When the directory holding =groups.org= is in a git work tree, the pull must add
 - Verified: =test/org-canvas-groups-test.el= › "the groups pull resolves its URLs through its entries (issue #736)" › "names each list as a child of the item URL its entry gives"
 - Source: #736; hard rule 13
 
+** Groups and Membership from Org (proposed)
+
+*** GROUP-19 A group heading in group-categories.org creates or renames its Canvas group
+:PROPERTIES:
+:CUSTOM_ID: group-19
+:END:
+
+Once a future issue builds group authoring, a push must create in its category each group written as a level-2 heading under that category's level-1 heading in =group-categories.org= and stamp that heading with the new group's =CANVAS_ID=, and must rename the Canvas group a stamped heading's =CANVAS_ID= names when its title differs, changing no other group; it must never create or rename a group from =groups.org=. A failed create must report the error and write no =CANVAS_ID=; a failed rename must report the error and leave the existing =CANVAS_ID= in place.
+
+- Untested (gap): proposed behaviour; not built
+- Source: [[file:../user-stories.org::*Proposed (no issue yet)][story "Group management from Org"]]; [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage, "Left Undone, Ranked", item 2]]; no issue yet
+
+*** GROUP-20 Membership in groups.org is reconciled with Canvas by student name
+:PROPERTIES:
+:CUSTOM_ID: group-20
+:END:
+
+Once a future issue builds it, a push must reconcile each group's member list in =groups.org= (GROUP-10) with Canvas under the group's category heading: a student named in a group heading's body and not in that Canvas group must be added to it, a member absent from that body must be removed from the group, and a student moved from one group heading to another in the same category must be removed from the first and added to the second, and the order of member lines must not change the result. A member line must match a student only by display name and only when exactly one enrolled student in the course carries that name; a name matching no student or more than one must fail that group's membership push, naming the group and the name, sending no membership change for that group while the other groups go on. The push must never change a student's enrollment, create or delete a student, or move a member between categories.
+
+- Untested (gap): proposed behaviour; not built
+- Source: [[file:../user-stories.org::*Proposed (no issue yet)][story "Group management from Org"]]; [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage, "Left Undone, Ranked", item 2]]; no issue yet
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -280,3 +302,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - GROUP-14: that =GET /groups/:id= answers 404 (or =workflow_state= =deleted=) for a group deleted on Canvas, and =GET /group_categories/:id= for a deleted category, rests on the OpenAPI file and the other features' reads; no live course has been probed.
 - GROUP-14: that the pull sends only GETs is held by the test network guard and the URL-keyed fake, not by an assertion on the methods.
 - GROUP-16: the warning for a tracked =groups.org= is tested on the shared helper, not through =org-canvas-pull-groups=, and no test checks that a pull outside a work tree leaves git alone.
+- GROUP-19: proposed behaviour; not built; no issue yet. Creating or renaming a group from =group-categories.org= is not implemented or tested; =groups.org= remains the pull-only file of GROUP-10 to GROUP-18.
+- GROUP-20: proposed behaviour; not built; no issue yet. Reconciling membership from =groups.org= is not implemented or tested; the file remains pull-only and its member lines are display names only, so resolving one to a student and moving a member between groups have no code yet.

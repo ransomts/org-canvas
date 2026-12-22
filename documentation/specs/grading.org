@@ -14,15 +14,15 @@ An agent or contributor changing =lisp/org-canvas-submissions.el= or any =lisp/o
 
 * Scope and Non-Goals
 
-In scope: the grading file a submissions pull writes and what a re-pull keeps of it; the values a grader types (=SCORE=, Rubric rows and comments, =LATE_STATUS=, drafted comments, edits to sent comments, the Comment Bank) and how each is read; the requests a grade push sends, in what order, and the baselines it records; conflicts between the file and Canvas and their resolution; posting grades; downloading attachments; the commands that write only the grading file (excusing, rulings, imports, late notes, the completion and section-window rules); and the read-only reports over it (the grading queue, the push preview, verify, the comment check, the similarity report, peer reviews).
+In scope: the grading file a submissions pull writes and what a re-pull keeps of it; the values a grader types (=SCORE=, Rubric rows and comments, =LATE_STATUS=, drafted comments, edits to sent comments, the Comment Bank) and how each is read; the requests a grade push sends, in what order, and the baselines it records; conflicts between the file and Canvas and their resolution; posting grades; downloading attachments; the commands that write only the grading file (excusing, rulings, imports, late notes, the completion and section-window rules); the read-only reports over it (the grading queue, the push preview, verify, the comment check, the similarity report, peer reviews); and the two planned statements kept here as gaps: assigning and removing hand-assigned peer reviewers from the peer-reviews file (GRADE-57) and reading one submission's gradebook history (GRADE-58).
 
 Not in scope, each specified elsewhere or left for its own area spec:
 
 - Everything a content-type push does ([[file:push-pipeline.org][push-pipeline.org]]): the grading file is not a content type and none of its pushes runs that pipeline. Two of its rules hold here unchanged and are cited, not restated: a course marked read-only refuses every write at the transport ([[file:push-pipeline.org::#push-41][PUSH-41]]), and the write allowlist refuses before anything is read ([[file:push-pipeline.org::#push-42][PUSH-42]]); for grading the allowlist's word is =submissions=.
 - Content-type pulls ([[file:pull.org][pull.org]]), which exclude the grading file in their own scope.
 - A rubric's shape, its update in place, its criterion ids and its association with an assignment ([[file:rubrics.org][rubrics.org]]). This file reads those ids and keys the per-student Rubric table by them; it never changes a rubric. The assignment's =POST_POLICY= property and the course's are content-type settings; this file reads only the policy recorded in the grading file's header.
-- The gradebook (=gradebook.org=, the student and hurdle reports, =org-canvas-sync-final-grade-overrides=), quiz attempts and regrades, and the course-wide assignment show and verify (=org-canvas-verify=, RUB-34 in [[file:rubrics.org::#rub-34][rubrics.org]]). They read or write grades, but not through a grading file.
-- Assigning peer reviewers, which stays in the Canvas web UI; GRADE-51 covers only the read-only peer review file.
+- The gradebook (=gradebook.org=, the student and hurdle reports, =org-canvas-sync-final-grade-overrides=), quiz attempts and regrades, and the course-wide assignment show and verify (=org-canvas-verify=, RUB-34 in [[file:rubrics.org::#rub-34][rubrics.org]]). They read or write grades, but not through a grading file; the planned read-only gradebook history statement (GRADE-58) is the exception kept here until built.
+- Assigning peer reviewers, which stays in the Canvas web UI today; GRADE-51 covers only the read-only peer review file, and GRADE-57 states the planned rule for assigning and removing hand-assigned reviewers from a table there.
 
 Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
 
@@ -798,6 +798,30 @@ A line of a draft (GRADE-28) holding an Org file link alone, =[[file:PATH]]= or 
 - Verified: =test/org-canvas-submissions-render-test.el= › "rendering a sent comment's attachments (issue #701)" › "names the files after the time, outside the text its digest is taken from"
 - Source: hard rule 1; #701; [[file:../architecture/decisions/grading-and-submissions.org::*A Draft Carries Its Attachments as File Links (issue #701)][grading decisions, "A Draft Carries Its Attachments as File Links"]]
 
+** Peer Reviewer Assignment
+
+*** GRADE-57 A table in the peer-reviews file assigns and removes hand-assigned reviewers
+:PROPERTIES:
+:CUSTOM_ID: grade-57
+:END:
+
+A table in the peer-reviews file must assign and remove hand-assigned reviewers per submission by reconciling its rows against Canvas: a reviewer a row names for a submission who is not yet assigned must be assigned with =POST .../submissions/:id/peer_reviews?user_id=, and a hand-assigned reviewer on a submission no row names must be removed with =DELETE .../submissions/:id/peer_reviews?user_id=; a reviewer Canvas assigned automatically must never be removed, and a dry run must send nothing.
+
+- Untested (gap): proposed behaviour; not built
+- Source: [[file:../user-stories.org::*Proposed (no issue yet)][user stories, "Proposed"]], "Assigning peer reviewers"; [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage map, "Left Undone, Ranked"]], item 1
+
+** Gradebook History
+
+*** GRADE-58 A gradebook history command reads one submission's grade changes and writes nothing
+:PROPERTIES:
+:CUSTOM_ID: grade-58
+:END:
+
+A read-only gradebook history command must read one submission's grade change history from Canvas's =courses/:id/gradebook_history= route and report the record for the submission named, sending no write request and writing no file.
+
+- Untested (gap): proposed behaviour; not built
+- Source: [[file:../user-stories.org::*Proposed (no issue yet)][user stories, "Proposed"]], "Grade change history"; [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage map, "Left Undone, Ranked"]], item 3
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -827,3 +851,5 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - GRADE-53: that Canvas applies its late policy to the override's days, and so stores the deduction the ruled days give, is not probed live; the specs hold only the request and what is recorded from its reply. The issue's read-back comparison of Canvas's score with the one the course late policy gives for the typed days is not built, since the policy is read from settings.org by a command file the push may not require; the read-back records =FINAL_SCORE= and the push warns when Canvas counts other days than were sent. An hourly policy's lateness is still ruled in whole days.
 - GRADE-56: the comment-files upload route and =comment[file_ids]= are built from the Canvas API spec and the issue's script, not probed live; the specs mock the upload. The spec's =SubmissionComment= schema lists no =attachments=, so the names a pulled comment shows and verify reads back (=attachments[].display_name=, else =filename=) rest on what Canvas returns in practice. An upload that lands before a later one fails leaves its file on Canvas, on no comment, and the next push uploads it again.
 - GRADE-19: that Canvas keeps a =posted_grade= sent alone after an assessment whose rows carry points, as a =SCORE_REASON= row sends it, is not probed live (#706); the specs hold only the order of the two requests.
+- GRADE-57: proposed behaviour; not built. The per-submission =POST/DELETE .../submissions/:id/peer_reviews?user_id= routes are named from the coverage map, not exercised here.
+- GRADE-58: proposed behaviour; not built. The read-only =courses/:id/gradebook_history/...= endpoint is named from the coverage map and has never been read.

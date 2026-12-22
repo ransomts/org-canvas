@@ -10,6 +10,7 @@ The primary workflow treats Org files as the "source of truth" -- you design you
 
 ** Related Documentation
 
+- [[file:use-cases.org][Use Cases]] -- Formal actor-goal flows, preconditions, failure branches and traceability
 - [[file:workflows.org][Workflows Guide]] -- Task-oriented guide organized by time scale (semester, weekly, daily, per-assignment)
 - [[file:faq.org][FAQ & Recipes]] -- Quick answers to "how do I..." questions
 - [[file:cheatsheet.org][Quick Reference Card]] -- All properties and commands on one page

@@ -14,7 +14,7 @@ An agent or contributor changing =lisp/org-canvas-quizzes.el=, =-quiz-accommodat
 
 * Scope and Non-Goals
 
-In scope: the Org shape of a classic quiz, a question, a question group and an accommodations table; the requests a quiz push sends, their order, and the properties it writes; publish sequencing; question adoption and what a push never deletes; the accommodations sync and pull; what a classic quiz pull writes under its heading; the regrade command; the same for a New Quiz and its items, including the items a push refuses or never sends; deleting every quiz of either kind; one statement each for the question bank, quiz result and quiz submission readers.
+In scope: the Org shape of a classic quiz, a question, a question group and an accommodations table; the requests a quiz push sends, their order, and the properties it writes; publish sequencing; question adoption and what a push never deletes; the accommodations sync and pull; what a classic quiz pull writes under its heading; the regrade command; the same for a New Quiz and its items, including the items a push refuses or never sends; deleting every quiz of either kind; one statement each for the question bank, quiz result and quiz submission readers; and the planned authoring of question banks from Org (#507), held untested behind its feasibility gate.
 
 Not in scope, each covered elsewhere:
 
@@ -762,6 +762,28 @@ A pull must write an item that is not a question as a level-2 heading carrying =
 - Verified: manual, live course: the shapes are transcribed from Canvas's documentation; no bank draw or stimulus has been read from a live course.
 - Source: #508; [[file:../architecture/decisions/quizzes.org::*A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed (issue #508)][quiz decisions, "A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed"]]
 
+** Authoring Question Banks from Org
+
+*** QUIZ-57 The web UI's question bank calls are captured and their routes named before authoring is built
+:PROPERTIES:
+:CUSTOM_ID: quiz-57
+:END:
+
+Before #507 may build question bank authoring, the network calls Canvas's web UI makes to create, edit and read question banks and their questions must be captured, each route must be named, and whether it permits creating and editing a bank and its questions must be recorded. Until that capture is complete and the routes are shown to permit it, nothing in =question-banks.org= may be pushed (QUIZ-34).
+
+- Untested (gap): planned behaviour (#507); feasibility gate open
+- Source: #507
+
+*** QUIZ-58 Once the captured routes permit it, banks and their questions are created and edited from Org
+:PROPERTIES:
+:CUSTOM_ID: quiz-58
+:END:
+
+Once the routes captured under QUIZ-57 are shown to permit it, question banks and their questions must be created and edited from Org using only those named routes; if the capture shows they do not permit it, the story must die saying so and nothing must ship. Until the gate clears, =question-banks.org= must remain the read-only derived file of QUIZ-34 and nothing in it may be pushed.
+
+- Untested (gap): planned behaviour (#507); feasibility gate open
+- Source: #507
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -791,6 +813,7 @@ OQ-10 (a New Quiz push checks for a conflict) was built in #692; QUIZ-42 now say
 OQ-11 (the at-point New Quiz push stops repeating the item and rubric pass) was built in #692; QUIZ-44 now says so.
 OQ-13 (a New Quiz item pull writes the answer key) was built in #692; QUIZ-54 now says so. The reply shapes it reads are still to be confirmed on a live course (see Gaps).
 OQ-14 (a refused accommodations read keeps the table) was built in #692; QUIZ-24 and QUIZ-19 now say so.
+OQ-15 (#507, authoring question banks from Org) is still open: the web UI's question bank routes have not been captured or named, and whether they permit creating and editing banks and their questions is unknown. The user's decision is to state the intended rule (QUIZ-57, QUIZ-58) and keep the gate open; if the capture shows the routes do not permit it, the story dies and nothing ships.
 
 * Gaps
 
@@ -800,3 +823,4 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
 - QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.
+- QUIZ-57, QUIZ-58: planned authoring of question banks from Org (#507), untested and behind its feasibility gate; the web UI's routes have not been captured or named, and whether they permit creating and editing banks and their questions is open (OQ-15). Until the gate clears nothing ships, and QUIZ-34 stays true as it stands.

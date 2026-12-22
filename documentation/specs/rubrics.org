@@ -14,13 +14,13 @@ An agent or contributor changing =lisp/org-canvas-rubrics.el=, the rubric associ
 
 * Scope and Non-Goals
 
-In scope: the Org shape of a rubric heading and its criteria; the requests a rubric push sends and the properties it writes; the association of a rubric with an assignment, discussion or New Quiz, and its flags; detaching a rubric from one assignment when asked; what a rubric pull writes; deleting rubrics at point and all at once; duplicate rubric titles; reading a rubric back in =show= and =verify=.
+In scope: the Org shape of a rubric heading and its criteria; the requests a rubric push sends and the properties it writes; the association of a rubric with an assignment, discussion or New Quiz, and its flags; detaching a rubric from one assignment when asked; what a rubric pull writes; deleting rubrics at point and all at once; duplicate rubric titles; reading a rubric back in =show= and =verify=; and the proposed boundary for per-student rubric assessment outside the grading file (RUB-36, RUB-37).
 
 Not in scope, each specified elsewhere or left for its own area spec:
 
 - Everything every push does whatever it sends (create versus update, duplicate-title guard, retries, dry run, summary counts, the course sync's order, in which rubrics come before assignments, discussions and New Quizzes): [[file:push-pipeline.org][push-pipeline.org]]. Where a rubric behavior is a case of one of its statements, the statement here links to it rather than restating it.
 - Pipeline-wide pull behavior (which headings are added, matched, marked deleted, the file header): the pull spec.
-- Rubric assessments: scoring a submission against a rubric, the grading file's =** Rubric= table, its comments and its baselines (=org-canvas-push-submission-grades= and its kin). These read and write the criterion ids this file keeps stable, but how they do it is the grading file's spec. See [[file:../architecture/decisions/grading-and-submissions.org::*Rubric Assessments Come From the Grading File's Table (issue #250)][grading decisions, "Rubric Assessments Come From the Grading File's Table"]].
+- Rubric assessments: scoring a submission against a rubric, the grading file's =** Rubric= table, its comments and its baselines (=org-canvas-push-submission-grades= and its kin). These read and write the criterion ids this file keeps stable, but how they do it is the grading file's spec. See [[file:../architecture/decisions/grading-and-submissions.org::*Rubric Assessments Come From the Grading File's Table (issue #250)][grading decisions, "Rubric Assessments Come From the Grading File's Table"]]. Per-student rubric assessment outside the grading file is not built and the design is contested; RUB-36 and RUB-37 state only the boundary a future command or Org structure must respect (see [[*Gaps][Gaps]]).
 - Rubric results (=rubric-results.org=, =org-canvas-pull-rubric-results=): a pull-only report of how many submissions were assessed. It writes nothing a rubric push reads.
 - The drift report's comparison of a rubric heading's fields, beyond the rubric flags in RUB-25 and the delete guard in RUB-32.
 
@@ -497,6 +497,28 @@ A delete from the drift report must read the rubric with its associations first.
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "reaches the write path in a rubric detach, writing nothing"
 - Source: #683; [[file:../architecture/decisions/push-and-publish.org::*A Rubric Comes Off One Assignment Only When Asked (issue #683)][push decisions, "A Rubric Comes Off One Assignment Only When Asked"]]. The DELETE route and the points PUT rest on the issue's live workaround and the OpenAPI file, not a probe (see Gaps).
 
+** Rubric Assessment Outside the Grading File
+
+*** RUB-36 A rubric assessment outside the grading file must name its student and item
+:PROPERTIES:
+:CUSTOM_ID: rub-36
+:END:
+
+Per-student rubric assessment outside a submission's grading file is not built and the design is contested: [[file:../architecture/coverage.org][coverage.org]] calls the grading-file-only rule arguably the right design. A future command or Org structure that records a rubric assessment on a rubric or assignment heading must name the student and the assessed assignment, discussion or New Quiz, send the assessment to Canvas for that student's submission against the rubric's existing criterion and rating ids, and must never edit a grading file or change the rubric, its criteria or its associations.
+
+- Untested (gap): proposed behaviour from the coverage map; not built
+- Source: [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage.org, "Left Undone, Ranked"]] item 4; [[file:../user-stories.org][user-stories.org]], "Deliberately not stories" (rubric assessment outside the grading file, arguably the right design)
+
+*** RUB-37 Rubric assessment rows outside the grading file must never be sent as rubric content
+:PROPERTIES:
+:CUSTOM_ID: rub-37
+:END:
+
+Until a command for rubric assessment outside the grading file exists, per-student assessment rows or tables under a rubric or assignment heading must never be sent as criteria, ratings, rubric properties or association flags by a rubric or item push (RUB-01, RUB-06, RUB-20), nor change the rubric a push sends or a heading's =PAYLOAD_HASH= (RUB-14). A future structure for such rows must be distinct from a rubric's criterion headings and rating tables so that a rubric push leaves them alone.
+
+- Untested (gap): proposed behaviour from the coverage map; not built
+- Source: [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage.org, "Left Undone, Ranked"]] item 4; [[file:../user-stories.org][user-stories.org]], "Deliberately not stories"
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -534,3 +556,4 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - RUB-35 (not probed): =canvas-openapi3.yaml= lists no =rubric_associations= endpoint, so that =DELETE rubric_associations/ID= with the association's own id removes exactly that association, and that a PUT of =points_possible= alone restores the points Canvas reset, rest on the issue's live workaround (Canvas answered 200 and the points went back to the rubric's total), not a probe of the command. Probe on a sandbox course: attach rubric R to assignments A and B, run the command at A's heading, then =GET rubrics/R?include[]=associations= (B's association must remain, A's must be gone) and =GET assignments/A= (=points_possible= must equal A's =POINTS=, =rubric_settings= absent).
 - RUB-15: the behavior it guards (Canvas forking a rubric several assignments grade with) is confirmed only on a live course; the tests hold the requests, not Canvas's answer.
 - RUB-31 (OQ-3, not probed): =canvas-openapi3.yaml= lists no =rubric_associations= endpoint at all and gives =RubricSettings.id= no meaning, so whether the delete-all dissociation's id is right rests on a live probe. On a sandbox course, never a live one: (1) push a rubric R and two assignments A and B with =RUBRIC_LINK= naming R; (2) =GET assignments/A= and note =rubric_settings.id=; (3) =GET rubrics/R?include[]=associations= and note the =id= of A's association (=association_type= =Assignment=, =association_id= A) — if it equals =rubric_settings.id=, the question is settled for the read and step 4 confirms it; (4) =DELETE rubric_associations/<rubric_settings.id>= and record the status and the reply body, whose =id=, =rubric_id=, =association_type= and =association_id= say which association went (a 404 means the dissociation is a no-op; a reply naming another rubric or course means it deleted the wrong thing, the dangerous case); (5) =GET rubrics/R?include[]=associations= again and =GET assignments/A= and =B=, to see whether A lost R, whether B kept it, and whether =use_rubric_for_grading= moved. If =rubric_settings.id= is R's id rather than the association's, RUB-31 must change to read each rubric's associations and delete by association id, as RUB-15 does.
+- RUB-36, RUB-37 (not built, design contested): per-student rubric assessment outside the grading file is item 4 of coverage.org's "Left Undone, Ranked"; coverage.org and user-stories.org call the grading-file-only rule arguably the right design, so the statements state only the boundary a future command or Org structure must respect and that rubric and item pushes stay unaffected.

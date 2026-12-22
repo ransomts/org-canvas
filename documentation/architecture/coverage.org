@@ -232,20 +232,20 @@ an item because it is on the list.
    (=POST/DELETE .../submissions/:id/peer_reviews?user_id=), so a table
    in the peer-reviews file could be reconciled as the overrides table
    is.  Matters only for reviews assigned by hand rather than
-   automatically.
+   automatically.  <<gap-peer-reviewers>>
 2. *Group management from Org.*  Groups, members, override rows and
    message targets resolve through groups.org; creating a group or
    moving a student is the web UI's.  Membership hangs under another
    type's heading and needs the child-reconciler pattern modules,
-   quizzes and New Quizzes use.  The hardest item here.
+   quizzes and New Quizzes use.  The hardest item here.  <<gap-group-management>>
 3. *Grade change history.*  Never read.  One read-only endpoint
    (=courses/:id/gradebook_history/...=); useful in a dispute, rarely
-   otherwise.
+   otherwise.  <<gap-grade-history>>
 4. *Rubric assessment outside the grading file.*  Per-student rubric
    scores are typed in the grading file and nowhere else; arguably the
-   right design.
+   right design.  <<gap-rubric-assessment>>
 5. *Planner notes and the to-do list*, beyond a page's student to-do
-   date.
+   date.  <<gap-planner>>
 
 ** Closed by Canvas, Not by Us
 
@@ -368,5 +368,8 @@ An empty right-hand column is a "never touched"; a hit is a claim to
 read before moving the line.  The names in the loop are the ones this
 map was first drawn against; several now hit, which is the point of
 rerunning it, and a surface that stops hitting has been removed.  When a module lands, move its type into
-the covered table and drop it from wherever it sat.  Counts stay out of
+the covered table and drop it from wherever it sat.  Keep the
+=<<gap-...>>= targets beside the ranked "Left Undone" items: the
+Proposed use cases in [[file:../use-cases.org][use-cases.org]] link to them,
+and =scripts/use-cases-check.py= fails when a target disappears.  Counts stay out of
 this file (Hard Rule 21); it names things, it does not tally them.
