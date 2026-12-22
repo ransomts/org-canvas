@@ -1,0 +1,2 @@
+* Fixed
+- #575 Specs now hold behavior of the push pipeline that could have changed unnoticed: a page's remote changes are found by its URL, an item Canvas lists without an id is never matched, an item recreated after a 404 goes to its own create address, a skipped conflict names its item, and one item's follow-up write never restamps the next.

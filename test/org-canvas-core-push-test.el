@@ -1434,6 +1434,25 @@ Returns (RESULT . WARNINGS)."
         (let ((titles (plist-get (org-canvas--sync-fetch-remote-snapshot "pages") :titles)))
           (expect (alist-get 'url (car (gethash "Welcome" titles))) :to-equal "welcome")))))
 
+  (it "keys a page's timestamp and its item by url, as its stamp does (issue #575)"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _)
+                   '(((page_id . 7) (url . "welcome") (title . "Welcome")
+                      (updated_at . "2026-08-19T13:19:49Z"))))))
+        (let ((snapshot (org-canvas--sync-fetch-remote-snapshot "pages")))
+          (expect (gethash "welcome" (plist-get snapshot :updated))
+                  :to-equal "2026-08-19T13:19:49Z")
+          (expect (alist-get 'title (gethash "welcome" (plist-get snapshot :items)))
+                  :to-equal "Welcome")))))
+
+  (it "indexes no item that has no id (issue #575)"
+    (let ((index (org-canvas--sync-remote-item-index
+                  '(((title . "No id")) ((id . :null) (title . "Null id"))
+                    ((id . 1) (title . "One")))
+                  'id)))
+      (expect (hash-table-keys index) :to-equal '("1"))))
+
   (it "keeps each item itself under its id for the dry run (issue #636)"
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
@@ -2384,6 +2403,51 @@ Write about chapter one.
              (run (test-org-canvas-179-404--push (lambda (_title) (setq asked t) '((id . 789))))))
         (expect asked :to-be nil)
         (expect (cl-some (lambda (r) (eq (car r) 'POST)) (cdr run)) :to-be-truthy)))))
+
+(describe "org-canvas--handle-404-retry with a create URL of its own (issue #575)"
+  (it "creates the item there, not under the course"
+    (with-org-canvas-test-config
+      (let ((posted nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest _)
+                     (push (list method url) posted) '((id . 900)))))
+          (org-canvas--handle-404-retry
+           '((title . "Exam")) (org-canvas--push-options
+                                :endpoint "calendar_events"
+                                :post-url-fn (lambda () "https://example.test/events"))
+           "Exam"))
+        (expect posted :to-equal '((POST "https://example.test/events")))))))
+
+(describe "org-canvas--push-check-and-resolve-conflict's log line (issue #575)"
+  (it "names the item by the feature's own title key, else by :title"
+    (let ((warned nil))
+      (cl-letf (((symbol-function 'org-canvas--conflict-check)
+                 (lambda (_request) '(conflict . ((id . 1)))))
+                ((symbol-function 'org-canvas--resolve-conflict)
+                 (lambda (&rest _) 'skip))
+                ((symbol-function 'org-canvas--log-warning)
+                 (lambda (_logger fmt &rest args)
+                   (push (apply #'format fmt args) warned))))
+        (with-org-canvas-test-config
+          (dolist (case '((:name (:name "Homework")) (nil (:title "Essay"))))
+            (expect (org-canvas--push-check-and-resolve-conflict
+                     (nth 1 case) "1"
+                     (org-canvas--push-options :endpoint "items"
+                                               :title-key (nth 0 case)))
+                    :to-be 'skip))))
+      (expect (nth 1 warned) :to-match "Skipping 'Homework'")
+      (expect (nth 0 warned) :to-match "Skipping 'Essay'"))))
+
+(describe "org-canvas--finalize-run-post-fn's flag (issue #575)"
+  (it "is clear again once the post-fn's write has been restamped"
+    (let ((ctx (list :feature-name "assignments")) (restamped 0))
+      (cl-letf (((symbol-function 'org-canvas--finalize-restamp-updated)
+                 (lambda (_restamp) (cl-incf restamped))))
+        (org-canvas--finalize-run-post-fn
+         (lambda (_data _response c) (org-canvas--finalize-note-remote-write c))
+         nil nil (org-canvas--restamp-options :ctx ctx)))
+      (expect restamped :to-equal 1)
+      (expect (plist-get ctx :remote-touched) :to-be nil))))
 
 ;;;; Push Echo Check (issue #349)
 
