@@ -310,7 +310,7 @@ When an item heading carries a =CANVAS_ID= the module's list lacks, the push mus
 
 - Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "moves the item in from the module Canvas holds it in, and updates it there"
 - Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "takes a move this run already made as done, without reading again"
-- Verified: manual, live course: on a sandbox (2026-12-22) a module sync moved an item to another module, where it kept its id and its completion requirement. A student's progress on it was not tested.
+- Verified: manual, live course: on a sandbox (2026-12-22) a module sync moved an item to another module, where it kept its id and its completion requirement. A student who had completed it still had it completed after the move.
 - Source: #352; [[file:../architecture/decisions/push-and-publish.org::*A Module Item Moved Between Modules Keeps Its Id (issue #352)][push decisions, "A Module Item Moved Between Modules Keeps Its Id"]]
 
 *** MOD-23 A move that cannot be made falls back to create-here, delete-there
