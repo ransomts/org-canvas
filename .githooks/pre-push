@@ -24,6 +24,10 @@ set -euo pipefail
 COVERAGE_TARGET=99
 COMPLEXITY_BUDGET=0  # no non-allowlisted function is above the threshold; see design.org
 
+# Beside this hook, not in the branch being pushed: core.hooksPath can
+# name another checkout, and an older branch has no such script.
+SUITE_VERDICT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/scripts/suite-verdict.sh"
+
 # Pin each Emacs version to a specific nixpkgs snapshot
 declare -A NIX_ARCHIVES=(
   [29]="https://github.com/NixOS/nixpkgs/archive/nixos-24.05.tar.gz"
@@ -75,6 +79,11 @@ nix-shell \
   -p "${NIX_PACKAGES[30]}" \
   --keep PATH \
   --run "emacs --version | head -1 && eldev compile -s main -W -F" > "$COMPILE_LOG" 2>&1 || compile_rc=$?
+# The compile leaves Emacs 30 .elc files beside the sources, and the
+# Emacs 29 run below would load them: macros expanded against Emacs 30's
+# Org call functions Emacs 29's lacks, and 249 specs failed.  `-F' has
+# just rebuilt every one, so none of them is older work.
+rm -f lisp/*.elc
 cat "$COMPILE_LOG" || true
 if [ "$compile_rc" -ne 0 ]; then
   echo "BLOCKED: byte-compilation reported errors or warnings; see the log above."
@@ -175,24 +184,9 @@ echo "========================================"
 cat "$EMACS29_LOG" || true
 echo ""
 
-# A direct file grep, never `echo "$(cat ...)" | grep -q`: on a log
-# this size grep -q exits at its first match while echo is still
-# writing, echo dies of SIGPIPE (141), and under `pipefail` above the
-# whole condition reads false — the gate was unreachable (#560).
-if grep -qE '[0-9]+ failed' "$EMACS29_LOG"; then
-  # Buttercup's tally line ("Ran N specs, F failed") carries the
-  # failure count.  The suite's own stdout logs an "N failed" summary
-  # for every sync a spec runs ("0 failed" on a green run), and a
-  # count taken from every match came out multi-line, so the
-  # comparison below errored its way to false and this gate never
-  # fired (#560).
-  failed=$(grep -oP 'specs, \K\d+(?= failed)' "$EMACS29_LOG" | head -1)
-  if [ "${failed:-0}" -gt 0 ]; then
-    echo "BLOCKED: $failed test(s) failed on Emacs 29."
-    grep -E 'FAILED|failed' "$EMACS29_LOG" | tail -20
-    rm -f "$EMACS29_LOG" "${EMACS29_LOG}.rc" "$EMACS30_LOG" "${EMACS30_LOG}.rc" "$COVERAGE_JSON"
-    exit 1
-  fi
+if ! "$SUITE_VERDICT" "Emacs 29" "$EMACS29_LOG" "$(cat "${EMACS29_LOG}.rc" 2>/dev/null)"; then
+  rm -f "$EMACS29_LOG" "${EMACS29_LOG}.rc" "$EMACS30_LOG" "${EMACS30_LOG}.rc" "$COVERAGE_JSON"
+  exit 1
 fi
 
 # --- Validate Emacs 30 ---
@@ -202,16 +196,9 @@ echo "========================================"
 cat "$EMACS30_LOG" || true
 echo ""
 
-# Direct file grep here too, as above (#560).
-if grep -qE '[0-9]+ failed' "$EMACS30_LOG"; then
-  # Buttercup's tally alone, as in the Emacs 29 gate above (#560).
-  failed=$(grep -oP 'specs, \K\d+(?= failed)' "$EMACS30_LOG" | head -1)
-  if [ "${failed:-0}" -gt 0 ]; then
-    echo "BLOCKED: $failed test(s) failed on Emacs 30."
-    grep -E 'FAILED|failed' "$EMACS30_LOG" | tail -20
-    rm -f "$EMACS29_LOG" "${EMACS29_LOG}.rc" "$EMACS30_LOG" "${EMACS30_LOG}.rc" "$COVERAGE_JSON"
-    exit 1
-  fi
+if ! "$SUITE_VERDICT" "Emacs 30" "$EMACS30_LOG" "$(cat "${EMACS30_LOG}.rc" 2>/dev/null)"; then
+  rm -f "$EMACS29_LOG" "${EMACS29_LOG}.rc" "$EMACS30_LOG" "${EMACS30_LOG}.rc" "$COVERAGE_JSON"
+  exit 1
 fi
 
 # --- Gate 4: Coverage (Emacs 30 only) ---
