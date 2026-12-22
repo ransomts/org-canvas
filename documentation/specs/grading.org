@@ -138,6 +138,7 @@ A pull and a refresh must write each student's document processor reports on the
 - Verified: =test/org-canvas-submissions-render-test.el= › "a grading file names refusals, replaced attempts and missing reports (issue #436)" › "writes the current attempt's values, the error code and none"
 - Verified: =test/org-canvas-submissions-render-test.el= › "org-canvas--submissions-fetch-reports and missing reports (issue #436)"
 - Verified: =test/org-canvas-submissions-render-test.el= › "org-canvas--submissions-report-counts" › "counts each row once, failed before pending before processed"
+- Verified: manual, live course: 2026-12-22, one Turnitin submission on a sandbox read =pending=, then the similarity and AI writing percentages SpeedGrader showed.
 - Source: #351, #436; [[file:../architecture/decisions/grading-and-submissions.org::*Reports Are the Current Attempt's, a Failure Names Its Code, and a Missing Report Reads none (issue #436)][grading decisions, "Reports Are the Current Attempt's"]]
 
 *** GRADE-10 The summary view is never saved
