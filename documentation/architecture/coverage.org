@@ -270,13 +270,13 @@ A run on a sandbox course on 2026-12-22 settled these; each result is in the spe
 - A page's =PUBLISH_AT= (#379) schedules the page and leaves it unpublished.
 - The checkpoint mutation (#216): with the feature off, Canvas answers without an error and keeps nothing, so the push now reads the checkpoints back (#753). It has not been seen to succeed.
 - A New Quiz's settings (#321): every attempt and scoring setting reads back as sent. Several attempts need a score to keep (#752).
+- The late status mutation (=updateSubmissionGradeStatus=, #352) takes a REST submission id and answers =none= after =none=.
+- The refresh's attempt history (#352) named the graded attempt after a resubmission.
 - The browse addresses (#292): all open the page they should. Five were opened on course 297530 on 2026-09-25 (a module, a module item, a calendar event and its edit form, a folder with a space in its name, a New Quiz's edit page), and six on the sandbox: a text header's module, a New Quiz's build page, a group category's tab, an outcome's page, a nested folder and a folder name holding a =%=.
 
 These have still never met a live course:
 
-- The late status mutation (=updateSubmissionGradeStatus=, #352): whether it takes a REST submission id, and what =latePolicyStatus= it answers after =none=.
 - The comment bank's query and three mutations (#352): whether they take a legacy id, and whether SpeedGrader lists an item saved with an =assignmentId= on other columns.
-- The refresh's attempt history (#352): finding the graded attempt by =gradeMatchesCurrentSubmission= follows the schema's description, not an observed resubmission.
 - The document processor reports (#351): the pull request that added them (#362) records no run against a column with a processor attached.
 
 The module item move (#352), =reorderModuleItems=, one item per call,
