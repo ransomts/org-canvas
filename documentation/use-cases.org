@@ -3559,7 +3559,7 @@ A scheduled job, a shell script or the course owner runs =scripts/org-canvas= wi
 3. For grading work the caller runs =status=, =grades [--download] NAME...=, =pull-queue=, =push-grades ASSIGNMENT [--only ID,ID] [--dry-run]=, =push-comments=, =post=, =verify=, =apply-ruling=, =excuse=, =import-grades=, =import-comments=, =check-comments=, =draft-late-notes= or =quiz-regrade=; targets are ids or exact names and the command sends through the same checks and writers as the interactive flow (GRADE-02, GRADE-22, GRADE-31).
 4. For course content the caller runs =pull FEATURE= or =pull FEATURE:TITLE...=, =push FEATURE:TITLE...=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =sync=, =diff=, =validate=, =adopt=, =show= or =search=, with exact heading titles as =FEATURE:TITLE= or Canvas ids as =FEATURE#ID= (PUSH-05, PUSH-06).
 5. The command writes its report to standard output where the subcommand is a report, saves Org files where its operation changes them, and returns the exit status the command defines: 0 done, 1 drift, validation errors or a failed item, 2 usage and 3 an error that stopped it (DIFF-15, VAL-11).
-6. For =push= in batch, conflicts follow the strategy given by =--conflict push|pull|skip= or =org-canvas-conflict-strategy=, defaulting to skip and naming the skipped heading; =--prune-overrides= permits deleting overrides the heading's table no longer claims (PUSH-24, GRADE-37).
+6. For =push= in batch, conflicts follow the strategy given by =--conflict push|pull|skip= or =org-canvas-conflict-strategy=, defaulting to skip and naming the skipped heading, with exit status 1; =--prune-overrides= permits deleting overrides the heading's table no longer claims (PUSH-24, GRADE-37).
 7. =push-grades= never posts; =org-canvas-push-submission-grades= posts only when asked, and the shell exposes posting as =post=. =--dry-run= sends nothing for the relevant write commands and names what would change (GRADE-29, GRADE-37, GRADE-38).
 8. Confirmation flags such as =delete --yes= and =cleanup-orphans --yes= answer only their own questions; a delete without =--yes= or =--dry-run=, or an unknown subcommand, is a usage error before any request (LIFE-30, LIFE-43).
 *** Extensions and alternate flows
@@ -3860,7 +3860,7 @@ The course needs a quiz, or an existing one needs a change.
 6. For a classic quiz, the system applies =PUBLISHED= last, so Canvas computes the totals with the questions in place.
 
 *** Extensions and alternate flows
-- 2a. A question type cannot be built: that question fails with the reason, and the others are still sent.
+- 2a. A question type cannot be built: that question fails with the reason, the others are still sent, and the quiz counts as failed.
 - 5a. An unstamped question matches one the quiz already holds: the system updates that one instead of creating a second.
 - 5b. A classic question group fails: its questions are not sent and the quiz is not published in that push.
 - 5c. A question was removed from Org: the push never deletes it on Canvas.

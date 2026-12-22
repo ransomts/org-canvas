@@ -1433,6 +1433,11 @@ DESTINATION should be one of: buffer, file, both."
 (defconst org-canvas--prop-payload-hash "PAYLOAD_HASH"
   "Org property storing the hash of the last-synced payload (change detection).")
 
+(defconst org-canvas--prop-remote-hash "CANVAS_HASH"
+  "Property with the digest of Canvas's copy as the last sync left it.
+Stamped on a New Quiz and its questions, whose replies carry no time
+that moves with an edit (issue #759).")
+
 (defconst org-canvas--prop-canvas-deleted "CANVAS_DELETED"
   "Org property marking a heading whose Canvas item was deleted.
 A list pull writes it on a stamped heading Canvas no longer lists and

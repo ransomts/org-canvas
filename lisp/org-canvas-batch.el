@@ -829,10 +829,11 @@ heading is a usage error."
     (cons strategy (cons prune (nreverse headings)))))
 
 (defun org-canvas-batch--cmd-push (parsed)
-  "Push the headings PARSED names; return 1 if any failed.
+  "Push the headings PARSED names; return 1 if any failed or conflicted.
 A --conflict among the arguments binds `org-canvas-conflict-strategy'
 for this run: push overwrites Canvas, pull the heading, and skip
-leaves the entry alone, as a batch Emacs does without it (#470).  A
+leaves the entry alone, as a batch Emacs does without it (#470), and
+an entry left alone was not pushed, so it counts (#761).  A
 --prune-overrides binds `org-canvas--override-prune', deleting the
 overrides a heading's table no longer claims, which a batch push
 otherwise keeps (#566)."
@@ -844,9 +845,9 @@ otherwise keeps (#566)."
                                          org-canvas--override-prune))
          (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run))))
-    (if (zerop (org-canvas-batch--failed-count
-                (org-canvas-sync-headings entries)))
-        0 1)))
+    (if (cl-some (lambda (r) (memq (plist-get r :outcome) '(failed conflict)))
+                 (org-canvas-sync-headings entries))
+        1 0)))
 
 (defun org-canvas-batch--set-published-one (entry published)
   "Set PUBLISHED on the heading ENTRY names; return t, or nil on failure.

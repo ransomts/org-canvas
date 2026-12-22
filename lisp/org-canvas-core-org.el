@@ -125,7 +125,8 @@ When BOOLEAN-P is non-nil, convert \"true\"/\"false\" to t/:json-false."
 
 (defconst org-canvas--sync-property-names
   `("CANVAS_ID" "CANVAS_URL" "CANVAS_UPDATED_AT"
-    ,org-canvas--prop-last-synced ,org-canvas--prop-payload-hash)
+    ,org-canvas--prop-last-synced ,org-canvas--prop-payload-hash
+    ,org-canvas--prop-remote-hash)
   "Properties managed by the sync pipeline.")
 
 (defun org-canvas--delete-id-property-names ()
@@ -582,7 +583,7 @@ questions and New Quiz items — share this walk."
 
 (defconst org-canvas--children-digest-excluded-props
   '("CANVAS_ID" "CANVAS_ITEM_ID" "CANVAS_URL" "LAST_SYNCED"
-    "CANVAS_UPDATED_AT" "PAYLOAD_HASH")
+    "CANVAS_UPDATED_AT" "PAYLOAD_HASH" "CANVAS_HASH")
   "Sync-state properties excluded from `org-canvas--org-children-digest'.
 Finalize writes these right after the parent's payload hash is
 computed, so including them would dirty the parent on every run.")

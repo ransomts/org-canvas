@@ -653,6 +653,14 @@
         (expect (reverse seen) :to-equal '(push pull nil))
         (expect org-canvas-conflict-strategy :to-be nil))))
 
+  (it "exits 1 when a conflict kept a heading from being pushed (#761)"
+    (dolist (case '((conflict . 1) (failed . 1) (pulled . 0) (unchanged . 0)))
+      (cl-letf (((symbol-function 'org-canvas-sync-headings)
+                 (lambda (_e) (list (list :outcome 'synced)
+                                    (list :outcome (car case))))))
+        (expect (test-batch--run '("push" "--conflict" "skip" "page:A" "page:B"))
+                :to-equal (cdr case)))))
+
   (it "keeps a configured strategy when push names none (#470)"
     (let ((seen nil) (org-canvas-conflict-strategy 'skip))
       (cl-letf (((symbol-function 'org-canvas-sync-headings)

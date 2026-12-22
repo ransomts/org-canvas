@@ -876,7 +876,8 @@ paragraph, so FIRST is what a heading pairs with (issue #333)."
       (cons html ""))))
 
 (defun org-canvas--new-quiz-item-remote-title (item)
-  "Return the text of remote ITEM's first paragraph, tags stripped.
+  "Return the text of remote ITEM's first paragraph, without markup.
+Tags are stripped and entities decoded, `&amp;' to `&' (issue #763).
 A push sends the heading as the item body's first paragraph, so this
 is what a heading compares against.  A body that opens with no
 paragraph is taken whole, as the pull titles it."
@@ -885,17 +886,30 @@ paragraph is taken whole, as the pull titles it."
     (string-trim
      (replace-regexp-in-string
       "[ \t\n\r]+" " "
-      (replace-regexp-in-string "<[^>]+>" "" first)))))
+      (replace-regexp-in-string
+       "&#?[[:alnum:]]+;"
+       (lambda (m) (save-match-data (org-canvas--html-decode-entity m)))
+       (replace-regexp-in-string "<[^>]+>" "" first) t t)))))
+
+(defun org-canvas--new-quiz-item-local-titles (data)
+  "Return the texts Canvas may show as the title of DATA's question.
+The heading as written, and as the push exports it: a `--' in a heading
+reaches Canvas as a dash (issue #763)."
+  (delete-dups
+   (delete ""
+           (list (string-trim (or (plist-get data :title) ""))
+                 (org-canvas--new-quiz-item-remote-title
+                  `((item_body . ,(plist-get data :text-html))))))))
 
 (defun org-canvas--new-quiz-item-twin-p (data item)
   "Return non-nil when remote ITEM's first paragraph is DATA's title.
 Only a question is a twin: a bank draw or a stimulus is made in the web
 interface, and adopting one would PATCH a question over it (issue
 #508)."
-  (let ((title (string-trim (or (plist-get data :title) ""))))
-    (and (not (string-empty-p title))
-         (not (org-canvas--new-quiz-item-kind item))
-         (string= (org-canvas--new-quiz-item-remote-title item) title))))
+  (and (not (org-canvas--new-quiz-item-kind item))
+       (member (org-canvas--new-quiz-item-remote-title item)
+               (org-canvas--new-quiz-item-local-titles data))
+       t))
 
 (defun org-canvas--new-quiz-item-recover-404 (data wrapped)
   "Recover an item PATCH that 404ed: update the title's twin, or POST WRAPPED.
@@ -1024,6 +1038,58 @@ without its markup."
                       (alist-get 'interaction_data (alist-get 'entry item)) names)
                      (org-canvas--new-quiz-item-comparable item names strip)))
                  (list remote local))))
+
+;;;; Digest of Canvas's Copy
+;;
+;; Neither a New Quiz nor its assignment carries a time that moves when
+;; the quiz is edited (issue #759, probed 2026-12-22), so a conflict is
+;; found by content: a sync stamps a digest of what Canvas holds, and
+;; the next push compares.  Only what a push would overwrite counts.
+
+(defun org-canvas--new-quiz-digest-value (value)
+  "Return VALUE, a comparable form, as text whose keys are sorted.
+The query of a link or an image address is left out, since a signed
+address changes from read to read."
+  (cond
+   ((vectorp value)
+    (format "[%s]" (mapconcat #'org-canvas--new-quiz-digest-value value ",")))
+   ((consp value)
+    (format "{%s}"
+            (string-join
+             (sort (mapcar (lambda (cell)
+                             (format "%S:%s" (car cell)
+                                     (org-canvas--new-quiz-digest-value (cdr cell))))
+                           value)
+                   #'string<)
+             ",")))
+   ((stringp value)
+    (format "%S" (replace-regexp-in-string
+                  "\\(\\(?:src\\|href\\)=\"[^\"?]*\\)\\?[^\"]*" "\\1" value)))
+   (t (format "%S" value))))
+
+(defun org-canvas--new-quiz-digest (value ids)
+  "Return the digest of VALUE, parsed JSON of Canvas's copy.
+Each id found in IDS, a part of VALUE, counts as the text it stands for."
+  (let ((names (make-hash-table :test 'equal)))
+    (org-canvas--new-quiz-item-collect-ids ids names)
+    (secure-hash 'sha1 (org-canvas--new-quiz-digest-value
+                        (org-canvas--new-quiz-item-comparable value names nil)))))
+
+(defun org-canvas--new-quiz-pick (fields object)
+  "Return OBJECT's FIELDS as an alist, nil for one it does not carry."
+  (mapcar (lambda (field) (cons field (alist-get field object))) fields))
+
+(defun org-canvas--new-quiz-item-digest (item)
+  "Return the digest of ITEM, a question as Canvas returned it.
+The question sits under `entry', or at the top level in older replies."
+  (let ((entry (or (alist-get 'entry item) item)))
+    (org-canvas--new-quiz-digest
+     (cons (cons 'points (alist-get 'points_possible item))
+           (org-canvas--new-quiz-pick
+            '(item_body interaction_type_slug interaction_data scoring_data
+              scoring_algorithm)
+            entry))
+     (alist-get 'interaction_data entry))))
 
 (defun org-canvas--new-quiz-item-settle-locked (title endpoint wrapped)
   "Settle the PATCH of WRAPPED that Canvas refused for a taken quiz.
@@ -1457,8 +1523,11 @@ reply carrying none leaves the heading's list as it is (issue #692)."
     (when points
       (org-canvas-org-set-property
        qpos "POINTS" (format "%s" points)))
-    (when (equal q-type "hot-spot")
-      (org-canvas--new-quiz-pull-hotspots qpos item))
+    ;; A hot-spot question is never pushed, so it needs no digest.
+    (if (equal q-type "hot-spot")
+        (org-canvas--new-quiz-pull-hotspots qpos item)
+      (org-canvas-org-set-property qpos org-canvas--prop-remote-hash
+                                   (org-canvas--new-quiz-item-digest item)))
     (goto-char qpos)
     (let ((q-type (or q-type (org-entry-get qpos "TYPE"))))
       (org-canvas--new-quiz-pull-write-prompt (cdr layout) q-type)

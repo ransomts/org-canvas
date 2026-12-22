@@ -3554,6 +3554,22 @@ Write an essay.
             (expect (plist-get (car counts) :fail) :to-equal 1)
             (expect (plist-get (car counts) :success) :to-equal 1))))))
 
+  (it "fails the quiz heading, after its publish state is applied (issue #757)"
+    (with-temp-org-buffer "* Q\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"
+      (org-back-to-heading t)
+      (let ((settled nil) (failed 1))
+        (cl-letf (((symbol-function 'org-canvas--quiz-verify-response) #'ignore)
+                  ((symbol-function 'org-canvas--quiz-sync-children)
+                   (lambda (&rest _) (list :questions 2 :groups 0 :failed failed :groups-failed 0)))
+                  ((symbol-function 'org-canvas--quiz-settle-publish-state)
+                   (lambda (&rest _) (setq settled t))))
+          (let ((data (list :title "Q" :pom (point-marker))))
+            (expect (org-canvas--quiz-finalize data '((id . 100)))
+                    :to-throw 'org-canvas-api-error)
+            (expect settled :to-be t)
+            (setq failed 0)
+            (expect (org-canvas--quiz-finalize data '((id . 100))) :not :to-throw))))))
+
   (it "still unpublishes a quiz whose heading says so when a group failed"
     (let (states)
       (cl-letf (((symbol-function 'org-canvas--quiz-set-published)

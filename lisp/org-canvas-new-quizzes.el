@@ -568,24 +568,101 @@ copy (issue #179)."
         (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
         response))))
 
+(defconst org-canvas--new-quiz-digest-fields
+  '(title instructions assignment_group_id points_possible due_at lock_at
+    unlock_at quiz_settings)
+  "Fields of a New Quiz that a push writes, and so may overwrite.
+`published' is left out: a push never sends it.")
+
+(defun org-canvas--new-quiz-quiz-digest (quiz)
+  "Return the digest of QUIZ, a New Quiz as Canvas returned it."
+  (org-canvas--new-quiz-digest
+   (org-canvas--new-quiz-pick org-canvas--new-quiz-digest-fields quiz) nil))
+
+(defun org-canvas--new-quiz-read-copy (quiz-id)
+  "Return Canvas's New Quiz QUIZ-ID and its items, as (QUIZ . ITEMS).
+A reply of another shape signals `org-canvas-api-error', as a failed
+read does: a misread copy is unknown, never a changed one."
+  (let ((quiz (org-canvas-api-request
+               'GET (org-canvas--new-quiz-api-endpoint "quizzes/%s" quiz-id)))
+        (items (append (org-canvas-api-request-all-pages
+                        'GET (org-canvas--new-quiz-api-endpoint
+                              "quizzes/%s/items" quiz-id))
+                       nil)))
+    (unless (cl-every (lambda (object) (consp (car-safe object))) (cons quiz items))
+      (org-canvas--signal 'org-canvas-api-error
+        "New Quiz %s: Canvas's reply is not a quiz and its items" quiz-id))
+    (cons quiz items)))
+
+(defun org-canvas--new-quiz-item-markers (pom)
+  "Return a marker for each item heading under the quiz at POM."
+  (org-canvas--collect-subtree-markers
+   (if (markerp pom) pom (copy-marker pom))
+   #'org-canvas--new-quiz-item-heading-p))
+
+(defun org-canvas--new-quiz-pushed-items (pom items)
+  "Pair each question under the quiz at POM with its copy among ITEMS.
+Return a list of (MARKER . ITEM).  A heading with no CANVAS_ITEM_ID,
+one Canvas no longer holds and one that is only mirrored are left out."
+  (let ((pairs nil))
+    (dolist (m (org-canvas--new-quiz-item-markers pom))
+      (let* ((id (org-entry-get m "CANVAS_ITEM_ID"))
+             (item (and id
+                        (not (org-with-point-at m (org-canvas--new-quiz-item-mirrored-as)))
+                        (cl-find id items :test #'equal
+                                 :key (lambda (i) (format "%s" (alist-get 'id i)))))))
+        (if item (push (cons m item) pairs) (set-marker m nil))))
+    (nreverse pairs)))
+
+(defun org-canvas--new-quiz-digest-changed-p (pom digest)
+  "Return non-nil when the heading at POM is stamped with another DIGEST.
+A heading with no `org-canvas--prop-remote-hash' has nothing to compare."
+  (let ((stamp (org-entry-get pom org-canvas--prop-remote-hash)))
+    (and stamp (not (equal stamp digest)))))
+
+(defun org-canvas--new-quiz-changed-parts (pom copy)
+  "Name what changed on Canvas since the last sync of the quiz at POM.
+COPY is what `org-canvas--new-quiz-read-copy' returned."
+  (let ((parts (and (org-canvas--new-quiz-digest-changed-p
+                     pom (org-canvas--new-quiz-quiz-digest (car copy)))
+                    (list "its settings or instructions"))))
+    (dolist (pair (org-canvas--new-quiz-pushed-items pom (cdr copy)))
+      (when (org-canvas--new-quiz-digest-changed-p
+             (car pair) (org-canvas--new-quiz-item-digest (cdr pair)))
+        (push (format "question '%s'"
+                      (org-with-point-at (car pair) (org-get-heading t t t t)))
+              parts))
+      (set-marker (car pair) nil))
+    (nreverse parts)))
+
 (defun org-canvas--new-quiz-conflict-stop (data method ctx)
   "Return `conflict' or `pulled' when the PATCH of DATA must not go out.
 METHOD is the push's; only a PATCH of a heading, with
-`org-canvas-detect-conflicts' on, reads the quiz first and compares its
-`updated_at' with the heading's baseline, as every other update does
-\(PUSH-20, issue #692).  CTX is the run context.  Nil means push."
+`org-canvas-detect-conflicts' on, reads the quiz and its items first
+and compares each with the digest the last sync stamped (issue #759).
+A failed read is logged and lets the push go on, as every other update
+does (PUSH-20).  CTX is the run context.  Nil means push."
   (when (and (eq method 'PATCH)
              org-canvas-detect-conflicts
              (plist-get data :pom))
-    (let ((decision (org-canvas--push-check-and-resolve-conflict
-                     data (plist-get data :canvas-id)
-                     (org-canvas--push-options
-                      :endpoint "quizzes" :ctx ctx
-                      :put-url-fn (lambda (id)
-                                    (org-canvas--new-quiz-api-endpoint
-                                     "quizzes/%s" id))))))
-      (unless (eq decision 'push)
-        (if (eq decision 'pulled) 'pulled 'conflict)))))
+    (let* ((title (plist-get data :title))
+           (copy (condition-case err
+                     (org-canvas--new-quiz-read-copy (plist-get data :canvas-id))
+                   (org-canvas-api-error
+                    (org-canvas--log-warning org-canvas--logger
+                      "[Conflict] Could not read New Quiz '%s' (%s); pushing without a conflict check"
+                      title (error-message-string err))
+                    nil)))
+           (parts (and copy (org-canvas--new-quiz-changed-parts
+                             (plist-get data :pom) copy))))
+      (when parts
+        (org-canvas--log-warning org-canvas--logger
+          "[Conflict] '%s' was changed on Canvas since the last sync: %s"
+          title (string-join parts ", "))
+        (pcase (org-canvas--push-settle-conflict data (car copy) title ctx)
+          ('push nil)
+          ('pulled 'pulled)
+          (_ 'conflict))))))
 
 (cl-defun org-canvas--new-quiz-push-to-api (data payload &optional ctx)
   "Send New Quiz PAYLOAD (from DATA) to Canvas API.
@@ -654,7 +731,7 @@ reported synced and is pushed again (issue #757)."
     (when rubric-id
       (org-canvas--associate-rubric
        (alist-get 'assignment_id response) rubric-id "Assignment"))
-    (when (and quiz-id (or rubric-id (and (consp items) (> (car items) 0))))
+    (when (and quiz-id (plist-get data :pom))
       (org-canvas--new-quiz-restamp data quiz-id))
     (when (and (consp items) (> (cdr items) 0))
       (org-canvas--signal 'org-canvas-api-error
@@ -662,25 +739,37 @@ reported synced and is pushed again (issue #757)."
         (cdr items) (plist-get data :title)))))
 
 (defun org-canvas--new-quiz-restamp (data quiz-id)
-  "Re-read New Quiz QUIZ-ID and stamp its `updated_at' on DATA's heading.
-The items and the rubric association are written after the quiz, and
-may move its timestamp past the one finalize stamped from the PATCH
-reply; the next push's conflict check (issue #692) would then stop at
-the sync's own writes, the #124 problem.  One GET, only after such a
-write; a failed read, or a reply without the field, leaves the stamp."
+  "Stamp digests of New Quiz QUIZ-ID on DATA's heading and its questions.
+The quiz is read back after the push has written everything, so the
+next push's conflict check does not stop at this push's own writes.  A
+failed read removes the quiz's and questions' stamps: with none, the
+next push has nothing to compare and goes ahead (issue #759)."
   (unless org-canvas--dry-run
-    (condition-case err
-        (let ((updated (alist-get 'updated_at
-                                  (org-canvas-api-request
-                                   'GET (org-canvas--new-quiz-api-endpoint
-                                         "quizzes/%s" quiz-id)))))
-          (when (stringp updated)
-            (org-canvas-org-set-property (plist-get data :pom)
-                                         "CANVAS_UPDATED_AT" updated)))
-      (error
-       (org-canvas--log-warning org-canvas--logger
-         "[Finalize] Could not re-read New Quiz %s after its items (%s); the next push may report a conflict"
-         quiz-id (error-message-string err))))))
+    (let* ((pom (plist-get data :pom))
+           (copy (condition-case err
+                     (org-canvas--new-quiz-read-copy quiz-id)
+                   (org-canvas-api-error
+                    (org-canvas--log-warning org-canvas--logger
+                      "[Finalize] Could not read New Quiz %s back (%s); the next push cannot tell whether it was edited on Canvas"
+                      quiz-id (error-message-string err))
+                    nil))))
+      (if (null copy)
+          (org-canvas--new-quiz-forget-digests pom)
+        (org-canvas-org-set-property
+         pom org-canvas--prop-remote-hash
+         (org-canvas--new-quiz-quiz-digest (car copy)))
+        (dolist (pair (org-canvas--new-quiz-pushed-items pom (cdr copy)))
+          (org-canvas-org-set-property
+           (car pair) org-canvas--prop-remote-hash
+           (org-canvas--new-quiz-item-digest (cdr pair)))
+          (set-marker (car pair) nil))))))
+
+(defun org-canvas--new-quiz-forget-digests (pom)
+  "Remove the digest stamps of the New Quiz at POM and of its questions."
+  (org-entry-delete pom org-canvas--prop-remote-hash)
+  (dolist (m (org-canvas--new-quiz-item-markers pom))
+    (org-entry-delete m org-canvas--prop-remote-hash)
+    (set-marker m nil)))
 
 (defun org-canvas--new-quiz-finalize (data response &optional ctx)
   "Finalize new quiz DATA with RESPONSE and sync child items.
@@ -1041,6 +1130,8 @@ QUIZ does not carry leaves the property alone."
         (specs (plist-get (org-canvas--registry-entry "new-quizzes")
                           :properties)))
     (org-canvas-org-save-sync-state pos assignment-id "CANVAS_ASSIGNMENT_ID")
+    (org-canvas-org-set-property pos org-canvas--prop-remote-hash
+                                 (org-canvas--new-quiz-quiz-digest quiz))
     (dolist (spec specs)
       (when (member (plist-get spec :org-prop)
                     org-canvas--new-quiz-pulled-properties)

@@ -216,7 +216,7 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =reports [--save]=            | =org-canvas-submissions-reports= (=--save=: also to a dated file) |                    |
 | =pull FEATURE or FEATURE:TITLE...= | a bare feature: its =org-canvas-pull-<feature>=, adopting Canvas-made items; =FEATURE:TITLE=: =org-canvas-pull-headings= | any pull failed |
 | =pull-all=                    | =org-canvas-pull-all=, the summary on stdout       | a type or an item failed |
-| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed |
+| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, or was skipped at a conflict |
 | =publish FEATURE:TITLE...=    | =org-canvas-set-published= for each, sending only the flag | any heading was refused or failed |
 | =unpublish FEATURE:TITLE...=  | the same, unpublishing                             | any heading was refused or failed |
 | =delete --yes FEATURE:TITLE...= | =org-canvas-delete-headings= (=-n=: prints what would go, sends nothing) | any heading failed |
@@ -1342,7 +1342,7 @@ push time, rather than first seen in the next drift report.
 | =file_upload_question=             | No answers (file submission)             |
 | =text_only_question=               | Body text only (instructions/headers)    |
 
-A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).
+A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).  A quiz with a failed question or group counts as failed, so the run exits non-zero and the next push sends it again (#757).
 
 A pull writes each type in the same format, so a quiz pulled from one
 course re-pushes into another with its answer keys: a matching
@@ -1637,6 +1637,8 @@ drift report compares them (issue #321).
 | =hot-spot=             | =hot-spot=             | Pulled only: regions in =HOTSPOTS= (see below) |
 
 A =matching= line with no = sign is a distractor, an answer no prompt matches, as in a classic quiz: =- Lisbon= under =- Paris = France= and =- Madrid = Spain= offers Lisbon in every dropdown and grades no prompt against it.  The push sends it as an extra entry in the item's =answers=, after the pairs' answers, and leaves it out of the scoring.  A pull keeps the answer list as it is written, distractors included.
+
+*An edit made on Canvas:* Canvas gives no update time for a New Quiz, so a push and a pull store =CANVAS_HASH=, a digest of what Canvas holds, on the quiz and on each question.  When the settings, the instructions or a question were edited on Canvas since then, the next push stops and names them, and asks whether to push or skip, as for any other conflict.  A quiz last synced by an older org-canvas has no =CANVAS_HASH= yet, so its first push is not checked.
 
 *Unsupported:* =fill-in-the-blank= is not supported.  The Canvas New Quizzes API accepts the question data but the Build editor requires an internal =working_item_body= field (with backtick-delimited blanks) that cannot be set reliably via the API --- POST requests with this field return 502 Bad Gateway when multiple correct answers are present.  Use =short-answer= instead, which provides equivalent auto-graded free-response functionality without the editor limitation.  Validation reports =TYPE: fill-in-the-blank= as an invalid value, and a sync refuses such a question rather than pushing it as another type.
 
@@ -2216,7 +2218,7 @@ Canvas makes every course a root outcome group and never lets it go.  A pull wri
 | Property           | Type   | Description                                  |
 |--------------------+--------+----------------------------------------------|
 | =CALCULATION_METHOD= | string | highest, latest, decaying_average, n_mastery |
-| =CALCULATION_INT=    | number | Variable for calculation method              |
+| =CALCULATION_INT=    | number | Number for =decaying_average= or =n_mastery=; not sent beside another method |
 | =MASTERY_POINTS=     | number | Points threshold for mastery                 |
 
 A push sends each of these only when the heading writes it; a heading that writes no =CALCULATION_METHOD= leaves Canvas's method as it is.  A pull writes all three from Canvas, so a pulled outcome pushes back unchanged (#728).

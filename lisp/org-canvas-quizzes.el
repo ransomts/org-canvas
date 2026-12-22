@@ -612,14 +612,20 @@ already published and may now be carrying stale totals."
 
 (defun org-canvas--quiz-finalize (data response &optional ctx)
   "Save quiz pointed to in DATA with CANVAS_ID from RESPONSE to org heading.
-CTX is the run context."
+CTX is the run context.  Signal an error at the end when a question or
+a group failed, so the quiz is not reported synced and is pushed again
+\(issue #757)."
   (org-canvas--finalize-item data response
                              (org-canvas--finalize-options
                               :ctx ctx
                               :post-fn (lambda (data response &optional _ctx)
                                          (org-canvas--quiz-verify-response data response)
                                          (let ((written (org-canvas--quiz-sync-children data response)))
-                                           (org-canvas--quiz-settle-publish-state data response written))))))
+                                           (org-canvas--quiz-settle-publish-state data response written)
+                                           (when (> (or (plist-get written :failed) 0) 0)
+                                             (org-canvas--signal 'org-canvas-api-error
+                                               "%d question(s) or group(s) of quiz '%s' did not sync; the log names each"
+                                               (plist-get written :failed) (plist-get data :title))))))))
 
 ;;;; Question Parsing (Level 2)
 

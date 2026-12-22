@@ -305,13 +305,14 @@ At a conflict the user must be asked to push, pull or skip that heading. The cap
 :CUSTOM_ID: push-24
 :END:
 
-When =org-canvas-conflict-strategy= is set, its answer must be taken without asking. Under =noninteractive= with no strategy set, the answer must be skip, and the skipped heading named in the log. The pipeline must never rebind the strategy itself.
+When =org-canvas-conflict-strategy= is set, its answer must be taken without asking. Under =noninteractive= with no strategy set, the answer must be skip, and the skipped heading named in the log. The pipeline must never rebind the strategy itself. =scripts/org-canvas push= must exit 1 when a conflict kept a heading from being pushed, whether =--conflict skip= or the batch default skipped it, as it does when a heading failed; a heading pulled instead does not count.
 
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "takes skip under batch when nothing is configured"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "honours a configured strategy, batch or not"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--resolve-conflict unattended" › "resolves without prompting under batch"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a conflict kept a heading from being pushed (#761)"
 - Verified: manual, live course: on a sandbox (2026-12-22) =push --conflict skip= left a drifted assignment as Canvas had it, and =--conflict push= overwrote it.
-- Source: #72
+- Source: #72, #761
 
 *** PUSH-25 Choosing pull rewrites the heading from Canvas and sends nothing
 :PROPERTIES:
@@ -712,4 +713,3 @@ OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) w
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- PUSH-24: =scripts/org-canvas push --conflict skip= names the heading it stopped and exits 0, since only a failure sets the exit code. #479 expects 1, and no statement says which is intended.
