@@ -175,6 +175,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test the mutation runner's verdicts
+        run: python3 -m unittest discover -s test/mutation -p 'test_*.py'
+
       - name: Check changelog fragments
         # Each PR adds changelog.d/<issue>.org instead of editing
         # CHANGELOG.org; a malformed one would only fail at release.

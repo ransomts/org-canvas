@@ -73,7 +73,7 @@ jobs:
                     lisp/org-canvas-core-config.el \
                     lisp/org-canvas-core-macros.el \
             --shard ${{ matrix.shard }}/12 \
-            --max 0 --jobs 3 --timeout 120 \
+            --max 0 --jobs 3 --timeout 180 \
             --baseline test/mutation/accepted-survivors.txt \
             --json "mutation-baseline-${{ matrix.shard }}.json"
 
