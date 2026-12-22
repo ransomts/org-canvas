@@ -85,7 +85,7 @@ The body of a group's create or update must be a flat JSON object carrying =name
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "sends an empty rules object on an update writing no rule (issue #733)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-build-payload" › "sends no rules key on a create writing no rule (issue #733)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group push-to-api (mocked)" › "sends a POST body reflecting the org input (real pipeline)"
-- Verified: manual, live course: not yet probed; set two rules on a group, push it with one, then with none, and read the group back each time, to see whether Canvas replaces the =rules= object on a PUT (an empty object clears every rule) or merges it (Gaps).
+- Verified: manual, live course: on a sandbox (2026-12-22) a PUT replaced the =rules= object: with one rule sent the other was gone, and an empty object cleared both.
 - Source: #733; [[file:../architecture/design.org::*Why Re-Sync Assignment Groups?][design.org, "Why Re-Sync Assignment Groups?"]]
 
 *** AGRP-04 A drop rule larger than the group's assignments is deferred, not failed
@@ -242,14 +242,13 @@ An implementer may choose any of these; no statement depends on them.
 
 * Open Questions
 
-None is open. OQ-1 to OQ-4 were decided on 2026-12-15 and built in #733: AGRP-01 (validation notes a level-2 heading without =WEIGHT=), AGRP-05 and AGRP-06 (a create that held drop rules back counts as deferred, so the course sync's second pass sends them), AGRP-12 and AGRP-13 (delete-all and prune keep the stock =Assignments= group) and AGRP-03 (an update that writes no drop rules sends an empty =rules= object) now say what was decided. Whether Canvas replaces or merges that object is still unprobed (Gaps).
+None is open. OQ-1 to OQ-4 were decided on 2026-12-15 and built in #733: AGRP-01 (validation notes a level-2 heading without =WEIGHT=), AGRP-05 and AGRP-06 (a create that held drop rules back counts as deferred, so the course sync's second pass sends them), AGRP-12 and AGRP-13 (delete-all and prune keep the stock =Assignments= group) and AGRP-03 (an update that writes no drop rules sends an empty =rules= object) now say what was decided. Canvas replaces that object on a PUT (AGRP-03).
 
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - AGRP-01: no test pushes a file holding a level-2 heading without =WEIGHT= and checks that it is not sent, or a stamped container and checks that it is not pushed; validation's note is tested.
-- AGRP-03: unprobed on a live course: whether Canvas replaces the whole =rules= object on a PUT or merges it. If it merges, the empty object an update sends when the heading writes no rule clears nothing, and removing one of two rules leaves it on Canvas; a sandbox probe (set two rules, PUT one, then PUT ={}=, reading the group back each time) settles it.
 - AGRP-04: the deferral is tested with a synthetic error message on the shared counter; no test runs an assignment-group push whose PUT Canvas rejects with the drop-rule message.
 - AGRP-07: no test checks the echo-area line, or whether the check runs under a dry run and after a push at point.
 - AGRP-10: no test pulls a group with =group_weight= 0 and checks that =WEIGHT: 0= is written.

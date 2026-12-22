@@ -309,6 +309,7 @@ A stamped file must be uploaded again only when its bytes half differs, when it 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "reads the folder's own list without a snapshot"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "finds the folder by path in a dry run, creating nothing, and none when absent"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-folder-twins (issue #691)" › "fails on a folder read that is not a 404, since unknown is never empty"
+- Verified: manual, live course: on a sandbox (2026-12-22) the course's files list and a folder's list both carried =folder_id=, =size= and =modified_at=, and =folders/by_path= answered 404 for an absent folder.
 - Source: hard rule 20; #85, #691
 
 *** FILE-23 A stamped file that changed is checked against Canvas's content time first
@@ -526,6 +527,7 @@ The image folder must be listed at most once per course sync, on the first body 
 - Verified: =test/org-canvas-core-html-test.el= › "an image is checked against the folder's copy (issue #691)" › "keeps the plain file name for an image no other directory shares"
 - Verified: =test/org-canvas-core-html-test.el= › "an image that cannot be sent goes out as text (issue #691)" › "still sends a missing image the folder holds by name"
 - Verified: =test/org-canvas-core-html-test.el= › "org-canvas--resolve-image-links" › "uploads image on cache miss when file exists"
+- Verified: manual, live course: on a sandbox (2026-12-22) pushing a page with a changed image left one file of that name, with the new bytes and a new id, and the page showed the new picture.
 - Source: [[file:../architecture/design.org::*Image Resolution][design.org, "Image Resolution"]]
 
 *** FILE-38 An image that cannot be sent is a warning, never a failed push
@@ -686,4 +688,4 @@ OQ-12 (the course card image is uploaded on every settings push) was built in #6
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- FILE-22, FILE-37: built to the OpenAPI file, not probed on a live course: that a course files list and a folder's list carry =folder_id=, =size= and =modified_at=, that =folders/by_path= answers 404 for an absent folder, and that an image upload without =on_duplicate= overwrites a same-named file (the documented default).
+None is open.

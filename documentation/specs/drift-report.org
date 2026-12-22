@@ -298,6 +298,7 @@ A registered property must be compared only when the heading writes a non-empty 
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields on link properties (issue #694)" › "leaves out a link to a heading with no id, a raw value, and a field Canvas did not send"
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields on link properties (issue #694)" › "never compares a link declared local-only"
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-compare-fields :compare-p (issue #93)" › "skips a property whose predicate says there is no opinion to compare"
+- Verified: manual, live course: on a sandbox (2026-12-22) an assignment and a classic quiz moved to another group on Canvas were each reported with =GROUP=, and a New Quiz's read carried =assignment_group_id=, as a string.
 - Source: #93, #694; [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]; [[file:../architecture/decisions/drift-report.org::*Link Properties Are Compared by Their Target's Id (issue #694)][drift decisions, "Link Properties Are Compared by Their Target's Id"]]
 
 *** DIFF-23 Silence is compared only where the push acts on it
@@ -710,4 +711,4 @@ None is open. OQ-1 to OQ-3 were decided on 2026-12-02 and built in #694: DIFF-14
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- DIFF-22: built to =canvas-openapi3.yaml= (an Assignment's and a classic Quiz's =assignment_group_id=, an Assignment's =rubric_settings=) and not probed on a live course; whether a New Quiz read from the quiz service carries =assignment_group_id= is unknown, and when it does not, a New Quiz's =GROUP= is not compared.
+None is open.

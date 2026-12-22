@@ -66,6 +66,7 @@ A scheme's create must be one POST to the course's =grading_standards= carrying 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-build-payload" › "sends the title, the entries as percents and the points flag"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-build-payload" › "sends the scaling factor only for a points-based scheme"
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas--grading-scheme-push" › "creates a new scheme with a POST when Canvas holds no twin"
+- Verified: manual, live course: on a sandbox (2026-12-22) a percentage scheme and a points-based one, scaling factor 4.0, were created with the table's cutoffs.
 - Source: #213
 
 ** A Scheme Is Never Edited

@@ -98,7 +98,7 @@ The body of an outcome's create or update must carry =title= and =description=: 
 :CUSTOM_ID: out-05
 :END:
 
-=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent (OUT-04) is one of =highest=, =latest=, =decaying_average= and =n_mastery=; beside any other method, or none, it must be left out. Canvas applies it only to =decaying_average= and =n_mastery= (=canvas-openapi3.yaml=), so beside =highest= or =latest= it is sent and ignored.
+=CALCULATION_INT= must be sent as the number =calculation_int= only when the heading writes it and the method sent (OUT-04) is one of =highest=, =latest=, =decaying_average= and =n_mastery=; beside any other method, or none, it must be left out. Canvas applies it only to =decaying_average= and =n_mastery= (=canvas-openapi3.yaml=) and refuses it beside =highest=, so such a heading fails to push (see [[*Gaps][Gaps]]).
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes calculation_int when appropriate"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "excludes calculation_int when nil"
@@ -200,6 +200,7 @@ When a group's or an outcome's POST fails, timeouts included, the push must look
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-pull-outcomes progress" › "shows per-group progress in echo area"
 - Verified: =test/org-canvas-outcomes-test.el= › "the root outcome group is never pushed (issue #728)" › "writes no mark on a group below the root"
 - Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
+- Verified: manual, live course: on a sandbox (2026-12-22) a group nested in another came down as a level-1 heading with its outcome under it, description and ratings included.
 
 *** OUT-12 An outcome's body is its description, then its ratings as the push reads them, and its drawer holds the calculation
 :PROPERTIES:
@@ -308,7 +309,7 @@ None open. OQ-1 to OQ-5, settled on 2026-12-15, were built in #728: OUT-04, OUT-
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - OUT-04: no test pushes a description holding a link to a course file or heading and checks it is resolved; the shared exporter's own specs hold that.
-- OUT-05: that Canvas ignores =calculation_int= beside =highest= or =latest= rests on =canvas-openapi3.yaml=, not on a live probe.
+- OUT-05: on a sandbox (2026-12-22) Canvas refused =calculation_int= beside =highest= with HTTP 400, "A calculation value is not used with this calculation method"; beside =latest= it was not tried. The statement describes the code, which still sends it. The likely fix is to send it only for =decaying_average= and =n_mastery=, with a warning when the heading writes it beside another method.
 - OUT-08: no test checks the reply nesting beyond the create helper, nor that a group's PUT goes to the course's =outcome_groups/ID= and an outcome's to =/api/v1/outcomes/ID= in a whole sync.
-- OUT-11: no test lists a nested group and checks it is written at level 1. That a group's outcome links carry the whole outcome under =outcome_style=full= rests on =canvas-openapi3.yaml=, not on a live probe.
+- OUT-11: no test lists a nested group and checks it is written at level 1.
 - OUT-17: no test checks that outcomes linked directly into the root group survive the delete-all; that Canvas deletes a group's descendants with it rests on =canvas-openapi3.yaml=.

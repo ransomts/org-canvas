@@ -1,0 +1,2 @@
+* Changed
+- #300 The results of the first live-check run, on a sandbox course on 2026-12-22, are in =documentation/live-checks.org=, the specs they settle and =coverage.org=.

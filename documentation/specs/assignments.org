@@ -262,6 +262,7 @@ A heading that writes both posting times must send the post-policy mutation with
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "warns when Canvas did not keep the schedule it was sent"
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "names the times Canvas stored when they differ from those sent"
 - Verified: =test/org-canvas-assignments-test.el= › "scheduled posting: the push (issue #352)" › "is quiet when Canvas stored the same moments in another spelling, and under a dry run"
+- Verified: manual, live course: on a sandbox (2026-12-22) Canvas kept the schedule it was sent, and answered the times with the course's offset (=-05:00=) rather than in UTC.
 - Source: #352
 
 *** ASGN-18 What travels outside the body still makes the heading changed
