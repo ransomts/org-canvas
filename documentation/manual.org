@@ -1575,7 +1575,7 @@ line that would end it early, a list above all, the pull keeps it as a
 An =essay= or =file-upload= question has no answer list, so everything
 under its heading, bulleted lists included, is its prompt.
 
-A pull writes each question's answer list below its prompt, in the format the push reads for its type, from the choices and the answer key Canvas holds (#692): a pulled quiz pushes back the same answer key.  Choices go in Canvas's order, checked where the key names them; matching pairs come first and every unmatched answer after them as a distractor; an ordering question's steps are numbered in the correct order; a categorization question has one line per category that holds an item.  Where Canvas sends no answer key, or holds an answer the push cannot build (a numerical answer with a margin of error, a fill-in blank that is not plain text, a category with no item), the pull leaves the heading's own list as it is.
+A pull writes each question's answer list below its prompt, in the format the push reads for its type, from the choices and the answer key Canvas holds (#692): a pulled quiz pushes back the same answer key.  Choices go in Canvas's order, checked where the key names them; matching pairs come first and every unmatched answer after them as a distractor; an ordering question's steps are numbered in the correct order; a categorization question has one line per category, then a bare line for each extra choice.  Where Canvas sends no answer key, the pull leaves the heading's own list as it is.  A question Org cannot write in full is marked read-only instead (see "Questions made in Canvas's editor" below).
 
 The text under a quiz heading, above its first question, is the quiz's
 instructions: a push sends it as =instructions= (only when there is some), and
@@ -1633,7 +1633,7 @@ drift report compares them (issue #321).
 | =numerical=            | =numerical=            | =[X] 42= or =[X] [10, 20]= (range)          |
 | =matching=             | =matching=             | =Left = Right= pairs (distractors have no =) |
 | =ordering=             | =ordering=             | Numbered list =1. item=                     |
-| =categorization=       | =categorization=       | =Category: item1, item2=                   |
+| =categorization=       | =categorization=       | =Category: item1, item2= (extra choices have no colon) |
 | =hot-spot=             | =hot-spot=             | Pulled only: regions in =HOTSPOTS= (see below) |
 
 A =matching= line with no = sign is a distractor, an answer no prompt matches, as in a classic quiz: =- Lisbon= under =- Paris = France= and =- Madrid = Spain= offers Lisbon in every dropdown and grades no prompt against it.  The push sends it as an extra entry in the item's =answers=, after the pairs' answers, and leaves it out of the scoring.  A pull keeps the answer list as it is written, distractors included.
@@ -1641,6 +1641,8 @@ A =matching= line with no = sign is a distractor, an answer no prompt matches, a
 *An edit made on Canvas:* Canvas gives no update time for a New Quiz, so a push and a pull store =CANVAS_HASH=, a digest of what Canvas holds, on the quiz and on each question.  When the settings, the instructions or a question were edited on Canvas since then, the next push stops and names them, and asks whether to push or skip, as for any other conflict.  A quiz last synced by an older org-canvas has no =CANVAS_HASH= yet, so its first push is not checked.
 
 *Unsupported:* =fill-in-the-blank= is not supported.  The Canvas New Quizzes API accepts the question data but the Build editor requires an internal =working_item_body= field (with backtick-delimited blanks) that cannot be set reliably via the API --- POST requests with this field return 502 Bad Gateway when multiple correct answers are present.  Use =short-answer= instead, which provides equivalent auto-graded free-response functionality without the editor limitation.  Validation reports =TYPE: fill-in-the-blank= as an invalid value, and a sync refuses such a question rather than pushing it as another type.
+
+*Questions made in Canvas's editor:* some have no Org form: a fill in the blank with blanks inside its text, dropdowns or a word bank; a numerical question with several answers or a margin of error; a categorization question with an empty category, or a comma or colon in a choice.  A pull writes such a question's text, with =[blank]= where each blank is, marks it =ITEM_KIND: web-question= and leaves its answers out.  A push never sends it, so Canvas keeps it whole; edit it in Canvas.  If you pulled the quiz with an older org-canvas, the push refuses the question until you pull the quiz again.  Pull it again too if it has categorization questions: their extra choices were left out before.
 
 *Pulled only:* =hot-spot= questions are not built from Org.  A hot-spot
 question's answer is a region of an image, and the image lives in the
@@ -7029,7 +7031,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =TYPE= | enum | choice, true-false, multi-answer, short-answer, essay, file-upload, numerical, matching, ordering, categorization (set by Canvas: hot-spot) |  | Question type (see below) |
 | =HOTSPOTS_COUNT= | number | set by Canvas (read-only) |  | Hot-spot region count; written by pull, never pushed |
 | =HOTSPOTS= | string | set by Canvas (read-only) |  | Hot-spot regions, SHAPE X,Y X,Y; ...; written by pull, never pushed |
-| =ITEM_KIND= | enum | set by Canvas (read-only) |  | bank, bank-entry or stimulus: an item made in Canvas, never pushed |
+| =ITEM_KIND= | enum | set by Canvas (read-only) |  | bank, bank-entry, stimulus or web-question: made in Canvas, never pushed |
 | =BANK_ID= | string | set by Canvas (read-only) |  | Id of the item bank a bank draw or bank entry comes from |
 | =BANK_ENTRY_COUNT= | number | set by Canvas (read-only) |  | How many entries the drawn bank holds, stimuli included |
 | =BANK_ITEM_COUNT= | number | set by Canvas (read-only) |  | How many questions the drawn bank holds, stimuli left out |

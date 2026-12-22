@@ -1356,6 +1356,22 @@ Content.
                       (expect (org-entry-get (point) "CANVAS_ID") :to-be nil)))))))
         (when (file-exists-p temp-file) (delete-file temp-file)))))
 
+  (it "keeps the stamps of the root group and the outcome linked into it (#767)"
+    (with-test-course
+        (dir :files '(("outcomes.org"
+                       "* Course\n:PROPERTIES:\n:CANVAS_ID: 1000\n:END:\n** Linked\n:PROPERTIES:\n:CANVAS_ID: 201\n:END:\n* Group 1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n** Gone\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n")))
+      (with-sync-test-env
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest _args)
+                     (cond ((string-match "root_outcome_group" url) '((id . 1000)))
+                           ((and (eq method 'GET) (string-match "subgroups" url))
+                            [((id . 100) (title . "Group 1"))])))))
+          (org-canvas-delete-all-outcomes)
+          (with-current-buffer (find-file-noselect org-canvas-outcomes-file)
+            (expect (org-map-entries (lambda () (org-entry-get nil "CANVAS_ID")) nil 'file)
+                    :to-equal '("1000" "201" nil nil)))))))
+
   (it "handles no subgroups"
     (with-org-canvas-test-config
       (with-sync-test-env

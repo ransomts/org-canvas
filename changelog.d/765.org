@@ -1,0 +1,2 @@
+* Fixed
+- #765 A push no longer strips New Quiz questions made in Canvas's editor. One Org cannot write in full, such as a fill in the blank with dropdowns, is pulled read-only as =ITEM_KIND: web-question=, and a categorization question's extra choices are pulled and pushed as bare lines. Pull such quizzes again before the next push.

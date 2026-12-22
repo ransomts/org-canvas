@@ -1,0 +1,2 @@
+* Fixed
+- #768 =scripts/org-canvas diff new-quiz:TITLE= works, as =pull= and =push= with that name do.

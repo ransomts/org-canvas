@@ -262,11 +262,13 @@ When Canvas lists no group and =outcomes.org= holds no heading, the pull must wr
 :CUSTOM_ID: out-17
 :END:
 
-=org-canvas-delete-all-outcomes= must refuse an identity =org-canvas-write-allowlist= does not let write =outcomes.org= before any request, read the root group and list its direct subgroups (every page), and delete each with DELETE to =outcome_groups/ID=; it must never delete the root group, and with no subgroup it must delete nothing. Canvas deletes a group's subgroups and outcome links with it, so outcomes linked directly into the root group are not deleted. Afterwards it must clear the stamps of each deleted group and the outcomes under its heading, and keep those of a group that is still on Canvas ([[file:course-lifecycle.org::#life-35][LIFE-35]], [[file:course-lifecycle.org::#life-36][LIFE-36]]).
+=org-canvas-delete-all-outcomes= must refuse an identity =org-canvas-write-allowlist= does not let write =outcomes.org= before any request, read the root group and list its direct subgroups (every page), and delete each with DELETE to =outcome_groups/ID=; it must never delete the root group, and with no subgroup it must delete nothing. Canvas deletes a group's subgroups and outcome links with it, so outcomes linked directly into the root group are not deleted. Afterwards it must clear the stamps of each deleted group and the outcomes under its heading, and keep those of the root group, of the outcomes under its heading, and of a group that is still on Canvas ([[file:course-lifecycle.org::#life-35][LIFE-35]], [[file:course-lifecycle.org::#life-36][LIFE-36]]).
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes (mocked)"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes cleanup paths"
-- Source: #98, #324, #550, #555
+- Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-delete-all-outcomes cleanup paths" › "keeps the stamps of the root group and the outcome linked into it (#767)"
+- Verified: manual, live course: 2026-12-22, a group with its subgroup and outcomes deleted, the root group and the outcome linked into it kept.
+- Source: #98, #324, #550, #555, #767
 
 ** The Drift Report and the Round Trip
 
@@ -312,4 +314,3 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 - OUT-05: Canvas refused =calculation_int= beside =highest= on a sandbox (2026-12-22, HTTP 400); that it refuses it beside =latest= too was not tried, and is taken from the methods the API documents it for.
 - OUT-08: no test checks the reply nesting beyond the create helper, nor that a group's PUT goes to the course's =outcome_groups/ID= and an outcome's to =/api/v1/outcomes/ID= in a whole sync.
 - OUT-11: no test lists a nested group and checks it is written at level 1.
-- OUT-17: on a sandbox (2026-12-22) the delete-all deleted a group with its subgroup and outcomes and kept the root group and the outcome linked into it, but it cleared the stamps of those two as well, since only a group whose DELETE failed counts as kept. A push after that would find both by title or create them again. No test holds it.

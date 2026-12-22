@@ -177,14 +177,20 @@ Returns list of items in order."
 
 (defun org-canvas--new-quiz-parse-categorization-list ()
   "Parse categorization question format: Category: item1, item2.
-Returns alist of (category . (item1 item2 ...))."
+Returns alist of (category . (item1 item2 ...)).  A line with no
+category is an extra choice that belongs to none, returned as
+\(nil item), as a bare line of a matching item is (issue #765)."
   (save-excursion
     (let ((categories nil)
           (bound (save-excursion (org-end-of-subtree t) (point))))
-      (while (re-search-forward "^- \\(.+?\\): \\(.+\\)$" bound t)
-        (let ((category (string-trim (match-string 1)))
-              (items (split-string (match-string 2) "," t "[ \t]+")))
-          (push (cons category items) categories)))
+      (while (re-search-forward "^- \\(.+\\)$" bound t)
+        (let ((line (match-string 1)))
+          (push (if (string-match "\\`\\(.+?\\): \\(.+\\)\\'" line)
+                    (let ((category (string-trim (match-string 1 line)))
+                          (items (match-string 2 line)))
+                      (cons category (split-string items "," t "[ \t]+")))
+                  (list nil (string-trim line)))
+                categories)))
       (nreverse categories))))
 
 ;;;; Item/Question Parsing (Level 2)
@@ -366,15 +372,18 @@ not an array.  Each key is a UUID, value is an alist with id + item_body."
 (defun org-canvas--new-quiz-item-build-categorization-data (categories)
   "Build interaction_data for categorization question from CATEGORIES.
 Canvas expects categories and distractors as keyed objects (hash-tables),
-not arrays.  category_order is an array of category IDs."
+not arrays.  category_order is an array of category IDs.  The items of
+a nil category are extra choices: distractors no category's scoring
+names (issue #765)."
   (let ((cats-ht (make-hash-table :test 'equal))
         (distractors-ht (make-hash-table :test 'equal))
         (cat-order nil)
         (all-items nil))
     (cl-loop for (cat . items) in categories
-             do (let ((cat-id (org-canvas--new-quiz-uuid)))
-                  (push cat-id cat-order)
-                  (puthash cat-id `((id . ,cat-id) (item_body . ,cat)) cats-ht)
+             do (let ((cat-id (and cat (org-canvas--new-quiz-uuid))))
+                  (when cat-id
+                    (push cat-id cat-order)
+                    (puthash cat-id `((id . ,cat-id) (item_body . ,cat)) cats-ht))
                   (cl-loop for item in items
                            do (let ((item-id (org-canvas--new-quiz-uuid)))
                                 (puthash item-id
@@ -558,22 +567,56 @@ avoid duplication in the API payload."
     (puthash "item" item wrapped)
     wrapped))
 
+(defconst org-canvas--new-quiz-web-richer-types
+  '("short-answer" "numerical" "categorization")
+  "TYPE values whose items Canvas's editor can make richer than Org writes.
+See `org-canvas--new-quiz-item-unwritable'.")
+
+(defun org-canvas--new-quiz-item-may-be-richer-p (pom)
+  "Return non-nil when the item heading at POM needs its remote copy checked.
+A stamped heading a push would send, of a type in
+`org-canvas--new-quiz-web-richer-types'."
+  (and (org-entry-get pom "CANVAS_ITEM_ID")
+       (member (org-entry-get pom "TYPE") org-canvas--new-quiz-web-richer-types)
+       (not (org-with-point-at pom (org-canvas--new-quiz-item-mirrored-as)))))
+
 (defun org-canvas--new-quiz-remote-items (quiz-id markers)
-  "Return QUIZ-ID's items when a heading at MARKERS has no CANVAS_ITEM_ID.
-See `org-canvas--child-remote-list'."
-  (org-canvas--child-remote-list
-   markers "CANVAS_ITEM_ID"
-   (lambda () (org-canvas--new-quiz-api-endpoint "quizzes/%s/items" quiz-id))
-   "[New Quiz Item]" (format "quiz %s's items" quiz-id) "item"))
+  "Return QUIZ-ID's items when a push of the headings at MARKERS needs them.
+It does when a heading has no CANVAS_ITEM_ID, to adopt a twin
+\(`org-canvas--child-remote-list'), and when Canvas may hold more of a
+question than its heading says (issue #765).  Nil when neither holds,
+and `unknown' when the list could not be read."
+  (let ((url-fn (lambda ()
+                  (org-canvas--new-quiz-api-endpoint "quizzes/%s/items" quiz-id))))
+    (if (cl-some #'org-canvas--new-quiz-item-may-be-richer-p markers)
+        (condition-case err
+            (org-canvas-api-request-all-pages 'GET (funcall url-fn))
+          (error
+           (org-canvas--log-warning org-canvas--logger
+             "[New Quiz Item] Could not list quiz %s's items (%s); an unstamped item is created rather than adopted, and questions edited in Canvas are not checked"
+             quiz-id (error-message-string err))
+           'unknown))
+      (org-canvas--child-remote-list
+       markers "CANVAS_ITEM_ID" url-fn
+       "[New Quiz Item]" (format "quiz %s's items" quiz-id) "item"))))
+
+(defconst org-canvas--new-quiz-blank-regexp
+  "<span\\(?:[ \t\n][^>]*\\)?[ \t\n]id=[\"']blank_[^>]*>[^<]*</span>"
+  "Regexp matching the place of one blank in a fill-in-the-blank body.")
 
 (defun org-canvas--new-quiz-item-remote-body (item)
   "Return remote ITEM's body HTML, or nil for a reply without one.
 The body sits under `entry' in the Items API and at the top level in
-older replies; both are read.  The drift report's `:body-remote-fn'
-for items (issue #322)."
-  (let ((entry (alist-get 'entry item)))
-    (or (and (listp entry) (alist-get 'item_body entry))
-        (alist-get 'item_body item))))
+older replies; both are read.  Canvas marks a blank with an empty
+element, which is read as [blank] so the text says where it is (issue
+#765).  The drift report's `:body-remote-fn' for items (issue #322)."
+  (let* ((entry (alist-get 'entry item))
+         (body (or (and (listp entry) (alist-get 'item_body entry))
+                   (alist-get 'item_body item))))
+    (if (stringp body)
+        (replace-regexp-in-string
+         org-canvas--new-quiz-blank-regexp "[blank]" body t t)
+      body)))
 
 (defun org-canvas--new-quiz-item-remote-type (item)
   "Return remote ITEM's question type in the Org TYPE spelling, or nil.
@@ -711,8 +754,10 @@ The docs spell the values Item, Bank, BankEntry and Stimulus, and name
 the entries BankItem, BankEntryItem and StimulusItem; both are read.
 An `Item', a question, has no kind.")
 
-(defconst org-canvas--new-quiz-item-kinds '("bank" "bank-entry" "stimulus")
-  "ITEM_KIND values a pull writes; a heading carrying one is never pushed.")
+(defconst org-canvas--new-quiz-item-kinds
+  '("bank" "bank-entry" "stimulus" "web-question")
+  "ITEM_KIND values a pull writes; a heading carrying one is never pushed.
+All but `web-question' name an item that is no question.")
 
 (defun org-canvas--new-quiz-item-kind (item)
   "Return the ITEM_KIND of remote ITEM, or nil when it is a question.
@@ -735,8 +780,10 @@ either, and is returned downcased, so it is never pushed over."
        (org-canvas--new-quiz-item-entry item)))
 
 (defun org-canvas--new-quiz-item-remote-kind (item)
-  "Return remote ITEM's ITEM_KIND, the `:remote-fn' of that property."
-  (org-canvas--new-quiz-item-kind item))
+  "Return remote ITEM's ITEM_KIND, the `:remote-fn' of that property.
+A question Org cannot write whole is a web-question (issue #765)."
+  (or (org-canvas--new-quiz-item-kind item)
+      (and (org-canvas--new-quiz-item-unwritable item) "web-question")))
 
 (defun org-canvas--new-quiz-item-carries-kind-p (_pom item)
   "Return non-nil when remote ITEM carries an `entry_type'."
@@ -1218,14 +1265,15 @@ title, as every body was before issue #333."
 A heading the quiz holds for the item, by CANVAS_ITEM_ID or, unstamped,
 by TITLE, is renamed to TITLE in place, so what it holds besides its
 prompt, the answer list above all, stays (issue #239); otherwise a
-heading is appended at the end of the quiz."
+heading is appended at the end of the quiz, below the blank lines that
+end it, so they still part the last item from the new one (issue #769)."
   (let ((existing (org-canvas--pull-find-child "CANVAS_ITEM_ID" item-id title)))
     (if existing
         (progn
           (goto-char existing)
           (unless (equal (org-get-heading t t t t) title)
             (org-edit-headline title)))
-      (goto-char (save-excursion (org-end-of-subtree t) (point)))
+      (goto-char (save-excursion (org-end-of-subtree t t) (point)))
       (unless (bolp) (insert "\n"))
       (insert (format "** %s\n" title))
       (forward-line -1))
@@ -1247,6 +1295,91 @@ pulls as it always did and a re-pull changes nothing."
         (insert "\n")
         (unless (string-empty-p text)
           (insert "\n" text "\n\n"))))))
+
+;;;; Questions Org Cannot Write Whole (issue #765)
+;;
+;; Canvas's editor can make a question that has no Org spelling: blanks
+;; placed in the text, each with its own choices; a numerical answer
+;; with a margin of error, or several answers; a category with nothing
+;; in it.  A push rebuilds the whole answer key from the heading, so
+;; sending such a question back would strip what the heading leaves out.
+;; The pull marks it ITEM_KIND web-question, which no push sends, and
+;; the push refuses a heading an older pull left unmarked.
+
+(defun org-canvas--new-quiz-blanks-unwritable (item data)
+  "Return why the blanks of remote ITEM have no Org spelling, or nil.
+DATA is its `interaction_data'.  A short-answer item a push made has
+one blank, no choices and no place for it in the text."
+  (let ((blanks (org-canvas--new-quiz-pull-values (alist-get 'blanks data)))
+        (body (org-canvas--new-quiz-item-entry-field item 'item_body)))
+    (when (or (cdr blanks)
+              (cl-some (lambda (b) (alist-get 'choices b)) blanks)
+              (org-canvas--new-quiz-pull-values (alist-get 'word_bank_choices data))
+              (and (stringp body)
+                   (string-match-p org-canvas--new-quiz-blank-regexp body)))
+      "it has blanks placed in its text")))
+
+(defun org-canvas--new-quiz-numeric-unwritable (scoring)
+  "Return why the numerical answers in SCORING have no Org spelling, or nil."
+  (let ((answers (org-canvas--new-quiz-pull-list (alist-get 'value scoring))))
+    (cond ((cdr answers) "it accepts several numerical answers")
+          ((and (consp (car answers))
+                (not (member (alist-get 'type (car answers))
+                             '("exactResponse" "withinARange"))))
+           "its numerical answer is not an exact value or a range"))))
+
+(defun org-canvas--new-quiz-categories-unwritable (data scoring)
+  "Return why the categories in DATA and SCORING have no Org spelling, or nil.
+A comma parts a category's items and a colon ends its name, so a text
+holding one where it would be misread cannot be written."
+  (let* ((entries (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))
+         (texts (lambda (key)
+                  (mapcar (lambda (o) (org-canvas--new-quiz-answer-text
+                                       (alist-get 'item_body o)))
+                          (org-canvas--new-quiz-pull-values (alist-get key data)))))
+         (has (lambda (re strings)
+                (cl-some (lambda (s) (string-match-p re s)) strings))))
+    (cond ((cl-some (lambda (e)
+                      (null (org-canvas--new-quiz-pull-list
+                             (alist-get 'value (alist-get 'scoring_data e)))))
+                    entries)
+           "one of its categories is empty")
+          ((or (funcall has ": " (funcall texts 'categories))
+               (funcall has "," (funcall texts 'distractors))
+               (funcall has ": " (org-canvas--new-quiz-extra-choices data scoring)))
+           "one of its categories or choices holds a comma or a colon"))))
+
+(defun org-canvas--new-quiz-item-unwritable (item)
+  "Return why Org cannot hold all of the question ITEM, or nil when it can.
+ITEM is as Canvas returned it.  Nil too for an item that is no
+question and for a reply carrying no answer key, which says nothing."
+  (let ((data (org-canvas--new-quiz-item-entry-field item 'interaction_data))
+        (scoring (org-canvas--new-quiz-item-entry-field item 'scoring_data)))
+    (unless (org-canvas--new-quiz-item-kind item)
+      (pcase (org-canvas--new-quiz-item-remote-type item)
+        ("short-answer"
+         (org-canvas--new-quiz-blanks-unwritable item (and (consp data) data)))
+        ("numerical"
+         (and (consp scoring) (org-canvas--new-quiz-numeric-unwritable scoring)))
+        ("categorization"
+         (and (consp scoring) (consp data)
+              (org-canvas--new-quiz-categories-unwritable data scoring)))))))
+
+(defun org-canvas--new-quiz-item-refuse-loss (data remote)
+  "Refuse to push DATA when that would strip the question on Canvas.
+REMOTE is the quiz's item list, nil or `unknown' when it was not read.
+The heading was pulled before org-canvas marked such questions, or was
+paired with one by its title; a pull marks it."
+  (let* ((id (plist-get data :canvas-id))
+         (item (and id (not (eq remote 'unknown))
+                    (cl-find (format "%s" id) (append remote nil)
+                             :test #'equal
+                             :key (lambda (i) (format "%s" (alist-get 'id i))))))
+         (reason (and item (org-canvas--new-quiz-item-unwritable item))))
+    (when reason
+      (org-canvas--signal 'org-canvas-validation-error
+        "Canvas holds more of this question than Org can: %s. Nothing was sent; pull the quiz to mark the question read-only"
+        reason))))
 
 ;;;; Item Answer List Pull (issue #692)
 
@@ -1394,9 +1527,25 @@ Nil for a category with no item, which the parse could not read back."
               (org-canvas--new-quiz-answer-text (alist-get 'item_body cat))
               (mapconcat #'org-canvas--new-quiz-answer-text items ", ")))))
 
+(defun org-canvas--new-quiz-extra-choices (data scoring)
+  "Return the texts of the choices in DATA that no category in SCORING takes."
+  (let ((taken (mapcan (lambda (e)
+                         (mapcar #'org-canvas--new-quiz-pull-id
+                                 (org-canvas--new-quiz-pull-list
+                                  (alist-get 'value (alist-get 'scoring_data e)))))
+                       (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))))
+    (mapcar (lambda (o) (org-canvas--new-quiz-answer-text (alist-get 'item_body o)))
+            (cl-remove-if (lambda (o)
+                            (member (org-canvas--new-quiz-pull-id (alist-get 'id o))
+                                    taken))
+                          (org-canvas--new-quiz-pull-values
+                           (alist-get 'distractors data))))))
+
 (defun org-canvas--new-quiz-pull-categorization-lines (data scoring)
   "Return a categorization item's category lines from DATA and SCORING.
-The categories go in Canvas's `category_order' when it names them."
+The categories go in Canvas's `category_order' when it names them; a
+bare line follows for each extra choice, one no category takes (issue
+#765)."
   (let* ((entries (org-canvas--new-quiz-pull-list (alist-get 'value scoring)))
          (order (mapcar #'org-canvas--new-quiz-pull-id
                         (org-canvas--new-quiz-pull-list
@@ -1405,9 +1554,12 @@ The categories go in Canvas's `category_order' when it names them."
                  (or (cl-position (org-canvas--new-quiz-pull-id (alist-get 'id e))
                                   order :test #'equal)
                      (length order)))))
-    (delq nil
-          (mapcar (lambda (e) (org-canvas--new-quiz-pull-category-line data e))
-                  (cl-stable-sort (copy-sequence entries) #'< :key rank)))))
+    (append
+     (delq nil
+           (mapcar (lambda (e) (org-canvas--new-quiz-pull-category-line data e))
+                   (cl-stable-sort (copy-sequence entries) #'< :key rank)))
+     (mapcar (lambda (text) (format "- %s" text))
+             (org-canvas--new-quiz-extra-choices data scoring)))))
 
 (defun org-canvas--new-quiz-pull-numerical-lines (_data scoring)
   "Return a numerical item's answer line from SCORING's first answer.
@@ -1504,15 +1656,17 @@ that title, is rewritten in place; otherwise the item is appended
 See `org-canvas--new-quiz-pull-insert-item'.  The answer list is
 written from the reply's `interaction_data' and `scoring_data' in the
 format the push reads (`org-canvas--new-quiz-item-answer-lines'); a
-reply carrying none leaves the heading's list as it is (issue #692)."
+reply carrying none leaves the heading's list as it is (issue #692).
+A question Org cannot write whole is marked ITEM_KIND web-question and
+gets its text alone (issue #765)."
   (let* ((quiz-pos (point))
          (entry (let ((e (alist-get 'entry item))) (and (listp e) e)))
          (slug (or (alist-get 'interaction_type_slug entry)
                    (alist-get 'interaction_type_slug item)))
          (q-type (and slug (org-canvas--new-quiz-slug-to-type slug)))
          (layout (org-canvas--new-quiz-item-pull-layout
-                  (or (alist-get 'item_body entry) (alist-get 'item_body item))
-                  q-type))
+                  (org-canvas--new-quiz-item-remote-body item) q-type))
+         (web-only (org-canvas--new-quiz-item-unwritable item))
          (points (alist-get 'points_possible item))
          (item-id (alist-get 'id item))
          (qpos (org-canvas--new-quiz-pull-item-heading item-id (car layout))))
@@ -1523,17 +1677,31 @@ reply carrying none leaves the heading's list as it is (issue #692)."
     (when points
       (org-canvas-org-set-property
        qpos "POINTS" (format "%s" points)))
-    ;; A hot-spot question is never pushed, so it needs no digest.
-    (if (equal q-type "hot-spot")
-        (org-canvas--new-quiz-pull-hotspots qpos item)
-      (org-canvas-org-set-property qpos org-canvas--prop-remote-hash
-                                   (org-canvas--new-quiz-item-digest item)))
+    ;; A question that is never pushed needs no digest.
+    (cond ((equal q-type "hot-spot")
+           (org-canvas--new-quiz-pull-hotspots qpos item))
+          (web-only
+           (org-entry-delete qpos org-canvas--prop-remote-hash))
+          (t
+           (org-canvas-org-set-property qpos org-canvas--prop-remote-hash
+                                        (org-canvas--new-quiz-item-digest item))))
+    (if web-only
+        (org-canvas-org-set-property qpos "ITEM_KIND" "web-question")
+      (org-entry-delete qpos "ITEM_KIND"))
     (goto-char qpos)
-    (let ((q-type (or q-type (org-entry-get qpos "TYPE"))))
-      (org-canvas--new-quiz-pull-write-prompt (cdr layout) q-type)
-      (when-let* ((lines (org-canvas--new-quiz-item-answer-lines item q-type)))
-        (org-canvas--new-quiz-pull-write-answers lines q-type)))
+    (org-canvas--new-quiz-pull-question-text item (cdr layout) q-type web-only)
     (goto-char quiz-pos)))
+
+(defun org-canvas--new-quiz-pull-question-text (item prompt q-type web-only)
+  "Write PROMPT and ITEM's answer list under the Q-TYPE item heading at point.
+With WEB-ONLY non-nil the answers have no Org spelling: PROMPT, read
+as a type with no answer list, replaces all the text there."
+  (if web-only
+      (org-canvas--new-quiz-pull-write-prompt prompt "essay")
+    (let ((q-type (or q-type (org-entry-get (point) "TYPE"))))
+      (org-canvas--new-quiz-pull-write-prompt prompt q-type)
+      (when-let* ((lines (org-canvas--new-quiz-item-answer-lines item q-type)))
+        (org-canvas--new-quiz-pull-write-answers lines q-type)))))
 
 (provide 'org-canvas-new-quiz-items)
 ;;; org-canvas-new-quiz-items.el ends here

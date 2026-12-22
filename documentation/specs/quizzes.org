@@ -649,7 +649,7 @@ An item's body must be sent as =item_body=: its heading as the first paragraph, 
 :CUSTOM_ID: quiz-47
 :END:
 
-The answer list must be read by type: =choice=, =true-false=, =multi-answer= and =short-answer= as =- [X]= and =- [ ]= lines (=short-answer= keeping the checked ones as accepted answers); =matching= as =- left = right= pairs, a bare line a distractor offered beside the right sides and graded against nothing; =ordering= as a numbered list in the correct order; =categorization= as =- Category: item1, item2=; =numerical= as =- [X] n= or =- [X] [a, b]=. =essay= and =file-upload= send no answers.
+The answer list must be read by type: =choice=, =true-false=, =multi-answer= and =short-answer= as =- [X]= and =- [ ]= lines (=short-answer= keeping the checked ones as accepted answers); =matching= as =- left = right= pairs, a bare line a distractor offered beside the right sides and graded against nothing; =ordering= as a numbered list in the correct order; =categorization= as =- Category: item1, item2=, a bare line an extra choice that belongs to no category; =numerical= as =- [X] n= or =- [X] [a, b]=. =essay= and =file-upload= send no answers.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-item-build-interaction-data"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas--new-quiz-item-build-scoring-data"
@@ -661,7 +661,7 @@ The answer list must be read by type: =choice=, =true-false=, =multi-answer= and
 :CUSTOM_ID: quiz-48
 :END:
 
-A level-2 heading with a non-blank =ITEM_KIND= (a bank draw, a bank entry or a stimulus) must never be sent, stamped or not, never be created, never be taken as a twin, and never be deleted; the push must count it a skip and name it in one log line. A remote item that is not a question must never be adopted by a question heading.
+A level-2 heading with a non-blank =ITEM_KIND= (a bank draw, a bank entry, a stimulus, or a question marked =web-question=, [[#quiz-59][QUIZ-59]]) must never be sent, stamped or not, never be created, never be taken as a twin, and never be deleted; the push must count it a skip and name it in one log line. A remote item that is not a question must never be adopted by a question heading.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "the push of a bank draw or a stimulus heading (issue #508)"
 - Source: #508; [[file:../architecture/decisions/quizzes.org::*A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed (issue #508)][quiz decisions, "A New Quiz's Bank Draws and Stimuli Are Mirrored, Never Pushed"]]
@@ -741,7 +741,7 @@ A New Quiz pull must stamp =CANVAS_ASSIGNMENT_ID= (=assignment_id=, else =id=) a
 :CUSTOM_ID: quiz-54
 :END:
 
-A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Below the prompt the pull must write the item's answer list from =interaction_data= and =scoring_data= in the format the push reads for its type ([[#quiz-47][QUIZ-47]]), replacing the text down to the first child heading, so a push of the pulled heading sends the same answer key and a re-pull changes nothing: choices in Canvas's =position= order, checked where =scoring_data= names them; a true-false key as both lines; each short-answer blank value whose own value is text; matching pairs, then each answer no question takes as a distractor; the ordering in =scoring_data='s order; each category with an item, in =category_order=; the first numerical answer when it is exact or a range. A reply with no =scoring_data=, an essay or file-upload item, or an answer the push cannot build (another numerical kind, a blank value that is not text, a category with no item) must leave the heading's own list as it stands.
+A pull must write each question item into the level-2 heading carrying its =CANVAS_ITEM_ID=, or, failing one, the unstamped heading titled by its body's first paragraph, else append one, and must set =CANVAS_ITEM_ID=, =TYPE= and =POINTS=. The heading must be the body's first paragraph (=Question= when it has none) and the prompt the rest, put in a =#+begin_export html= block when it holds a line that would end the prompt early for its type (QUIZ-46). Below the prompt the pull must write the item's answer list from =interaction_data= and =scoring_data= in the format the push reads for its type ([[#quiz-47][QUIZ-47]]), replacing the text down to the first child heading, so a push of the pulled heading sends the same answer key and a re-pull changes nothing: choices in Canvas's =position= order, checked where =scoring_data= names them; a true-false key as both lines; each short-answer blank value whose own value is text; matching pairs, then each answer no question takes as a distractor; the ordering in =scoring_data='s order; each category, in =category_order=, then each choice no category takes; the first numerical answer when it is exact or a range. A reply with no =scoring_data=, an essay or file-upload item, or an answer the push cannot build (another numerical kind, a blank value that is not text, a category with no item) must leave the heading's own list as it stands.
 
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "writes the first paragraph as the heading and the rest under it"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "A New Quiz item pulls into a heading and a body (issue #333)" › "keeps a list in the body inside an export block the push sends whole"
@@ -754,7 +754,8 @@ A pull must write each question item into the level-2 heading carrying its =CANV
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "leaves the heading's list alone when the reply carries no scoring_data"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz item pull writes the answer list (issue #692)" › "writes nothing for an answer the push cannot build"
 - Untested (gap): the reply shapes are the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against them.
-- Source: #239, #333, #692
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a second pull of a New Quiz (issue #769)"
+- Source: #239, #333, #692, #765, #769
 
 *** QUIZ-55 A hot-spot item's regions are pulled as Canvas's properties, never its image
 :PROPERTIES:
@@ -801,6 +802,19 @@ Once the routes captured under QUIZ-57 are shown to permit it, question banks an
 - Untested (gap): planned behaviour (#507); feasibility gate open
 - Source: #507
 
+** Questions Made in Canvas's Editor
+
+*** QUIZ-59 A question Org cannot write whole is mirrored, and a push never strips it
+:PROPERTIES:
+:CUSTOM_ID: quiz-59
+:END:
+
+A pull must mark a question =ITEM_KIND: web-question= when its answers have no Org spelling: a fill in the blank with a blank placed in its text, more than one blank, or a blank with choices or a word bank; a =numerical= item with several answers, or one that is neither an exact value nor a range; a =categorization= item with an empty category, or with a comma or colon where the answer list would misread it. Such a heading must carry its =TYPE= and its text, each blank written =[blank]=, and no answer list, replacing one an earlier pull wrote; the mark must go when Canvas holds a question Org can write. The drift report must compare the mark. A push must not send a marked heading (QUIZ-48), and must refuse, sending nothing for it, an unmarked heading whose Canvas item would be marked, telling the user to pull the quiz; for this it must read the quiz's items when a stamped =short-answer=, =numerical= or =categorization= heading is to be sent. When that read fails it must warn and push unchecked.
+
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Org cannot write whole (issue #765)"
+- Verified: manual, live course: 2026-12-22, a dropdown and a word bank question on a sandbox were unchanged after a pull, an edit elsewhere in the quiz and a push, and a categorization kept its extra choice.
+- Source: #765; [[file:../architecture/decisions/quizzes.org::*A Question Org Cannot Write Whole Is Mirrored, Not Reduced (issue #765)][quiz decisions, "A Question Org Cannot Write Whole Is Mirrored, Not Reduced"]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -837,7 +851,8 @@ OQ-15 (#507, authoring question banks from Org) is still open: the web UI's ques
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - QUIZ-42: checked on a sandbox (2026-12-22) with one question and no image; that a digest stays the same for a question whose image or file Canvas serves from a signed address rests on the tests.
-- QUIZ-54: read against web-made items on a sandbox (2026-12-22). Choice, true/false, multiple answer, matching, numeric and ordering lists were right. Three were not, and a push after any other edit of the quiz wrote the loss to Canvas while the drift report found nothing: a fill in the blank's body lost its blanks (sent back as a literal =<<>>=), a dropdown's answer is written as its choice id and its other choices are dropped, as are a word bank's; and a categorization's extra choices are dropped. A second pull also adds the blank lines between items that the first left out.
+- QUIZ-54: read against web-made items on a sandbox (2026-12-22). Choice, true/false, multiple answer, matching, numeric and ordering lists were right; what the others lost is fixed (#765, #769).
+- QUIZ-59: a categorization's extra choices were not written before #765, so a heading pulled earlier still lacks them, and nothing tells that from a deliberate removal: a push sends the list as it stands. Pulling the quiz first brings them back.
 - QUIZ-55, QUIZ-56: seen on a sandbox (2026-12-22): an oval and a polygon region, a bank draw, a bank entry and a stimulus. A draw of all questions carries no =sample_num=, so =PICK_COUNT: all= was never written, and a count from an earlier pull would stay.
 - QUIZ-52: that Canvas locks the questions of a taken quiz was seen on a sandbox (2026-12-22), and so was the comparison, on an unpublished quiz with one item of each type a push builds except =file-upload= and =categorization=. The two were not run together on a taken quiz.
 - QUIZ-57, QUIZ-58: planned authoring of question banks from Org (#507), untested and behind its feasibility gate; the web UI's routes have not been captured or named, and whether they permit creating and editing banks and their questions is open (OQ-15). Until the gate clears nothing ships, and QUIZ-34 stays true as it stands.

@@ -454,12 +454,13 @@ After a course pull, each content type whose top-level titles, compared as valid
 :CUSTOM_ID: pull-33
 :END:
 
-=org-canvas-pull-at-point= and the pulls by name must signal a =user-error= and send nothing when the buffer is not one of the course's files, when the heading carries no id, or when its content type has no single-item pull (outcomes), in which case the message must name the whole-file command.
+=org-canvas-pull-at-point= and the pulls by name must signal a =user-error= and send nothing when the buffer is not one of the course's files, when the heading carries no id, or when its content type has no single-item pull (outcomes), in which case the message must name the whole-file command. A heading named in a file that does not exist must be a =user-error= too, for a pull, a push, a diff and a delete by name alike, never a question from Org about the missing file.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "refuses a buffer that is not one of the course files"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "refuses a heading that has never been synced"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-at-point" › "points at the whole-file command for a feature with no single-item pull"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-SINGULAR (issue #346)" › "refuses a heading with no stamp before any request"
+- Verified: =test/org-canvas-test.el= › "a heading named in a file that does not exist (issue #766)"
 - Source: #67; [[file:../architecture/pull-system.org::*Pull at Point][pull-system.org, "Pull at Point"]]
 
 *** PULL-34 A pull of one heading replaces it and resets its baseline

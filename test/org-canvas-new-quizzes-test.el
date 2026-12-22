@@ -4553,7 +4553,7 @@ SLUG is its interaction_type_slug, \"choice\" by default."
               :to-equal (concat test-nq-333--quiz
                                 "** Which framework?\n:PROPERTIES:\n"
                                 ":CANVAS_ITEM_ID: 7\n:TYPE: choice\n"
-                                ":POINTS: 2\n:END:\n\n"))))
+                                ":POINTS: 2\n:END:\n"))))
 
   (it "pushes back what it pulled, and a pull of that changes nothing"
     (with-temp-org-buffer test-nq-333--quiz
@@ -5276,6 +5276,7 @@ symbols and arrays vectors."
                   ("matching" "- Paris = France\n- Madrid = Spain\n- Lisbon")
                   ("ordering" "1. first\n2. second\n3. third")
                   ("categorization" "- Fruit: apple, pear\n- Root: carrot")
+                  ("categorization" "- Metal: Iron\n- Cloud\n- Rain")
                   ("numerical" "- [X] 42")
                   ("numerical" "- [X] [1.5, 2.5]")))
     (let ((q-type (car case)) (answers (cadr case)))
@@ -5362,3 +5363,202 @@ symbols and arrays vectors."
              '((value . [((id . "a") (scoring_data . ((value . ["x"]))))
                          ((id . "b") (scoring_data . ((value . ["y"]))))])))
             :to-equal '("- B: y1" "- A: x1"))))
+
+;;;; Questions Org cannot write whole (issue #765)
+
+(defun test-nq-765--reply (slug body data scoring)
+  "Return the reply for item 7 of type SLUG: BODY, its DATA and SCORING."
+  `((id . "7") (points_possible . 1) (entry_type . "Item")
+    (entry . ((item_body . ,body) (interaction_type_slug . ,slug)
+              (interaction_data . ,data) (scoring_data . ((value . ,scoring)))))))
+
+(defconst test-nq-765--dropdown
+  (test-nq-765--reply
+   "rich-fill-blank"
+   "<p>Roses are <span id=\"blank_a1\"></span> and violets are <span id=\"blank_b2\"></span>.</p>"
+   '((blanks . [((id . "a1") (answer_type . "openEntry"))
+                ((id . "b2") (answer_type . "dropdown")
+                 (choices . [((id . "8da8") (position . 1) (item_body . "blue"))
+                             ((id . "6163") (position . 2) (item_body . "green"))]))]))
+   [((id . "a1") (scoring_data . ((value . "red") (blank_text . "red"))))
+    ((id . "b2") (scoring_data . ((value . "8da8"))))])
+  "A fill in the blank as Canvas's editor made it on a sandbox (2026-12-22).")
+
+(defconst test-nq-765--word-bank
+  (test-nq-765--reply
+   "rich-fill-blank" "<p>The sky is <span id=\"blank_c3\"></span> today.</p>"
+   '((blanks . [((id . "c3") (choices . nil) (answer_type . "wordbank"))])
+     (word_bank_choices . [((id . "52bb") (item_body . "crimson"))
+                           ((id . "7f97") (item_body . "azure"))]))
+   [((id . "c3") (scoring_data . ((value . "azure") (choice_id . "7f97"))))])
+  "A word bank question as Canvas's editor made it on a sandbox (2026-12-22).")
+
+(defun test-nq-765--categories (fruit items scoring)
+  "Return a categorization reply: category FRUIT, choices ITEMS, SCORING its ids.
+ITEMS is an alist of id symbol to text."
+  (test-nq-765--reply
+   "categorization" "<p>Sort.</p>"
+   `((categories . ((c1 . ((id . "c1") (item_body . ,fruit)))))
+     (distractors . ,(mapcar (lambda (i) `(,(car i) . ((id . ,(symbol-name (car i)))
+                                                       (item_body . ,(cdr i)))))
+                             items))
+     (category_order . ["c1"]))
+   `[((id . "c1") (scoring_data . ((value . ,scoring))))]))
+
+(defun test-nq-765--sync (replies)
+  "Sync the items of the quiz at the top of the buffer; REPLIES is its list.
+Return (RESULTS WRITES GETS ERRORS): the counts, the writes sent, how
+many reads were made and the error lines logged."
+  (goto-char (point-min))
+  (org-back-to-heading t)
+  (let ((writes nil) (gets 0) (errors nil))
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (if (eq method 'GET)
+                       (progn (cl-incf gets)
+                              (if (functionp replies) (funcall replies) replies))
+                     (push (cons method url) writes)
+                     '((id . "7")))))
+                ((symbol-function 'org-canvas--log-error)
+                 (lambda (_logger fmt &rest args)
+                   (push (apply #'format fmt args) errors))))
+        (list (org-canvas--sync-new-quiz-items (point-marker) "42")
+              writes gets errors)))))
+
+(describe "a New Quiz question Org cannot write whole (issue #765)"
+  (it "pulls a fill in the blank read-only, its blanks shown and no answer list"
+    (with-temp-org-buffer test-nq-333--quiz
+      (test-nq-333--pull test-nq-765--dropdown)
+      (let ((once (buffer-string)))
+        (expect once :to-match "^\\*\\* Roses are \\[blank\\] and violets are \\[blank\\]\\.$")
+        (expect once :not :to-match "8da8")
+        (expect once :not :to-match "\\[X\\]")
+        (expect once :not :to-match "CANVAS_HASH")
+        (test-nq-333--pull test-nq-765--dropdown)
+        (expect (buffer-string) :to-equal once))
+      (test-nq-333--goto-item)
+      (expect (org-entry-get nil "ITEM_KIND") :to-equal "web-question")
+      (expect (org-entry-get nil "TYPE") :to-equal "short-answer")))
+
+  (it "clears the answers an older pull wrote for it"
+    (with-temp-org-buffer
+        (concat test-nq-333--quiz
+                "** Roses are <<>> and violets are <<>>.\n:PROPERTIES:\n"
+                ":CANVAS_ITEM_ID: 7\n:TYPE: short-answer\n:CANVAS_HASH: old\n:END:\n\n"
+                "- [X] red\n- [X] 8da8\n")
+      (test-nq-333--pull test-nq-765--dropdown)
+      (expect (buffer-string) :not :to-match "8da8")
+      (expect (buffer-string) :not :to-match "CANVAS_HASH")))
+
+  (it "marks every other question with no Org spelling"
+    (dolist (reply (list test-nq-765--word-bank
+                         (test-nq-765--reply "rich-fill-blank" "<p>Two</p>"
+                                             '((blanks . [((id . "a")) ((id . "b"))])) [])
+                         (test-nq-765--reply "rich-fill-blank" "<p>One</p>"
+                                             '((blanks . [((id . "a") (choices . [((id . "x"))]))])) [])
+                         (test-nq-765--reply "numeric" "<p>N</p>" nil
+                                             [((type . "marginOfError") (value . "5"))])
+                         (test-nq-765--reply "numeric" "<p>N</p>" nil
+                                             [((type . "exactResponse") (value . "5"))
+                                              ((type . "exactResponse") (value . "6"))])
+                         (test-nq-765--categories "Fruit" '((x . "apple")) [])
+                         (test-nq-765--categories "Fruit" '((x . "apple, red")) ["x"])
+                         (test-nq-765--categories "Fruit: sweet" '((x . "apple")) ["x"])
+                         (test-nq-765--categories "Fruit" '((x . "apple") (y . "Not: this")) ["x"])))
+      (expect (org-canvas--new-quiz-item-remote-kind reply) :to-equal "web-question")))
+
+  (it "leaves a question Org can write, or a reply with no answers, unmarked"
+    (dolist (reply (list (test-nq-692--reply "short-answer" "- [X] a\n- [X] b")
+                         (test-nq-692--reply "numerical" "- [X] [1.5, 2.5]")
+                         (test-nq-692--reply "categorization" "- Metal: Iron\n- Cloud")
+                         (test-nq-333--item "<p>Bare</p>" nil "numeric")
+                         (test-nq-333--item "<p>Bare</p>" nil "categorization")
+                         (test-nq-333--item "<p>Bare</p>" nil "rich-fill-blank")))
+      (expect (org-canvas--new-quiz-item-remote-kind reply) :to-be nil)))
+
+  (it "removes the mark once Canvas holds a question Org can write"
+    (with-temp-org-buffer test-nq-333--quiz
+      (test-nq-333--pull test-nq-765--dropdown)
+      (test-nq-333--pull (test-nq-692--reply "short-answer" "- [X] red"))
+      (test-nq-333--goto-item)
+      (expect (org-entry-get nil "ITEM_KIND") :to-be nil)
+      (expect (buffer-string) :to-match "- \\[X\\] red")))
+
+  (it "is not sent by a push once pulled"
+    (with-temp-org-buffer test-nq-333--quiz
+      (test-nq-333--pull test-nq-765--dropdown)
+      (pcase-let ((`(,results ,writes . ,_)
+                   (test-nq-765--sync (vector test-nq-765--dropdown))))
+        (expect results :to-equal '(0 . 0))
+        (expect writes :to-be nil))))
+
+  (it "is refused by a push when an older pull left it unmarked"
+    (with-temp-org-buffer
+        (concat test-nq-333--quiz
+                "** Roses are <<>>\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n"
+                ":TYPE: short-answer\n:END:\n\n- [X] red\n")
+      (pcase-let ((`(,results ,writes ,_ ,errors)
+                   (test-nq-765--sync (vector test-nq-765--dropdown))))
+        (expect results :to-equal '(0 . 1))
+        (expect writes :to-be nil)
+        (expect (car errors) :to-match "pull the quiz to mark"))))
+
+  (it "sends a short answer Canvas holds as Org does"
+    (with-temp-org-buffer
+        (concat test-nq-333--quiz
+                "** Which?\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n"
+                ":TYPE: short-answer\n:END:\n\n- [X] red\n")
+      (pcase-let ((`(,results ,writes . ,_)
+                   (test-nq-765--sync
+                    (vector (test-nq-692--reply "short-answer" "- [X] red")))))
+        (expect results :to-equal '(1 . 0))
+        (expect (caar writes) :to-equal 'PATCH))))
+
+  (it "pushes unchecked, with a warning, when the item list cannot be read"
+    (let ((warnings nil))
+      (with-temp-org-buffer
+          (concat test-nq-333--quiz
+                  "** Which?\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n"
+                  ":TYPE: short-answer\n:END:\n\n- [X] red\n")
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_logger fmt &rest args)
+                     (push (apply #'format fmt args) warnings))))
+          (pcase-let ((`(,results . ,_)
+                       (test-nq-765--sync
+                        (lambda () (signal 'org-canvas-api-error '("boom"))))))
+            (expect results :to-equal '(1 . 0))
+            (expect (string-join warnings) :to-match "are not checked"))))))
+
+  (it "reads no item list for a quiz of stamped choice questions"
+    (with-temp-org-buffer
+        (concat test-nq-333--quiz
+                "** Which?\n:PROPERTIES:\n:CANVAS_ITEM_ID: 7\n:TYPE: choice\n:END:\n\n"
+                "- [X] Yes\n- [ ] No\n")
+      (expect (nth 2 (test-nq-765--sync [])) :to-equal 0)))
+
+  (it "scores no category with an extra choice"
+    (with-temp-org-buffer "* Sort\n:PROPERTIES:\n:TYPE: categorization\n:END:\n\n- Metal: Iron\n- Cloud\n"
+      (org-back-to-heading t)
+      (let* ((built (org-canvas--new-quiz-item-build-scoring-data
+                     "categorization"
+                     (org-canvas--new-quiz-item-build-interaction-data "categorization")))
+             (value (append (alist-get 'value (car built)) nil)))
+        (expect (hash-table-count (alist-get 'distractors (cdr built))) :to-equal 2)
+        (expect (hash-table-count (alist-get 'categories (cdr built))) :to-equal 1)
+        (expect (length value) :to-equal 1)
+        (expect (length (alist-get 'value (alist-get 'scoring_data (car value))))
+                :to-equal 1)))))
+
+(describe "a second pull of a New Quiz (issue #769)"
+  (it "changes nothing, the items parted by a blank line from the first"
+    (with-temp-org-buffer test-nq-333--quiz
+      (let* ((one (test-nq-692--reply "choice" "- [X] Yes\n- [ ] No"))
+             (two (cons '(id . "8") (cdr (copy-tree one))))
+             (pull (lambda () (test-nq-333--pull one) (test-nq-333--pull two))))
+        (setf (alist-get 'item_body (alist-get 'entry two)) "<p>Next?</p>")
+        (funcall pull)
+        (let ((once (buffer-string)))
+          (expect once :to-match "No\n\n\\*\\* Next\\?")
+          (funcall pull)
+          (expect (buffer-string) :to-equal once))))))
