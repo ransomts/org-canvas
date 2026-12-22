@@ -609,6 +609,14 @@ ran alone (issue #260)."
         (setq org-canvas-base-url original)
         (sit-for 0))))
 
+  (it "corrects the address once, not on a repeating timer (issue #575)"
+    (let ((scheduled nil))
+      (cl-letf (((symbol-function 'run-at-time)
+                 (lambda (time repeat &rest _) (push (list time repeat) scheduled))))
+        (org-canvas--base-url-watcher 'org-canvas-base-url
+                                      "https://example.invalid/" 'set nil))
+      (expect scheduled :to-equal '((0 nil)))))
+
   (it "ignores `let' operations"
     (let ((original org-canvas-base-url))
       (unwind-protect

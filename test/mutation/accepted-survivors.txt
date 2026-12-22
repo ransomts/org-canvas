@@ -836,3 +836,13 @@ lisp/org-canvas-sections.el :: t->nil :: (lock-time (if lock (org-read-date t t 
 # Equivalent: `:null' is a symbol, and an id is an integer or a string,
 # so `eq' and `equal' agree on whether the id is `:null'.
 lisp/org-canvas-core-push.el :: equal->eq :: (when (and id (not (equal id :null)))
+
+# Equivalent: `org-map-entries' takes nil and t alike as a MATCH that
+# selects every heading.
+lisp/org-canvas-files.el :: t->nil :: (org-map-entries (lambda () (point-marker)) t 'file))))
+lisp/org-canvas-validate.el :: nil->t :: nil 'file)
+lisp/org-canvas-validate-content.el :: nil->t :: nil 'file)))
+
+# Equivalent: `org-canvas--file-get-folder-path' ignores its second
+# argument, the directory of files.org.
+lisp/org-canvas-validate-content.el :: nil->t :: (cons (org-canvas--file-get-folder-path (point) nil)

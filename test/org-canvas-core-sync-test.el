@@ -2350,5 +2350,17 @@ lists (which are names, not counts) left out."
       (expect (cons key (and (memq key org-canvas--sync-stat-keys) t))
               :to-equal (cons key t)))))
 
+(describe "org-canvas--sync-handle-push-response's conflict count (issue #575)"
+  (it "counts every entry a dry run would stop on, not only the first"
+    (let ((counters (list :dry-run-conflict 0)))
+      (cl-letf (((symbol-function 'message) #'ignore))
+        (dotimes (i 3)
+          (org-canvas--sync-handle-push-response
+           'dry-run-conflict '(:title "Doc") nil
+           (org-canvas--sync-make-ctx :feature-name "files" :total-count 3
+                                      :counters counters)
+           (1+ i))))
+      (expect (plist-get counters :dry-run-conflict) :to-equal 3))))
+
 (provide 'org-canvas-core-sync-test)
 ;;; org-canvas-core-sync-test.el ends here

@@ -1019,5 +1019,12 @@ Inline @@html:<b>bold</b>@@ snippet.
               (list :file (buffer-file-name) :line 6))
              :to-be nil))))
 
+(describe "org-canvas--validate-single-outcome-link without an outcome (issue #575)"
+  (it "says nothing about a criterion whose outcome cell is missing or blank"
+    (dolist (row '(("Clarity" "5" "Clear") ("Clarity" "5" "Clear" "  ")))
+      (expect (org-canvas--validate-single-outcome-link
+               row "rubrics.org" '(:file "rubrics.org" :line 1 :heading "Essay"))
+              :to-be nil))))
+
 (provide 'org-canvas-validate-content-test)
 ;;; org-canvas-validate-content-test.el ends here

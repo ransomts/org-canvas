@@ -2517,7 +2517,9 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
                            (lambda (paths) (setq ensured paths)))
                           ((symbol-function 'org-canvas--log-info)
                            (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
-                  (org-canvas--file-sync-prepare (org-canvas--sync-make-ctx :counters (list :success 0)))
+                  (expect (org-canvas--file-sync-prepare
+                           (org-canvas--sync-make-ctx :counters (list :success 0)))
+                          :to-be nil)
                   (expect ensured :to-equal '("Week 1"))
                   (setq ensured nil)
                   (let ((org-canvas--dry-run t))
@@ -3045,6 +3047,7 @@ MORE is passed on to `org-canvas--sync-make-ctx'."
             (let ((issues (org-canvas--validate-file-name-collisions file)))
               (expect (length issues) :to-equal 2)
               (expect (plist-get (car issues) :line) :to-equal 3)
+              (expect (plist-get (car issues) :property) :to-be nil)
               (expect (plist-get (car issues) :message) :to-match "line 2.*'Notes'.*'Week 1'")
               (expect (plist-get (cadr issues) :message) :to-match "'d.pdf'.*'root'")))
         (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
@@ -3062,6 +3065,83 @@ MORE is passed on to `org-canvas--sync-make-ctx'."
                 ((symbol-function 'org-canvas--log-warning) #'ignore))
         (expect (org-canvas--file-set-usage-rights 5 '(:use-justification "own_copyright"))
                 :to-be nil)))))
+
+;;;; Gaps the mutation run named (issue #575)
+
+(defconst test-files-575--folder
+  "* TODO [#A] COMMENT Week 1 :draft:\n** Readings\n"
+  "A decorated folder heading over a plain one.")
+
+(describe "a decorated heading in files.org (issue #575)"
+  (it "gives a folder's web path its bare name"
+    (with-temp-org-buffer test-files-575--folder
+      (goto-char (point-max))
+      (org-back-to-heading t)
+      (expect (org-canvas--file-folder-web-path)
+              :to-equal "files/folder/Week%201/Readings")))
+
+  (it "is named bare when a push at point on a folder is refused"
+    (with-temp-org-buffer test-files-575--folder
+      (goto-char (point-min))
+      (let ((message (condition-case err
+                         (progn (org-canvas--file-refuse-folder-at-point
+                                 (org-canvas--sync-make-ctx))
+                                "not refused")
+                       (user-error (cadr err)))))
+        (expect message :to-match "\\`.Week 1. is a folder heading"))))
+
+  (it "is named bare in the forced upload's prompt and closing line"
+    (let ((asked nil) (said nil))
+      (with-temp-org-buffer "* TODO [#A] COMMENT doc.pdf :draft:\n"
+        (goto-char (point-min))
+        (cl-letf (((symbol-function 'org-canvas--file-force-confirm)
+                   (lambda (what) (setq asked what) t))
+                  ((symbol-function 'org-canvas-sync-file-at-point)
+                   (lambda () (org-canvas--sync-make-ctx)))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas-force-reupload-file-at-point)))
+      (expect asked :to-equal "'doc.pdf'")
+      (expect said :to-equal "Re-uploaded 'doc.pdf'."))))
+
+(describe "reading a file's two copies (issue #575)"
+  (it "answers nil for a local file that is not there"
+    (expect (org-canvas--file-read-bytes "/nonexistent/org-canvas/doc.pdf")
+            :to-be nil))
+
+  (it "lets the download replace the temp file made for it"
+    (let ((overwrite 'unset))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) '((id . 42) (url . "https://example.com/f"))))
+                ((symbol-function 'url-copy-file)
+                 (lambda (_url _dest &optional ok-if-exists &rest _)
+                   (setq overwrite ok-if-exists))))
+        (org-canvas--file-remote-bytes "42" "f.pdf"))
+      (expect overwrite :to-be t)))
+
+  (it "does not take a lone line break for an empty file"
+    (expect (org-canvas--file-bytes-match-p "" "\r\n") :to-be nil))
+
+  (it "downloads nothing on a pull when Canvas sends no address"
+    (let ((downloads 0))
+      (cl-letf (((symbol-function 'org-canvas--file-pull-set-properties) #'ignore)
+                ((symbol-function 'org-canvas--file-read-props)
+                 (lambda (_pos) '(:local-path "/x/doc.pdf" :display-name "Doc")))
+                ((symbol-function 'org-canvas--file-pull-download)
+                 (lambda (&rest _) (cl-incf downloads))))
+        (with-temp-org-buffer "* [[file:doc.pdf][Doc]]\n"
+          (org-canvas--file-pull-item '((id . 42)) (point-min))
+          (expect downloads :to-equal 0)
+          (org-canvas--file-pull-item '((id . 42) (url . "https://x/y")) (point-min))
+          (expect downloads :to-equal 1)))))
+
+  (it "ignores stray slashes in a folder path"
+    (let ((asked nil))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (_method url &rest _) (setq asked url) nil)))
+          (org-canvas--file-folder-id-by-path "/Week 1//Readings/")))
+      (expect asked :to-match "folders/by_path/Week%201/Readings\\'"))))
 
 ;;;; Direct tests for the spec's gaps (issue #725)
 
