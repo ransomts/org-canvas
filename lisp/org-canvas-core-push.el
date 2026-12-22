@@ -1254,6 +1254,25 @@ and no other."
       (org-canvas--finalize-restamp-updated restamp))
     (plist-put ctx :remote-touched nil)))
 
+;;;; Finalize Failure
+
+(defun org-canvas--finalize-log-failure (title err)
+  "Log ERR, signalled while finalizing the accepted push of TITLE.
+An `org-canvas-api-error' came from a later request, such as the
+questions of a quiz or the checkpoints of a discussion: the ids already
+stamped are saved, so a batch run that ends here cannot lose them, and
+the next push sends the heading again (issue #757).  Any other error
+means that only the local stamp died (issue #97).  The caller signals
+ERR again."
+  (if (not (memq 'org-canvas-api-error (get (car err) 'error-conditions)))
+      (org-canvas--log-error org-canvas--logger
+        "[Stamp] The push of '%s' landed on Canvas, but stamping the file failed: %s — the entry still carries its old CANVAS_UPDATED_AT and PAYLOAD_HASH, so the next sync will report drift that is not real"
+        title (error-message-string err))
+    (org-canvas--log-error org-canvas--logger
+      "[Finalize] '%s' reached Canvas, but not all of it: %s — the next push sends it again"
+      title (error-message-string err))
+    (org-canvas--save-buffer)))
+
 ;;;; Push Echo Check
 ;;
 ;; Canvas answers a create or update with the object as it stored it,

@@ -51,7 +51,7 @@ RESPONSE and CTX: the full run reads that stage from the run context
 too, so the two runtimes carry their pipeline in the same place rather
 than one passing it beside the context (issue #599).  PAYLOAD-HASH, when
 non-nil, is stored on the heading and the buffer saved.  An error in
-stamping is logged as a push that landed, then re-signalled."
+finalizing is logged as a push that landed, then re-signalled."
   (org-canvas--log-info org-canvas--logger "[Stage 4: Finalize] '%s'" title)
   (condition-case err
       (progn
@@ -61,11 +61,8 @@ stamping is logged as a push that landed, then re-signalled."
         (org-canvas--sync-advance-header-from-entry)
         (org-canvas--save-buffer))
     (error
-     ;; The push landed; only the stamp died (issue #97).
-     (org-canvas--log-error org-canvas--logger
-       "[Stamp] The push of '%s' landed on Canvas, but stamping the file failed: %s — the entry still carries its old CANVAS_UPDATED_AT and PAYLOAD_HASH, so the next sync will report drift that is not real"
-       title (error-message-string err))
-       (signal (car err) (cdr err)))))
+     (org-canvas--finalize-log-failure title err)
+     (signal (car err) (cdr err)))))
 
 (defun org-canvas--push-at-point-runtime (spec)
   "Runtime body for generated push-at-point functions.

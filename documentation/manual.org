@@ -1649,6 +1649,8 @@ with a warning, but a sync refuses the question (the rest of the
 quiz's questions still sync), since sending its prompt alone would
 strip the regions.  Edit hot-spot questions in Canvas.
 
+*A quiz a student has taken:* Canvas locks its questions.  Pushing the quiz still updates its own settings, such as the due date, and unchanged questions pass; but if you edited a question, the push fails and names it, because Canvas did not take the edit.  Undo the edit in Org, or change the question in Canvas.
+
 The pull records a hot-spot question's regions in two properties
 Canvas alone sets:
 
@@ -2192,7 +2194,7 @@ Correctness has four ratings and an outcome.  Style, Documentation and Efficienc
 
 *** Detaching a Rubric From One Assignment
 
-A push never takes a rubric off an assignment: removing =RUBRIC_LINK= from the heading leaves the rubric on Canvas and the push warns.  To take it off, run =org-canvas-detach-rubric-at-point= at the assignment heading in =assignments.org= (also =X R= in =org-canvas-dispatch=).  It reads the assignment for the rubric Canvas attaches, reads that rubric with its associations, and deletes the one association that belongs to this assignment, so another assignment grading with the same rubric keeps it.  Canvas resets the assignment's points to the rubric's total on a detach, so the command then sends the heading's =POINTS= back and stamps the heading as a push would (unless it had drifted from Canvas before, in which case its next push shows the conflict).
+A push never takes a rubric off an assignment: removing =RUBRIC_LINK= from the heading leaves the rubric on Canvas and the push warns.  To take it off, run =org-canvas-detach-rubric-at-point= at the assignment heading in =assignments.org= (also =X R= in =org-canvas-dispatch=).  It reads the assignment for the rubric Canvas attaches, reads that rubric with its associations, and deletes the one association that belongs to this assignment, so another assignment grading with the same rubric keeps it.  When no other assignment uses the rubric, Canvas deletes it; the question says so first, and you should then remove the =CANVAS_ID= of its heading in =rubrics.org=.  Canvas resets the assignment's points to the rubric's total on a detach, so the command then sends the heading's =POINTS= back and stamps the heading as a push would (unless it had drifted from Canvas before, in which case its next push shows the conflict).
 
 It asks before deleting; bind =org-canvas-delete-confirmed= to answer in advance, as for a delete at point (=org-canvas-assume-yes= does not answer it).  It refuses, sending nothing, when the heading has no =CANVAS_ID= or no =POINTS=, when Canvas attaches no rubric, or when the rubric does not list exactly one association for this assignment.  A dry run says which association would go and sends nothing; a read-only course or a write allowlist that does not name =assignments.org= refuses it.  Remove =RUBRIC_LINK= from the heading first, or the next push attaches the rubric again; the command warns when it is still there.
 

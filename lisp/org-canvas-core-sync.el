@@ -41,6 +41,7 @@
 (declare-function org-canvas--sync-dry-run-reason "org-canvas-core-push" (canvas-id ctx))
 (declare-function org-canvas--sync-backfill-baseline "org-canvas-core-push" (canvas-id title ctx))
 (declare-function org-canvas--sync-deferred-error-p "org-canvas-core-push" (err))
+(declare-function org-canvas--finalize-log-failure "org-canvas-core-push" (title err))
 
 
 (defvar org-canvas--sync-in-progress nil
@@ -365,13 +366,10 @@ the echo-area line."
        (condition-case err
            (org-canvas--sync-finalize-push response data payload-hash ctx)
          (error
-          ;; The API call landed; only the local bookkeeping failed.  Say
-          ;; exactly that, or the operator reads the [FAILED] line as a
-          ;; push that never happened and a re-run walks into phantom
-          ;; drift (issue #97).
-          (org-canvas--log-error org-canvas--logger
-            "[Stamp] The push of '%s' landed on Canvas, but stamping the file failed: %s — the entry still carries its old CANVAS_UPDATED_AT and PAYLOAD_HASH, so the next sync will report drift that is not real"
-            title (error-message-string err))
+          ;; Canvas took the heading; say what did not follow, or the
+          ;; operator reads the [FAILED] line as a push that never
+          ;; happened (issues #97, #757).
+          (org-canvas--finalize-log-failure title err)
           (signal (car err) (cdr err))))))))
 
 (defun org-canvas--dry-run-decision-note (variable)

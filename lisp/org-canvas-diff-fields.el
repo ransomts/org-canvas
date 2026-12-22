@@ -24,7 +24,6 @@
 (require 'org-canvas-core)
 (require 'org-canvas-diff)
 (require 'cl-lib)
-(require 'org-entities)
 
 ;;;; Value Comparison
 
@@ -275,45 +274,6 @@ so it is shown and not counted as drift (issue #293)."
 ;; alone is invisible here, which is the price of never reporting one
 ;; a student cannot see.
 
-(defconst org-canvas--diff-named-entities
-  (append
-   (delq nil
-         (mapcar (lambda (entry)
-                   ;; org-entities holds section-header strings too.
-                   (when (listp entry)
-                     (let ((name (nth 0 entry))
-                           (html (nth 3 entry))
-                           (utf8 (nth 6 entry)))
-                       (and (stringp name) (stringp utf8)
-                            (string-match-p "\\`&[[:alnum:]]+;\\'" html)
-                            (cons name utf8)))))
-                 org-entities))
-   ;; The XML predefine org-entities does not carry.
-   '(("apos" . "'")))
-  "Named HTML entities decoded when comparing bodies as text.
-Built from `org-entities', whose HTML spellings are exactly what
-ox-html emits.  The six-entry hand list this replaces covered only
-what Canvas was known to escape, so an `&hellip;' ox-html emits for
-`...' stayed encoded on the local side while Canvas held the
-character — a permanent CHANGED row over text nobody changed (issue
-#510).  An entity neither this table nor the numeric forms know is
-kept as written, so both sides still agree when they spell it the
-same way.")
-
-(defun org-canvas--diff-decode-entity (entity)
-  "Return the text ENTITY (\"&amp;\", \"&#39;\", \"&#x2019;\") stands for.
-An entity this does not know is kept as written, so both sides still
-agree when they spell it the same way."
-  (let ((name (substring entity 1 -1)))
-    (cond
-     ((assoc name org-canvas--diff-named-entities)
-      (cdr (assoc name org-canvas--diff-named-entities)))
-     ((string-match "\\`#[xX]\\([0-9a-fA-F]+\\)\\'" name)
-      (string (string-to-number (match-string 1 name) 16)))
-     ((string-match "\\`#\\([0-9]+\\)\\'" name)
-      (string (string-to-number (match-string 1 name))))
-     (t entity))))
-
 (defun org-canvas--diff-html-to-text (html)
   "Return HTML as normalized plain text.
 Tags are dropped, entities decoded and whitespace collapsed, so two
@@ -326,7 +286,7 @@ up.  Anything that is not a string reads as \"\"."
            (s (replace-regexp-in-string "<[^>]*>" " " s))
            (s (replace-regexp-in-string
                "&#?[[:alnum:]]+;"
-               (lambda (m) (save-match-data (org-canvas--diff-decode-entity m)))
+               (lambda (m) (save-match-data (org-canvas--html-decode-entity m)))
                s))
            ;; An explicit class, not [:space:]: that one goes by the current
            ;; buffer's syntax table, and in a Lisp buffer newline is not space.

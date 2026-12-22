@@ -2540,6 +2540,34 @@ checks each request as the transport does."
           (expect (test-rubric--683-writes) :to-be nil)
           (expect (buffer-string) :to-equal before)))))
 
+  (it "says Canvas will delete a rubric no other assignment uses (issue #758)"
+    (let ((only [((id . 7) (association_type . "Course") (association_id . 1))
+                 ((id . 900) (association_type . "Assignment") (association_id . 501))])
+          (asked nil) (logged nil) (shown nil))
+      (with-test-api-handler (test-rubric--683-handler only)
+        (test-rubric--683-at-heading test-rubric--683-heading
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (setq asked q) t))
+                    ((symbol-function 'message)
+                     (lambda (fmt &rest args)
+                       (when fmt (push (apply #'format fmt args) shown))))
+                    ((symbol-function 'org-canvas--log-warning)
+                     (lambda (_ fmt &rest args) (push (apply #'format fmt args) logged))))
+            (let ((org-canvas--dry-run t))
+              (org-canvas-detach-rubric-at-point))
+            (expect (car shown) :to-match "Canvas will delete the rubric; nothing sent")
+            (expect (org-canvas-detach-rubric-at-point) :to-equal 'detached))
+          (expect asked :to-match "Canvas will delete the rubric\\? \\'")
+          (expect (string-join shown "\n") :to-match "Canvas deletes the rubric, see the log")
+          (expect (string-join logged "\n") :to-match "remove the CANVAS_ID of its heading")))))
+
+  (it "says nothing of a delete while another assignment uses the rubric (issue #758)"
+    (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
+      (test-rubric--683-at-heading test-rubric--683-heading
+        (let ((asked nil))
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (setq asked q) nil)))
+            (org-canvas-detach-rubric-at-point))
+          (expect asked :to-equal "Detach rubric 'Talk Rubric' from 'Presentation Day' on Canvas? ")))))
+
   (it "sends nothing when the question is declined"
     (with-test-api-handler (test-rubric--683-handler test-rubric--683-two-assignments)
       (test-rubric--683-at-heading test-rubric--683-heading
