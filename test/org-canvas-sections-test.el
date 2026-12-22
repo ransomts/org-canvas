@@ -2317,6 +2317,14 @@ step returned, the prompt it asked or nil, and the API calls made."
     (expect (org-canvas--section-meets-parse "Mon, Wed, 9:05-9:55")
             :to-equal '(((1 3) 545 595))))
 
+  (it "allows a semicolon after the last pattern"
+    (expect (org-canvas--section-meets-parse "MWF 10:10-11:00;")
+            :to-equal '(((1 3 5) 610 660))))
+
+  (it "refuses lower-case day letters, and a class that ends as it starts"
+    (dolist (bad '("mwf 10:10-11:00" "M 10:00-10:00"))
+      (expect (org-canvas--section-meets-parse bad) :to-be nil)))
+
   (it "refuses hour 24 and minute 60"
     (dolist (bad '("M 23:00-24:00" "M 10:60-11:30"))
       (expect (org-canvas--section-meets-parse bad) :to-be nil))))

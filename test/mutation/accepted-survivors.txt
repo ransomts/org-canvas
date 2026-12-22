@@ -820,6 +820,7 @@ lisp/org-canvas-core-macros.el :: t->nil :: (org-back-to-heading t)
 # Invisible-OK flag: the point is on a level-1 assignment heading, which
 # no folding hides, so `org-end-of-subtree' finds the same end.
 lisp/org-canvas-sections.el :: t->nil :: (let* ((end (save-excursion (org-end-of-subtree t) (point)))
+lisp/org-canvas-sections.el :: t->nil :: (save-excursion (org-end-of-subtree t) (point))))
 
 # Equivalent: both sides are integers Canvas or `string-to-number' made,
 # and a Canvas id is a fixnum, so `eq' answers as `equal' does.
