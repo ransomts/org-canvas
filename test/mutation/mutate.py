@@ -136,9 +136,9 @@ def parse_failed(output):
 
 def parse_failed_specs(output):
     """Return the full names of failed specs from buttercup's summary.
-    Each failure is printed as a long `====' separator followed by the
-    spec's full name on the next line."""
-    return re.findall(r"^={20,}\n(.+)$", output, re.M)
+    Each failure is printed as a line of exactly 40 `=' followed by the
+    spec's full name; the reports the specs print use longer rules."""
+    return re.findall(r"^={40}\n(.+)$", output, re.M)
 
 
 def warm_cache(root):
@@ -298,7 +298,9 @@ def preflight_problem(status, failed_specs, elapsed, timeout):
     if status == "error":
         return "the unmutated suite printed no result"
     if status == "killed":
-        names = "".join(f"\n  failed: {name}" for name in failed_specs)
+        names = "".join(f"\n  failed: {name}" for name in failed_specs[:10])
+        if len(failed_specs) > 10:
+            names += f"\n  ... and {len(failed_specs) - 10} more"
         return ("the unmutated suite fails, so every mutant would read as "
                 "killed:" + names)
     if elapsed * HEADROOM > timeout:

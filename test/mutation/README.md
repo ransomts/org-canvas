@@ -194,8 +194,9 @@ so shards do not accuse each other of leaving entries behind.
 
 A green shard has to be earned, because "no new survivors" is also what a run
 that saw nothing reports. Until December 2026 `CI=true` switched coverage on, a
-passing suite outlasted the timeout, and every shard was green with no survivor
-at all. So the runner now:
+passing suite outlasted the timeout, and the job had no pandoc, so the suite
+failed unmutated and whatever did finish read as killed: every shard was green
+with no survivor at all. So the runner now:
 
 - runs the suite with coverage off (`eldev test -u off`);
 - runs the unmutated suite first, in as many copies as there are workers, and

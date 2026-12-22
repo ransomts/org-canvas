@@ -47,6 +47,9 @@ jobs:
         with:
           emacs-version: '30.2'
           cache-purpose: suite
+          # The pull specs need it: without it the suite fails unmutated
+          # and every mutant reads as killed (#677).
+          pandoc: 'true'
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7

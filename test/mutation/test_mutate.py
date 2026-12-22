@@ -70,6 +70,10 @@ class Preflight(unittest.TestCase):
 
 
 class Suite(unittest.TestCase):
+    def test_reads_failed_specs_but_not_report_rules(self):
+        out = "=" * 60 + "\n1 divergence(s)\n" + "=" * 40 + "\na spec\n"
+        self.assertEqual(mutate.parse_failed_specs(out), ["a spec"])
+
     def test_runs_without_coverage_even_on_ci(self):
         proc = mock.Mock()
         proc.communicate.return_value = ("Ran 3 specs, 0 failed, in 1s.", "")
