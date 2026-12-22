@@ -150,6 +150,7 @@ A heading that writes =PUBLISH_AT= must send it as =publish_at= and must never s
 - Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "parses PUBLISH_AT as publish_at"
 - Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "sends publish_at and never published beside it"
 - Verified: =test/org-canvas-pages-test.el= › "page PUBLISH_AT (issue #379)" › "sends published, and no publish_at, on an unscheduled page"
+- Verified: manual, live course: on a sandbox (2026-12-22) a page with =PUBLISH_AT= set kept that time and stayed unpublished, though the feature was not listed as enabled.
 - Source: #379
 
 *** PAGE-10 A scheduled page's publish state is not compared

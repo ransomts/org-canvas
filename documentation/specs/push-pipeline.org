@@ -310,6 +310,7 @@ When =org-canvas-conflict-strategy= is set, its answer must be taken without ask
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "takes skip under batch when nothing is configured"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-unattended-action" › "honours a configured strategy, batch or not"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--resolve-conflict unattended" › "resolves without prompting under batch"
+- Verified: manual, live course: on a sandbox (2026-12-22) =push --conflict skip= left a drifted assignment as Canvas had it, and =--conflict push= overwrote it.
 - Source: #72
 
 *** PUSH-25 Choosing pull rewrites the heading from Canvas and sends nothing
@@ -710,4 +711,4 @@ OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) w
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-None: every statement names the test that holds it.
+- PUSH-24: =scripts/org-canvas push --conflict skip= names the heading it stopped and exits 0, since only a failure sets the exit code. #479 expects 1, and no statement says which is intended.

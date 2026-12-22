@@ -134,6 +134,7 @@ The body of an event's create or update must be one JSON object under the key =c
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses ALL_DAY=false"
 - Verified: =test/org-canvas-calendar-test.el= › "org-canvas--calendar-event-parse-entry" › "parses an absent ALL_DAY as nil"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--parse-gen-transform-form" › "reads a tristate through org-canvas--interpret-tristate (issue #731)"
+- Verified: manual, live course: on a sandbox (2026-12-22) an all-day event became timed again after a push with =ALL_DAY: false=.
 - Source: #731
 
 *** CAL-08 A lost or timed-out event is looked for among all of the course's events

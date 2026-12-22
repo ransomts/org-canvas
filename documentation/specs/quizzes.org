@@ -409,6 +409,7 @@ A pull must read the quiz's groups once and write each group Canvas holds as a =
 
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz pull writes question groups (issue #243)"
 - Verified: =test/org-canvas-quizzes-test.el= › "quiz pull writes a group that draws only from a bank (issue #492)"
+- Verified: manual, live course: on a sandbox (2026-12-22) after a pull, editing a grouped question and pushing updated the group and its questions in place. The quiz was built through the API.
 - Source: #243, #492
 
 *** QUIZ-30 A question list that cannot be read leaves the questions as they are
@@ -575,7 +576,7 @@ With =org-canvas-detect-conflicts= non-nil, before a New Quiz's PATCH the push m
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "reads nothing when conflict detection is off"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "returns conflict from the push at point without stamping anything"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz push checks for a conflict (issue #692)" › "restamps the baseline after the items' writes, and keeps it when the read fails"
-- Untested (gap): the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the check is built to the course API's pattern.
+- Untested (gap): a New Quiz read on a sandbox (2026-12-22) carried no =updated_at= at all. With nothing to compare, an edit made on Canvas would not be reported as a conflict; that push was not tried.
 - Source: #692
 
 *** QUIZ-43 Items and the rubric link make the New Quiz changed
@@ -819,8 +820,8 @@ OQ-15 (#507, authoring question banks from Org) is still open: the web UI's ques
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- QUIZ-42: the quiz service's =updated_at=, and whether an item write or a rubric association moves it, have not been read on a live course; the conflict check and the restamp after the items are built on the course API's pattern, unprobed.
+- QUIZ-42: a New Quiz read on a sandbox (2026-12-22) carried no =updated_at= key, so the conflict check and the restamp probably never act on a real course; the tests hold them against a reply that has one. Still to try: a title changed on Canvas, then a push from Org.
 - QUIZ-54: the answer list is written from the push's own payload read back through JSON; a live item's =interaction_data= and =scoring_data= for each type, a rich-fill-blank's above all, have not been read against it, unprobed.
-- QUIZ-39, QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
+- QUIZ-55, QUIZ-56: rest partly on documentation or a single live probe (marked =manual, live course=).
 - Left Open: a New Quiz item's choice ids are minted anew on every push; whether that disturbs results of a quiz already taken has not been checked on a live course.
 - QUIZ-57, QUIZ-58: planned authoring of question banks from Org (#507), untested and behind its feasibility gate; the web UI's routes have not been captured or named, and whether they permit creating and editing banks and their questions is open (OQ-15). Until the gate clears nothing ships, and QUIZ-34 stays true as it stands.

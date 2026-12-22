@@ -309,6 +309,7 @@ When an item heading carries a =CANVAS_ID= the module's list lacks, the push mus
 
 - Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "moves the item in from the module Canvas holds it in, and updates it there"
 - Verified: =test/org-canvas-module-items-test.el= › "a module item moved in keeps its id (issue #352)" › "takes a move this run already made as done, without reading again"
+- Verified: manual, live course: on a sandbox (2026-12-22) a module sync moved an item to another module, where it kept its id and its completion requirement. A student's progress on it was not tested.
 - Source: #352; [[file:../architecture/decisions/push-and-publish.org::*A Module Item Moved Between Modules Keeps Its Id (issue #352)][push decisions, "A Module Item Moved Between Modules Keeps Its Id"]]
 
 *** MOD-23 A move that cannot be made falls back to create-here, delete-there
@@ -493,4 +494,4 @@ None is open. OQ-1 to OQ-6, OQ-8 and OQ-9 were decided on 2026-12-02 and built i
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- MOD-15: unprobed on a live course why Canvas moved the two items in #682 to the end of their module; the likely cause is a =published= false it could not apply to an assignment with submissions. The test holds what the push sends (positions in Org order, no =published=, no other request), not where Canvas then puts the item; =org-canvas-verify-headings= reads the order back.
+- MOD-15: unprobed on a live course why Canvas moved the two items in #682 to the end of their module; the likely cause is a =published= false it could not apply to an assignment with submissions. The test holds what the push sends (positions in Org order, no =published=, no other request), not where Canvas then puts the item; =org-canvas-verify-headings= reads the order back. On a sandbox (2026-12-22) an item saying =PUBLISHED: false= kept its place and its assignment stayed published, but that assignment had no submissions.

@@ -101,6 +101,7 @@ A heading that writes =CREATE_GROUP_COUNT= must send =create_group_count= on its
 - Verified: =test/org-canvas-group-categories-test.el= › "a group category's create_group_count and URLs (issue #732)" › "sends create_group_count on the create"
 - Verified: =test/org-canvas-group-categories-test.el= › "a group category's create_group_count and URLs (issue #732)" › "never sends create_group_count on an update"
 - Verified: =test/org-canvas-group-categories-test.el= › "a group category's create_group_count and URLs (issue #732)" › "leaves it off a twin's update, and keeps it on the create a lost id falls back to"
+- Verified: manual, live course: on a sandbox (2026-12-22) a category made with two groups still had two after an update without the key. Whether an update carrying it makes more was not tried.
 - Source: #732; =canvas-openapi3.yaml=, the category PUT's =create_group_count= ("Create this number of groups"), not probed on a live course
 
 *** GROUP-06 A lost or timed-out category is looked for by name in the course
@@ -126,6 +127,7 @@ When an update's PUT answers 404, the push must look for a category named as the
 
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas--group-category-pull-item"
 - Verified: =test/org-canvas-group-categories-test.el= › "org-canvas-pull-group-categories"
+- Verified: manual, live course: on a sandbox (2026-12-22) a category's read carried no =create_group_count=.
 - Source: =canvas-openapi3.yaml=, the =GroupCategory= model (no =create_group_count=)
 
 ** Deleting a Category
@@ -206,6 +208,7 @@ When the read of a group's members fails with an API error (a 403 included), the
 - Verified: =test/org-canvas-groups-test.el= › "org-canvas-pull-groups" › "upserts by id on a second pull and rewrites the member list"
 - Verified: =test/org-canvas-groups-test.el= › "the groups pull keeps and marks what Canvas deleted (issue #732)" › "keeps a file with headings when Canvas lists no category, marking what Canvas deleted"
 - Verified: =test/org-canvas-groups-test.el= › "the groups pull keeps and marks what Canvas deleted (issue #732)" › "marks a group its category no longer lists only on Canvas's word"
+- Verified: manual, live course: on a sandbox (2026-12-22) a deleted group's read answered 404, and a pull marked the deleted group and the deleted category.
 - Source: hard rule 16; #732
 
 *** GROUP-15 A course with no categories writes the empty-file note only into a groups.org with no heading
@@ -295,11 +298,10 @@ Statements whose test is missing or partial. Each is a candidate for a follow-up
 
 - GROUP-01: no test checks that a category heading's body is never sent; the payload test shows only that no body key is added for a heading without one.
 - GROUP-03: no test removes a property and checks that nothing is sent for it.
-- GROUP-05: that Canvas creates groups again on an update carrying =create_group_count= rests on the OpenAPI file alone; no live course has been probed.
+- GROUP-05: that Canvas creates groups again on an update carrying =create_group_count= rests on the OpenAPI file alone; the raw PUT that would show it has not been tried.
 - GROUP-06: the create path's duplicate-title guard ([[file:push-pipeline.org::#push-27][PUSH-27]]) is not tested for group categories on their own.
-- GROUP-07: that Canvas never returns =create_group_count= rests on the OpenAPI file's =GroupCategory= model; no test pulls a category carrying it.
+- GROUP-07: no test pulls a category carrying =create_group_count=.
 - GROUP-09: no test checks that the stamps of deleted categories are cleared, or that a failed one keeps its stamp; the shared delete-all tests cover both.
-- GROUP-14: that =GET /groups/:id= answers 404 (or =workflow_state= =deleted=) for a group deleted on Canvas, and =GET /group_categories/:id= for a deleted category, rests on the OpenAPI file and the other features' reads; no live course has been probed.
 - GROUP-14: that the pull sends only GETs is held by the test network guard and the URL-keyed fake, not by an assertion on the methods.
 - GROUP-16: the warning for a tracked =groups.org= is tested on the shared helper, not through =org-canvas-pull-groups=, and no test checks that a pull outside a work tree leaves git alone.
 - GROUP-19: proposed behaviour; not built; no issue yet. Creating or renaming a group from =group-categories.org= is not implemented or tested; =groups.org= remains the pull-only file of GROUP-10 to GROUP-18.

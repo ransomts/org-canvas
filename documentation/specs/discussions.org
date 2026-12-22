@@ -228,13 +228,14 @@ An announcement's create or update must always carry =title=, =message=, =is_ann
 :CUSTOM_ID: disc-15
 :END:
 
-An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send =lock_at= =1970-01-01T00:00:00Z=, the same instant on every push, so its payload hash does not change between syncs and an unchanged announcement is skipped on the next one. One whose =ALLOW_COMMENTS= is =true= must send =lock_at= =null= on every push, which clears a lock left by an earlier push or the web UI and is likewise the same on every push. That =lock_at= =null= reopens replies rests on the OpenAPI file alone (see [[*Gaps][Gaps]]).
+An announcement whose =ALLOW_COMMENTS= is not =true= (absent included) must send =lock_at= =1970-01-01T00:00:00Z=, the same instant on every push, so its payload hash does not change between syncs and an unchanged announcement is skipped on the next one. One whose =ALLOW_COMMENTS= is =true= must send =lock_at= =null= on every push, which clears a lock left by an earlier push or the web UI and is likewise the same on every push.
 
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "adds a fixed past lock_at when allow_discussion_comments is nil"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "builds the same payload hash on every run (issue #629)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "sends lock_at null when allow_discussion_comments is t (issue #711)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "skips an announcement without ALLOW_COMMENTS on the second sync (issue #629)"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas-sync-announcements (mocked)" › "reopens replies with ALLOW_COMMENTS: true, and skips it on the second sync (issue #711)"
+- Verified: manual, live course: on a sandbox (2026-12-22) an announcement locked by an earlier push read back =locked= false and =lock_at= null after a push with =ALLOW_COMMENTS: true=. No student reply was tried.
 - Source: #629, #711
 
 ** What a Pull Writes
@@ -319,4 +320,4 @@ None at present.
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
-- DISC-15: that =lock_at= =null= reopens replies on a locked announcement is not confirmed by a live probe; it rests on the OpenAPI file, whose discussion-topic PUT documents =lock_at= ("If the timestamp is in the past, the topic will be locked") and no =locked= parameter. #711 decided to probe a sandbox course before building, and the change was built without one. A probe should push an announcement locked by an earlier push with =ALLOW_COMMENTS: true= and read =locked= back; if it stays =true=, the push must send =locked= =false= as well, and this statement changes with it.
+None is open.
