@@ -696,16 +696,10 @@ Gates 3 and 4 capture the suite's stderr as well as its stdout
 (=> "$LOG" 2>&1=, the redirect order the lint log always used):
 buttercup prints its FAILED blocks and its "Ran N specs, F failed"
 tally on stderr, and a log that missed them let a red suite push with
-"All checks passed" (#560).  Their first grep reads the file directly
-(=grep -qE ... "$LOG"=), never =echo "$(cat ...)" | grep -q=: on a
-log this size =grep -q= exits at its first match while =echo= is
-still writing, =echo= dies of SIGPIPE, and under the hook's
-=pipefail= the condition read false — the gate was unreachable.  The
-count it then compares comes from buttercup's tally line alone: the
-suite's own stdout logs an "N failed" summary for every sync a spec
-runs ("0 failed" on a green run), and a count taken from every match
-came out multi-line, so the comparison against zero errored its way
-to false.  The same two gates scrub =GIT_DIR=, =GIT_WORK_TREE= and
+"All checks passed" (#560).  The
+count compared is buttercup's tally line alone: the suite's own stdout
+logs an "N failed" summary for every sync a spec runs ("0 failed" on a
+green run).  The same two gates scrub =GIT_DIR=, =GIT_WORK_TREE= and
 the other git environment variables from the subshell before
 =nix-shell= runs: git invokes the hook with them set, =nix-shell=
 passes the environment through, and specs that shell out to git then
@@ -714,6 +708,8 @@ directory "outside a checkout" resolved to the pushed commit, and
 #549's tracked-files guard fired under =/tmp= — so with the
 redirects fixed alone, every push would have been blocked by three
 failures that were not the code's (#560).
+
+=scripts/suite-verdict.sh= decides gates 3 and 4 from the log and the exit status together, and blocks when either is bad or missing.  It reads the log with =grep -a=: specs print null bytes, plain =grep= then calls the log binary and prints no count, and the hook took the empty count for 0, so 249 failures on Emacs 29 were pushed as passing.  Those failures came from the hook itself: its byte-compile step runs under Emacs 30 and left =.elc= files in =lisp/= that Emacs 29 loaded.  The hook now deletes them after compiling.  =test/org-canvas-suite-verdict-test.el= holds the verdicts.
 
 * Eldev Test Configuration
 

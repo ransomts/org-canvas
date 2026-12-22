@@ -1,0 +1,5 @@
+* Fixed
+- #560 The pre-push hook blocks a failing test suite again: null bytes in
+  the log hid the failure count, and 249 failures on Emacs 29 were let
+  through.  Those came from the hook's own compiled files, which it now
+  removes before the tests.
