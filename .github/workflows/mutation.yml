@@ -19,11 +19,12 @@ jobs:
     #
     # A mutation takes about 72 s per worker on a hosted runner (the
     # whole suite, plus the 120 s timeouts of mutants that never
-    # terminate), so a shard at --jobs 3 fits about 200 sites in its
-    # 90 minutes.  The eleven files hold 1154 sites and sections.el
-    # alone over 220, so the shards split below the file: `--shard K/N'
-    # takes every Nth baseline key, which keeps each shard near 145
-    # sites and each key in one shard.  `--baseline' only treats an
+    # terminate).  At --jobs 3, shards of about 120 sites took 73 to
+    # over 90 minutes, and one was cancelled at the limit on
+    # 2026-12-21; keep a shard near 100 sites.  The eleven files hold
+    # about 1150 sites and sections.el alone over 220, so the shards split
+    # below the file: `--shard K/N' takes every Nth baseline key, which
+    # keeps each key in one shard.  `--baseline' only treats an
     # entry as stale when this shard covered its key, so shards do not
     # report each other's entries as stale.
     strategy:
@@ -32,8 +33,8 @@ jobs:
       # uploaded.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    name: mutation (${{ matrix.shard }}/8)
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    name: mutation (${{ matrix.shard }}/12)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
@@ -71,7 +72,7 @@ jobs:
                     lisp/org-canvas-core-heading.el \
                     lisp/org-canvas-core-config.el \
                     lisp/org-canvas-core-macros.el \
-            --shard ${{ matrix.shard }}/8 \
+            --shard ${{ matrix.shard }}/12 \
             --max 0 --jobs 3 --timeout 120 \
             --baseline test/mutation/accepted-survivors.txt \
             --json "mutation-baseline-${{ matrix.shard }}.json"

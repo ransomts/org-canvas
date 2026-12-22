@@ -513,8 +513,8 @@ Only =:type= is affected; other keywords work fine.
 #+end_example
 
 The mutation ratchet is a workflow of its own,
-=.github/workflows/mutation.yml=: weekly or dispatched by hand, eight
-shards (=mutate.py --shard K/8=), each a full pass over its slice of
+=.github/workflows/mutation.yml=: weekly or dispatched by hand, twelve
+shards (=mutate.py --shard K/12=), each a full pass over its slice of
 the baseline files gated on =test/mutation/accepted-survivors.txt=.
 It lived in =ci.yml= until its shards started hitting the 90-minute
 limit; a cancelled scheduled run was the latest run on =main=, so the

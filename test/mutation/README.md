@@ -68,8 +68,7 @@ The `core-config.el` + `core-macros.el` row is the first Phase 2 expansion:
 include four coverage gaps where macro-expansion helpers are hidden by cached
 feature-module `.elc` expansions, plus log-only or `org-get-heading`/`org-back-to-heading`
 flag-flip equivalents; each carries its own reason in the baseline. Adding more
-files still uses the same shard count until the shard max approaches the
-timeout; `core-api.el`, `core-org.el` and `core-pull.el` are the next targets.
+files means raising the shard count to keep each shard near 100 sites; `core-api.el`, `core-org.el` and `core-pull.el` are the next targets.
 
 Two further entries, for `drift.el` and `quiz-accommodations.el`, came from an
 earlier ad-hoc triage; no shard runs those files yet, so nothing checks them
@@ -169,8 +168,8 @@ or `?x` char literal): `t`↔`nil`, `>`→`>=`, `<`→`<=`, `equal`→`eq`,
 
 `.github/workflows/mutation.yml` runs weekly (and on manual dispatch), in a
 workflow of its own so a slow ratchet never colours the CI badge (#677), and
-never blocks PRs. It is a **matrix of eight shards** over the nine baseline
-files; each shard runs `--shard K/8`, every eighth baseline key of the
+never blocks PRs. It is a **matrix of twelve shards** over the eleven baseline
+files; each shard runs `--shard K/12`, every twelfth baseline key of the
 discovered sites, as a full pass with
 `--baseline test/mutation/accepted-survivors.txt`. To see each shard's size:
 
@@ -178,14 +177,15 @@ discovered sites, as a full pass with
 python3 -c "import re, sys; sys.path.insert(0, 'test/mutation'); import mutate as m
 files = re.findall(r'lisp/\S+\.el', open('.github/workflows/mutation.yml').read())
 sites = m.discover_sites(files)
-print([len(m.select_shard(sites, (k, 8))) for k in range(8)])"
+print([len(m.select_shard(sites, (k, 12))) for k in range(12)])"
 ```
 
 Each shard fails only on a survivor absent from the accepted list; stale entries
 are reported, not failed. The pass is sharded because a mutation takes about
 72 s per worker on a hosted runner (the whole suite, plus the 120 s timeout of
-any mutant that never terminates), so one shard at `--jobs 3` fits about 200
-sites in its 90 minutes. Sharding by file cannot get there: `sections.el` alone
+any mutant that never terminates), and at `--jobs 3` shards of about 120
+sites took 73 to over 90 minutes, one of them cancelled at the 90-minute limit on
+2026-12-21. Keep a shard near 100 sites. Sharding by file cannot get there: `sections.el` alone
 is over that, and three of the four by-file shards were cancelled at the time
 limit every week from October 2026 (#677). `--shard` strides over baseline
 keys, so a file is split across shards while sites sharing a key stay together,
