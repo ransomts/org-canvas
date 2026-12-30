@@ -1,0 +1,15 @@
+import PushModel
+open PushModel
+#print axioms dryRun_writes_nothing
+#print axioms no_create_when_title_held
+#print axioms no_create_when_stamp_live
+#print axioms no_create_after_404_with_twin
+#print axioms skip_keeps_newer_item
+#print axioms synced_means_agreement
+#print axioms skipped_means_agreement
+#print axioms canvas_edit_survives_skip
+#print axioms Counterexamples.race_loses_the_edit
+#print axioms Counterexamples.lost_put_is_recorded_as_synced
+#print axioms Counterexamples.lost_put_always_lies
+#print axioms Counterexamples.timeout_moves_the_stamp
+#print axioms Counterexamples.unread_snapshot_creates_a_second_copy
