@@ -76,7 +76,7 @@ Avoids newlines, tabs, and leading stars that break heading structure."
 
 (defun fuzz--random-boolean-string ()
   "Generate a random boolean property value."
-  (nth (random 5) '("true" "false" "TRUE" "yes" nil)))
+  (nth (random 7) '("true" "false" "TRUE" "FALSE" "False" "yes" nil)))
 
 (defun fuzz--random-number-string ()
   "Generate a random number property value."
@@ -409,16 +409,16 @@ Returns t if no error, or the error object."
     (spy-on 'org-export-string-as :and-call-fake
             (lambda (s &rest _) (format "<p>%s</p>" s))))
 
-  (it "PUBLISHED parses to nil iff the value is exactly \"false\""
+  (it "PUBLISHED parses to nil iff the value is \"false\" in any letter case"
     (dotimes (_ fuzz--iteration-count)
       (let* ((pub (fuzz--random-boolean-string))
              (title (concat "T" (number-to-string (random 100000))))
              (content (fuzz--make-heading title `(("PUBLISHED" . ,pub))
                                           (fuzz--random-body)))
              (data (fuzz--parse-announcement content)))
-        ;; default-true semantics: nil only when the literal string is "false".
+        ;; Default true: only "false" is false, its case ignored (#693).
         (expect (and (plist-get data :published) t)
-                :to-equal (not (equal pub "false"))))))
+                :to-equal (not (and pub (string= (downcase pub) "false")))))))
 
   (it "the built payload always carries the required fields"
     (dotimes (_ fuzz--iteration-count)
@@ -443,6 +443,127 @@ Returns t if no error, or the error object."
         (expect (plist-get d1 :title) :to-equal (plist-get d2 :title))
         (expect (plist-get d1 :published) :to-equal (plist-get d2 :published))
         (expect (plist-get d1 :message) :to-equal (plist-get d2 :message))))))
+
+;;;; Invariants Across Features
+;;
+;; The announcement stands for the others above; these run on every
+;; feature here, comparing a heading's payload with that of the same
+;; heading written another way.  No expected payload is spelled out, so
+;; a property added to a feature needs only its name below.
+
+(defconst fuzz--features
+  '((announcement org-canvas--announcement-parse-entry
+                  org-canvas--announcement-build-payload
+                  ("PUBLISHED" "ALLOW_COMMENTS") ("DELAYED_POST_AT"))
+    (page org-canvas--page-parse-entry org-canvas--page-build-payload
+          ("PUBLISHED" "FRONT_PAGE" "NOTIFY_OF_UPDATE") ())
+    (assignment org-canvas--assignment-parse-entry
+                org-canvas--assignment-build-payload
+                ("PUBLISHED" "PEER_REVIEWS" "OMIT_FROM_FINAL_GRADE"
+                 "ANONYMOUS_GRADING" "NOTIFY_OF_UPDATE")
+                ("DUE_AT" "UNLOCK_AT" "LOCK_AT"))
+    (discussion org-canvas--discussion-parse-entry
+                org-canvas--discussion-build-payload
+                ("PUBLISHED" "PINNED" "REQUIRE_INITIAL_POST" "ALLOW_RATING")
+                ())
+    (calendar-event org-canvas--calendar-event-parse-entry
+                    org-canvas--calendar-event-build-payload
+                    ("ALL_DAY") ("END_AT")))
+  "Features the invariants below run on.
+Each is (NAME PARSE-FN BUILD-FN BOOLEAN-PROPERTIES TIMESTAMP-PROPERTIES).")
+
+(defconst fuzz--pair-count 15
+  "Iterations per invariant below, each of which builds two payloads.")
+
+(defun fuzz--json (feature content)
+  "Return the JSON FEATURE of `fuzz--features' sends for CONTENT."
+  (with-org-canvas-test-config
+    (with-temp-org-buffer content
+      (org-back-to-heading)
+      (json-encode (funcall (nth 2 feature) (funcall (nth 1 feature)))))))
+
+(defun fuzz--random-drawer (feature)
+  "Return random properties for FEATURE of `fuzz--features'.
+An event has to start, so its START_AT is always there."
+  (append (and (eq (car feature) 'calendar-event)
+               '(("START_AT" . "<2026-01-01 Thu 08:00>")))
+          (mapcar (lambda (name)
+                    (cons name (nth (random 3) '("true" "false" nil))))
+                  (nth 3 feature))
+          (mapcar (lambda (name) (cons name (fuzz--random-timestamp-string)))
+                  (nth 4 feature))))
+
+(defun fuzz--respell (value)
+  "Return VALUE, a property string or nil, in another letter case."
+  (if (member value '("true" "false"))
+      (funcall (nth (random 2) '(upcase capitalize)) value)
+    value))
+
+(describe "Fuzz invariants across features"
+  (before-each
+    (spy-on 'org-export-string-as :and-call-fake
+            (lambda (s &rest _) (format "<p>%s</p>" s))))
+
+  (dolist (feature fuzz--features)
+    (describe (symbol-name (car feature))
+      (it "sends the same payload whatever the letter case of a boolean"
+        (dotimes (_ fuzz--pair-count)
+          (let* ((title (fuzz--random-heading-title))
+                 (body (fuzz--random-body))
+                 (props (fuzz--random-drawer feature))
+                 (respelled (mapcar (lambda (p)
+                                      (cons (car p) (fuzz--respell (cdr p))))
+                                    props)))
+            (expect (fuzz--json feature (fuzz--make-heading title respelled body))
+                    :to-equal
+                    (fuzz--json feature (fuzz--make-heading title props body))))))
+
+      (it "sends the same payload whatever the order of the drawer"
+        (dotimes (_ fuzz--pair-count)
+          (let ((title (fuzz--random-heading-title))
+                (body (fuzz--random-body))
+                (props (fuzz--random-drawer feature)))
+            (expect (fuzz--json feature
+                                (fuzz--make-heading title (reverse props) body))
+                    :to-equal
+                    (fuzz--json feature (fuzz--make-heading title props body))))))
+
+      (it "sends the same payload an hour later, stamped by a push"
+        ;; A payload that moves with the clock or with its own stamps is
+        ;; sent again on every sync (#629).
+        (dotimes (_ fuzz--pair-count)
+          (let* ((title (fuzz--random-heading-title))
+                 (body (fuzz--random-body))
+                 (props (fuzz--random-drawer feature))
+                 (before (fuzz--json feature
+                                     (fuzz--make-heading title props body)))
+                 (later (time-add nil 3600))
+                 (format-time (symbol-function 'format-time-string)))
+            ;; A nil time is now, and never goes through `current-time'.
+            (cl-letf (((symbol-function 'current-time) (lambda () later))
+                      ((symbol-function 'format-time-string)
+                       (lambda (format-string &optional time zone)
+                         (funcall format-time format-string (or time later)
+                                  zone))))
+              (expect (fuzz--json
+                       feature
+                       (fuzz--make-heading
+                        title
+                        (append props
+                                '(("CANVAS_UPDATED_AT" . "2026-01-01T00:00:07Z")
+                                  ("PAYLOAD_HASH" . "93c2c503f6806bfb")))
+                        body))
+                      :to-equal before)))))
+
+      (it "never sends the drawer as text"
+        (dotimes (_ fuzz--pair-count)
+          (expect (fuzz--json feature
+                              (fuzz--make-heading
+                               (fuzz--random-heading-title)
+                               (cons '("SENTINEL" . "drawer-text")
+                                     (fuzz--random-drawer feature))
+                               (fuzz--random-body)))
+                  :not :to-match "PROPERTIES\\|SENTINEL\\|drawer-text"))))))
 
 (provide 'org-canvas-fuzz-test)
 

@@ -198,10 +198,12 @@ A dry run must never prompt; where a real push would ask, the dry run must take 
 :CUSTOM_ID: push-15
 :END:
 
-In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04).
+In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04). In a file or course sync, an item missing from the snapshot counts as not changed, so a heading whose item was deleted in Canvas is skipped as unchanged (OQ-6).
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "skips an unchanged entry Canvas has not touched"
 - Verified: =test/org-canvas-core-heading-test.el= › "an unchanged heading pushed at point reads Canvas (issue #686)" › "stays unchanged, sending nothing, when Canvas has not touched it"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation" › "keeps the push rules through random histories"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "a heading whose item Canvas deleted is skipped as unchanged"
 - Source: [[file:../architecture/design.org::*Why PAYLOAD_HASH?][design.org, "Why PAYLOAD_HASH?"]]
 
 *** PUSH-16 An unchanged heading that Canvas changed is not skipped
@@ -259,12 +261,14 @@ The time a heading was last known to match Canvas must be its =CANVAS_UPDATED_AT
 :CUSTOM_ID: push-20
 :END:
 
-With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must read the item and treat it as a conflict when its =updated_at= (or the feature's declared modified field) is later than the baseline. A POST must not be checked. If that read fails, it must warn and go on with the push.
+With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must read the item and treat it as a conflict when its =updated_at= (or the feature's declared modified field) is later than the baseline. A POST must not be checked. If that read fails, it must warn and go on with the push. The read and the PUT are two requests, and Canvas is not asked to compare anything when it takes the PUT, so an edit made in Canvas between them is overwritten and nothing says so.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns conflict cons when remote is newer"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns nil when local is newer"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict detection" › "skips conflict check for POST (new items)"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "warns (does not silently swallow) on GET failure"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "a web edit between the conflict read and the write is overwritten"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "a web edit is overwritten when the conflict read fails"
 - Source: [[file:../architecture/api-interaction.org::*Detection][api-interaction.org, "Detection"]]
 
 *** PUSH-21 Turning conflict detection off skips the check entirely
@@ -325,6 +329,7 @@ Pull must be offered only for a feature that can pull one item. Choosing it must
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "falls back to conflict when pull chosen but no pull-fn"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local" › "calls pull-item-fn and refreshes file-level LAST_SYNCED header"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--conflict-pull-local and a deleted mark (issue #392)" › "removes CANVAS_DELETED, since Canvas answered with the item"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: a pull at a conflict in a file sync" › "sends nothing for the pulled heading and still syncs the next one"
 - Source: [[file:../architecture/api-interaction.org::*Pull During Conflict][api-interaction.org, "Pull During Conflict"]]
 
 *** PUSH-26 A push never causes its own next conflict
@@ -345,12 +350,13 @@ When a push writes to Canvas again after the heading's own request (a rubric ass
 :CUSTOM_ID: push-27
 :END:
 
-Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
+Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing is looked up and the heading is created, and the run must warn that creates were not checked; with =org-canvas-detect-conflicts= nil the list is never read, so nothing is looked up either (OQ-7). A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api duplicate guard (issue #85)" › "adopts the existing item and updates it in place"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "stamps the id, the clock, and drops the hash"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "a heading that lost its stamp is created again when the list cannot be read"
 - Source: hard rule 20; #85, #101; [[file:../architecture/api-interaction.org::*Duplicate-Title Guard (issue #85)][api-interaction.org, "Duplicate-Title Guard"]]
 
 *** PUSH-28 A title held more than once is skipped, never guessed
@@ -429,11 +435,13 @@ When a PUT returns 404, the pipeline must look for an item with the heading's ti
 :CUSTOM_ID: push-34
 :END:
 
-When a push times out and the feature can search by title, Canvas must be searched; if the item is there, the push must count as a success and the heading be stamped from it. Otherwise, or when the feature cannot search, the timeout must fail the heading.
+When a push times out and the feature can search by title, Canvas must be searched; if the item is there, the push must count as a success and the heading be stamped from it. Otherwise, or when the feature cannot search, the timeout must fail the heading. This holds for an update as for a create, though an updated item is on Canvas whether or not the update arrived (OQ-5).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "recovers from timeout with find-fn"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "signals error when timeout recovery fails"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api nested recovery" › "does not attempt timeout recovery without find-fn"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "an update that times out and never lands is recorded as sent"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "an update that times out moves the heading to an older item of its title"
 - Source: [[file:../architecture/api-interaction.org::*Timeout Recovery][api-interaction.org, "Timeout Recovery"]]
 
 *** PUSH-35 A rate limit is waited out a bounded number of times
@@ -705,7 +713,9 @@ An implementer may choose any of these; no statement depends on them.
 
 Each needs the user's decision. Until then the statement it names says what the code does today. A question the user has settled, whose change is not built yet, stays here marked /Decided/ with the decision; the statement keeps describing the code until the pull request that builds the change rewrites it and removes the question.
 
-None open.
+- *OQ-5 (PUSH-34): should a timed-out update count as sent because its title is on Canvas?* The search proves a create, not an update: the item was there before. When the PUT never arrived, the heading is stamped with the new payload hash, later syncs skip it as unchanged, and Canvas keeps the old content. When an older item has the same title, the heading is moved to that item's id. Suggested: after a timed-out PUT, read the item by its own id and count it as sent only when it changed after the last read before the PUT; otherwise fail the heading, so the next sync sends it again.
+- *OQ-6 (PUSH-15): should a sync say that an unchanged heading's item is gone from Canvas?* The snapshot shows it, and today the heading is counted as an ordinary skip. An edited heading in the same position is created again (PUSH-33). Suggested: name it in a warning and in the summary, and create nothing.
+- *OQ-7 (PUSH-27): should a sync create anything when it could not read the list?* PUSH-31 already refuses this for a module's items. Suggested: hold back creates in that run and count them as failed, updates going on as they do now. The same question for =org-canvas-detect-conflicts= nil, whose name says nothing about duplicate titles: suggested, read the list for the titles anyway.
 
 OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) was settled as intended on 2026-12-02; PUSH-28 now says so. OQ-1 (a refusal on a push is counted as refused), OQ-3 (every push runs the preflight check) and OQ-4 (a push at point whose hash matches reads Canvas) were decided on 2026-12-02 and built in #686; PUSH-40, PUSH-50, PUSH-15 and PUSH-16 now say so.
 
