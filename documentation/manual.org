@@ -3739,7 +3739,8 @@ this, a remote-modified entry killed the run outright: =read-char-choice= in a
 batch Emacs signals an end-of-file rather than taking a default.
 
 Note that =org-canvas-force-push= is not the same thing.  It disables conflict
-detection entirely and overwrites every remote edit without looking;
+detection entirely and overwrites every remote edit without looking, after
+asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
 =org-canvas-conflict-strategy= still detects the conflict and applies your
 standing answer to it.
 
@@ -3791,7 +3792,7 @@ published API leaves it out (#692).
 | Command                | Description                                  |
 |------------------------+----------------------------------------------|
 | =org-canvas-sync=        | Sync with conflict detection (default)       |
-| =org-canvas-force-push=  | Sync without conflict detection (overwrites) |
+| =org-canvas-force-push=  | Sync without conflict detection (overwrites; asks first) |
 
 ** Scope
 
@@ -3812,7 +3813,9 @@ M-x org-canvas-publish-module RET Week 03 RET
 #+end_src
 
 Sets =PUBLISHED: true= on the module and on the heading that owns each object its
-items point at, in whichever file that is, then offers to sync.
+items point at, in whichever file that is, then offers to sync.  The sync it
+offers is the whole course, so every other unpushed edit goes out with the week;
+answer no and sync the files yourself when some are not ready.
 =org-canvas-unpublish-module= is the reverse.
 
 The publish state is written to the object's own heading, never inferred from
@@ -6055,7 +6058,7 @@ rather than the report.
 | Command                              | Description                                  |
 |--------------------------------------+----------------------------------------------|
 | =org-canvas-sync=                      | Sync all course content (with conflict detection) |
-| =org-canvas-force-push=                | Sync all, bypassing conflict detection       |
+| =org-canvas-force-push=                | Sync all, overwriting edits made on Canvas; asks first |
 | =org-canvas-sync-settings=             | Sync course settings and navigation tabs     |
 | =org-canvas-sync-grading-schemes=      | Create grading schemes (never edited in place) |
 | =org-canvas-sync-assignments=          | Sync assignments only                        |
@@ -6461,7 +6464,7 @@ When multiple people edit content -- some via Org files, others via the Canvas w
 
 2. *Resolve conflicts interactively.*  If a TA edited an assignment in Canvas and you modified the same heading locally, =org-canvas-sync= opens a diff buffer showing both versions and prompts you to *push* (overwrite Canvas), *pull* (accept the TA's changes into your Org file), or *skip* (leave both untouched for now).  Use capital letters (=P=, =L=, =S=) to apply the same choice to all remaining conflicts.
 
-3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.
+3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.  It asks once before it overwrites anything.
 
 4. *Divide responsibilities.*  Consider splitting ownership -- the instructor manages content via Org files, TAs handle grading and student-facing interactions in Canvas.  Conflict detection prevents accidental overwrites in the overlap.
 
@@ -6568,7 +6571,7 @@ A final review workflow before making the course visible to students.
 
 3. *Sync everything.*  Run =M-x org-canvas-sync=.
 
-4. *Check status.*  Run =M-x org-canvas-status= to see a summary of synced items per module and any issues.
+4. *Check status.*  Run =M-x org-canvas-status= to see how many headings of each type are on Canvas and how many are not yet created.  It does not see an edit you have not pushed; =M-x org-canvas-diff= does.
 
 5. *Clean up orphans.*  Run =M-x org-canvas-cleanup-orphans= to remove any leftover items from earlier drafts.
 

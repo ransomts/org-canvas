@@ -301,11 +301,11 @@ Then =M-x org-canvas-sync-announcement-at-point=.
 
 Run =M-x org-canvas-status= to see a summary of all content types:
 
-- How many items are synced per content type
-- Whether any items have never been synced
+- How many headings per content type are on Canvas (they carry a Canvas id)
+- How many are not yet created there
 - Whether any files have unsaved changes
 
-It reads only your Org files.  To compare them with what Canvas holds, run =M-x org-canvas-diff=.
+It reads only your Org files, and a heading you edited since its last push still counts as on Canvas.  To find edits you have not pushed, or changes made on Canvas, run =M-x org-canvas-diff=.
 
 ** Handling Conflicts
 
@@ -316,7 +316,7 @@ If a TA or co-instructor edited something in Canvas:
 3. Choose: *push* (your version wins), *pull* (Canvas version wins), or *skip* (deal with it later).
 4. Use capital letters (*P*, *L*, *S*) to apply the same choice to all remaining conflicts.
 
-If you're certain your local files should always win: =M-x org-canvas-force-push=.
+If you're certain your local files should always win: =M-x org-canvas-force-push=.  It overwrites every edit made on Canvas to the headings it sends, and asks once, naming the course, before it starts.
 
 * Per-Assignment Workflow
 
@@ -497,8 +497,8 @@ Tasks to wrap up a course and prepare for the next semester.
 
 ** Final Grade Check
 
-1. Run =M-x org-canvas-status= to verify all content is synced, and
-   =M-x org-canvas-validate= one last time.
+1. Run =M-x org-canvas-diff= to verify nothing is left to push and nothing
+   changed on Canvas unseen, and =M-x org-canvas-validate= one last time.
 2. Pull the standing: =M-x org-canvas-pull-gradebook= writes every
    student's current and final scores — and any final grade override
    already set — into =gradebook.org=, and the grading queue

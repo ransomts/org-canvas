@@ -93,7 +93,7 @@ writing commands greyed rather than only erroring when one is chosen
    :inapt-if-not org-canvas--transient-writable-p
    ("s" "Sync all" org-canvas-sync)
    ("d" "Dry-run preview" org-canvas-sync-dry-run)
-   ("f" "Force push (skip conflicts)" org-canvas-force-push)
+   ("f" "Force push (overwrite edits made on Canvas)" org-canvas-force-push)
    ("@" "Sync at point..." org-canvas-dispatch-sync-at-point)
    ("b" "Open heading at point on Canvas" org-canvas-browse-at-point)
    ("B" "Open heading's edit page on Canvas" org-canvas-browse-edit-at-point)]

@@ -242,12 +242,13 @@ When Canvas answers the create of a SubHeader or ExternalUrl (by POST, by the re
 :CUSTOM_ID: mod-17
 :END:
 
-=org-canvas-publish-module= and =org-canvas-unpublish-module= must set =PUBLISHED= on the chosen module and, for each of its items, on the heading that owns the linked object, in whichever file that is; a SubHeader or ExternalUrl is set on its own heading. They must leave other modules' objects alone, name every item whose link resolves to no heading instead of failing, report how many headings changed, save every file they touched, and send nothing themselves. Interactively they must then offer to run =org-canvas-sync=; in batch they must not ask. An unknown module name must be a =user-error=.
+=org-canvas-publish-module= and =org-canvas-unpublish-module= must set =PUBLISHED= on the chosen module and, for each of its items, on the heading that owns the linked object, in whichever file that is; a SubHeader or ExternalUrl is set on its own heading. They must leave other modules' objects alone, name every item whose link resolves to no heading instead of failing, report how many headings changed, save every file they touched, and send nothing themselves. Interactively they must then offer to run =org-canvas-sync=, in a question that names the course and says every unpushed edit in every file goes out; in batch they must not ask. An unknown module name must be a =user-error=.
 
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-publish-apply"
 - Verified: =test/org-canvas-test.el= › "org-canvas-publish-module"
 - Verified: =test/org-canvas-test.el= › "org-canvas-unpublish-module" › "is the reverse"
 - Verified: =test/org-canvas-test.el= › "org-canvas--publish-offer-sync" › "never prompts in batch"
+- Verified: =test/org-canvas-test.el= › "org-canvas--publish-offer-sync" › "says it is the whole course, and which one"
 - Source: #47, #52; [[file:../architecture/decisions/push-and-publish.org::*Bulk Publish][push decisions, "Bulk Publish"]]
 
 *** MOD-18 An item's own release date outranks its module's

@@ -646,6 +646,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major.
 - Confidence: verified by running (the call), and in code.
 - Suggested change (code, wording only): "Sync the whole course to Canvas now?"
+- Status: fixed: the question is now "Sync all of COURSE to Canvas now, every unpushed edit in every file included?".
 
 *** B-F5 The at-point menu lets you push a heading as the wrong type
 :PROPERTIES:
@@ -707,6 +708,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. The next workflow step, =org-canvas-diff=, does catch it.
 - Confidence: verified by running.
 - Suggested change (code, wording only): "On Canvas: 2  Not yet created: 0". Docs: use =org-canvas-diff= at line 500.
+- Status: fixed: the overview says "On Canvas" and "Not yet created" and that an unpushed edit still counts; workflows.org uses =org-canvas-diff= for the final check.
 
 *** B-F15 "Force push (skip conflicts)" reads as if conflicts are left alone
 :PROPERTIES:
@@ -719,6 +721,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. It can undo every web edit to a changed heading.
 - Confidence: label and missing question verified in code; the misreading is judgement.
 - Suggested change (code, wording): "Force push (overwrite Canvas's changes)", with a =yes-or-no-p=.
+- Status: fixed: the menu says "Force push (overwrite edits made on Canvas)", and the command asks once, naming the course; batch, =org-canvas-assume-yes= and a dry run are not asked.
 
 *** B-F16 "All remaining conflicts" means all of this content type
 :PROPERTIES:
@@ -1258,6 +1261,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified in code
 - Suggested change: code. Label it "Force push (overwrite Canvas edits)" and ask once, naming the course.
+- Status: fixed: with B-F15.
 
 *** D-F11 Orphan cleanup reports "No orphaned items found." when it could read nothing
 :PROPERTIES:

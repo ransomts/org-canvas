@@ -932,7 +932,7 @@ The owner runs a push, a type sync, a push at point or by name, or a pull at poi
 - 3b. The owner chooses pull for a feature with no single-item pull: the choice falls back to leaving the heading as a conflict.
 - 3c. The owner chooses pull from outside a push with =org-canvas-pull-at-point=: org-canvas asks first, sends no request when the answer is no, and on yes rewrites the heading and resets its baseline as above.
 - 3d. The owner runs unattended: =org-canvas-conflict-strategy= of =push=, =pull= or =skip= is taken without prompting; in batch with no strategy org-canvas skips each conflict and names it in the log.
-- 3e. The owner runs =org-canvas-force-push= or sets =org-canvas-detect-conflicts= to nil: org-canvas makes no conflict read and pushes every changed heading, which is a deliberate overwrite rather than a standing strategy.
+- 3e. The owner runs =org-canvas-force-push=, which asks once and names the course, or sets =org-canvas-detect-conflicts= to nil: org-canvas makes no conflict read and pushes every changed heading, which is a deliberate overwrite rather than a standing strategy.
 - 3f. The conflict is on a heading a pull marked =CANVAS_DELETED=: a pull choice removes the mark because Canvas answered with the item, while a sync otherwise never pushes a marked heading.
 - 4a. A push writes again after the heading's own request, such as a rubric association or override: org-canvas re-reads Canvas and ends =CANVAS_UPDATED_AT= at Canvas's time after the last write so the push does not cause its own next conflict; a failed re-read only warns.
 - 4b. The heading carries a file whose count changed while its metadata stayed the same: conflict detection compares =modified_at=, not =updated_at=, so a metadata-only touch is not a conflict.
@@ -1322,7 +1322,7 @@ The course directory is open and its credentials file is loaded; for a report ag
 The owner wants a quick local summary before editing, a full comparison before pushing, a check of a few named headings before a targeted push, or a scheduled check of whether Canvas has drifted.
 
 *** Main success scenario
-1. The owner runs =org-canvas-status= (=scripts/org-canvas overview=) for a local overview, with no API request, showing each content-type file's synced, pending, legacy, deleted-on-Canvas and unsaved state and naming the command that compares against Canvas.
+1. The owner runs =org-canvas-status= (=scripts/org-canvas overview=) for a local overview, with no API request, showing for each content-type file how many headings are on Canvas, not yet created, legacy and deleted on Canvas, and whether it is unsaved, and naming the command that compares against Canvas.
 2. The owner runs =org-canvas-diff= (or =scripts/org-canvas diff=); the system proves the connection first and stops with the connection check's message if it fails.
 3. The system reads each content type's list and each child section, compares every registered property the heading writes, the title where the type compares it and the body exported offline, and writes no file and sends only GET requests.
 4. The system classifies each finding as CHANGED, MISSING, STALE-ACK, EXTRA, UNCLAIMED or MOVED, counts those as drift, and shows PENDING, NOTE, RELOCATE and WEIGHTS lines apart without adding them to the drift count.

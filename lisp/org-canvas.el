@@ -567,10 +567,17 @@ reached."
 
 ;;;###autoload
 (defun org-canvas-force-push ()
-  "Sync all features, bypassing conflict detection.
+  "Sync all features, overwriting whatever was changed on Canvas.
 Like `org-canvas-sync' but with `org-canvas-detect-conflicts' set to nil,
-so remote changes are overwritten without warning."
+so no edit made on Canvas to a heading being pushed is noticed.  Asks
+once, naming the course; batch Emacs and `org-canvas-assume-yes' answer
+yes, and a dry run asks nothing."
   (interactive)
+  (unless (or org-canvas--dry-run
+              (org-canvas--confirm
+               (format "Force push all of %s, overwriting any edits made on Canvas to the headings it sends? "
+                       (org-canvas--course-label))))
+    (user-error "Aborted; nothing was sent"))
   (let ((org-canvas-detect-conflicts nil))
     (org-canvas-sync)))
 
