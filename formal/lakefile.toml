@@ -1,0 +1,9 @@
+name = "PushModel"
+defaultTargets = ["PushModel", "scenarios"]
+
+[[lean_lib]]
+name = "PushModel"
+
+[[lean_exe]]
+name = "scenarios"
+root = "Scenarios"
