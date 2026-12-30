@@ -1920,7 +1920,7 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 
 A link's heading part must be the exact text of a level-1 heading in the linked file, as =org-canvas-sync-assignment= and its siblings match a title: =[[file:assignments.org::*R1][R1]]= never resolves to =R10=, and a heading at level 2 or below, or one the link's description happens to name, does not answer.  In =files.org=, where files nest under folder headings, a heading at any depth answers.  A link whose heading part matches no such heading is skipped as unresolved, and =org-canvas-validate= reports it as a missing heading (#688).
 
-A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved.
+A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved, which =org-canvas-validate= reports as an error.  The usual cause is a link in the text below the heading, where nothing reads it: the heading itself must be the link.
 
 *** Moving Items Between Modules
 
@@ -2059,12 +2059,11 @@ An unpublished column, one already past due, and an item or module Canvas delete
 :REQUIRE_SEQUENTIAL_PROGRESSION: true
 :END:
 
-,** Course Overview
+,** [[file:pages.org::*Welcome to CS 101][Welcome to CS 101]]
 :PROPERTIES:
 :ITEM_TYPE: Page
 :COMPLETION_REQUIREMENT: must_view
 :END:
-[[file:pages.org::*Welcome to CS 101][Welcome to CS 101]]
 
 ,** Read Chapter 1
 :PROPERTIES:
@@ -2072,20 +2071,18 @@ An unpublished column, one already past due, and an item or module Canvas delete
 :INDENT: 1
 :END:
 
-,** Lab 1
+,** [[file:assignments.org::*Lab 1: Introduction to Python][Lab 1: Introduction to Python]]
 :PROPERTIES:
 :ITEM_TYPE: Assignment
 :COMPLETION_REQUIREMENT: must_submit
 :END:
-[[file:assignments.org::*Lab 1: Introduction to Python][Lab 1: Introduction to Python]]
 
-,** Week 1 Quiz
+,** [[file:quizzes.org::*Chapter 1 Quiz][Chapter 1 Quiz]]
 :PROPERTIES:
 :ITEM_TYPE: Quiz
 :COMPLETION_REQUIREMENT: min_score
 :MIN_SCORE: 70
 :END:
-[[file:quizzes.org::*Chapter 1 Quiz][Chapter 1 Quiz]]
 #+end_src
 
 ** rubrics.org

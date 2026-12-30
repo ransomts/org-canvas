@@ -561,6 +561,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker for anyone following the workflow guide.
 - Confidence: verified by running, with the assignment already synced.
 - Suggested change (docs): make the heading the link, as =demo-course/modules.org= does. Then (code): have validation report an item with an =ITEM_TYPE=, no link and no id.
+- Status: fixed: the examples in workflows.org, manual.org and faq.org make the heading the link, and validation reports an item with an =ITEM_TYPE=, no link and no id as an error.
 
 *** B-F4 Pushing at point from a sub-heading creates a second, published item
 :PROPERTIES:
@@ -742,6 +743,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: minor.
 - Confidence: default verified in code (=lisp/org-canvas-assignments.el:221=); the expectation is judgement.
 - Suggested change (docs): one sentence naming =:PUBLISHED: false=.
+- Status: fixed: "Adding a New Assignment" says the sync publishes it and names =:PUBLISHED: false=.
 
 *** B-F18 Some log lines print their placeholders
 :PROPERTIES:

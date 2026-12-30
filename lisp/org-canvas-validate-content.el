@@ -382,12 +382,32 @@ an external URL own theirs, so are left alone."
             'warning loc "PUBLISHED"
             "PUBLISHED on a module item that links content is ignored: set it on the content's own heading, or use org-canvas-publish-module")))))
 
+(defun org-canvas--validate-module-item-no-link (raw-heading loc)
+  "Flag the item RAW-HEADING at point when it names no content at all.
+LOC is a (:file :line :heading) plist.  A heading that declares an
+ITEM_TYPE other than SubHeader, holds no link and carries no CANVAS_ID
+is skipped by every push, and only the log said so: the module was
+reported as synced without its item (walkthrough finding B-F3)."
+  (let ((type (org-entry-get (point) "ITEM_TYPE")))
+    (when (and type
+               (not (member type '("" "SubHeader")))
+               (not (org-canvas--nonempty-string-p (org-entry-get (point) "CANVAS_ID")))
+               (not (org-canvas--sync-deleted-stamp))
+               (not (string-match-p "\\[\\[file:" raw-heading)))
+      (list (org-canvas--validate-make-issue
+             'error loc "ITEM_TYPE"
+             (if (equal type "ExternalUrl")
+                 "Module item declares ITEM_TYPE ExternalUrl but has no EXTERNAL_URL and no CANVAS_ID, so a push skips it"
+               (format "Module item declares ITEM_TYPE %s but its heading holds no link and it has no CANVAS_ID, so a push skips it: make the heading itself the link, [[file:...::*Title][Title]]"
+                       type)))))))
+
 (defun org-canvas--validate-module-item-link (loc)
   "Check that module item link at point resolves to a synced heading.
 LOC is a (:file :line :heading) plist.
 Skips items with EXTERNAL_URL property or plain-text SubHeaders.  Also
 flags a content item's PUBLISHED
-\(`org-canvas--validate-module-item-published')."
+\(`org-canvas--validate-module-item-published') and an item that names
+no content (`org-canvas--validate-module-item-no-link')."
   (append
    (org-canvas--validate-module-item-published loc)
    (unless (org-entry-get (point) "EXTERNAL_URL")
@@ -395,9 +415,10 @@ flags a content item's PUBLISHED
                                 (org-back-to-heading t)
                                 (looking-at org-complex-heading-regexp)
                                 (match-string-no-properties 4))))
-       (if (string-match-p "\\[\\[file:[^]]+::\\*" raw-heading)
-           (org-canvas--validate-module-heading-link raw-heading loc)
-         (org-canvas--validate-module-file-link raw-heading loc))))))
+       (cond ((org-canvas--validate-module-item-no-link raw-heading loc))
+             ((string-match-p "\\[\\[file:[^]]+::\\*" raw-heading)
+              (org-canvas--validate-module-heading-link raw-heading loc))
+             (t (org-canvas--validate-module-file-link raw-heading loc)))))))
 
 ;;;; 4. Quizzes and Accommodations
 

@@ -369,6 +369,25 @@ pages.org.  The answer is a list, per item in order, of
           (kill-buffer buf)))
       (delete-directory dir t))))
 
+(describe "a module item that names no content"
+  (it "is an error when it declares a type, links nothing and has no id"
+    (let ((issues (test-validate--module-file-link-issues
+                   (concat "** Homework 3\n:PROPERTIES:\n:ITEM_TYPE: Assignment\n:END:\n"
+                           "[[file:pages.org::*Intro][Intro]]\n"
+                           "** Docs\n:PROPERTIES:\n:ITEM_TYPE: ExternalUrl\n:END:\n"))))
+      (expect (mapcar #'length issues) :to-equal '(1 1))
+      (expect (car (car (nth 0 issues))) :to-equal 'error)
+      (expect (cadr (car (nth 0 issues))) :to-match "make the heading itself the link")
+      (expect (cadr (car (nth 1 issues))) :to-match "no EXTERNAL_URL")))
+
+  (it "is left alone with an id, as a SubHeader, or with no type"
+    (expect (test-validate--module-file-link-issues
+             (concat "** New Quiz 1\n:PROPERTIES:\n:ITEM_TYPE: Assignment\n:CANVAS_ID: 5\n:END:\n"
+                     "** Readings\n:PROPERTIES:\n:ITEM_TYPE: SubHeader\n:END:\n"
+                     "** Labs\n"
+                     "** Site\n:PROPERTIES:\n:ITEM_TYPE: ExternalUrl\n:EXTERNAL_URL: https://example.org\n:END:\n"))
+            :to-equal '(nil nil nil nil))))
+
 (describe "module item links to a bare file path (issue #535)"
   (it "passes a file on disk, one files.org lists and an Org file found by name"
     (expect (test-validate--module-file-link-issues

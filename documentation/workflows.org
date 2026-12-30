@@ -178,15 +178,16 @@ A typical week involves adding new content, updating existing items, and keeping
    Create a visualization of the provided dataset using matplotlib.
    #+end_src
 
-2. If the assignment should appear in a module, add a reference in =modules.org=:
+   The assignment is published by the sync that creates it, since =PUBLISHED= defaults to true.  Add =:PUBLISHED: false= to its drawer to create it as a draft, as Canvas's own editor does.
+
+2. If the assignment should appear in a module, add an item in =modules.org=. The heading itself is the link; a link in the text below the heading is not read, and the item is skipped:
 
    #+begin_src org
-   ,** Homework 3
+   ,** [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    :PROPERTIES:
    :ITEM_TYPE: Assignment
    :COMPLETION_REQUIREMENT: must_submit
    :END:
-   [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    #+end_src
 
 3. Sync just the changed files, or sync everything:
@@ -356,15 +357,14 @@ Link it from the assignment:
 
 ** 3. Add to a Module
 
-In =modules.org=, add the assignment as a module item:
+In =modules.org=, add the assignment as a module item. The heading itself is the link, not the text below it:
 
 #+begin_src org
-,** Lab 3
+,** [[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 :PROPERTIES:
 :ITEM_TYPE: Assignment
 :COMPLETION_REQUIREMENT: must_submit
 :END:
-[[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 #+end_src
 
 ** 4. Push to Canvas
