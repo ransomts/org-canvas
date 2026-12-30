@@ -512,7 +512,7 @@ Tasks to wrap up a course and prepare for the next semester.
    receive, set a final grade override: edit the =* Final grade
    overrides= table the pull wrote in =gradebook.org= (one row per
    student, a percentage) and run =M-x
-   org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu),
+   org-canvas-sync-final-grade-overrides= (=!= in the dispatch menu),
    or with =C-u= first to preview every change without sending.  The
    course's Final Grade Override setting must be on in Canvas for the
    column to exist.

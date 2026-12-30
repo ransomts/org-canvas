@@ -3016,7 +3016,7 @@ column and writes it under =* Final grade overrides= as a table:
 Student is a person's heading title in =people.org= (pull the roster
 first) or a literal =#id=; Override is a percentage, and a blank cell
 means no override.  Edit the table — add rows, change numbers, blank a
-cell — then run =M-x org-canvas-sync-final-grade-overrides= (=l= in the
+cell — then run =M-x org-canvas-sync-final-grade-overrides= (=!= in the
 dispatch menu's Submissions group).  The table is the whole set, as the
 accommodations table is: a row whose percentage differs from Canvas's
 is sent, a blank cell clears that student's override, and a student
@@ -6076,7 +6076,7 @@ rather than the report.
 | =org-canvas-sync-files=               | Upload files                                 |
 | =org-canvas-files-force-reupload=      | Re-upload every file, ignoring what Canvas already holds (=F= in the menu) |
 | =org-canvas-force-reupload-file-at-point= | Re-upload the file at point, ignoring what Canvas already holds (=z=) |
-| =org-canvas-sync-final-grade-overrides= | Push the final grade overrides in gradebook.org (=l= in the menu) |
+| =org-canvas-sync-final-grade-overrides= | Push the final grade overrides in gradebook.org (=!= in the menu) |
 | =org-canvas-sync-calendar-events=      | Sync calendar events                         |
 | =org-canvas-sync-overrides=           | Sync the date overrides (section, group, students) |
 | =org-canvas-extend-student=           | Give one student a new deadline on the assignment at point, sending that override alone |
@@ -6341,7 +6341,7 @@ The menu is organized into groups, each key a single keystroke:
 | Pull        | =p= =P= =u= ~=~ =A=       | Pull all, pull single..., pull the heading at point, show the Canvas version of the heading at point, adopt the Canvas item for the heading at point |
 | Delete      | =D= =O= =X=              | Delete all, cleanup orphans, delete at point...  |
 | Publish     | =m= =M= =n= =N= =R=        | Publish / unpublish a module and its contents, publish / unpublish the heading at point (only the flag), apply =PUBLISH_AT= releases |
-| Submissions | =g= =Q= =U= =y= =o= =q= =w= =a= =W= =K= =H= =I= =Y= =L= =G= =C= =T= =l= | Pull submissions, grading queue, pull the queue, similarity and AI Writing reports, open a grading file, quiz attempts, peer reviews, completion rule, score by section window, check comments, export comments, import comments, verify a push, uploaded text, push grades, push only sent comment edits, post grades, push final grade overrides |
+| Submissions | =g= =Q= =U= =y= =o= =q= =w= =a= =W= =K= =H= =I= =Y= =L= =G= =C= =T= =!= | Pull submissions, grading queue, pull the queue, similarity and AI Writing reports, open a grading file, quiz attempts, peer reviews, completion rule, score by section window, check comments, export comments, import comments, verify a push, uploaded text, push grades, push only sent comment edits, post grades, push final grade overrides |
 | Messages    | =e= =E=                 | Send unsent messages / the message at point      |
 | Tools       | =i= =c= =k= =t= =v= =V= =S= =h= =r= =j= =J= =Z= =x= =/= =%= | Init, switch course, new semester, test connection, validate, validate all, status, gradebook what-if, drift report, adopt stamps, stamp moves, adopt all drifts, list external tools, search the live course, list every date it says |
 | Log         | =ll= =ld= =lc=           | Set log level, set log destination, clear log    |

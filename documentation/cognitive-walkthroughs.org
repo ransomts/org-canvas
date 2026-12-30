@@ -892,6 +892,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: blocker for the menu, in every journey. =M-x= still reaches each command.
 - Confidence: verified by running on Emacs 29.4, 30.2 and 32.0.50. With the =l= entry removed the menu opens on all three.
 - Suggested change: code, one key. Give the overrides command a free key, correct workflows.org:515 and the manual's "Final Grade Overrides" section, and add a spec that sets up every prefix. No test does this today.
+- Status: fixed: the final grade overrides command moved to =!=, the documents name that key, and a spec opens every transient menu and fails on a key that is also the start of another.
 
 *** C-F2 Typing feedback runs commands, and a capital P releases the class's grades
 :PROPERTIES:
