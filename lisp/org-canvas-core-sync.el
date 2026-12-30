@@ -139,7 +139,10 @@ child on every run (issue #196)."
     (with-current-buffer (org-canvas--find-file-noselect sync-file)
       (org-map-entries
        (lambda ()
-         (push (point-marker) targets)
+         ;; Advances past text inserted at it: the body a conflict pull
+         ;; writes ends where the next heading starts, and a marker left
+         ;; before that text names the pulled heading a second time.
+         (push (copy-marker (point) t) targets)
          (let ((id (org-entry-get (point) "CANVAS_ID")))
            (when (and id (not (string-empty-p id)))
              (push id all-ids-before))))
