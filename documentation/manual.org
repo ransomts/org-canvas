@@ -6349,7 +6349,7 @@ The menu is organized into groups, each key a single keystroke:
 
 Sub-menus are available for per-item operations:
 
-- *Sync at point* (=@=): Sync a single heading -- page, assignment, discussion, announcement, module, rubric, assignment group, calendar event, quiz, new quiz, group category, grading scheme, a quiz's accommodations, or extend one student's deadline (=x=).
+- *Sync at point* (=@=): Sync a single heading -- page, assignment, discussion, announcement, module, rubric, assignment group, calendar event, quiz, new quiz, group category, grading scheme, a quiz's accommodations, or extend one student's deadline (=x=). A push at point in a file that belongs to another content type is refused, naming the command that file wants.
 - *Pull single* (=P=): Pull one content type from Canvas, including the read-only pulls (people, gradebook, rubric and quiz results, grading periods, submissions, quiz attempts, peer reviews).
 - *Delete at point* (=X=): Delete a single item from Canvas, or take the rubric off the assignment at point (=R=).
 

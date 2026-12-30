@@ -657,6 +657,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. It needs a wrong key, but the result is a public stray item and a lost id.
 - Confidence: verified by running, with the stub answering 404 for the unknown id.
 - Suggested change (code): refuse when the buffer's file belongs to another content type, as =org-canvas-publish-at-point= does.
+- Status: fixed: a push at point, from the menu or by =M-x=, refuses in a file registered to another content type, sends nothing and names the command to use there.
 
 *** B-F11 The drift report does not say whose change it is, and p means the opposite of p elsewhere
 :PROPERTIES:

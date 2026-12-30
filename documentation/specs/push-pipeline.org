@@ -80,11 +80,12 @@ A push of one heading (at point or by name) must return one outcome of =synced=,
 :CUSTOM_ID: push-05
 :END:
 
-=org-canvas-sync-{singular}= must find its heading by exact title (a prefix never matches: =R1= is not =R10=) or, when asked, by its id stamp. When no heading or more than one heading matches, it must signal a =user-error= naming the file, and send nothing.
+=org-canvas-sync-{singular}= must find its heading by exact title (a prefix never matches: =R1= is not =R10=) or, when asked, by its id stamp. When no heading or more than one heading matches, it must signal a =user-error= naming the file, and send nothing. A push at point in a file registered to another content type must likewise signal a =user-error= naming both types, before any request.
 
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "does not let a prefix of a title match (R1 is not R10)"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error naming the file when nothing matches"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error when two headings carry the title"
+- Verified: =test/org-canvas-core-heading-test.el= › "a push at point in another content type's file" › "refuses before anything is parsed or sent, and names the right command"
 - Source: #287
 
 *** PUSH-06 A list of headings is pushed one by one, and one failure stops nothing

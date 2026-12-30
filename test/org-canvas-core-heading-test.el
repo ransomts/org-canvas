@@ -954,3 +954,29 @@ whether the push stage ran, and the GET URLs the run sent."
 
 (provide 'org-canvas-core-heading-test)
 ;;; org-canvas-core-heading-test.el ends here
+
+(describe "a push at point in another content type's file"
+  (it "refuses before anything is parsed or sent, and names the right command"
+    (with-test-course (dir :files '(("announcements.org" . "* Welcome\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\nHello.\n")))
+      (with-test-api
+        (with-current-buffer (org-canvas--find-file-noselect org-canvas-announcements-file)
+          (goto-char (point-max))
+          (let ((message-text
+                 (condition-case err
+                     (progn (org-canvas-sync-assignment-at-point) "pushed")
+                   (user-error (error-message-string err)))))
+            (expect message-text :to-match "announcements\\.org holds announcements, not assignments")
+            (expect message-text :to-match "M-x org-canvas-sync-announcement-at-point"))
+          (expect test-org-canvas-api-calls :to-be nil)
+          (expect (org-entry-get (point) "CANVAS_ID") :to-equal "7")))))
+
+  (it "lets a file no content type is registered for through"
+    (with-temp-org-buffer "* Lab\n"
+      (expect (org-canvas--push-at-point-check-file "assignments") :to-be nil)))
+
+  (it "says only what is wrong when the owner has no push at point"
+    (with-test-course (dir :files '(("files.org" . "* A\n")))
+      (with-current-buffer (org-canvas--find-file-noselect org-canvas-files-file)
+        (cl-letf (((symbol-function 'commandp) #'ignore))
+          (expect (org-canvas--push-at-point-check-file "pages")
+                  :to-throw 'user-error '("files.org holds files, not pages; nothing was sent")))))))
