@@ -868,9 +868,10 @@ Every command that reads or writes a grading file must work on the whole file ho
 :CUSTOM_ID: grade-61
 :END:
 
-=org-canvas-sync-final-grade-overrides= must send when run without a prefix argument and be a dry run with one. Run interactively it must first list, by name, every override it will set (old value and new) and every one it will clear, a student with an override on Canvas and no row included, and ask once with both counts and the course; a no must send nothing. When there is nothing to set or clear it must ask nothing. =org-canvas-assume-yes= and batch must answer yes, and a dry run must not ask.
+=org-canvas-sync-final-grade-overrides= must send when run without a prefix argument and be a dry run with one. Run interactively it must first list, by name, every override it will set (old value and new) and every one it will clear, a student with an override on Canvas and no row included, and ask once with both counts and the course; a no must send nothing. When there is nothing to set or clear it must ask nothing. =org-canvas-assume-yes= and batch must answer yes, and a dry run must not ask. When a name in the table matches nobody, that row must count as failed and no override may be cleared for want of a row, since the missing one may be the misspelled one; the other rows still go.
 
 - Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "sends when run as a command, once the overrides to set and to clear are confirmed"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears nobody for want of a row while a name in the table matches nobody"
 - Source: #556; [[file:../cognitive-walkthroughs.org::#c-f4][walkthrough finding C-F4]]
 
 * Left Open

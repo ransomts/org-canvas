@@ -44,9 +44,10 @@ to run the command at point instead."
 
 ;;;; 9. Push-at-Point Infrastructure
 
-(defun org-canvas--push-at-point-check-file (name)
+(defun org-canvas--push-at-point-check-file (name &optional verb)
   "Refuse a push at point of NAME in another content type's file.
-NAME is the content type a push at point means, in any spelling.  The
+NAME is the content type a push at point means, in any spelling and
+number.  VERB, \"sync\" unless given, names the command to suggest.  The
 file already says what its headings are: an announcement pushed as an
 assignment was created as a published one, and its CANVAS_ID replaced
 \(walkthrough finding B-F5).  A file no content type is registered for
@@ -56,12 +57,17 @@ is let through, and so is a buffer visiting none."
          (owner (org-canvas--registry-entry-for-file (buffer-file-name) entries))
          (id (org-canvas--feature-id (format "%s" name)))
          (meant (cl-find-if (lambda (e)
-                              (eq id (org-canvas--feature-id (plist-get e :name))))
+                              (let ((each (org-canvas--feature-id (plist-get e :name))))
+                                (or (eq id each)
+                                    (equal (symbol-name id)
+                                           (org-canvas--singularize
+                                            (symbol-name each))))))
                             entries)))
     (when (and owner meant
-               (not (eq (plist-get owner :file-var) (plist-get meant :file-var))))
+               (not (org-canvas--registry-entry-for-file
+                     (buffer-file-name) (list meant))))
       (let ((command (intern-soft
-                      (format "org-canvas-sync-%s-at-point"
+                      (format "org-canvas-%s-%s-at-point" (or verb "sync")
                               (org-canvas--singularize
                                (symbol-name (org-canvas--feature-id
                                              (plist-get owner :name))))))))

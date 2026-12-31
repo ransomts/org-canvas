@@ -192,6 +192,14 @@ Two pages.
           (when-let* ((buf (find-buffer-visiting other))) (kill-buffer buf))
           (delete-file other)))))
 
+  (it "is not the only command held to its own content type: a delete is too"
+    (test-recovery--with test-recovery--essay #'ignore
+      (test-recovery--at "assignments.org" "^\\* "
+        (expect (condition-case err (org-canvas-delete-page-at-point)
+                  (user-error (cadr err)))
+                :to-match "holds assignments, not pages.*org-canvas-delete-assignment-at-point"))
+      (expect test-recovery--requests :to-be nil)))
+
   (it "pushes the assignment when point is in a sub-heading of it (PUSH-04)"
     (test-recovery--with test-recovery--essay
         (lambda (&rest _) (test-recovery--essay-item))

@@ -469,6 +469,31 @@
           (expect (car set) :to-match "set Doe, Dee")
           (expect (nth 1 set) :to-match "setOverrideScore")))))
 
+  (it "clears nobody for want of a row while a name in the table matches nobody"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0) 93.5)
+              (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 65.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table
+       '(("Adams, Alise" . "93.5") ("Beta, Bob" . "80")))
+      (let ((sent nil) (warned nil) (said nil))
+        (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                   (lambda (_what _doc vars) (push vars sent)
+                     '((setOverrideScore (grades (overrideScore . 80))))))
+                  ((symbol-function 'org-canvas--log-warning)
+                   (lambda (_ fmt &rest args) (push (apply #'format fmt args) warned)))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+          (org-canvas-sync-final-grade-overrides))
+        (expect (mapcar (lambda (vars) (alist-get 'overrideScore vars)) sent)
+                :to-equal '(80))
+        (expect (cl-some (lambda (w) (string-match-p "kept, not cleared.*Alise" w)) warned)
+                :to-be-truthy)
+        (expect (car said) :to-match "1 set, 0 cleared, 1 failed"))))
+
   (it "runs the mutation for real, reading back what Canvas stored"
     (test-gradebook--with-course
         (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0)
@@ -547,7 +572,7 @@
                   ((symbol-function 'message)
                    (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
           (org-canvas-sync-final-grade-overrides))
-        (expect (car said) :to-match "0 set, 0 cleared, 2 failed")
+        (expect (car said) :to-match "0 set, 0 cleared, 3 failed")
         (expect (car warned) :to-match "Could not resolve student 'Ghost, Gus'"))))
 
   (it "refuses an override cell that is not a number, before anything is sent"

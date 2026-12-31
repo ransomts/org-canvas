@@ -14,6 +14,8 @@ Step-by-step inspections of the journeys in the [[file:workflows.org][workflows 
 - *Checked by.* In the tables, "run" means the behaviour, or its main case, was seen against a stubbed API, and "read" means it was found in the code or the document; the finding says which parts were which. No Canvas server was contacted. What Canvas does with a request is judgement wherever a finding says so.
 - *Not walked on their own:* UC-15, UC-16, UC-18, UC-19, UC-60, UC-61, UC-63 and UC-64, met only where another journey crosses them, and UC-54, which is not built.
 
+- *What came of it.* All 57 findings were acted on the same day; the =Status= line under each says how. A-F2 was settled in the documentation only. The tables and findings below describe the package as it was walked, not as it is now, and the journeys have not been walked again since.
+
 * Blockers
 
 | Finding | What happens                                                                                                    | Checked by |

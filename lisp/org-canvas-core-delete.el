@@ -34,6 +34,9 @@
 (declare-function org-canvas--delete-heading-feature "org-canvas-core-heading"
                   (singular))
 
+(declare-function org-canvas--push-at-point-check-file "org-canvas-core-heading"
+                  (name &optional verb))
+
 ;; What a delete would take with it, as the drift report's `k' says it
 ;; (issue #345): the same check, so the two questions agree.
 (declare-function org-canvas--diff-delete-assignments-guard
@@ -578,12 +581,13 @@ delete failed (issue #525)."
                        (funcall delete-url-fn canvas-id)
                      (org-canvas-api-course-endpoint endpoint canvas-id)))))
 
+    (org-canvas--check-active-course-file "this delete")
+    (org-canvas--push-at-point-check-file feature-name "delete")
     (unless canvas-id
       (user-error "No %s property found for this heading" id-property))
 
     ;; The heading's file is the buffer's; a delete is a write on it
     ;; (issue #550).
-    (org-canvas--check-active-course-file "this delete")
     (org-canvas--check-write-scope (buffer-file-name) "this delete")
 
     (cond

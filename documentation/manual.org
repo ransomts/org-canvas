@@ -3042,7 +3042,9 @@ It lists every override it will set and every one it will clear, by
 name, and asks before sending.  The table is the whole set, as the
 accommodations table is: a row whose percentage differs from Canvas's
 is sent, a blank cell clears that student's override, and a student
-with an override on Canvas and no row is cleared too.  A missing table
+with an override on Canvas and no row is cleared too, unless a name in
+the table matches nobody: then nobody is cleared for want of a row, and
+a warning names the row to correct.  A missing table
 sends nothing; an emptied one (header, no rows) clears everyone, so
 delete the table rather than emptying it when Canvas should be left
 alone.  The pull rewrites the table from Canvas, so pull after a sync
