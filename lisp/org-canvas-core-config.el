@@ -306,14 +306,19 @@ to give a collaborator or a grader less than the whole course:
 
   (setq org-canvas-write-allowlist \\='(\"assignments.org\" \"rubrics.org\"))
   (setq org-canvas-write-allowlist \\='(\"submissions\"))
+  (setq org-canvas-write-allowlist \\='(\"submissions\" \"posting\"))
 
 An entry names an Org file by its basename, the way the
 multi-instructor workflow divides them (documentation/workflows.org),
-or a feature by its word: \"submissions\" is grading — scores, Rubric
-rows, late statuses, comments, the Comment Bank, posting — which is
-separated from the content of the same assignments.org by being its
-own commands, so a grader needs no content file to grade (issue #550).
-A symbol entry reads as its name.
+or a feature by its word.  \"submissions\" is grading — scores, Rubric
+rows, late statuses, comments, the Comment Bank — which is separated
+from the content of the same assignments.org by being its own
+commands, so a grader needs no content file to grade (issue #550).
+\"posting\" is releasing: posting a column's grades to its students and
+setting final grade overrides.  It is not part of \"submissions\", so
+somebody who grades and posts needs both words.  A grade pushed to a
+column whose post policy is automatic shows at once, whichever words
+are listed.  A symbol entry reads as its name.
 
 An empty or absent list scopes nothing: every write is allowed and
 `org-canvas-read-only' alone decides, exactly as before — the whole

@@ -44,6 +44,8 @@
 ;;
 ;; KEYS (org-canvas-submissions-mode)
 ;; ===============================
+;; With point at the start of a heading line; anywhere else the letter
+;; is typed.
 ;; g  refresh from Canvas (asks first if edits are unpushed)
 ;; v  summary <-> detail
 ;; d  download attachments for the student at point
@@ -52,7 +54,7 @@
 ;; c  post a comment on the student at point
 ;; S  push grade changes (and new saved comments)
 ;; B  read the comment bank into the Comment Bank heading
-;; x  delete the saved comment at point from the bank
+;; x  delete a saved comment from the bank
 ;;
 ;; PRIVACY
 ;; =======
@@ -241,31 +243,76 @@ one's changes after the echo area has moved on (issue #415).")
 
 ;;;; Minor Mode
 
+;; A grading file is typed in: scores, comments, notes.  A letter bound
+;; outright ran its command in the middle of a sentence, so each key is
+;; a speed key, as Org's own are: a command where nothing is typed, and
+;; the letter everywhere else (finding C-F2).
+
+(defun org-canvas--submissions-speed-key-p ()
+  "Return non-nil when a letter typed at point is a command, not text.
+In a grading file that is the first column of a heading line, as for
+Org's speed keys.  The summary table has no headings: there it is the
+first column of any line, outside every cell, and anywhere at all when
+the table is read-only."
+  (cond ((not (eq org-canvas-submissions--current-view 'summary))
+         (and (bolp) (looking-at-p org-outline-regexp)))
+        (buffer-read-only t)
+        (t (bolp))))
+
+(defun org-canvas--submissions-speed-command (command)
+  "Return COMMAND where a letter is a command, else nil.
+The filter of every binding in `org-canvas-submissions-mode-map': nil
+leaves the key to the maps below, which insert the letter."
+  (and (org-canvas--submissions-speed-key-p) command))
+
+(defun org-canvas--submissions-bind-key (map key command)
+  "Bind the letter KEY to COMMAND in MAP as a speed key.
+See `org-canvas--submissions-speed-key-p' for where it runs COMMAND.
+Every letter of `org-canvas-submissions-mode-map' is bound through
+this, never with a bare `define-key'."
+  (define-key map (kbd key)
+    `(menu-item "" ,command :filter org-canvas--submissions-speed-command)))
+
 (defvar org-canvas-submissions-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "g") #'org-canvas-submissions-refresh)
-    (define-key map (kbd "v") #'org-canvas-submissions-toggle-view)
-    (define-key map (kbd "d") #'org-canvas-submissions-download-attachments)
-    (define-key map (kbd "c") #'org-canvas-submissions-add-comment)
-    (define-key map (kbd "S") #'org-canvas-submissions-push-grades)
-    (define-key map (kbd "P") #'org-canvas-submissions-post-grades)
-    (define-key map (kbd "D") #'org-canvas-submissions-download-all-attachments)
-    (define-key map (kbd "B") #'org-canvas-submissions-pull-comment-bank)
-    (define-key map (kbd "x") #'org-canvas-submissions-delete-comment-bank-item)
-    (define-key map (kbd "C") #'org-canvas-push-submission-comment-edits)
-    (define-key map (kbd "t") #'org-canvas-submissions-take-canvas)
-    (define-key map (kbd "k") #'org-canvas-submissions-keep-mine)
-    (define-key map (kbd "s") #'org-canvas-submissions-push-at-point)
+    (org-canvas--submissions-bind-key map "g" #'org-canvas-submissions-refresh)
+    (org-canvas--submissions-bind-key map "v" #'org-canvas-submissions-toggle-view)
+    (org-canvas--submissions-bind-key map "d" #'org-canvas-submissions-download-attachments)
+    (org-canvas--submissions-bind-key map "c" #'org-canvas-submissions-add-comment)
+    (org-canvas--submissions-bind-key map "S" #'org-canvas-submissions-push-grades)
+    (org-canvas--submissions-bind-key map "P" #'org-canvas-submissions-post-grades)
+    (org-canvas--submissions-bind-key map "D" #'org-canvas-submissions-download-all-attachments)
+    (org-canvas--submissions-bind-key map "B" #'org-canvas-submissions-pull-comment-bank)
+    (org-canvas--submissions-bind-key map "x" #'org-canvas-submissions-delete-comment-bank-item)
+    (org-canvas--submissions-bind-key map "C" #'org-canvas-push-submission-comment-edits)
+    (org-canvas--submissions-bind-key map "t" #'org-canvas-submissions-take-canvas)
+    (org-canvas--submissions-bind-key map "k" #'org-canvas-submissions-keep-mine)
+    (org-canvas--submissions-bind-key map "s" #'org-canvas-submissions-push-at-point)
     map)
-  "Keymap for `org-canvas-submissions-mode'.")
+  "Keymap for `org-canvas-submissions-mode'.
+Each letter runs its command only at the start of a heading line (see
+`org-canvas--submissions-speed-key-p').")
 
 (define-minor-mode org-canvas-submissions-mode
-  "Minor mode for viewing Canvas submissions.
+  "Minor mode for grading Canvas submissions.
+The keys are speed keys: a letter runs its command with point at the
+start of a heading line, and is typed anywhere else.
 \\{org-canvas-submissions-mode-map}"
   :lighter " Submissions"
   :keymap org-canvas-submissions-mode-map)
 
 ;;;; Grading Files
+
+(defmacro org-canvas--submissions-in-file (buffer &rest body)
+  "Run BODY in the grading file BUFFER with the whole file in view.
+Graders narrow to one student.  A command that reads or rewrites a
+column would then see that student alone, and take the others for
+unscored or lose what was typed under them (finding C-F3), so each one
+runs inside this or inside `org-with-wide-buffer'.  The narrowing and
+point come back afterwards.  Return the value of BODY."
+  (declare (indent 1) (debug t))
+  `(with-current-buffer ,buffer
+     (org-with-wide-buffer ,@body)))
 
 (defun org-canvas--submissions-dir ()
   "Return the submissions directory as an absolute path.
@@ -391,13 +438,13 @@ grading file OLD to that of NEW."
    "^#\\+PROPERTY: CANVAS_ASSIGNMENT_NAME .*$"
    (format "#+PROPERTY: CANVAS_ASSIGNMENT_NAME %s" assignment-name))
   (when moved
-    (save-excursion
-      (goto-char (point-min))
-      (let ((from (format "[[file:files/%s/" (file-name-base old)))
-            (to (format "[[file:files/%s/" (file-name-base new)))
-            (inhibit-read-only t))
-        (while (search-forward from nil t)
-          (replace-match to t t)))))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((from (format "[[file:files/%s/" (file-name-base old)))
+           (to (format "[[file:files/%s/" (file-name-base new)))
+           (inhibit-read-only t))
+       (while (search-forward from nil t)
+         (replace-match to t t)))))
   (when (local-variable-p 'org-canvas-submissions--assignment-name)
     (setq-local org-canvas-submissions--assignment-name assignment-name)))
 
@@ -495,9 +542,9 @@ it holds a student; the summary table is never saved (issue #381)."
     (setq org-canvas-submissions--current-view
           (if (or (and buffer-file-name
                        (org-canvas--submissions-file-property "CANVAS_ASSIGNMENT_ID"))
-                  (save-excursion
-                    (goto-char (point-min))
-                    (re-search-forward "^[ \t]*:USER_ID:" nil t)))
+                  (org-with-wide-buffer
+                   (goto-char (point-min))
+                   (re-search-forward "^[ \t]*:USER_ID:" nil t)))
               'detail
             'summary))))
 
@@ -815,14 +862,14 @@ Nothing is inserted when no rubric is attached; the criteria follow
   "Replace the header line matching REGEXP with FRESH.
 Only the region before the first heading is searched.  Return non-nil
 when the line changed."
-  (save-excursion
-    (goto-char (point-min))
-    (let ((limit (save-excursion (or (re-search-forward "^\\* " nil t) (point-max)))))
-      (when (re-search-forward regexp limit t)
-        (unless (equal (match-string 0) fresh)
-          (let ((inhibit-read-only t))
-            (replace-match fresh t t))
-          t)))))
+  (org-with-wide-buffer
+   (goto-char (point-min))
+   (let ((limit (save-excursion (or (re-search-forward "^\\* " nil t) (point-max)))))
+     (when (re-search-forward regexp limit t)
+       (unless (equal (match-string 0) fresh)
+         (let ((inhibit-read-only t))
+           (replace-match fresh t t))
+         t)))))
 
 (defun org-canvas--submissions-refresh-links ()
   "Rebuild this grading file's Assignment: and Rubric: lines from current sources.

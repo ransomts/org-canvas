@@ -20,7 +20,7 @@ This file states what org-canvas *does* as formal, actor-goal use cases: who act
 - *Course owner* -- designs and runs a course in Org Mode and pushes it to Canvas; the source of truth is her git repository and Canvas is a rendering of it.  She is the actor of every write command.
 - *Adopter* -- works from a course she did not author (inherited, shared, or under someone else's ownership); she marks the course read-only at setup and is offered pull, status and diff, never a write.
 - *Collaborator* -- a co-instructor or TA who shares the course's Org files in git, or works only in the Canvas web UI; what he changes must survive contact with the owner's next sync.
-- *Grader* -- a collaborator whose write scope is the grading files alone (='("submissions")= in =org-canvas-write-allowlist=); reads are never refused.
+- *Grader* -- a collaborator whose write scope is the grading files alone (='("submissions")= in =org-canvas-write-allowlist=, with ="posting"= beside it when they may release grades); reads are never refused.
 - *Automation* -- a shell script, CI job or other program driving the same operations through =scripts/org-canvas= or the Lisp API without a prompt.
 - *Canvas LMS* is the supporting system every command reads from or sends to; it is not an actor with goals.
 
@@ -1714,8 +1714,8 @@ The course owner sets a course or assignment post policy, writes a posting sched
 2. The system refuses an assignment schedule before any request when only one time is written, when =POST_GRADES_AT= is before =POST_COMMENTS_AT=, or when either time sits beside =POST_POLICY: automatic=; both times at one moment under manual posting are accepted.
 3. The system sends a manual posting boolean and both times through the post-policy mutation, warns once when Canvas stores a different schedule, and keeps a schedule Canvas holds when an assignment says manual without writing times; a pull writes back the policy only when it differs from the course and writes or removes the schedule from Canvas.
 4. The owner validates with =org-canvas-validate=, which reports a schedule Canvas cannot keep and the related posting findings before the push.
-5. Under manual posting, a grade push that stored at least one grade asks interactively whether to post, but only when the grading file's =POST_POLICY= is =manual= and Canvas confirmed the grade send; a batch Emacs or =org-canvas-assume-yes= never answers that offer.
-6. The owner posts a column explicitly with =org-canvas-submissions-post-grades= (=P=) in its grading file, with =org-canvas-post-grades= for a column by id or exact name (with no grading file needed), or with =org-canvas-submissions-post-queue= or =scripts/org-canvas post --queue= for every queue row whose Next is =post=; each call sends one =postAssignmentGrades= mutation per column and nothing else.
+5. Under manual posting, a grade push that stored at least one grade asks interactively whether to post, naming the column and how many students will newly see a grade, but only when the grading file's =POST_POLICY= is =manual= and Canvas confirmed the grade send; a batch Emacs or =org-canvas-assume-yes= never answers that offer.
+6. The owner posts a column explicitly with =org-canvas-submissions-post-grades= (=P=) in its grading file, with =org-canvas-post-grades= for a column by id or exact name (with no grading file needed), or with =org-canvas-submissions-post-queue= or =scripts/org-canvas post --queue= for every queue row whose Next is =post=; each call sends one =postAssignmentGrades= mutation per column and nothing else, asks first when run as a command, and waits for Canvas's job before calling the column posted.
 7. The system reports one result per column, names a failed column without stopping the others, and under a dry run sends nothing and reports what would be posted; the owner refreshes grading files to read =POSTED_AT= or pulls the gradebook to see the released state.
 
 *** Extensions and alternate flows
@@ -1723,7 +1723,7 @@ The course owner sets a course or assignment post policy, writes a posting sched
 - 1b. An assignment heading writes =POST_POLICY: manual= and no schedule: the push resends the schedule Canvas already holds so a web-UI schedule survives; when Canvas holds none or the read was refused, no times are sent.
 - 2a. Canvas silently drops or changes the schedule, for example when its scheduled feedback releases feature is off: the push logs a =[Verify]= warning naming both schedules and still counts the heading synced.
 - 3a. The course-wide GraphQL read of schedules fails: one warning is logged and the schedule properties stay as typed; a pull leaves what it could not read untouched.
-- 4a. The owner's course is marked read-only or the token's allowlist does not name the settings or assignments file: the settings or assignment push is refused before writing; a grade post is refused before reading anything.
+- 4a. The owner's course is marked read-only or the token's allowlist does not name the settings or assignments file: the settings or assignment push is refused before writing; a grade post is refused before reading anything, as it is when an allowlist does not name =posting=.
 - 5a. The grade push was a dry run, failed, timed out or was only =s= or an =ONLY= subset: it never offers or performs posting, because posting releases the whole column.
 - 5b. The owner declines the post offer: nothing is posted, the grades stay hidden, and =P= can post later.
 - 6a. A column to post matches no id or name: that column is reported failed with its message and the other columns are still posted; a refused request is reported rather than retried silently.
@@ -2348,10 +2348,10 @@ User goal, delivered by the gradebook pull, the =* Final grade overrides= table 
 The course owner, who is closing the term and wants the registrar-facing final grades to be decided and recorded in the course repository rather than by clicking through the Canvas gradebook.
 
 *** Stakeholders and interests
-The course owner wants the overrides table to be the whole set, a preview before sending, and a clear report of what was set, cleared or failed; students want the final grade override the instructor intended and no accidental clearing of an override; the institution/registrar relies on Canvas's Final Grade Override column being on and accurate; a TA or collaborator with a submissions-only allowlist may push overrides, while read-only and non-permitted tokens are refused; student data must stay out of the shared repository.
+The course owner wants the overrides table to be the whole set, a preview before sending, and a clear report of what was set, cleared or failed; students want the final grade override the instructor intended and no accidental clearing of an override; the institution/registrar relies on Canvas's Final Grade Override column being on and accurate; a TA or collaborator whose allowlist names =submissions= alone may not push overrides, which need =posting=, and read-only and other non-permitted tokens are refused; student data must stay out of the shared repository.
 
 *** Preconditions
-The course directory is open with credentials loaded; =people.org= has been pulled so student names resolve; =gradebook.org= exists from a pull (the command refuses if it is missing); the course has the Final Grade Override column enabled in Canvas; the token can manage grades and reads the course enrollments; the write allowlist, if set, names =submissions=.
+The course directory is open with credentials loaded; =people.org= has been pulled so student names resolve; =gradebook.org= exists from a pull (the command refuses if it is missing); the course has the Final Grade Override column enabled in Canvas; the token can manage grades and reads the course enrollments; the write allowlist, if set, names =posting=.
 
 *** Trigger
 The term's grading is finished or nearly finished and the owner wants to enter, change or clear final grade overrides for the registrar's grade.
@@ -2360,8 +2360,8 @@ The term's grading is finished or nearly finished and the owner wants to enter, 
 1. The owner pulls =people.org= first and then runs =org-canvas-pull-gradebook= or =scripts/org-canvas gradebook=, which rewrites =gradebook.org= with the Students, Sections and Assignments tables and the =* Final grade overrides= table showing each student Canvas holds an override for, or a line saying there are none.
 2. The owner optionally reviews individual students with =org-canvas-gradebook-student= or the shell =scripts/org-canvas student=, tries weighting and drop-rule changes with =org-canvas-gradebook-what-if=, and includes =gradebook.org='s =* Groups= table when configured to check Canvas's totals.
 3. The owner edits the =* Final grade overrides= table under its =#+NAME: final-grade-overrides= name, writing each Student as a =people.org= heading title or literal =#ID= and each Override as a percentage; blanking a cell clears that student's override, adding a row sets one, and removing a row clears Canvas's override for a student with no row.
-4. The owner runs =org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu's Submissions group), or with a prefix argument as a dry run; the system checks write scope (=submissions=), confirms =gradebook.org= exists, proves the connection, and reads the course's student enrollments before sending anything.
-5. When the enrollments read is refused, the command aborts before sending any override; otherwise it parses the table, skips an unresolved student row with one warning naming the student, and sends one =setOverrideScore= mutation for each row whose percentage differs from Canvas's and one clearing mutation for each Canvas override with no row.
+4. The owner runs =org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu's Submissions group), or with a prefix argument as a dry run; the system checks write scope (=posting=), confirms =gradebook.org= exists, proves the connection, and reads the course's student enrollments before sending anything.
+5. When the enrollments read is refused, the command aborts before sending any override; otherwise it parses the table, skips an unresolved student row with one warning naming the student, lists every override to set and to clear by name and asks once before sending (run as a command; a script is not asked), and sends one =setOverrideScore= mutation for each row whose percentage differs from Canvas's and one clearing mutation for each Canvas override with no row.
 6. A student with several sections' enrollments is treated as one student and written once; a row for a student with no enrollment is reported failed; one request failure logs an error and counts failed while the other students still go.
 7. The command reports the counts set, cleared and failed and records the run in the sync summary; under a dry run nothing is sent and each change is logged; the owner then pulls =gradebook.org= again to see what Canvas actually kept, since the pull rewrites the table from Canvas and hand edits do not survive a pull in between.
 8. If Canvas had no override table to edit, the owner writes the table fresh under the heading; if the owner wants Canvas left alone, the owner deletes the table rather than emptying it, because an emptied table clears everyone.
@@ -2373,9 +2373,10 @@ The term's grading is finished or nearly finished and the owner wants to enter, 
 - 3a. The table is missing entirely: =org-canvas-sync-final-grade-overrides= says there is no table and sends nothing; this is the safe no-op distinct from an emptied table, which would clear every override Canvas holds.
 - 3b. A student cell cannot be resolved to a =people.org= heading or =#ID=: the row is skipped with one warning naming the student and nothing is sent for that row.
 - 3c. An override cell is not a percentage (for example contains letters or a percent sign): parsing signals a configuration error and the sync stops rather than guessing a misread grade.
-- 4a. The course is read-only: the sync is refused before sending; the token's allowlist not naming =submissions= refuses before reading; a preflight connection failure stops the run with the check's message.
+- 4a. The course is read-only: the sync is refused before sending; the token's allowlist not naming =posting= refuses before reading; a preflight connection failure stops the run with the check's message.
 - 4b. =gradebook.org= does not exist: the command signals a configuration error saying to pull the gradebook first.
 - 4c. The owner uses a prefix argument or a dry run: the sync logs every would-be set or clear, records a dry-run count in the summary, and sends no mutation.
+- 4d. The owner answers no to the question: nothing is sent and the command says so.
 - 5a. The enrollments read is refused (for example a token without permission): the command aborts before any mutation, so a misread class never clears overrides; this is the guard against a false empty list.
 - 5b. A student in the table has no enrollment in the course: the system logs an error naming the user id, counts the row failed, and continues with the other rows and clears.
 - 5c. Canvas's =setOverrideScore= returns GraphQL errors: the error is logged, the row counts failed, and the closing report gives set, cleared and failed totals.
@@ -2397,7 +2398,7 @@ A missing table sends nothing; a dry run, read-only course, non-permitted allowl
 - Source: #556, #542, #674, #451
 
 *** Open questions
-- There is no spec statement for the gradebook pull or =org-canvas-sync-final-grade-overrides= itself: the cited PUSH-41, PUSH-42 and PUSH-50 cover the shared read-only, write-allowlist and connection-check rules, and the manual documents the table shape, whole-set semantics, =setOverrideScore= mutation, failure counts and dry run. A dedicated gradebook or final-grade-overrides spec (and its tests) is a gap candidate.
+- There is no spec statement for the gradebook pull, and [[file:specs/grading.org::#grade-61][GRADE-61]] holds only the question =org-canvas-sync-final-grade-overrides= asks: the cited PUSH-41, PUSH-42 and PUSH-50 cover the shared read-only, write-allowlist and connection-check rules, and the manual documents the table shape, whole-set semantics, =setOverrideScore= mutation, failure counts and dry run. A dedicated gradebook or final-grade-overrides spec (and its tests) is a gap candidate.
 - The coverage map records that the Final Grade Override column is written on command and never in a tier, riding Canvas's own =setOverrideScore=; whether the institution's account has the Final Grade Override setting on and permits the token to manage grades is an institutional prerequisite rather than an open question in the code.
 
 ** UC-37 Assess a rubric outside the grading file
@@ -3407,7 +3408,7 @@ Read-only commands send only GETs and write no course file; a declined pull send
 :END:
 
 *** Scope and level
-User goal (sea level), for restricting one credentials identity to the Org files or features it may write in a shared course; it covers configuring =org-canvas-write-allowlist=, the refusal and skip behaviour for pushes and other writes, the separation of grading under the word =submissions=, and the fact that reads are never refused.
+User goal (sea level), for restricting one credentials identity to the Org files or features it may write in a shared course; it covers configuring =org-canvas-write-allowlist=, the refusal and skip behaviour for pushes and other writes, the separation of grading under the word =submissions= and of release under =posting=, and the fact that reads are never refused.
 
 *** Primary actor
 Course owner (decides and configures the allowlist) and collaborator (a co-instructor, TA or grader whose writes are scoped by their own credentials file).
@@ -3415,13 +3416,13 @@ Course owner (decides and configures the allowlist) and collaborator (a co-instr
 *** Stakeholders and interests
 - Course owner: wants to enforce the ownership division rather than rely on agreement, and prevent an accidental sync, delete, prune, publish or orphan cleanup from touching files another person owns.
 - Collaborator: wants a clear, predictable boundary and an actionable refusal message when a write strays outside it.
-- Grader: wants to grade submissions and post grades without being able to overwrite course content in =assignments.org=.
+- Grader: wants to grade submissions, and to post grades only when the owner has granted it, without being able to overwrite course content in =assignments.org=.
 - Students: want other people's content not changed or deleted by mistake.
 - Canvas course data: protected from writes by an identity scoped elsewhere.
 
 *** Preconditions
 - The course has one credentials file per person, =org-canvas-credentials.el=, kept out of Git and pointing at the same Canvas course.
-- The course owner has divided ownership by Org file basename and/or by feature word, with =submissions= for grading.
+- The course owner has divided ownership by Org file basename and/or by feature word, with =submissions= for grading and =posting= for releasing grades and final grade overrides.
 - Each scoped person's credentials file sets =org-canvas-write-allowlist= to a list of those basenames and/or feature words; a symbol entry reads as its name.
 - For a collaborator who must write, =org-canvas-read-only= is not set, because it overrides the allowlist and refuses every write; the allowlist and read-only do not combine into an exception.
 - Org-canvas knows the file or feature a write belongs to at the command and sync layer, where the allowlist check runs rather than at the API transport.
@@ -3433,7 +3434,7 @@ A collaborator or grader runs a writing command (a sync, push at point or by nam
 1. The course owner divides the course by file and feature and tells each person what they may write, for example a TA gets =("assignments.org" "rubrics.org")=, a grader gets =("submissions")=, and the owner leaves no list.
 2. Each collaborator writes =org-canvas-write-allowlist= in their own =org-canvas-credentials.el= with their assigned basenames or feature words; a symbol entry is read as its name.
 3. A collaborator edits an Org file they own, or a grader grades a column in its grading file.
-4. The collaborator runs the writing command, such as =org-canvas-sync=, a per-type or per-heading push, a delete, prune or publish, or a grading command such as =org-canvas-push-submission-grades= or =org-canvas-post-grades=.
+4. The collaborator runs the writing command, such as =org-canvas-sync=, a per-type or per-heading push, a delete, prune or publish, or a grading command such as =org-canvas-push-submission-grades= or, with =posting= named, =org-canvas-post-grades=.
 5. Org-canvas checks the Org file's basename or the feature word against =org-canvas-write-allowlist= before any request and before the file or plan is read.
 6. Because the entry is named, the command proceeds normally and sends its requests; headings are stamped or pushed as usual.
 7. The collaborator can still read the whole course with pull, =org-canvas-status=, =org-canvas-diff=, =org-canvas-validate= and the grading pulls, because the allowlist never refuses a read.
@@ -3444,7 +3445,7 @@ A collaborator or grader runs a writing command (a sync, push at point or by nam
 - *3a. A collaborator or grader attempts a write outside the allowlist.* Org-canvas refuses it before any request, with a message naming the refused file or feature and saying to add the entry to =org-canvas-write-allowlist= in =org-canvas-credentials.el=; nothing is sent and the refused file is not read.
 - *4a. A sync runs for a person who owns some but not all files.* The named files sync; each unnamed file is refused at the start of that file's sync, becomes a warning and a skip rather than a failure, is named in the run's output, and does not stop the remaining types or files, even when every file is refused.
 - *4b. A delete, prune, publish or orphan cleanup targets an unnamed file.* A delete at point is refused before asking or sending anything; a delete-all is refused before the listing is read; a prune is refused before reading the file; publishing refuses before the item is read; a course-wide =org-canvas-delete-all= logs each unnamed type as a skip with no snapshot and carries on; =org-canvas-cleanup-orphans= leaves an unnamed type's orphans on Canvas with a warning naming how many were left and writes no snapshot for it.
-- *4c. A grader has ='("submissions")= in the allowlist.* Grading writes are admitted, including pushing grades, the comment-only push, posting a comment, deleting a saved comment and posting grades; a grading write with any other non-empty list does not name =submissions= and is refused before the plan, pending edits, text or question is read; the grader still cannot sync =assignments.org= as content because its basename is not named.
+- *4c. A grader has ='("submissions")= in the allowlist.* Grading writes are admitted, including pushing grades, the comment-only push, sending a comment and deleting a saved comment; posting grades and sending final grade overrides are refused unless the list also names =posting=, and the push then makes no offer to post; a grading write with any other non-empty list does not name =submissions= and is refused before the plan, pending edits, text or question is read; the grader still cannot sync =assignments.org= as content because its basename is not named.
 - *4d. A body being pushed contains an inline image that must be uploaded.* The upload is refused before anything is sent unless the allowlist names =files= or =files.org=; naming =pages.org= or =assignments.org= alone does not grant the image upload, and the refusal fails the push of that body and says what to add.
 - *5a. The collaborator also has =org-canvas-read-only= set.* Every write is refused whatever the allowlist names, with a message saying how to allow writes and what still works; GET requests still go through, and the two options never combine into an exception.
 - *5b. The buffer visits no file.* While an allowlist is set, the write is refused because no entry can name it; the message tells the user to save the buffer into the course directory first.

@@ -775,6 +775,8 @@
         (expect out :to-equal "2499696 Exam 1: posted\n2499697 Exam 2: dry-run\n")
         (expect (test-batch--run '("post" "--queue")) :to-equal 0)
         (expect queued :to-equal 1)
+        (setq outcomes '((:id "9" :state unconfirmed :message "Canvas is still posting")))
+        (expect (test-batch--run '("post" "9")) :to-equal 1)
         (setq outcomes '((:id "77" :state failed :message "No assignment with id 77")))
         (setq out (with-output-to-string
                     (expect (org-canvas-batch-main '("post" "77")) :to-equal 1)))

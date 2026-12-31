@@ -356,17 +356,19 @@ Tier 2:    modules
 
 * Grading File Keys
 
+At the start of a heading line; anywhere else they insert their letter.
+
 | Key | Action                                                     |
 |-----+------------------------------------------------------------|
 | =v=   | Toggle summary table / grading file                        |
-| =c=   | Post a comment on the student at point                     |
+| =c=   | Send a comment to the student at point (asks)              |
 | =d=   | Download the attachments at point                          |
 | =D=   | Download every student's attachments                       |
 | =S=   | Push changed scores, rubric rows, late statuses, drafted comments and new Comment Bank items |
-| =P=   | Post grades to students (manual post policy)               |
+| =P=   | Post grades to students (manual post policy; asks)         |
 | =g=   | Refresh from Canvas (typed work comes back)                |
 | =B=   | Read SpeedGrader's comment library into =* Comment Bank=    |
-| =x=   | Delete the Comment Bank item at point on Canvas (asks)     |
+| =x=   | Delete a Comment Bank item on Canvas (asks which)          |
 
 Per student: =SCORE= (or =EX=), =LATE_STATUS= (late, missing, extended, none), a =Rubric= table (a =Score= cell of =none= clears that row on Canvas), a =Comment to post= draft.  Written by pull: =CANVAS_SCORE=, =CANVAS_LATE_STATUS=, =DAYS_LATE=, =ATTEMPT=, =GRADED_ATTEMPT=, =SIMILARITY=, =AI_WRITING=, =CONFLICT=.
 

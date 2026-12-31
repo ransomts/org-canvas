@@ -120,6 +120,8 @@ git commit -m "Initial course setup"
 
 The student-data files (people.org, groups.org, gradebook.org and its scores file, discussion-replies.org) and =org-canvas-credentials.el= never belong in the commit.  The wizard's =.gitignore= names them all; if you declined it, the pulls that write student data add their file names themselves, but only when =git init= came before the pull, and the credentials file you add by hand.
 
+Three content files can also name students, and they are not ignored: =quizzes.org= (the accommodations tables, with who gets extra time), =assignments.org= (a =Students:= row of an overrides table) and =messages.org= (who was told what). Where the repository is shared, write =#id=, the Canvas user id, in place of each name; every one of those tables reads it.
+
 ** Importing an Existing Canvas Course
 
 #+begin_quote
@@ -410,19 +412,19 @@ After the due date, pull the submissions into a grading file:
 M-x org-canvas-pull-submissions
 #+end_src
 
-Select the assignment from the prompt.  The grading file is saved under =submissions/= in the course directory as =<assignment>.org=, one heading per student, and visited.  The keys in it:
+Select the assignment from the prompt.  The grading file is saved under =submissions/= in the course directory as =<assignment>.org=, one heading per student, and visited.  The keys in it, which work with point at the start of a heading line and insert their letter anywhere else:
 
 | Key | Action                                                   |
 |-----+----------------------------------------------------------|
 | =v=   | Toggle between the grading file and a summary table      |
 | =d=   | Download the attachments of the student at point         |
 | =D=   | Download every student's attachments                     |
-| =c=   | Post a one-off comment on the student at point, now      |
+| =c=   | Send a one-off comment to the student at point, now      |
 | =S=   | Push changed grades, drafted comments and late statuses  |
-| =P=   | Post the assignment's grades to students                 |
+| =P=   | Post the assignment's grades to students (asks)          |
 | =g=   | Refresh from Canvas, keeping what you typed              |
 | =B=   | Read your SpeedGrader comment library into the file      |
-| =x=   | Delete the saved comment at point from the library       |
+| =x=   | Delete a saved comment from the library (asks which)     |
 
 *** Grading workflow
 
@@ -462,6 +464,8 @@ M-x org-canvas-submissions-status
 
 The grading queue: one row per graded assignment with its submitted, graded, posted, late and missing counts, Canvas's mean and median score, and the next thing to do (=pull=, =refresh=, =grade= or =post=).  It reads Canvas and writes nothing.
 
+The queue counts what Canvas holds, so scores you typed and never pushed still read =grade=.  =M-x org-canvas-submissions-push-preview= lists those, across every grading file.
+
 ** Pulling a Grading File
 
 #+begin_src elisp
@@ -473,7 +477,7 @@ You'll be prompted to select an assignment.  The pull writes a grading file, one
 ** Summary View vs Detail View
 
 - *Detail view* (default): the grading file itself, where you grade.
-- *Summary view*: a read-only table with one row per student, derived from the file's headings, so it shows grades not yet pushed.
+- *Summary view*: a read-only table with one row per student, derived from the file's headings, so it shows grades not yet pushed.  Its =Pushed= and =Posted= columns say which scores Canvas holds and which the students can see.
 
 Press =v= to toggle between them.
 
@@ -483,26 +487,26 @@ Press =d= with point on a student's heading to download their attachments, or =D
 
 ** Comments
 
-Write a comment under the student's =Comment to post= heading; =S= sends it with the grades.  Press =c= instead to post a one-off comment immediately.
+Write a comment under the student's =Comment to post= heading; =S= sends it with the grades.  Press =c= on the student's heading instead to send a one-off comment at once.
 
-Comments you give again and again belong in the file's =* Comment Bank= section, one list item each: =S= saves the new ones to your SpeedGrader comment library and =B= reads the library in.  Removing an item never deletes it on Canvas; =x= on the item does, after asking.
+Comments you give again and again belong in the file's =* Comment Bank= section, one list item each: =S= saves the new ones to your SpeedGrader comment library and =B= reads the library in.  Removing an item never deletes it on Canvas; =x= on a heading does, after asking which.
 
 ** Pushing Grades
 
 1. Edit the =:SCORE:= property on any student headings (=EX= excuses), or fill their =Rubric= rows.
 2. Set =:LATE_STATUS:= where a student should be marked late, missing or extended, or =none=.
-3. Press =S=.  org-canvas lists what changed and confirms before pushing.
+3. Go to the start of a heading and press =S=.  org-canvas lists what changed in a window, says whether students will see it at once, and asks before pushing.
 4. Changed grades, rubric assessments, drafted comments and late statuses are sent to Canvas.
 
 Before pushing, Canvas is read again: a student whose grade moved there since the pull, or who resubmitted, is skipped and marked =:CONFLICT:=.  After a resubmission, a refresh (=g=) also writes =:GRADED_ATTEMPT:=, naming the attempt the old score was given on.
 
 ** Posting Grades
 
-Under a manual post policy (=POST_POLICY: manual= on the assignment or course), a pushed grade stays hidden until posted: =S= offers to post after a push, and =P= posts at any time.  To have Canvas post them for you, give the assignment heading both =POST_GRADES_AT= and =POST_COMMENTS_AT=, the comments no later than the grades, and sync it.
+Under a manual post policy (=POST_POLICY: manual= on the assignment or course), a pushed grade stays hidden until posted: =S= offers to post after a push, and =P= posts at any time.  Both ask first, naming the column and how many students will newly see a grade, and both release the whole column.  There are two exceptions to "hidden": a change to a grade already posted shows at once, and so does every grade on a column that posts automatically.  The push says which applies.  To have Canvas post them for you, give the assignment heading both =POST_GRADES_AT= and =POST_COMMENTS_AT=, the comments no later than the grades, and sync it.
 
 ** Batch Grading Tips
 
-- Use Org's narrowing (=C-x n s=) to focus on one student at a time.
+- Use Org's narrowing (=C-x n s=) to focus on one student at a time.  =S= and =g= still work on the whole column; =s= pushes the one student.
 - Use =org-sparse-tree= (=C-c /=) to filter by property values (e.g., find all ungraded submissions).
 - Grade one assignment at a time -- a grading file holds a single assignment.
 
@@ -519,16 +523,16 @@ Tasks to wrap up a course and prepare for the next semester.
    already set — into =gradebook.org=, and the grading queue
    (=M-x org-canvas-submissions-status=) names every column with work
    left to grade or post.
-3. Grade and post what is left: the queue opens each grading file;
-   =org-canvas-submissions-push-grades= (=G=) sends the scores and
-   comments, =org-canvas-submissions-post-grades= (=T=) posts a
-   column's grades to students.  Nothing here needs the browser.
+3. Grade and post what is left. Run =M-x org-canvas-submissions-push-preview= first: it lists the scores typed in a grading file and never pushed, which the queue still counts as not graded. Then open each column that needs work with =M-x org-canvas-open-submissions= and, at the start of a heading there, press =S= to send its scores and comments and =P= to post them to students. Nothing here needs the browser.
 4. Where the computed total is not the grade the registrar should
    receive, set a final grade override: edit the =* Final grade
    overrides= table the pull wrote in =gradebook.org= (one row per
    student, a percentage) and run =M-x
    org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu),
-   or with =C-u= first to preview every change without sending.  The
+   or with =C-u= first to preview every change without sending.  It
+   asks before it sends, naming every student whose override it will
+   set and every one it will clear: a student with an override on
+   Canvas and no row in the table is cleared.  The
    course's Final Grade Override setting must be on in Canvas for the
    column to exist.
 5. What stays in Canvas: a CSV export of the gradebook (the web UI's
@@ -540,7 +544,8 @@ Tasks to wrap up a course and prepare for the next semester.
 ** Archive the Course
 
 #+begin_src bash
-git add *.org
+git add -u      # the files git already tracks, and no others
+git status      # read the list before committing
 git commit -m "Final course state - Fall 2026"
 git tag "fall-2026-final"
 #+end_src
@@ -603,13 +608,15 @@ it — a sync, a push at point, a delete, a prune, an orphan cleanup, a
 publish — is refused before anything is sent, naming the file and where
 to grant it (issue #550).  A grader who writes no content at all
 carries the one-word allowlist ='("submissions")=: grading (scores,
-Rubric rows, late statuses, comments, posting) is its own feature, so
+Rubric rows, late statuses, comments) is its own feature, so
 they can grade the columns =assignments.org= declares without being
 able to push the file itself.  Reads are never refused, so everyone can
 still pull, run status and diff the whole course; =M-x org-canvas-sync=
 skips a refused file with a warning instead of aborting, so a
 collaborator's sync pushes their own files and names the rest.  An
 absent allowlist changes nothing — the course owner needs none.
+
+Releasing grades is a separate word. A grader with =submissions= alone cannot post a column's grades or send final grade overrides, and is not asked to; add ="posting"= for one who may. An allowlist written before that word existed needs it added for anyone who posts. Set =POST_POLICY: manual= on the columns they grade, since on an automatic column a pushed grade shows at once whatever the allowlist says.
 
 ** Handling Overlapping Edits
 

@@ -281,7 +281,7 @@ leaves them alone unless told otherwise.  Nothing is changed."
   (let ((buf (org-canvas--submissions-comments-buffer file)))
     (when (and (null output) (called-interactively-p 'any))
       (setq output (read-file-name "Write the comments as JSON to: ")))
-    (with-current-buffer buf
+    (org-canvas--submissions-in-file buf
       (let ((students (org-canvas--submissions-comments-collect)))
         (when output
           (org-canvas--submissions-comments-write-json
@@ -521,7 +521,7 @@ the keys that matched nothing (\"user 5001 criterion _812\");
 :skipped, the changes kept back with why; :dry-run."
   ;; Bare `(interactive)': a sexp spec blanks undercover's line counts.
   (interactive)
-  (with-current-buffer (org-canvas--submissions-comments-buffer file)
+  (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
     (let ((result (org-canvas--submissions-comments-import
                    (org-canvas--submissions-comments-input data) allow-posted)))
       (org-canvas--submissions-comments-report-import result)
@@ -769,7 +769,7 @@ what the batch check exits non-zero on
 a warning, since a stock sentence can be meant.  Nothing is changed."
   ;; Bare `(interactive)': a sexp spec blanks undercover's line counts.
   (interactive)
-  (with-current-buffer (org-canvas--submissions-comments-buffer file)
+  (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
     (let* ((all (org-canvas--submissions-comments-collect))
            (checked (seq-filter #'org-canvas--submissions-comments-checked-p all))
            (findings (org-canvas--submissions-comments-findings checked))

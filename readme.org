@@ -233,16 +233,16 @@ org-canvas includes a submissions viewer for reviewing student work, posting com
 M-x org-canvas-pull-submissions
 #+end_src
 
-This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode= with keybindings:
+This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode=, whose keys work at the start of a heading line and insert their letter elsewhere:
 
 | Key | Action                               |
 |-----+--------------------------------------|
 | =v= | Toggle between summary table and detail view |
-| =c= | Post a comment on the submission at point     |
+| =c= | Send a comment to the student at point        |
 | =d= | Download the attachments of the student at point |
 | =D= | Download every student's attachments          |
 | =S= | Push modified grades to Canvas                |
-| =P= | Post the grades so students can see them     |
+| =P= | Post the grades so students can see them (asks) |
 | =C= | Push only the edits made to sent comments |
 | =s= | Push the student heading at point alone |
 | =t= | Take Canvas's grade on a CONFLICT heading, the typed one kept under Notes |

@@ -498,23 +498,42 @@ is removed from the section."
   (let ((live (org-canvas--submissions-fetch-bank)))
     (unless live
       (user-error "Could not read the comment bank; see the log"))
-    (let ((inhibit-read-only t))
-      (org-canvas--submissions-ensure-bank-section)
-      (let ((counts (org-canvas--submissions-bank-merge (if (eq live 'empty) nil live))))
-        (when buffer-file-name (org-canvas--save-visited-file))
-        (message "Comment bank: %d added, %d rewritten from Canvas"
-                 (plist-get counts :added) (plist-get counts :rewritten))))))
+    (org-with-wide-buffer
+     (let ((inhibit-read-only t))
+       (org-canvas--submissions-ensure-bank-section)
+       (let ((counts (org-canvas--submissions-bank-merge (if (eq live 'empty) nil live))))
+         (when buffer-file-name (org-canvas--save-visited-file))
+         (message "Comment bank: %d added, %d rewritten from Canvas"
+                  (plist-get counts :added) (plist-get counts :rewritten)))))))
 
 (defun org-canvas--submissions-bank-item-at-point ()
   "Return the Comment Bank item point is on, or nil."
   (let ((pos (point)))
-    (cl-find-if (lambda (item)
-                  (and (<= (save-excursion (goto-char (plist-get item :start))
-                                           (line-beginning-position))
-                           pos)
-                       (<= pos (save-excursion (goto-char (plist-get item :end))
-                                               (line-end-position)))))
-                (org-canvas--submissions-bank-items))))
+    (org-with-wide-buffer
+     (cl-find-if (lambda (item)
+                   (and (<= (save-excursion (goto-char (plist-get item :start))
+                                            (line-beginning-position))
+                            pos)
+                        (<= pos (save-excursion (goto-char (plist-get item :end))
+                                                (line-end-position)))))
+                 (org-canvas--submissions-bank-items)))))
+
+(defun org-canvas--submissions-bank-choose-item ()
+  "Ask which saved comment of the Comment Bank to act on; return it, or nil.
+Only the items that carry an id are offered.  Nil without one, and in
+a batch Emacs, where there is nobody to ask."
+  (let ((choices (mapcar (lambda (item)
+                           (cons (format "%s: %s" (plist-get item :id)
+                                         (truncate-string-to-width
+                                          (org-canvas--submissions-table-cell
+                                           (plist-get item :text))
+                                          60 nil nil "…"))
+                                 item))
+                         (seq-filter (lambda (item) (plist-get item :id))
+                                     (org-canvas--submissions-bank-items)))))
+    (when (and choices (not noninteractive))
+      (cdr (assoc (completing-read "Saved comment to delete: " choices nil t)
+                  choices)))))
 
 (defun org-canvas--submissions-bank-delete (id)
   "Delete the saved comment ID from the bank; return non-nil when sent."
@@ -532,15 +551,18 @@ is removed from the section."
 
 ;;;###autoload
 (defun org-canvas-submissions-delete-comment-bank-item ()
-  "Delete the saved comment at point from the comment bank, after asking.
-The item must carry the id of a comment on Canvas; it is removed from
+  "Delete a saved comment from the comment bank, after asking.
+It is the item at point or, with point on none, as where `x' is
+pressed on a heading, one chosen from the list.  The item must carry
+the id of a comment on Canvas; it is removed from
 the Comment Bank section once Canvas has deleted it.  The only way
 org-canvas deletes a saved comment: removing an item from the section
 never does."
   (interactive)
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
-  (let ((item (org-canvas--submissions-bank-item-at-point)))
+  (let ((item (or (org-canvas--submissions-bank-item-at-point)
+                  (org-canvas--submissions-bank-choose-item))))
     (unless (and item (plist-get item :id))
       (user-error "No saved comment with an id at point"))
     ;; Deleting a saved comment is a submissions write, refused before
@@ -550,12 +572,13 @@ never does."
                             (plist-get item :id)))
       (if (not (org-canvas--submissions-bank-delete (plist-get item :id)))
           (message "Dry run: saved comment %s left in place" (plist-get item :id))
-        (let ((inhibit-read-only t)
-              (baseline (org-canvas--submissions-bank-baseline)))
-          (delete-region (plist-get item :start)
-                         (save-excursion (goto-char (plist-get item :end))
-                                         (min (point-max) (1+ (line-end-position)))))
-          (org-canvas--submissions-bank-set-baseline baseline))
+        (org-with-wide-buffer
+         (let ((inhibit-read-only t)
+               (baseline (org-canvas--submissions-bank-baseline)))
+           (delete-region (plist-get item :start)
+                          (progn (goto-char (plist-get item :end))
+                                 (min (point-max) (1+ (line-end-position)))))
+           (org-canvas--submissions-bank-set-baseline baseline)))
         (when buffer-file-name (org-canvas--save-visited-file))
         (message "Saved comment %s deleted" (plist-get item :id))))))
 
