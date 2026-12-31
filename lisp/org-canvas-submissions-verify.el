@@ -473,7 +473,7 @@ per column is echoed."
   (interactive "i\nP")
   (let* ((targets (if (consp assignment) assignment (list assignment)))
          (results (mapcar (lambda (target)
-                            (with-current-buffer (org-canvas--submissions-comments-buffer target)
+                            (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer target)
                               (org-canvas--submissions-verify-current hidden)))
                           targets)))
     (org-canvas--report-display

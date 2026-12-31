@@ -71,22 +71,71 @@
   (it "defines expected keybindings"
     (with-temp-buffer
       (org-canvas-submissions-mode 1)
-      (expect (lookup-key org-canvas-submissions-mode-map (kbd "g"))
+      (expect (test-org-canvas-grading-key "g")
               :to-equal #'org-canvas-submissions-refresh)
-      (expect (lookup-key org-canvas-submissions-mode-map (kbd "v"))
+      (expect (test-org-canvas-grading-key "v")
               :to-equal #'org-canvas-submissions-toggle-view)
-      (expect (lookup-key org-canvas-submissions-mode-map (kbd "d"))
+      (expect (test-org-canvas-grading-key "d")
               :to-equal #'org-canvas-submissions-download-attachments)
-      (expect (lookup-key org-canvas-submissions-mode-map (kbd "c"))
+      (expect (test-org-canvas-grading-key "c")
               :to-equal #'org-canvas-submissions-add-comment)
-      (expect (lookup-key org-canvas-submissions-mode-map (kbd "D"))
+      (expect (test-org-canvas-grading-key "D")
               :to-equal #'org-canvas-submissions-download-all-attachments))))
+
+;;;; Speed Keys (finding C-F2)
+
+(defun test-skeys--keys ()
+  "Return every key of `org-canvas-submissions-mode-map', as strings."
+  (let ((keys nil))
+    (map-keymap (lambda (event _) (push (single-key-description event) keys))
+                org-canvas-submissions-mode-map)
+    keys))
+
+(describe "the grading file's speed keys"
+  (it "insert their letter under a heading, and run nothing, for every key there is"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n"
+                               "** Comment to post\n\n")
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (goto-char (point-max))
+        (expect (length (test-skeys--keys)) :to-be-greater-than 13)
+        (dolist (key (test-skeys--keys))
+          (expect (key-binding (kbd key)) :to-be #'org-self-insert-command)
+          (execute-kbd-macro (kbd key)))
+        (expect (buffer-substring (line-beginning-position) (point))
+                :to-equal (string-join (test-skeys--keys))))))
+
+  (it "run their commands at the start of a heading line, and not further along it"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n")
+      (org-canvas--submissions-goto-user 5001)
+      (dolist (key (test-skeys--keys))
+        (expect (string-prefix-p "org-canvas-" (symbol-name (key-binding (kbd key))))
+                :to-be t))
+      (forward-char 4)
+      (dolist (key (test-skeys--keys))
+        (expect (key-binding (kbd key)) :to-be #'org-self-insert-command))))
+
+  (it "run anywhere in the read-only summary, and outside the cells of an editable one"
+    (with-temp-buffer
+      (org-mode)
+      (insert "| Student | Score |\n")
+      (org-canvas-submissions-mode 1)
+      (setq org-canvas-submissions--current-view 'summary)
+      (goto-char (+ (point-min) 4))
+      (expect (key-binding (kbd "v")) :to-be #'org-self-insert-command)
+      (goto-char (point-min))
+      (expect (key-binding (kbd "v")) :to-be #'org-canvas-submissions-toggle-view)
+      (goto-char (+ (point-min) 4))
+      (setq buffer-read-only t)
+      (expect (key-binding (kbd "v")) :to-be #'org-canvas-submissions-toggle-view))))
 
 ;;;; Full Detail Rendering Integration
 
 (describe "submissions grade keybinding"
   (it "binds S to push-grades"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "S"))
+    (expect (test-org-canvas-grading-key "S")
             :to-equal #'org-canvas-submissions-push-grades)))
 
 ;;;; Minor Mode — Writable Buffer

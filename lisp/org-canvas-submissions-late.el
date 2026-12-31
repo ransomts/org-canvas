@@ -342,7 +342,7 @@ USER-ID WHY); :dry-run."
   (interactive)
   (when (and (null hold) current-prefix-arg (called-interactively-p 'any))
     (setq hold (org-canvas--submissions-late-read-hold)))
-  (with-current-buffer (org-canvas--submissions-comments-buffer file)
+  (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
     (let* ((dry-run (or dry-run org-canvas--dry-run))
            (result (org-canvas--submissions-late-tally
                     (org-canvas--submissions-late-run hold (not dry-run)) dry-run)))

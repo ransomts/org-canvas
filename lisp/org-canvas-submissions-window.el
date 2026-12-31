@@ -433,7 +433,7 @@ the file is saved.  Nothing is sent: push with S.  GRACE nil is
       (setq grace (read-number "Grace, minutes either side: "
                                org-canvas-submissions-window-grace)
             overwrite (or overwrite current-prefix-arg)))
-    (with-current-buffer buf
+    (org-canvas--submissions-in-file buf
       (let* ((context (org-canvas--submissions-window-context
                        (or grace org-canvas-submissions-window-grace)
                        overwrite points))

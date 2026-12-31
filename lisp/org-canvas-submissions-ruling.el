@@ -305,7 +305,7 @@ one plist per student changed (:user-id, :name, :old-score, :score,
 :unmatched, the ids no student carries; :skipped, (USER-ID . WHY)
 for each student kept back; :dry-run."
   (org-canvas--submissions-ruling-check ruling)
-  (with-current-buffer (org-canvas--submissions-comments-buffer file)
+  (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
     (let* ((dry-run org-canvas--dry-run)
            (markers (org-canvas--submissions-comments-markers))
            (plans (save-excursion

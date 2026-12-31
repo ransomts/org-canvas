@@ -66,7 +66,8 @@ copied, such as the assignment's template, not a shared write-up, and
   :type 'integer
   :group 'org-canvas)
 
-(define-key org-canvas-submissions-mode-map (kbd "u") #'org-canvas-submissions-upload-text)
+(org-canvas--submissions-bind-key org-canvas-submissions-mode-map
+                                  "u" #'org-canvas-submissions-upload-text)
 
 (defconst org-canvas--submissions-uploads-buffer "*canvas-uploads*"
   "Buffer the upload text report is rendered into.")
@@ -364,22 +365,23 @@ column's downloads.  Return the report text."
   (org-canvas--submissions-ensure-context)
   (unless (eq org-canvas-submissions--current-view 'detail)
     (user-error "Switch to detail view first (press v)"))
-  (let* ((name org-canvas-submissions--assignment-name)
-         (students (org-canvas--submissions-uploads-collect))
-         (groups (org-canvas--submissions-upload-groups students)))
-    (unless students
-      (user-error "No attachments in %s" name))
-    (let ((inhibit-read-only t))
-      (org-canvas--submissions-mark-same-as students groups))
-    (when (and buffer-file-name (buffer-modified-p))
-      (org-canvas--save-visited-file))
-    (let ((text (org-canvas--report-display
-                 org-canvas--submissions-uploads-buffer
-                 (lambda () (org-canvas--submissions-uploads-render name students groups))
-                 #'org-mode)))
-      (when save
-        (message "Wrote %s" (org-canvas--submissions-uploads-save text)))
-      text)))
+  (org-with-wide-buffer
+   (let* ((name org-canvas-submissions--assignment-name)
+          (students (org-canvas--submissions-uploads-collect))
+          (groups (org-canvas--submissions-upload-groups students)))
+     (unless students
+       (user-error "No attachments in %s" name))
+     (let ((inhibit-read-only t))
+       (org-canvas--submissions-mark-same-as students groups))
+     (when (and buffer-file-name (buffer-modified-p))
+       (org-canvas--save-visited-file))
+     (let ((text (org-canvas--report-display
+                  org-canvas--submissions-uploads-buffer
+                  (lambda () (org-canvas--submissions-uploads-render name students groups))
+                  #'org-mode)))
+       (when save
+         (message "Wrote %s" (org-canvas--submissions-uploads-save text)))
+       text))))
 
 (provide 'org-canvas-submissions-uploads)
 ;;; org-canvas-submissions-uploads.el ends here

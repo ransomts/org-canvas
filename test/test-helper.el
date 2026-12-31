@@ -1196,6 +1196,14 @@ EDIT is passed on.  A `user-error' comes back as (error MESSAGE)."
     ((id . "_7106") (description . "Style") (points . 1)))
   "Three rubric criteria as the assignment object lists them.")
 
+(defun test-org-canvas-grading-key (key)
+  "Return what KEY runs with point at the start of a grading file's heading.
+Anywhere else a key of `org-canvas-submissions-mode-map' is a letter."
+  (with-temp-buffer
+    (insert "* Adams, Alice\n")
+    (goto-char (point-min))
+    (lookup-key org-canvas-submissions-mode-map (kbd key))))
+
 (defmacro with-grading-file (content &rest body)
   "Visit a scratch grading file holding CONTENT, in submissions mode, run BODY."
   (declare (indent 1))

@@ -522,7 +522,9 @@ rest (issue #706)."
     (with-grading-file (concat test-grading-file-header "#+PROPERTY: POST_POLICY manual\n* A\n:PROPERTIES:\n:USER_ID: 1\n:END:\n")
       (let ((asked nil) (posted nil) (noninteractive nil))
         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq asked t) t))
-                  ((symbol-function 'org-canvas-submissions-post-grades) (lambda () (setq posted t))))
+                  ((symbol-function 'org-canvas--submissions-fetch-for-assignment) #'ignore)
+                  ((symbol-function 'org-canvas--submissions-post-assignment)
+                   (lambda (&rest _) (setq posted t) (list :state 'completed))))
           (org-canvas--submissions-offer-to-post 1)
           (expect asked :to-be t)
           (expect posted :to-be t)
@@ -542,7 +544,8 @@ rest (issue #706)."
         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq asked t) t))
                   ((symbol-function 'message)
                    (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
-                  ((symbol-function 'org-canvas-submissions-post-grades) (lambda () (setq posted t))))
+                  ((symbol-function 'org-canvas-submissions-post-grades)
+                   (lambda (&rest _) (setq posted t))))
           (org-canvas--submissions-offer-to-post 3))
         (expect asked :to-be nil)
         (expect posted :to-be nil)
@@ -557,6 +560,48 @@ rest (issue #706)."
         (expect (nth 1 seen) :to-match "postAssignmentGrades")
         (expect (alist-get 'assignmentId (nth 2 seen)) :to-equal "1001"))))
 
+  (it "asks when called as a command, naming the column and who will newly see a grade"
+    (with-grading-file (concat test-grading-file-header "* A\n:PROPERTIES:\n:USER_ID: 1\n:END:\n")
+      (setq-local org-canvas-submissions--assignment-name "Essay 1")
+      (let ((asked nil) (answer nil) (sent 0) (noninteractive nil)
+            ;; Set for scripts; posting is still asked about.
+            (org-canvas-assume-yes t))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (push p asked) answer))
+                  ((symbol-function 'message) #'ignore)
+                  ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                   (lambda (_)
+                     '(((user_id . 1) (score . 5) (posted_at . "2026-12-01T10:00:00Z"))
+                       ((user_id . 2) (score . 6)) ((user_id . 3) (excused . t))
+                       ((user_id . 4) (score)))))
+                  ((symbol-function 'org-canvas--graphql-mutate)
+                   (lambda (&rest _)
+                     (cl-incf sent)
+                     '((postAssignmentGrades
+                        . ((progress . ((_id . "3") (state . "completed")))))))))
+          (expect (call-interactively #'org-canvas-submissions-post-grades) :to-be nil)
+          (expect sent :to-equal 0)
+          (expect (car asked)
+                  :to-equal "Post the grades of Essay 1, the whole column, so 2 student(s) newly see a grade? ")
+          (setq answer t)
+          (expect (call-interactively #'org-canvas-submissions-post-grades) :to-be t)
+          (expect sent :to-equal 1)
+          ;; A dry run and a batch Emacs are never asked.
+          (setq asked nil)
+          (let ((org-canvas--dry-run t))
+            (call-interactively #'org-canvas-submissions-post-grades))
+          (let ((noninteractive t))
+            (call-interactively #'org-canvas-submissions-post-grades))
+          (expect asked :to-be nil)))))
+
+  (it "is not offered to someone whose allowlist lacks posting"
+    (with-grading-file (concat test-grading-file-header "#+PROPERTY: POST_POLICY manual\n* A\n:PROPERTIES:\n:USER_ID: 1\n:END:\n")
+      (let ((said nil) (noninteractive nil) (org-canvas-write-allowlist '("submissions")))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (error "Asked")))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas--submissions-offer-to-post 1))
+        (expect said :to-match "posting them is not in your org-canvas-write-allowlist"))))
+
   (it "refuses outside a grading buffer and without an assignment id"
     (with-temp-buffer
       (expect (org-canvas-submissions-post-grades) :to-throw 'user-error))
@@ -569,7 +614,7 @@ rest (issue #706)."
       (expect (org-canvas-submissions-post-grades) :to-throw 'user-error)))
 
   (it "binds P in the grading file and lists it in the menu"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "P")) :to-be #'org-canvas-submissions-post-grades)))
+    (expect (test-org-canvas-grading-key "P") :to-be #'org-canvas-submissions-post-grades)))
 
 
 ;;;; Rubric Assessments From the Grading File (issue #250)
@@ -1107,7 +1152,7 @@ read-back finds the score the file records (`test-late--read-back')."
                                      (message . "is not allowed"))]))))
                  (test-late--stored "missing")))))
           (expect (car messages)
-                  :to-match "Pushed 0 grade(s), 1 late status(es) and 0 comment(s); late status not set for Adams, Alice (see the log)"))
+                  :to-match "Pushed 0 grade(s), 1 late status(es) and 0 comment(s); visible to students at once unless this column posts manually; late status not set for Adams, Alice (see the log)"))
         (expect (length test-late--warnings) :to-equal 1)
         (expect (car test-late--warnings) :to-match "Adams, Alice not set: .*is not allowed")
         (org-canvas--submissions-goto-user 5001)
@@ -1623,7 +1668,7 @@ Return a plist: :calls, :waits, :asked (the post offer was made),
           (test-progress--with-replies replies
             (cl-letf (((symbol-function 'y-or-n-p)
                        (lambda (prompt)
-                         (if (string-match-p "post them" prompt) (progn (setq asked t) nil) t)))
+                         (if (string-match-p "\\`Post the grades of" prompt) (progn (setq asked t) nil) t)))
                       ((symbol-function 'org-canvas--user-message)
                        (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
               (org-canvas-submissions-push-grades))
@@ -1721,7 +1766,7 @@ Return a plist: :calls, :waits, :asked (the post offer was made),
     (let ((r (test-progress--push
               (list '((id . 9) (workflow_state . "queued"))
                     '((id . 9) (workflow_state . "completed"))))))
-      (expect (mapcar #'car (plist-get r :calls)) :to-equal '(POST GET))
+      (expect (mapcar #'car (plist-get r :calls)) :to-equal '(POST GET GET))
       (expect (plist-get r :scores) :to-equal '("95" "80"))
       (expect (plist-get r :asked) :to-be t)
       (expect (plist-get r :said) :to-match "^Pushed 2 grade(s)")))
@@ -1819,7 +1864,10 @@ Progress by default).  No prompt may be asked.  Return a plist:
                       ((symbol-function 'org-canvas--confirm)
                        (lambda (&rest _) (error "Confirmed")))
                       ((symbol-function 'org-canvas--graphql-mutate)
-                       (lambda (_what doc vars) (push (list doc vars) mutations) nil))
+                       (lambda (_what doc vars)
+                         (push (list doc vars) mutations)
+                         '((postAssignmentGrades
+                            . ((progress . ((_id . "3") (state . "completed"))))))))
                       ((symbol-function 'org-canvas--user-message) #'ignore))
               (let ((result (org-canvas-push-submission-grades assignment post)))
                 (setq out (list :result result :calls (reverse calls)
@@ -1875,7 +1923,9 @@ Progress by default).  No prompt may be asked.  Return a plist:
                                          "* A\n:PROPERTIES:\n:USER_ID: 1\n:SCORE: 5\n:CANVAS_SCORE: 5\n:END:\n")
         (let ((posted nil) (noninteractive t))
           (cl-letf (((symbol-function 'org-canvas--submissions-post-assignment)
-                     (lambda (id) (setq posted id) t)))
+                     (lambda (id &optional _name)
+                       (setq posted id)
+                       (list :state 'completed))))
             (let ((result (org-canvas-push-submission-grades "1001" t)))
               (expect (plist-get result :pushed) :to-equal 0)
               (expect (plist-get result :state) :to-be nil)
@@ -1908,14 +1958,40 @@ Progress by default).  No prompt may be asked.  Return a plist:
       (expect (org-canvas--submissions-push-target 1001) :to-throw 'user-error))))
 
 (describe "org-canvas--submissions-post-assignment"
-  (it "posts, or under a dry run sends nothing and answers nil"
-    (let ((org-canvas--dry-run nil))
-      (cl-letf (((symbol-function 'org-canvas--graphql-mutate) (lambda (&rest _) nil))
-                ((symbol-function 'message) #'ignore))
-        (expect (org-canvas--submissions-post-assignment "1001") :to-be t)))
+  (it "sends nothing under a dry run and says so"
     (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
                (lambda (&rest _) org-canvas--dry-run-response)))
-      (expect (org-canvas--submissions-post-assignment "1001") :to-be nil))))
+      (expect (org-canvas--submissions-post-assignment "1001")
+              :to-equal '(:state dry-run))))
+
+  (it "waits for Canvas's job before it calls the grades posted, and names the column"
+    (with-org-canvas-test-config
+      (let ((org-canvas-submissions-progress-interval 1)
+            (org-canvas-submissions-progress-timeout 2)
+            (said nil))
+        (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                   (lambda (&rest _)
+                     '((postAssignmentGrades
+                        . ((progress . ((_id . "7") (state . "queued"))))))))
+                  ((symbol-function 'org-canvas--user-message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (test-progress--with-replies
+              (list '((id . 7) (workflow_state . "running"))
+                    '((id . 7) (workflow_state . "completed")))
+            (let ((outcome (org-canvas--submissions-post-assignment "1001" "Essay 1")))
+              (expect (plist-get outcome :state) :to-be 'completed))
+            (expect (cadr (car calls)) :to-equal (org-canvas--submissions-progress-url 7))
+            (expect said :to-match "\\`Grades of Essay 1 posted; g "))
+          (test-progress--with-replies
+              (list '((id . 7) (workflow_state . "failed") (message . "no")))
+            (expect (plist-get (org-canvas--submissions-post-assignment "1001" "Essay 1") :state)
+                    :to-be 'failed)
+            (expect said :to-equal "Canvas did not post the grades of Essay 1 (no)"))
+          (test-progress--with-replies
+              (make-list 5 '((id . 7) (workflow_state . "running")))
+            (expect (plist-get (org-canvas--submissions-post-assignment "1001") :state)
+                    :to-be 'unconfirmed)
+            (expect said :to-match "assignment 1001 and has not confirmed it (still running")))))))
 
 (describe "org-canvas--submissions-ensure-context (issue #381)"
   (it "reads a saved grading file as the detail view before it holds a student"
@@ -2105,7 +2181,7 @@ Progress by default).  No prompt may be asked.  Return a plist:
         (expect (test-org-canvas-api-call-count) :to-equal 0))))
 
   (it "is bound to C in a grading file and in the dispatch menu"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "C"))
+    (expect (test-org-canvas-grading-key "C")
             :to-equal #'org-canvas-push-submission-comment-edits)
     (expect (test-org-canvas-transient-has-command-p
              'org-canvas-dispatch 'org-canvas-push-submission-comment-edits)

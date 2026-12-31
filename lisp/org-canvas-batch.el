@@ -564,7 +564,8 @@ name, or under --queue for those the grading queue marks post.  A
       (princ (format "%s %s: %s\n" (plist-get outcome :id)
                      (or (plist-get outcome :name) "")
                      (or (plist-get outcome :message) (plist-get outcome :state)))))
-    (if (cl-some (lambda (o) (eq (plist-get o :state) 'failed)) outcomes) 1 0)))
+    (if (cl-some (lambda (o) (memq (plist-get o :state) '(failed unconfirmed))) outcomes)
+        1 0)))
 
 (defun org-canvas-batch--resolve-conflicts (parsed take)
   "Resolve the CONFLICTs PARSED names, taking Canvas's grade when TAKE.

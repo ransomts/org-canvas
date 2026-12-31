@@ -946,9 +946,10 @@ grading push writes through assignment endpoints (issue #550)."
 
 (defun org-canvas--check-write-feature (feature &optional what)
   "Refuse to write FEATURE when `org-canvas-write-allowlist' does not name it.
-FEATURE is a feature word, \"submissions\" for grading, as a string or
-a symbol; WHAT names the operation for the message.  Nothing is
-checked when the allowlist is empty or absent (issue #550)."
+FEATURE is a feature word, as a string or a symbol: \"submissions\" for
+grading, \"posting\" for releasing grades and final grade overrides.
+WHAT names the operation for the message.  Nothing is checked when
+the allowlist is empty or absent (issue #550)."
   (let ((name (if (symbolp feature) (symbol-name feature) feature)))
     (when (org-canvas--write-scope-refused-p name)
       (org-canvas--write-scope-signal name what))))
