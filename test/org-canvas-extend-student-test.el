@@ -499,6 +499,12 @@ The overrides endpoint answers OVERRIDES; the assignment answers
                 :to-throw 'user-error)
         (expect (test-extend--writes) :to-equal nil))))
 
+  (it "refuses a date `org-read-date' signals on"
+    (cl-letf (((symbol-function 'org-read-date)
+               (lambda (&rest _) (error "Bad date"))))
+      (expect (org-canvas--extend-parse-date "2026-99-99" "LOCK")
+              :to-throw 'user-error)))
+
   (it "still reads a date relative to today"
     (expect (format-time-string "%H:%M" (org-canvas--extend-parse-date "+3d 17:00" "DUE"))
             :to-equal "17:00")))

@@ -631,6 +631,7 @@ The scan must hold back from the delete, whatever the answer or =--yes= says, an
 - Verified: =test/org-canvas-test.el= › "what the orphan cleanup holds back" › "names the course in the question and deletes only what is not held back"
 - Verified: =test/org-canvas-test.el= › "what the orphan cleanup holds back" › "holds them back under the shell's --yes too"
 - Verified: =test/org-canvas-test.el= › "what the orphan cleanup holds back" › "asks nothing when every orphan is held back"
+- Verified: =test/org-canvas-core-delete-test.el= › "a delete question names the course and the student work" › "says so when a graded item's assignment cannot be read"
 - Source: #554, #695; [[file:../architecture/decisions/course-lifecycle.org::*The Shell Reaches the Live Search, and the Orphan Scan Reports First (issue #554)][lifecycle decisions, "The Shell Reaches the Live Search, and the Orphan Scan Reports First"]]
 
 *** LIFE-44 Each orphan is deleted on its own, and a refused type keeps its orphans
