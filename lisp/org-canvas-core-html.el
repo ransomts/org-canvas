@@ -807,6 +807,32 @@ differently each push and never take the unchanged-payload skip
        "<div class=\"figure\">"))
    text t t))
 
+(defun org-canvas--html-stable-id-filter (text _backend _info)
+  "Number the ids ox-html generated in TEXT, in order of appearance.
+Each sub-heading without a CUSTOM_ID, and whatever else ox-html labels,
+gets a fresh random `orgXXXXXXX' on every export, so a body with a
+sub-heading never hashed the same twice: every sync sent it again and
+none could skip it.  The links to an id follow it, and the spelling
+stays ox-html's, which a pull knows to drop."
+  (let ((ids nil) (start 0))
+    (while (string-match " id=\"\\(?:[a-z]+-\\)*\\(org[0-9a-f]\\{7\\}\\)\"" text start)
+      (setq start (match-end 0))
+      (cl-pushnew (match-string 1 text) ids :test #'equal))
+    (setq ids (nreverse ids))
+    (if (null ids)
+        text
+      (replace-regexp-in-string
+       (concat "\\([\"#-]\\)" (regexp-opt ids t) "\"")
+       (lambda (match)
+         (save-match-data
+           (string-match "org[0-9a-f]\\{7\\}" match)
+           (concat (substring match 0 (match-beginning 0))
+                   (format "org%07x"
+                           (1+ (cl-position (match-string 0 match) ids
+                                            :test #'equal)))
+                   "\"")))
+       text t t))))
+
 (defmacro org-canvas--with-body-export-settings (&rest body)
   "Run BODY, an Org to HTML export, the way a pushed body is exported.
 Sub- and superscripts stay literal and a heading block comes back as
@@ -817,8 +843,9 @@ the `<hN>' it was pulled from (issue #175)."
           (cons #'org-canvas--html-heading-block-filter
                 org-export-filter-special-block-functions))
          (org-export-filter-final-output-functions
-          (cons #'org-canvas--html-figure-id-filter
-                org-export-filter-final-output-functions)))
+          (append (list #'org-canvas--html-figure-id-filter
+                        #'org-canvas--html-stable-id-filter)
+                  org-export-filter-final-output-functions)))
      ,@body))
 
 (defun org-canvas--org-to-html-string (text)

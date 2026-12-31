@@ -252,8 +252,13 @@
                            when (and (numberp n) (> n 0))
                            collect (cons key n))))
     (pcase nonzero
-      ('((:skip . 1)) (if (plist-get counters :skipped-titles)
-                          'duplicate 'skipped))
+      ('((:skip . 1))
+       (let ((why (car (plist-get counters :skipped-titles))))
+         (cond ((null why) 'skipped)
+               ((string-match-p "no longer on Canvas" why) 'gone)
+               (t 'duplicate))))
+      ;; An item created again counts as a success too.
+      ('((:success . 1) (:recreated . 1)) 'synced)
       ('((:success . 1)) 'synced)
       ('((:conflict . 1)) 'conflict)
       ('((:pulled . 1)) 'pulled)
@@ -327,7 +332,7 @@ A pull writes the local time there, which no fixture can predict."
 
 (describe "the push does what its Lean model says"
   (dolist (outcome '(skipped synced conflict pulled duplicate failed
-                             dry-run dry-run-conflict))
+                             dry-run dry-run-conflict gone))
     (it (format "in every scenario the model ends as %s" outcome)
       (let ((scenarios (cl-remove-if-not
                         (lambda (s) (eq outcome (plist-get

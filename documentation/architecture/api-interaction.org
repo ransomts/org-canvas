@@ -548,21 +548,12 @@ The generic push function =org-canvas--push-to-api= (in
 
 Spec: [[file:../specs/push-pipeline.org::#push-34][PUSH-34]]
 
-When a request times out, the item may have been created on Canvas
-despite the timeout. The recovery pattern:
+A request that times out may or may not have reached Canvas, and the two methods need different questions.
 
-#+begin_example
-  Try API call
-    On timeout:
-      IF find-fn provided:
-        Search Canvas for item by title (via org-canvas--search-item)
-        IF found: return item (success — Canvas created it)
-        ELSE: re-signal timeout error
-      ELSE: re-signal timeout error
-#+end_example
+- *A create* (=org-canvas--handle-timeout-recovery=): Canvas is searched for the title through =find-fn=. An item found is the one the POST made, unless its id is among those that already carried the title before the push (=org-canvas--push-known-ids=, from the run's snapshot). Without a =find-fn=, or with nothing new found, the timeout is re-signalled.
+- *An update* (=org-canvas--handle-update-timeout=): the title proves nothing, since the item was there before. The item is read by its own id, and the update is believed only when =updated_at= is later than the time seen before the PUT, by the conflict check or else by the snapshot. Otherwise the heading fails, its hash stays, and the next sync sends it again.
 
-The =find-fn= parameter is a module-specific search function (e.g.,
-search assignments by title). Without it, timeout is unrecoverable.
+Until 2026-12-30 an update was recovered by title like a create, so a lost PUT was recorded as sent and the next sync skipped the heading; with two items of one title it could also move the stamp to the other. One gap is left: an edit made in Canvas in the moment the PUT is lost makes the item newer and is taken for the update (=formal/PushModel/Counterexamples.lean=, =lost_put_with_an_edit_lies=).
 
 =org-canvas--timeout-error-p= detects timeouts with a case-insensitive
 regex matching "Timeout" or "timed out" in both the error message and
@@ -653,17 +644,18 @@ Spec: [[file:../specs/push-pipeline.org::#push-23][PUSH-23]]
 =org-canvas--resolve-conflict= shows an interactive diff buffer:
 
 - Header with title and timestamps (local vs remote)
-- Unified diff of body content (red for local, green for remote)
+- Each compared property that differs, both values (the drift report's comparison)
+- Unified diff of body content (red for local, green for remote), or a line saying the text is the same
 - Action menu:
 
 | Key | Action                              |
 |-----+-------------------------------------|
 | p   | Push this item (overwrite remote)    |
-| P   | Push ALL remaining conflicts         |
+| P   | Push ALL remaining of this type      |
 | l   | Pull this item (accept remote)       |
-| L   | Pull ALL remaining conflicts         |
+| L   | Pull ALL remaining of this type      |
 | s   | Skip this item                       |
-| S   | Skip ALL remaining conflicts         |
+| S   | Skip ALL remaining of this type      |
 
 The batch decisions (P/L/S) are remembered in the run context under
 =:conflict-apply-all=, so subsequent conflicts in the same run are

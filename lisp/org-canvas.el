@@ -419,34 +419,44 @@ and :deferred, so a batch caller can set its exit status."
     (org-canvas--sync-report-global-counters)
     (copy-sequence org-canvas--sync-global-counters)))
 
+(defun org-canvas--sync-closing-count (key format-string)
+  "Return FORMAT-STRING with the run's KEY count, or \"\" when it is zero."
+  (let ((count (or (plist-get org-canvas--sync-global-counters key) 0)))
+    (if (> count 0) (format format-string count) "")))
+
 (defun org-canvas--sync-report-global-counters ()
-  "Say in the echo area how the run `org-canvas-sync' made came out."
-  (if (> (plist-get org-canvas--sync-global-counters :dry-run) 0)
-      (message "Dry-run complete: %d would sync, %d skipped. See *canvas-log* for details."
-               (plist-get org-canvas--sync-global-counters :dry-run)
-               (plist-get org-canvas--sync-global-counters :skip))
-    (let ((fail-count (plist-get org-canvas--sync-global-counters :fail))
-          (deferred-count (or (plist-get org-canvas--sync-global-counters
-                                         :deferred)
-                              0))
-          (refused-count (or (plist-get org-canvas--sync-global-counters
-                                        :refused)
-                             0)))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s"
-               (if (> fail-count 0) "WARNING: " "")
-               (plist-get org-canvas--sync-global-counters :success)
-               (plist-get org-canvas--sync-global-counters :skip)
-               fail-count
-               (if (> deferred-count 0)
-                   (format " %d deferred (will apply on a future sync)."
-                           deferred-count)
+  "Say in the echo area how the run `org-canvas-sync' made came out.
+A heading held at a conflict is named here as it is in the table:
+otherwise the last line of the run says nothing is outstanding."
+  (let ((count (lambda (key)
+                 (or (plist-get org-canvas--sync-global-counters key) 0))))
+    (if (or org-canvas--dry-run
+            (> (funcall count :dry-run) 0)
+            (> (funcall count :dry-run-conflict) 0))
+        (message "Dry-run complete: %d would sync, %d skipped%s%s.  See *canvas-log* for details."
+                 (funcall count :dry-run) (funcall count :skip)
+                 (org-canvas--sync-closing-count
+                  :dry-run-conflict ", %d would stop at a conflict")
+                 (org-canvas--sync-closing-count :fail ", %d failed"))
+      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s"
+               (if (> (+ (funcall count :fail) (funcall count :conflict)) 0)
+                   "WARNING: "
                  "")
+               (funcall count :success) (funcall count :skip)
+               (funcall count :fail)
+               (org-canvas--sync-closing-count
+                :conflict " %d not pushed: changed on Canvas too.")
+               (org-canvas--sync-closing-count :pulled " %d pulled from Canvas.")
+               (org-canvas--sync-closing-count
+                :recreated
+                " %d created again (deleted on Canvas since the last push).")
+               (org-canvas--sync-closing-count
+                :deferred " %d deferred (will apply on a future sync).")
                ;; A role refusal or a disabled feature (issue #686).
-               (if (> refused-count 0)
-                   (format " %d refused by Canvas (a role refusal or a disabled feature)."
-                           refused-count)
-                 "")
-               (if (> fail-count 0)
+               (org-canvas--sync-closing-count
+                :refused
+                " %d refused by Canvas (a role refusal or a disabled feature).")
+               (if (> (funcall count :fail) 0)
                    " Check *canvas-log* for error details."
                  "")))))
 

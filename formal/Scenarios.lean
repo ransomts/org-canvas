@@ -116,6 +116,7 @@ def ofOutcome : Outcome → String
   | .skipped => "skipped" | .synced => "synced" | .conflict => "conflict"
   | .pulled => "pulled" | .duplicate => "duplicate" | .failed => "failed"
   | .dryRun => "dry-run" | .dryRunConflict => "dry-run-conflict"
+  | .gone => "gone"
 
 def ofResult (r : Result) : String :=
   s!"(:outcome {ofOutcome r.outcome} :requests {list ofRequest r.requests}"

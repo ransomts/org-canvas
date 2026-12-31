@@ -172,7 +172,7 @@ FEATURE is an unquoted symbol.  ARGS is a plist:
          ,(format "Convert extracted DATA plist into a Canvas API payload for %s." feature-name)
          (let ((title (plist-get data ,(or (plist-get args :title-key) :title))))
            (org-canvas--log-info org-canvas--logger
-                      "[Stage 2: Transform] Building payload for '%%s'" title)
+                      "[Stage 2: Transform] Building payload for '%s'" title)
            (let ((payload ,builder-call))
              ,@(when post-build-fn
                  `((setq payload (funcall ,post-build-fn data payload))))
@@ -325,13 +325,13 @@ title and, when the spec names a body key, exports the subtree into it."
        ,(format "Extract %s data from the Org heading at point." feature-name)
        (org-back-to-heading t)
        (org-canvas--log-debug org-canvas--logger
-                   "[Stage 1: Parse] Starting extraction at point %%d" (point))
+                   "[Stage 1: Parse] Starting extraction at point %d" (point))
        (let* ((pom (point))
               (raw (,(plist-get spec :read-fn) pom))
               (data (,(plist-get spec :transform-fn) raw)))
          (org-canvas--require-title (plist-get data ,title-key) pom ,entity-name)
          (org-canvas--log-info org-canvas--logger
-                    "[Stage 1: Parse] Processing %s: '%%s' (ID: %%s)"
+                    "[Stage 1: Parse] Processing %s: '%s' (ID: %s)"
                     ,entity-name
                     (plist-get data ,title-key)
                     (or (plist-get data ,id-key) "NEW"))
@@ -340,7 +340,7 @@ title and, when the spec names a body key, exports the subtree into it."
                            "[Stage 1: Export] Exporting subtree to HTML...")
                (let ((content (org-canvas--export-subtree-body-to-html)))
                  (org-canvas--log-info org-canvas--logger
-                            "[Stage 1: Parse] Body size: %%d chars"
+                            "[Stage 1: Parse] Body size: %d chars"
                             (length content))
                  (plist-put data ,body-key content))))
          (plist-put data :pom pom)

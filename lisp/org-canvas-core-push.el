@@ -58,9 +58,12 @@ response field that tracks modification: `updated_at' unless a module
 passes `modified_at', as files do.  CTX is the run context.
 UPDATE-PAYLOAD-FN, when non-nil, turns the payload into the one an
 update sends: a group category leaves `create_group_count' out of
-every PUT, a twin's included (issue #732)."
+every PUT, a twin's included (issue #732).  SEEN-UPDATED is not the
+caller's: the conflict check records there the timestamp Canvas gave
+the item just before the write, which a timed-out update is judged by
+\(PUSH-34)."
   endpoint id-key title-key find-fn post-url-fn put-url-fn
-  updated-field ctx update-payload-fn)
+  updated-field ctx update-payload-fn seen-updated)
 
 (defun org-canvas--push-update-payload (options payload)
   "Return the PAYLOAD an update sends under the push OPTIONS.
@@ -82,8 +85,9 @@ compared, TITLE the entry in the log line.  MODIFIED-FIELD names the
 response field that tracks content modification, PARAMS the query the
 read carries, URL the item's address where the course-scoped default
 404s, and SCHEDULED-FN the feature's answer to whether a newer remote
-timestamp is a bump Canvas makes itself."
-  endpoint id pom title modified-field params url scheduled-fn)
+timestamp is a bump Canvas makes itself.  SEEN is filled by the check:
+the timestamp it read."
+  endpoint id pom title modified-field params url scheduled-fn seen)
 
 (cl-defstruct (org-canvas--restamp-options (:copier nil)
                (:constructor org-canvas--restamp-options))
@@ -183,8 +187,10 @@ One list request per feature.  The result is a plist:
 Both key by the feature's registered fields, so pages key on `url' to
 match their CANVAS_URL and assignments on `name'.
 
-Returns nil when the feature is not in the registry or the request
-fails; the caller then falls back to skipping unverified and says so."
+Returns nil when the feature is not in the registry.  When the request
+fails, :titles is (unread . ERR) and the rest is absent: unchanged
+entries are then skipped unverified and creates are held back
+\(`org-canvas--push-remote-items-titled'), and the log says so."
   (let ((feature (org-canvas--registry-find-feature feature-name)))
     (when feature
       (condition-case err
@@ -201,9 +207,9 @@ fails; the caller then falls back to skipping unverified and says so."
                           items (or (plist-get feature :id-field) 'id))))
         (error
          (org-canvas--log-warning org-canvas--logger
-           "[Conflict] Could not fetch the remote %s snapshot (%s); unchanged entries will be skipped without checking Canvas, and creates will not be checked for a title Canvas already holds"
+           "[Conflict] Could not fetch the remote %s snapshot (%s); unchanged entries will be skipped without checking Canvas, and new headings will not be created"
            feature-name (error-message-string err))
-         nil)))))
+         (list :titles (cons 'unread err)))))))
 
 (defun org-canvas--sync-dry-run-reason (canvas-id ctx)
   "Return a parenthetical phrase saying why CANVAS-ID would be pushed.
@@ -276,7 +282,8 @@ FEATURE is the registry entry; the item is read at its own URL with
 its item parameters, and its modified field (`updated_at', or the
 feature's own) is the one entry of the returned hash table.  Nil when
 the item carries no such field, or the read fails, which is logged
-as a skip of TITLE that could not be checked (PUSH-17)."
+as a skip of TITLE that could not be checked (PUSH-17); `gone' when
+the read says Canvas no longer has the item."
   (condition-case err
       (let* ((item (org-canvas-api-request
                     'GET (org-canvas--feature-item-url feature canvas-id)
@@ -287,12 +294,56 @@ as a skip of TITLE that could not be checked (PUSH-17)."
           (puthash (format "%s" canvas-id) updated index)
           index))
     (error
-     (org-canvas--log-warning org-canvas--logger
-       "[Conflict] '%s' could not read its Canvas copy (%s); skipped as unchanged without checking Canvas"
-       title (error-message-string err))
-     nil)))
+     (if (org-canvas--404-error-p err)
+         (progn (org-canvas--log-gone title canvas-id)
+                'gone)
+       (org-canvas--log-warning org-canvas--logger
+         "[Conflict] '%s' could not read its Canvas copy (%s); skipped as unchanged without checking Canvas"
+         title (error-message-string err))
+       nil))))
 
-(defun org-canvas--push-at-point-remote-drifted-p (registry-name canvas-id title)
+(defun org-canvas--log-gone (title canvas-id)
+  "Warn that the item CANVAS-ID of the unchanged heading TITLE is gone."
+  (org-canvas--log-warning org-canvas--logger
+    "[Gone] '%s' is unchanged here, but Canvas no longer has its item (id %s); nothing was created.  Delete the heading, or remove its id to create the item again"
+    title canvas-id))
+
+(defun org-canvas--sync-item-gone-p (canvas-id title ctx)
+  "Return non-nil when Canvas no longer has the unchanged item CANVAS-ID.
+CTX's snapshot not listing the item is only a hint, since a list can
+leave out what it holds; the item is then read once, and a 404 or a
+deleted state settles it.  Nil when the list was not read, when the
+feature's list is of something else (the outcome groups, for outcomes)
+or when the read fails otherwise.  TITLE is for the log (PUSH-15)."
+  (let ((items (org-canvas--ctx-get ctx :remote-items))
+        (feature (org-canvas--ctx-feature ctx)))
+    (when (and feature (hash-table-p items) canvas-id
+               (not (plist-get feature :list-query))
+               (not (gethash (format "%s" canvas-id) items))
+               (org-canvas--item-deleted-p feature canvas-id))
+      (org-canvas--log-gone title canvas-id)
+      t)))
+
+(defun org-canvas--item-deleted-p (feature canvas-id)
+  "Read FEATURE's item CANVAS-ID; return non-nil when Canvas has it no more."
+  (condition-case err
+      (equal (alist-get 'workflow_state
+                        (org-canvas-api-request
+                         'GET (org-canvas--feature-item-url feature canvas-id)
+                         :params (org-canvas--feature-item-params feature)))
+             "deleted")
+    (error (org-canvas--404-error-p err))))
+
+(defun org-canvas--ctx-feature (ctx)
+  "Return the registry entry of the feature CTX is running, or nil.
+A push at point runs under the singular, which the registry does not
+answer to, so its context names the entry under :registry-name."
+  (when-let* ((name (or (org-canvas--ctx-get ctx :registry-name)
+                        (org-canvas--ctx-get ctx :feature-name))))
+    (org-canvas--registry-find-feature name)))
+
+(defun org-canvas--push-at-point-remote-drifted-p (registry-name canvas-id title
+                                                                 &optional ctx)
   "Return non-nil when Canvas changed CANVAS-ID after the heading's baseline.
 Called with point on the heading of TITLE, whose payload hash matches,
 by a push at point (issue #686).  REGISTRY-NAME names the feature in
@@ -300,14 +351,18 @@ the registry.  The item is read once, and the answer is the one a sync
 gives from its snapshot (`org-canvas--sync-remote-drifted-p'), against
 the heading's CANVAS_UPDATED_AT or else the file's #+LAST_SYNCED.  Nil
 without conflict detection, without a registered feature, or when the
-read fails: the hash alone then decides, as it does in a sync."
+read fails: the hash alone then decides, as it does in a sync.  A read
+that finds the item gone sets :gone in CTX, the run context."
   (let ((feature (and org-canvas-detect-conflicts canvas-id registry-name
                       (org-canvas--registry-find-feature registry-name))))
     (when-let* ((index (and feature
                             (org-canvas--push-at-point-remote-index
                              feature canvas-id title))))
-      (org-canvas--sync-remote-drifted-p
-       canvas-id (org-canvas--sync-make-ctx :remote-updated index) title))))
+      (if (eq index 'gone)
+          (progn (when ctx (plist-put ctx :gone t))
+                 nil)
+        (org-canvas--sync-remote-drifted-p
+         canvas-id (org-canvas--sync-make-ctx :remote-updated index) title)))))
 
 (defun org-canvas--sync-remote-items-titled (title ctx)
   "Return the remote items in CTX's snapshot that carry TITLE, or nil.
@@ -570,7 +625,8 @@ the header regardless (issue #86)."
                (full-url (or url (org-canvas-api-course-endpoint
                                   (format "%s/%%s" endpoint) id)))
                (response (org-canvas-api-request 'GET full-url :params params))
-               (updated-at (alist-get field response))
+               (updated-at (setf (org-canvas--conflict-request-seen request)
+                                 (alist-get field response)))
                (remote-time (org-canvas--parse-iso8601-time updated-at)))
           (when (and remote-time (time-less-p local-time remote-time))
             (let* ((label (or title (format "%s/%s" endpoint id)))
@@ -672,17 +728,64 @@ Return the matching item alist, or nil if not found."
        (org-canvas--log-warning org-canvas--logger "[Search] Failed: %s" (error-message-string err))
        nil))))
 
-(defun org-canvas--handle-timeout-recovery (find-fn title err)
-  "Search for item by TITLE after a timeout using FIND-FN.
-Re-signal ERR if item not found."
+(defun org-canvas--handle-timeout-recovery (find-fn title err &optional known)
+  "Search for the item a timed-out create made, by TITLE, using FIND-FN.
+Re-signal ERR if it is not found.  KNOWN lists the ids, as strings, of
+items that carried TITLE before the create was sent: one of those is
+not the new item, so finding it proves nothing."
   (org-canvas--log-warning org-canvas--logger "[Timeout] Checking if item was created...")
   (let ((found (funcall find-fn title)))
-    (if found
+    (if (and found
+             (not (member (org-canvas--push-any-id found) known)))
         (progn
           (org-canvas--log-info org-canvas--logger "[Recovery] Found item after timeout!")
           found)
       (org-canvas--log-error org-canvas--logger "[Recovery] Item not found after timeout")
       (signal (car err) (cdr err)))))
+
+(defun org-canvas--handle-update-timeout (id options title err)
+  "Settle an update of item ID that timed out: return the item, or fail.
+The item was on Canvas before the update, so finding it proves nothing;
+it is read by its own id, and counts as updated only when its timestamp
+is later than the one Canvas gave just before the write: the conflict
+check's (SEEN-UPDATED in OPTIONS, the push's `org-canvas--push-options')
+or, where no check read the item, the run's list.  Otherwise ERR is
+signalled again, so the heading keeps its old hash and the next sync
+sends it again.  An item without timestamps always fails.  TITLE names
+the item in the log (PUSH-34)."
+  (org-canvas--log-warning org-canvas--logger
+    "[Timeout] Checking whether the update of '%s' arrived..." title)
+  (let* ((ctx (org-canvas--push-options-ctx options))
+         (field (or (org-canvas--push-options-updated-field options) 'updated_at))
+         (items (org-canvas--ctx-get ctx :remote-items))
+         (before (org-canvas--parse-iso8601-time
+                  (or (org-canvas--push-options-seen-updated options)
+                      (and items (alist-get field (gethash (format "%s" id) items))))))
+         (item (and before (org-canvas--timeout-read-item id options ctx)))
+         (after (org-canvas--parse-iso8601-time (alist-get field item))))
+    (if (and before after (time-less-p before after))
+        (progn
+          (org-canvas--log-info org-canvas--logger
+            "[Recovery] The update of '%s' did arrive" title)
+          item)
+      (org-canvas--log-error org-canvas--logger
+        "[Recovery] Nothing shows that the update of '%s' arrived; the next sync sends it again"
+        title)
+      (signal (car err) (cdr err)))))
+
+(defun org-canvas--timeout-read-item (id options ctx)
+  "Return item ID as Canvas has it now, or nil when it cannot be read.
+OPTIONS is the push's `org-canvas--push-options', CTX the run context."
+  (condition-case err
+      (org-canvas-api-request
+       'GET (org-canvas--sync-item-url
+             (org-canvas--push-options-endpoint options) id ctx
+             (org-canvas--push-options-put-url-fn options))
+       :params (org-canvas--sync-item-params ctx))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Recovery] Could not read the item back (%s)" (error-message-string err))
+     nil)))
 
 (defun org-canvas--recovery-find-twin (find-fn title id-key)
   "Return the Canvas item FIND-FN reports under TITLE, or nil.
@@ -744,33 +847,32 @@ reads from the item."
       (org-canvas--log-warning org-canvas--logger "[Recovery] Item not found (404). Retrying as POST...")
       (let ((new-endpoint (or (and post-url-fn (funcall post-url-fn))
                               (org-canvas-api-course-endpoint endpoint))))
+        ;; Finalize and the summary say so: somebody deleted it there.
+        (when-let* ((ctx (org-canvas--push-options-ctx options)))
+          (plist-put ctx :recreated t))
         (condition-case post-err
             (let ((response (org-canvas-api-request 'POST new-endpoint :data payload)))
               (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
               response)
           (error
            (if (and find-fn (org-canvas--timeout-error-p post-err))
-               (org-canvas--handle-timeout-recovery find-fn title post-err)
+               (org-canvas--handle-timeout-recovery
+                find-fn title post-err
+                (org-canvas--push-known-ids title options))
              (signal (car post-err) (cdr post-err)))))))))
 
 (defun org-canvas--sync-item-scheduled-fn (ctx)
   "Return the `:scheduled-dates-fn' of the feature CTX is running, or nil.
 CTX is the run context; its :feature-name finds the registry entry
 \(issue #453)."
-  (let ((name (org-canvas--ctx-get ctx :feature-name)))
-    (when name
-      (org-canvas--feature-scheduled-dates-fn
-       (org-canvas--registry-find-feature name)))))
+  (org-canvas--feature-scheduled-dates-fn (org-canvas--ctx-feature ctx)))
 
 (defun org-canvas--sync-item-params (ctx)
   "Return the query parameters for a single-item read in this run.
 CTX is the run context; its :feature-name finds the registry entry,
 whose `:item-params' answer.  Nil for a custom push that passes no
 context, or a feature outside the registry."
-  (let ((name (org-canvas--ctx-get ctx :feature-name)))
-    (when name
-      (org-canvas--feature-item-params
-       (org-canvas--registry-find-feature name)))))
+  (org-canvas--feature-item-params (org-canvas--ctx-feature ctx)))
 
 (defun org-canvas--sync-item-url (endpoint id &optional ctx put-url-fn)
   "Return the URL of item ID under ENDPOINT for a read in this run.
@@ -780,9 +882,7 @@ Otherwise CTX's :feature-name finds the registry entry, and its
 then is ID appended to ENDPOINT under the course: calendar events live
 at the global /calendar_events/:id, and a course-scoped read of one
 404s (issue #344)."
-  (let ((feature (and (org-canvas--ctx-get ctx :feature-name)
-                      (org-canvas--registry-find-feature
-                       (org-canvas--ctx-get ctx :feature-name)))))
+  (let ((feature (org-canvas--ctx-feature ctx)))
     (cond
      (put-url-fn (funcall put-url-fn id))
      ((plist-get feature :item-url-fn)
@@ -820,6 +920,8 @@ Returns `push', `skip', or `pulled'."
                    :url (org-canvas--sync-item-url endpoint id ctx put-url-fn)
                    :scheduled-fn (org-canvas--sync-item-scheduled-fn ctx)))
          (conflict-result (org-canvas--conflict-check request)))
+    (setf (org-canvas--push-options-seen-updated options)
+          (org-canvas--conflict-request-seen request))
     (if (not (and conflict-result (eq (car conflict-result) 'conflict)))
         'push
       (org-canvas--push-settle-conflict data (cdr conflict-result) title ctx))))
@@ -975,9 +1077,11 @@ denominator and wording."
 (defun org-canvas--push-remote-items-titled (title find-fn &optional ctx)
   "Return the remote items carrying TITLE, or nil.
 Inside a sync CTX's :remote-titles is the snapshot's title index, read
-for free, or `none' when the run had no snapshot — an unregistered
-feature, a failed fetch, conflict detection off — in which case nothing
-is checked rather than a GET spent per entry.  Outside a sync (a
+for free, or `none' for a feature outside the registry, in which case
+nothing is checked rather than a GET spent per entry.  When the list
+could not be read it is (unread . ERR), and this signals: nobody can
+say whether TITLE is there, so nothing is created (PUSH-27).  A role
+refusal is signalled as itself.  Outside a sync (a
 single-entry push, whose context carries no titles) FIND-FN, the
 module's search function, is asked; a module without one is not
 checked."
@@ -985,10 +1089,20 @@ checked."
     (cond
      ((hash-table-p titles)
       (gethash title titles))
+     ((eq (car-safe titles) 'unread)
+      (org-canvas--push-hold-back title (cdr titles)))
      (titles nil)
      (find-fn
       (let ((found (funcall find-fn title)))
         (and found (list found)))))))
+
+(defun org-canvas--push-hold-back (title err)
+  "Refuse to create TITLE: the list of what Canvas holds failed with ERR."
+  (if (org-canvas--api-skip-error-p err)
+      (signal (car err) (cdr err))
+    (org-canvas--signal 'org-canvas-api-error
+      "'%s' was not created: the list of what Canvas already holds could not be read (%s), so it might have made a second copy.  Sync again"
+      title (error-message-string err))))
 
 (defun org-canvas--push-item-id (item id-key)
   "Return ITEM's id as a string, from the field ID-KEY implies.
@@ -1044,6 +1158,25 @@ the item's own clock.  TITLE is for the log.  Returns the id."
       id title)
     id))
 
+(defun org-canvas--push-id-owned-p (pom id-property id)
+  "Return non-nil when a heading other than POM's carries ID in ID-PROPERTY.
+Only the file of the heading at POM is searched."
+  (with-current-buffer (if (markerp pom) (marker-buffer pom) (current-buffer))
+    (org-with-wide-buffer
+     (goto-char pom)
+     (unless (org-before-first-heading-p)
+       (org-back-to-heading t))
+     (let ((own (point)) (found nil) (case-fold-search t))
+       (goto-char (point-min))
+       (while (and (not found)
+                   (re-search-forward
+                    (format "^[ \t]*:%s:[ \t]+%s[ \t]*$"
+                            (regexp-quote id-property) (regexp-quote id))
+                    nil t))
+         (save-excursion
+           (setq found (and (org-back-to-heading t) (/= (point) own)))))
+       found))))
+
 (defun org-canvas--push-guard-duplicate (data id-key title find-fn &optional ctx)
   "Before creating TITLE, look it up on Canvas and decide what to do.
 Returns nil to go ahead and create, `skip' to leave the heading
@@ -1051,7 +1184,8 @@ alone, or the adopted id — DATA and its heading updated — to PUT
 instead.  Not consulted when `org-canvas-duplicate-title-strategy' is
 `create', when DATA has no :pom to stamp, or when nothing on Canvas
 carries TITLE.  ID-KEY, FIND-FN and CTX are as for
-`org-canvas--push-to-api'."
+`org-canvas--push-to-api'.  An item another heading of the file owns is
+never adopted: its text would be replaced by this heading's."
   (unless (or (eq org-canvas-duplicate-title-strategy 'create)
               (null (plist-get data :pom)))
     (let ((items (org-canvas--push-remote-items-titled title find-fn ctx)))
@@ -1059,7 +1193,11 @@ carries TITLE.  ID-KEY, FIND-FN and CTX are as for
         (let* ((ids (mapcar (lambda (item) (org-canvas--push-item-id item id-key))
                             items))
                (id-list (mapconcat #'identity ids ", "))
-               (action (org-canvas--resolve-duplicate title ids ctx)))
+               (id-property (if (eq id-key :canvas-url) "CANVAS_URL" "CANVAS_ID"))
+               (owned (and (car ids) (null (cdr ids))
+                           (org-canvas--push-id-owned-p
+                            (plist-get data :pom) id-property (car ids))))
+               (action (org-canvas--resolve-duplicate title ids ctx owned)))
           ;; Titles are not unique on Canvas; with several holders there
           ;; is no one item to adopt.
           (when (and (eq action 'adopt) (cdr ids))
@@ -1067,18 +1205,34 @@ carries TITLE.  ID-KEY, FIND-FN and CTX are as for
               "[Duplicate] '%s' is held by %d Canvas items (%s); cannot adopt one, skipping"
               title (length ids) id-list)
             (setq action 'skip))
+          (when (and owned (memq action '(adopt skip)))
+            (org-canvas--log-warning org-canvas--logger
+              "[Duplicate] Another heading in this file already owns id %s, so '%s' cannot adopt it; rename one of them, or create a second item"
+              id-list title)
+            (setq action 'skip))
+          (org-canvas--push-note-titled title items ctx)
           (pcase action
             ('adopt (org-canvas--push-adopt-item data id-key title (car items)))
             ('skip
-             (org-canvas--log-warning org-canvas--logger
-               "[Duplicate] Skipping '%s' — Canvas already holds it as id %s; adopt it with M-x org-canvas-adopt-at-point (which stamps %s), or rename the heading"
-               title id-list (if (eq id-key :canvas-url) "CANVAS_URL" "CANVAS_ID"))
+             (unless owned
+               (org-canvas--log-warning org-canvas--logger
+                 "[Duplicate] Skipping '%s' — Canvas already holds it as id %s; adopt it with M-x org-canvas-adopt-at-point (which stamps %s), or rename the heading"
+                 title id-list id-property))
              'skip)
             (_
              (org-canvas--log-warning org-canvas--logger
                "[Duplicate] Creating '%s' although Canvas already holds it as id %s"
                title id-list)
              nil)))))))
+
+(defun org-canvas--push-note-titled (title items ctx)
+  "Remember in CTX that ITEMS carried TITLE before a push at point.
+A run's list already says so; a push at point asked once, and needs
+the answer again should its create time out."
+  (when (and ctx (null (org-canvas--ctx-get ctx :remote-titles)))
+    (let ((titles (make-hash-table :test 'equal)))
+      (puthash title items titles)
+      (plist-put ctx :remote-titles titles))))
 
 (defun org-canvas--push-endpoint-url (endpoint id post-url-fn put-url-fn)
   "Return the full request URL for ENDPOINT and ID.
@@ -1101,21 +1255,41 @@ DATA, ID, METHOD and OPTIONS are as in `org-canvas--push-to-api'."
       (unless (eq decision 'push)
         (if (eq decision 'pulled) 'pulled 'conflict)))))
 
-(defun org-canvas--push-handle-error (err payload options title find-fn method)
+(defun org-canvas--push-handle-error (err payload options title id)
   "Handle a failed push ERR for TITLE, recovering or re-signalling.
-PAYLOAD, OPTIONS, FIND-FN and METHOD are as in `org-canvas--push-to-api'."
+PAYLOAD and OPTIONS are as in `org-canvas--push-to-api'; ID is the
+item's when the push was an update, nil when it was a create."
   (org-canvas--log-warning org-canvas--logger "[Execute] Failed: %s" (error-message-string err))
-  (cond
-   ;; CASE 1: Timeout -> Check if item exists via find-fn
-   ((and find-fn (org-canvas--timeout-error-p err))
-    (org-canvas--handle-timeout-recovery find-fn title err))
+  (let ((find-fn (org-canvas--push-options-find-fn options)))
+    (cond
+     ;; CASE 1: Timeout -> did it arrive?  An update is judged by its own
+     ;; item, a create by its title.
+     ((and id (org-canvas--timeout-error-p err))
+      (org-canvas--handle-update-timeout id options title err))
+     ((and find-fn (org-canvas--timeout-error-p err))
+      (org-canvas--handle-timeout-recovery
+       find-fn title err
+       (org-canvas--push-known-ids title options)))
 
-   ;; CASE 2: 404 on PUT -> update the title's twin, else retry as POST
-   ((org-canvas--404-on-put-p err method)
-    (org-canvas--handle-404-retry payload options title))
+     ;; CASE 2: 404 on PUT -> update the title's twin, else retry as POST
+     ((org-canvas--404-on-put-p err (if id 'PUT 'POST))
+      (org-canvas--handle-404-retry payload options title))
 
-   ;; Default: Re-throw
-   (t (signal (car err) (cdr err)))))
+     ;; Default: Re-throw
+     (t (signal (car err) (cdr err))))))
+
+(defun org-canvas--push-known-ids (title options)
+  "Return the ids of the items that carried TITLE before this push.
+Read from the title index of OPTIONS' run context: the run's list, or
+what the duplicate guard found before a push at point."
+  (let ((titles (org-canvas--ctx-get (org-canvas--push-options-ctx options)
+                                     :remote-titles)))
+    (and (hash-table-p titles)
+         (mapcar #'org-canvas--push-any-id (gethash title titles)))))
+
+(defun org-canvas--push-any-id (item)
+  "Return the string that tells ITEM from others: its id, a page's url."
+  (format "%s" (or (alist-get 'id item) (alist-get 'url item))))
 
 (cl-defun org-canvas--push-to-api (data payload options)
   "Generic push-to-API with 404 retry and optional timeout recovery.
@@ -1146,7 +1320,7 @@ Handle:
     `org-canvas-duplicate-title-strategy' — adopting the id turns the
     POST into a PUT (issue #85)
   - 404 on PUT: retries as POST (stale ID recovery)
-  - Timeout: calls FIND-FN to check if item was created
+  - Timeout: a create is looked for with FIND-FN, an update by its own id
 
 Returns the API response alist, or one of the symbols `conflict',
 `pulled' and `duplicate' when the push stopped short."
@@ -1193,7 +1367,7 @@ Returns the API response alist, or one of the symbols `conflict',
        ;; Warning, not error: a recovery path may follow, and on terminal
        ;; failure the sync pipeline's [FAILED] line is the single ERROR.
        (org-canvas--push-handle-error
-        err payload options title find-fn method)))))
+        err payload options title id)))))
 
 (defun org-canvas--finalize-note-remote-write (ctx)
   "Declare that the running finalize post-fn has written to Canvas again.

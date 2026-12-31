@@ -117,12 +117,14 @@ theorem dryRun_writes_nothing (c : Config) (e : Env) (w : World)
     (hd : c.dryRun = true) :
     (push c e w).world = w ∧
       ∀ r ∈ (push c e w).requests, r.isWrite = false := by
-  have hl : ∀ r ∈ listRequests c, r.isWrite = false := by
-    unfold listRequests; split <;> simp [Request.isWrite]
+  have hl : ∀ r ∈ [Request.list], r.isWrite = false := by
+    simp [Request.isWrite]
   unfold push
   split
   · split
-    · exact ⟨by simp [backfill, hd], hl⟩
+    · unfold skip; split
+      · exact ⟨rfl, by simp [Request.isWrite]⟩
+      · exact ⟨by simp [backfill, hd], hl⟩
     · first | exact ⟨rfl, hl⟩ | (simp only [hd, ite_true]; exact ⟨trivial, hl⟩)
   · first | exact ⟨rfl, hl⟩ | (simp only [hd, ite_true]; exact ⟨trivial, hl⟩)
 
@@ -134,7 +136,20 @@ variable (c : Config) (e : Env) (w : World)
 
 theorem afterTimeout_requests (cv : Canvas) (reqs : List Request) :
     (afterTimeout e w cv reqs).requests = reqs ++ [.search w.heading.title] := by
-  unfold afterTimeout; split <;> rfl
+  unfold afterTimeout; split
+  · split <;> rfl
+  · rfl
+
+theorem afterPutTimeout_no_post {id : Nat} {cv : Canvas} {reqs : List Request}
+    (hr : Request.post ∉ reqs) :
+    Request.post ∉ (afterPutTimeout c e w id cv reqs).requests := by
+  unfold afterPutTimeout
+  split
+  · exact hr
+  · dsimp only
+    split
+    · split <;> simp [hr]
+    · simp [hr]
 
 theorem sendPut_no_post {id : Nat} {reqs : List Request} {it : Item}
     (hr : Request.post ∉ reqs)
@@ -142,7 +157,11 @@ theorem sendPut_no_post {id : Nat} {reqs : List Request} {it : Item}
     Request.post ∉ (sendPut c e w id reqs).requests := by
   unfold sendPut
   simp only [hf]
-  cases e.fault <;> simp [afterTimeout_requests, hr]
+  have hr' : Request.post ∉ reqs ++ [Request.put id] := by simp [hr]
+  cases e.fault
+  · exact hr'
+  · exact afterPutTimeout_no_post c e w hr'
+  · exact afterPutTimeout_no_post c e w hr'
 
 theorem apply_present {cv : Canvas} {i : Interference} {id : Nat} {it : Item}
     (hi : i ≠ .delete) (h : cv.byId id = some it) :
@@ -169,35 +188,50 @@ theorem update_no_post {id : Nat} {reqs : List Request} {it : Item}
       · exact hc
   · exact sendPut_no_post c e w hr hf
 
-theorem listRequests_no_post : Request.post ∉ listRequests c := by
-  unfold listRequests; split <;> simp
+theorem skip_no_post (id : Nat) : Request.post ∉ (skip c e w id).requests := by
+  unfold skip; split <;> simp
+
+/-- When the list of what Canvas holds could not be read, an unstamped
+heading is not created, unless the strategy says create. -/
+theorem unread_list_creates_nothing
+    (hs : w.heading.stamp = none)
+    (hr : e.snapshotFails = true) (hc : c.onDuplicate ≠ .create) :
+    Request.post ∉ (push c e w).requests := by
+  unfold push
+  rw [hs]
+  dsimp only
+  split
+  · simp
+  · simp [create, heldBack, readable, hr, hc]
 
 /-- An unstamped heading whose title the snapshot shows on Canvas is
-never created, unless the strategy says create.  The snapshot must have
-been read (which needs conflict detection on), and nobody deletes the
-adopted item in mid-push. -/
+never created, unless the strategy says create or somebody deletes the
+adopted item in mid-push.  With the snapshot unread it is not created
+either: `unread_list_creates_nothing`. -/
 theorem no_create_when_title_held {it : Item}
     (hs : w.heading.stamp = none)
-    (hr : readable c e = true)
+    (hr : readable e = true)
     (hit : it ∈ w.canvas.items) (ht : it.title = w.heading.title)
     (hc : c.onDuplicate ≠ .create)
     (hi : e.between ≠ .delete) :
     Request.post ∉ (push c e w).requests := by
-  have hmem : it ∈ held c e w := by
+  have hmem : it ∈ held e w := by
     simp [held, hr, Canvas.titled, hit, ht]
-  have hl := listRequests_no_post c
+  have hl : Request.post ∉ [Request.list] := by simp
   unfold push
   rw [hs]
   dsimp only
   split
   · exact hl
   · unfold create
+    simp only [heldBack, hr, Bool.not_true, Bool.false_and,
+      Bool.false_eq_true, ite_false]
     split
     · rename_i h; rw [h] at hmem; simp at hmem
     · contradiction
     · rename_i x h _
       have hx : x ∈ w.canvas.items := by
-        have : x ∈ held c e w := by rw [h]; simp
+        have : x ∈ held e w := by rw [h]; simp
         simp only [held, hr, ite_true, Canvas.titled, List.mem_filter] at this
         exact this.1
       -- `byId` finds an item under the adopted id, since one exists.
@@ -218,12 +252,12 @@ theorem no_create_when_stamp_live {id : Nat} {it : Item}
     (hs : w.heading.stamp = some id)
     (hf : (e.between.apply id w.canvas).byId id = some it) :
     Request.post ∉ (push c e w).requests := by
-  have hl := listRequests_no_post c
+  have hl : Request.post ∉ [Request.list] := by simp
   unfold push
   rw [hs]
   dsimp only
   split
-  · exact hl
+  · exact skip_no_post c e w id
   · split
     · exact hl
     · exact update_no_post c e w hl hf
@@ -243,7 +277,7 @@ theorem no_create_after_404_with_twin {id : Nat} {twin : Item}
     (hc : c.onDuplicate ≠ .create)
     (hq : e.searchFails = false) :
     Request.post ∉ (push c e w).requests := by
-  have hl := listRequests_no_post c
+  have hl : Request.post ∉ [Request.list] := by simp
   have key : ∀ reqs, Request.post ∉ reqs →
       Request.post ∉ (sendPut c e w id reqs).requests := by
     intro reqs hr
@@ -259,11 +293,11 @@ theorem no_create_after_404_with_twin {id : Nat} {twin : Item}
   rw [hs]
   dsimp only
   split
-  · exact hl
+  · exact skip_no_post c e w id
   · split
     · exact hl
     · unfold update
-      have hc' : Request.post ∉ listRequests c ++ checkRequests w id := by
+      have hc' : Request.post ∉ [Request.list] ++ checkRequests w id := by
         unfold checkRequests; split <;> simp [hl]
       split
       · dsimp only
@@ -294,13 +328,15 @@ theorem skip_keeps_newer_item (c : Config) (e : Env) (w : World)
     (hread : e.checkFails = false) :
     (push c e w).world.canvas = w.canvas ∧
       ∀ r ∈ (push c e w).requests, r.isWrite = false := by
-  have hl : ∀ r ∈ listRequests c, r.isWrite = false := by
-    unfold listRequests; split <;> simp [Request.isWrite]
+  have hl : ∀ r ∈ [Request.list], r.isWrite = false := by
+    simp [Request.isWrite]
   unfold push
   rw [hs]
   dsimp only
   split
-  · refine ⟨?_, hl⟩
+  · simp only [skip, hf, Option.isNone_some, Bool.and_false,
+      Bool.false_eq_true, ite_false]
+    refine ⟨?_, hl⟩
     unfold backfill
     split
     · split <;> rfl
@@ -337,78 +373,119 @@ def NoStranger (w : World) : Prop :=
   ∀ it ∈ w.canvas.items, it.title = w.heading.title →
     w.heading.stamp = some it.id
 
-/-- What the fault may be for "synced" to be believed. -/
+/-- What a timeout may be for "synced" to be believed.  A create must be
+told from what was there before: by the snapshot, or because no other
+item carries the title.  An update that was lost must not coincide with
+somebody else's edit of the same item, which is then taken for it. -/
 def Trusted (e : Env) (w : World) : Prop :=
-  e.fault = .ok ∨ (e.fault = .timeoutLanded ∧ NoStranger w)
+  e.fault = .ok ∨ ((readable e = true ∨ NoStranger w) ∧
+    (e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b))
+
+/-- Every item of `cv` under the heading's title was known before. -/
+def AllKnown (e : Env) (w : World) (cv : Canvas) : Prop :=
+  ∀ x ∈ cv.items, x.title = w.heading.title → x.id ∈ known e w
+
+theorem known_of_readable {e : Env} {w : World} (hr : readable e = true) :
+    AllKnown e w w.canvas := by
+  intro x hx ht
+  simp only [known, held, hr, ite_true, Canvas.titled, List.mem_map,
+    List.mem_filter]
+  exact ⟨x, ⟨hx, by simp [ht]⟩, rfl⟩
+
+theorem Trusted.unstamped {e : Env} {w : World} (ht : Trusted e w)
+    (hs : w.heading.stamp = none) :
+    e.fault = .ok ∨ AllKnown e w w.canvas := by
+  rcases ht with h | ⟨h | h, _⟩
+  · exact .inl h
+  · exact .inr (known_of_readable h)
+  · refine .inr fun x hx hxt => ?_
+    have := h x hx hxt
+    rw [hs] at this; contradiction
+
+/-- What must hold when a write to item `id` times out. -/
+def TrustedFor (e : Env) (w : World) (id : Nat) : Prop :=
+  e.fault = .ok ∨
+    ((readable e = true ∨
+      ∀ x ∈ w.canvas.items, x.title = w.heading.title → x.id = id) ∧
+    (e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b))
 
 theorem Trusted.stamped {e : Env} {w : World} {id : Nat} (ht : Trusted e w)
-    (hs : w.heading.stamp = some id) :
-    e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ w.canvas.items, x.title = w.heading.title → x.id = id) := by
-  rcases ht with h | ⟨h, hn⟩
+    (hs : w.heading.stamp = some id) : TrustedFor e w id := by
+  rcases ht with h | ⟨h, hb⟩
   · exact .inl h
-  · refine .inr ⟨h, fun x hx hxt => ?_⟩
+  · refine .inr ⟨h.imp (fun h => h) fun hn x hx hxt => ?_, hb⟩
     have := hn x hx hxt
     rw [hs] at this
     exact (Option.some.inj this).symm
 
-theorem Trusted.unstamped {e : Env} {w : World} (ht : Trusted e w)
-    (hs : w.heading.stamp = none) :
-    e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ w.canvas.items, x.title ≠ w.heading.title) := by
-  rcases ht with h | ⟨h, hn⟩
+theorem search_mem {e : Env} {cv : Canvas} {t : Nat} {x : Item}
+    (hs : search e cv t = some x) : x ∈ cv.items ∧ x.title = t := by
+  unfold search at hs
+  split at hs
+  · contradiction
+  · exact ⟨List.mem_of_find?_eq_some hs, by simpa using List.find?_some hs⟩
+
+/-- Once item `id` is gone, whoever still carries the title was known. -/
+theorem TrustedFor.post {e : Env} {w : World} {id : Nat}
+    (ht : TrustedFor e w id)
+    (hf : (e.between.apply id w.canvas).byId id = none) :
+    e.fault = .ok ∨ AllKnown e w (e.between.apply id w.canvas) := by
+  rcases ht with h | ⟨hr, _⟩
   · exact .inl h
-  · refine .inr ⟨h, fun x hx hxt => ?_⟩
-    have := hn x hx hxt
-    rw [hs] at this
-    contradiction
-
-theorem search_after_set {e : Env} {cv : Canvas} {i t b : Nat} {x : Item}
-    (hu : ∀ x ∈ cv.items, x.title = t → x.id = i)
-    (hs : search e (cv.set i t b) t = some x) :
-    x = ⟨i, t, b, cv.clock⟩ := by
-  unfold search at hs
-  split at hs
-  · contradiction
-  · have hm := List.mem_of_find?_eq_some hs
-    have hp := List.find?_some hs
-    simp only [Canvas.set, List.mem_map] at hm
-    obtain ⟨y, hy, rfl⟩ := hm
-    by_cases h : y.id = i
-    · simp [h]
-    · simp [h] at hp
-      exact absurd (hu y hy hp) h
-
-theorem search_after_add {e : Env} {cv : Canvas} {t b : Nat} {x : Item}
-    (hu : ∀ x ∈ cv.items, x.title ≠ t)
-    (hs : search e (cv.add t b) t = some x) :
-    x = ⟨cv.nextId, t, b, cv.clock⟩ := by
-  unfold search at hs
-  split at hs
-  · contradiction
-  · have hm := List.mem_of_find?_eq_some hs
-    have hp := List.find?_some hs
-    simp only [Canvas.add, List.mem_append, List.mem_singleton] at hm
-    rcases hm with h | h
-    · exact absurd (by simpa using hp) (hu x h)
-    · exact h
+  · refine .inr fun x hx hxt => ?_
+    have hne : x.id ≠ id := by
+      simp only [Canvas.byId, List.find?_eq_none] at hf
+      simpa using hf x hx
+    have hm : x ∈ w.canvas.items := by
+      cases hb : e.between with
+      | none => rw [hb] at hx; exact hx
+      | edit t b =>
+        rw [hb] at hx
+        simp only [Interference.apply, Canvas.set, List.mem_map] at hx
+        obtain ⟨y, hy, rfl⟩ := hx
+        by_cases h : y.id = id
+        · simp [h] at hne
+        · simpa [h] using hy
+      | delete =>
+        rw [hb] at hx
+        simp only [Interference.apply, Canvas.remove, List.mem_filter] at hx
+        exact hx.1
+    rcases hr with hr | hr
+    · exact known_of_readable hr x hm hxt
+    · exact absurd (hr x hm hxt) hne
 
 theorem sendPost_agrees {e : Env} {w : World} {cv : Canvas}
     {reqs : List Request} (hok : cv.Ok)
-    (ht : e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ cv.items, x.title ≠ w.heading.title))
+    (ht : e.fault = .ok ∨ AllKnown e w cv)
     (ho : (sendPost e w cv reqs).outcome = .synced) :
     Agrees (sendPost e w cv reqs).world := by
   unfold sendPost at ho ⊢
-  rcases ht with h | ⟨h, hu⟩
-  · simp only [h] at ho ⊢
+  cases h : e.fault with
+  | ok =>
+    simp only
     exact stampFrom_agrees (Canvas.byId_add_new hok ..)
-  · simp only [h, afterTimeout] at ho ⊢
+  | timeoutLanded =>
+    have hk : AllKnown e w cv := ht.resolve_left (by simp [h])
+    simp only [h, afterTimeout] at ho ⊢
     split at ho
     · rename_i x hx
-      dsimp only
-      rw [search_after_add hu hx]
-      exact stampFrom_agrees (Canvas.byId_add_new hok ..)
+      split at ho
+      · simp at ho
+      · rename_i hn
+        obtain ⟨hm, hxt⟩ := search_mem hx
+        simp only [Canvas.add, List.mem_append, List.mem_singleton] at hm
+        rcases hm with hm | rfl
+        · exact absurd (hk x hm hxt) hn
+        · simp only [hn, ite_false]
+          exact stampFrom_agrees (Canvas.byId_add_new hok ..)
+    · simp at ho
+  | timeoutLost =>
+    have hk : AllKnown e w cv := ht.resolve_left (by simp [h])
+    simp only [h, afterTimeout] at ho
+    split at ho
+    · rename_i x hx
+      obtain ⟨hm, hxt⟩ := search_mem hx
+      simp [hk x hm hxt] at ho
     · simp at ho
 
 theorem sendTwinPut_agrees {e : Env} {w : World} {cv : Canvas} {tw : Item}
@@ -428,63 +505,65 @@ theorem sendTwinPut_agrees {e : Env} {w : World} {cv : Canvas} {tw : Item}
   · simp at ho
   · simp at ho
 
-/-- What must hold of the titles when a write to `id` times out. -/
-def TrustedFor (e : Env) (cv : Canvas) (title id : Nat) : Prop :=
-  e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-    ∀ x ∈ cv.items, x.title = title → x.id = id)
-
-/-- Interference touches item `id` alone, so no stranger appears. -/
-theorem no_stranger_after {e : Env} {cv : Canvas} {title id : Nat}
-    (ht : TrustedFor e cv title id) (i : Interference) :
-    e.fault = .timeoutLanded →
-      ∀ x ∈ (i.apply id cv).items, x.title = title → x.id = id := by
-  intro hl x hx hxt
-  rcases ht with h | ⟨_, h⟩
-  · rw [h] at hl; contradiction
-  · cases i
-    · exact h x hx hxt
-    · simp only [Interference.apply, Canvas.set, List.mem_map] at hx
-      obtain ⟨y, hy, rfl⟩ := hx
-      by_cases hyi : y.id = id
-      · simp [hyi]
-      · simp only [beq_iff_eq, hyi, ite_false] at hxt ⊢
-        exact absurd (h y hy hxt) hyi
-    · simp only [Interference.apply, Canvas.remove, List.mem_filter] at hx
-      exact h x hx.1 hxt
-
-theorem trusted_for_post {e : Env} {cv : Canvas} {title id : Nat}
-    (hok : e.fault = .ok ∨ e.fault = .timeoutLanded)
-    (hf : cv.byId id = none)
-    (hu : e.fault = .timeoutLanded →
-      ∀ x ∈ cv.items, x.title = title → x.id = id) :
-    e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ cv.items, x.title ≠ title) := by
-  rcases hok with h | h
-  · exact .inl h
-  · refine .inr ⟨h, fun x hx hxt => ?_⟩
-    have := hu h x hx hxt
-    simp only [Canvas.byId, List.find?_eq_none] at hf
-    exact absurd (hf x hx) (by simp [this])
-
-theorem TrustedFor.cases {e : Env} {cv : Canvas} {title id : Nat}
-    (h : TrustedFor e cv title id) :
-    e.fault = .ok ∨ e.fault = .timeoutLanded :=
-  h.imp (fun h => h) And.left
+/-- An update that landed is found under its own id; one that was lost
+leaves the item no newer than it was, unless somebody edited it. -/
+theorem afterPutTimeout_agrees {c : Config} {e : Env} {w : World} {id : Nat}
+    {cv : Canvas} {reqs : List Request}
+    (hc : (∃ t, cv.byId id =
+        some ⟨id, w.heading.title, w.heading.body, t⟩) ∨ cv = w.canvas)
+    (ho : (afterPutTimeout c e w id cv reqs).outcome = .synced) :
+    Agrees (afterPutTimeout c e w id cv reqs).world := by
+  unfold afterPutTimeout at ho ⊢
+  cases hb : before c e w id with
+  | none => simp [hb] at ho
+  | some b =>
+    simp only [hb] at ho ⊢
+    cases hr : e.checkFails with
+    | true => simp [hr] at ho
+    | false =>
+      simp only [hr, Bool.false_eq_true, ite_false] at ho ⊢
+      rcases hc with ⟨t, ht⟩ | rfl
+      · simp only [ht] at ho ⊢
+        split at ho
+        · rename_i hlt
+          simp only [hlt, ite_true]
+          exact stampFrom_agrees ht
+        · simp at ho
+      · exfalso
+        unfold before at hb
+        split at hb
+        · cases hf : w.canvas.byId id with
+          | none => simp [hf] at hb
+          | some it =>
+            simp only [hf, Option.map_some, Option.some.injEq] at hb
+            subst hb
+            simp [hf] at ho
+        · contradiction
 
 theorem sendPut_agrees {c : Config} {e : Env} {w : World} {id : Nat}
     {reqs : List Request} (hok : w.canvas.Ok)
-    (ht : TrustedFor e w.canvas w.heading.title id)
+    (ht : TrustedFor e w id)
     (ho : (sendPut c e w id reqs).outcome = .synced) :
     Agrees (sendPut c e w id reqs).world := by
   have hok' := Interference.apply_ok hok e.between id
-  have hu := no_stranger_after ht e.between
+  have hpost := ht.post
+  have hlost : e.fault = .timeoutLost →
+      e.between.apply id w.canvas = w.canvas ∨
+        (e.between.apply id w.canvas).byId id = none := by
+    intro hl
+    rcases ht with h | ⟨_, h⟩
+    · rw [h] at hl; contradiction
+    · cases hb : e.between with
+      | none => exact .inl rfl
+      | edit t b => exact absurd hb (h hl t b)
+      | delete => exact .inr (Canvas.byId_remove_self ..)
   unfold sendPut at ho ⊢
   dsimp only at ho ⊢
   generalize e.between.apply id w.canvas = cv at *
   cases hf : cv.byId id with
   | none =>
     simp only [hf] at ho ⊢
-    have hp := trusted_for_post ht.cases hf hu
+    have hp := hpost hf
     unfold after404 at ho ⊢
     split at ho
     · rename_i hc
@@ -496,30 +575,49 @@ theorem sendPut_agrees {c : Config} {e : Env} {w : World} {id : Nat}
       cases hs : search e cv w.heading.title with
       | some t =>
         simp only [hs] at ho ⊢
-        refine sendTwinPut_agrees ?_ ho
-        unfold search at hs
-        split at hs
-        · contradiction
-        · exact List.mem_of_find?_eq_some hs
+        exact sendTwinPut_agrees (search_mem hs).1 ho
       | none =>
         simp only [hs] at ho ⊢
         exact sendPost_agrees hok' hp ho
   | some it =>
     simp only [hf] at ho ⊢
-    rcases ht with h | ⟨h, _⟩
-    · simp only [h] at ho ⊢
+    cases h : e.fault with
+    | ok =>
+      simp only
       exact stampFrom_agrees (Canvas.byId_set_self hf)
-    · simp only [h, afterTimeout] at ho ⊢
-      split at ho
-      · rename_i x hx
-        dsimp only
-        rw [search_after_set (hu h) hx]
-        exact stampFrom_agrees (Canvas.byId_set_self hf)
-      · simp at ho
+    | timeoutLanded =>
+      simp only [h] at ho ⊢
+      exact afterPutTimeout_agrees (.inl ⟨_, Canvas.byId_set_self hf⟩) ho
+    | timeoutLost =>
+      simp only [h] at ho ⊢
+      refine afterPutTimeout_agrees (.inr ?_) ho
+      exact (hlost h).resolve_right (by simp [hf])
+
+/-- An update that was lost, with nobody else touching the item, is
+never reported as sent, whatever the titles on Canvas. -/
+theorem lost_put_is_not_synced (c : Config) (e : Env) (w : World)
+    {id : Nat} {it : Item} {reqs : List Request}
+    (hf : w.canvas.byId id = some it)
+    (hb : e.between = .none) (hl : e.fault = .timeoutLost) :
+    (sendPut c e w id reqs).outcome = .failed ∧
+      (sendPut c e w id reqs).world = w := by
+  simp only [sendPut, hb, Interference.apply, hf, hl, afterPutTimeout]
+  unfold before
+  split
+  · rename_i hx
+    split at hx
+    · simp [hf] at hx
+    · exact ⟨rfl, rfl⟩
+  · rename_i b hx
+    split at hx
+    · simp only [hf, Option.map_some, Option.some.injEq] at hx
+      subst hx
+      cases e.checkFails <;> simp
+    · contradiction
 
 theorem update_agrees {c : Config} {e : Env} {w : World} {id : Nat}
     {reqs : List Request} (hok : w.canvas.Ok)
-    (ht : TrustedFor e w.canvas w.heading.title id)
+    (ht : TrustedFor e w id)
     (ho : (update c e w id reqs).outcome = .synced) :
     Agrees (update c e w id reqs).world := by
   unfold update at ho ⊢
@@ -538,32 +636,63 @@ theorem update_agrees {c : Config} {e : Env} {w : World} {id : Nat}
     simp only [hd]
     exact sendPut_agrees hok ht ho
 
+/-- An item is adopted only out of a list that was read. -/
+theorem adopt_trusted {c : Config} {e : Env} {w : World} {x : Item}
+    (hh : heldBack c e = false) (hc : c.onDuplicate = .adopt)
+    (hb : e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b) :
+    TrustedFor e (w.adopt x) x.id := by
+  refine .inr ⟨.inl ?_, hb⟩
+  simpa [heldBack, hc] using hh
+
+theorem Trusted.edits {e : Env} {w : World} (ht : Trusted e w) :
+    e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b := by
+  intro hl
+  rcases ht with h | ⟨_, h⟩
+  · rw [h] at hl; contradiction
+  · exact h hl
+
 theorem create_agrees {c : Config} {e : Env} {w : World}
     {reqs : List Request} (hok : w.canvas.Ok)
-    (hp : e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ w.canvas.items, x.title ≠ w.heading.title))
+    (hp : e.fault = .ok ∨ AllKnown e w w.canvas)
+    (hb : e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b)
     (ho : (create c e w reqs).outcome = .synced) :
     Agrees (create c e w reqs).world := by
   have post := @sendPost_agrees e w w.canvas reqs hok hp
-  have adopted : ∀ x, (update c e (w.adopt x) x.id reqs).outcome = .synced →
-      Agrees (update c e (w.adopt x) x.id reqs).world := fun x h =>
-    update_agrees (w := w.adopt x) hok
-      (hp.imp id fun ⟨h, hn⟩ => ⟨h, fun y hy hyt => absurd hyt (hn y hy)⟩) h
   unfold create at ho ⊢
   revert ho
-  cases held c e w with
-  | nil => exact post
-  | cons x xs =>
-    cases xs <;> cases c.onDuplicate <;>
-      first | exact post | exact adopted x | (intro ho; simp at ho)
+  cases hhb : heldBack c e with
+  | true => intro ho; simp at ho
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    have adopted : c.onDuplicate = .adopt → ∀ x,
+        (update c e (w.adopt x) x.id reqs).outcome = .synced →
+        Agrees (update c e (w.adopt x) x.id reqs).world := fun hc x h =>
+      update_agrees (w := w.adopt x) hok (adopt_trusted hhb hc hb) h
+    cases held e w with
+    | nil => exact post
+    | cons x xs =>
+      cases xs <;> cases hc : c.onDuplicate <;>
+        first | exact post | exact adopted hc x | (intro ho; simp at ho)
 
 theorem preview_ne_synced (c : Config) (e : Env) (w : World) :
     preview c e w ≠ .synced := by
-  unfold preview; split <;> split <;> simp
+  unfold preview; split
+  · split <;> simp
+  · split
+    · simp
+    · split <;> simp
+
+theorem skip_ne_synced (c : Config) (e : Env) (w : World) (id : Nat) :
+    (skip c e w id).outcome ≠ .synced := by
+  unfold skip; split
+  · cases e.checkFails <;> simp
+  · simp
 
 /-- When a push reports `synced`, the heading's stamp names an item with
-exactly the heading's title and body, unless a write timed out: then it
-must have landed, and no other item may carry the title. -/
+exactly the heading's title and body.  Two things must not happen when
+a write times out (`Trusted`): a create whose title others already
+carry with the snapshot unread, and an update that is lost just as
+somebody else edits the item. -/
 theorem synced_means_agreement (c : Config) (e : Env) (w : World)
     (hok : w.canvas.Ok) (ht : Trusted e w)
     (ho : (push c e w).outcome = .synced) :
@@ -574,7 +703,8 @@ theorem synced_means_agreement (c : Config) (e : Env) (w : World)
   | some id =>
     simp only [hs] at ho ⊢
     by_cases hu : (w.heading.unchanged && !drifted c e w id) = true
-    · simp [hu] at ho
+    · simp only [hu, ite_true] at ho
+      exact absurd ho (skip_ne_synced c e w id)
     · by_cases hd : c.dryRun = true
       · simp only [hu, hd, ite_true] at ho
         exact absurd ho (preview_ne_synced c e w)
@@ -586,7 +716,7 @@ theorem synced_means_agreement (c : Config) (e : Env) (w : World)
     · simp only [hd, ite_true] at ho
       exact absurd ho (preview_ne_synced c e w)
     · simp only [hd] at ho ⊢
-      exact create_agrees hok (ht.unstamped hs) ho
+      exact create_agrees hok (ht.unstamped hs) ht.edits ho
 
 /-! ## 5. Many pushes, and what "unchanged" means (PUSH-15, PUSH-16)
 
@@ -716,19 +846,28 @@ theorem Honest.adopt {w : World} (h : Honest w) {it : Item}
 
 theorem Honest.sendPost {e : Env} {w : World} {cv : Canvas}
     {reqs : List Request} (h : Honest { w with canvas := cv })
-    (ht : e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ cv.items, x.title ≠ w.heading.title)) :
+    (ht : e.fault = .ok ∨ AllKnown e w cv) :
     Honest (sendPost e w cv reqs).world := by
   have hs := @sendPost_agrees e w cv reqs h.ok ht
   have ha := h.canvas_add w.heading.title w.heading.body
   revert hs
   unfold PushModel.sendPost
-  rcases ht with hf | ⟨hf, _⟩
-  · simp only [hf]; exact fun hs => .of_agrees ha.ok (hs trivial)
-  · simp only [hf, afterTimeout]
+  cases hf : e.fault with
+  | ok => simp only; exact fun hs => .of_agrees ha.ok (hs trivial)
+  | timeoutLanded =>
+    simp only [afterTimeout]
     split
-    · exact fun hs => .of_agrees ha.ok (hs rfl)
+    · split
+      · exact fun _ => ha
+      · exact fun hs => .of_agrees ha.ok (hs rfl)
     · exact fun _ => ha
+  | timeoutLost =>
+    simp only [afterTimeout]
+    split
+    · split
+      · exact fun _ => h
+      · exact fun hs => .of_agrees h.ok (hs rfl)
+    · exact fun _ => h
 
 theorem Honest.sendTwinPut {e : Env} {w : World} {cv : Canvas} {tw : Item}
     {reqs : List Request} (h : Honest { w with canvas := cv })
@@ -743,12 +882,28 @@ theorem Honest.sendTwinPut {e : Env} {w : World} {cv : Canvas} {tw : Item}
   · exact fun _ => ha
   · exact fun _ => h
 
+theorem Honest.afterPutTimeout {c : Config} {e : Env} {w : World} {id : Nat}
+    {cv : Canvas} {reqs : List Request} (h : Honest { w with canvas := cv })
+    (hs : (afterPutTimeout c e w id cv reqs).outcome = .synced →
+      Agrees (afterPutTimeout c e w id cv reqs).world) :
+    Honest (afterPutTimeout c e w id cv reqs).world := by
+  revert hs
+  unfold PushModel.afterPutTimeout
+  split
+  · exact fun _ => h
+  · dsimp only
+    split
+    · split
+      · exact fun hs => .of_agrees h.ok (hs rfl)
+      · exact fun _ => h
+    · exact fun _ => h
+
 theorem Honest.sendPut {c : Config} {e : Env} {w : World} {id : Nat}
     {reqs : List Request} (h : Honest w)
-    (ht : TrustedFor e w.canvas w.heading.title id) :
+    (ht : TrustedFor e w id) :
     Honest (sendPut c e w id reqs).world := by
   have hs := @sendPut_agrees c e w id reqs h.ok ht
-  have hu := no_stranger_after ht e.between
+  have hpost := ht.post
   have hi := h.interference e.between id
   revert hs
   unfold PushModel.sendPut
@@ -757,7 +912,7 @@ theorem Honest.sendPut {c : Config} {e : Env} {w : World} {id : Nat}
   cases hf : cv.byId id with
   | none =>
     intro _
-    have hp := trusted_for_post ht.cases hf hu
+    have hp := hpost hf
     dsimp only
     unfold after404
     split
@@ -765,25 +920,18 @@ theorem Honest.sendPut {c : Config} {e : Env} {w : World} {id : Nat}
     · dsimp only
       cases hq : search e cv w.heading.title with
       | none => exact hi.sendPost hp
-      | some t =>
-        refine hi.sendTwinPut ?_
-        unfold search at hq
-        split at hq
-        · contradiction
-        · exact List.mem_of_find?_eq_some hq
+      | some t => exact hi.sendTwinPut (search_mem hq).1
   | some it =>
     have ha := hi.canvas_set id w.heading.title w.heading.body
     dsimp only
-    rcases ht.cases with hl | hl
-    · simp only [hl]; exact fun hs => .of_agrees ha.ok (hs trivial)
-    · simp only [hl, afterTimeout]
-      split
-      · exact fun hs => .of_agrees ha.ok (hs rfl)
-      · exact fun _ => ha
+    cases hl : e.fault with
+    | ok => simp only; exact fun hs => .of_agrees ha.ok (hs trivial)
+    | timeoutLanded => exact fun hs => Honest.afterPutTimeout (w := w) ha hs
+    | timeoutLost => exact fun hs => Honest.afterPutTimeout (w := w) hi hs
 
 theorem Honest.update {c : Config} {e : Env} {w : World} {id : Nat}
     {reqs : List Request} (h : Honest w)
-    (ht : TrustedFor e w.canvas w.heading.title id) :
+    (ht : TrustedFor e w id) :
     Honest (update c e w id reqs).world := by
   unfold PushModel.update
   split
@@ -814,26 +962,30 @@ theorem Honest.update {c : Config} {e : Env} {w : World} {id : Nat}
 
 theorem Honest.create {c : Config} {e : Env} {w : World}
     {reqs : List Request} (h : Honest w)
-    (ht : e.fault = .ok ∨ (e.fault = .timeoutLanded ∧
-      ∀ x ∈ w.canvas.items, x.title ≠ w.heading.title)) :
+    (ht : e.fault = .ok ∨ AllKnown e w w.canvas)
+    (hb : e.fault = .timeoutLost → ∀ t b, e.between ≠ .edit t b) :
     Honest (create c e w reqs).world := by
   have post : Honest (PushModel.sendPost e w w.canvas reqs).world :=
     Honest.sendPost h ht
   unfold PushModel.create
-  cases hh : held c e w with
-  | nil => exact post
-  | cons x xs =>
-    have hm : x ∈ w.canvas.items := by
-      have : x ∈ held c e w := by rw [hh]; simp
-      unfold held at this
-      split at this
-      · simp only [Canvas.titled, List.mem_filter] at this; exact this.1
-      · simp at this
-    have adopted : Honest (PushModel.update c e (w.adopt x) x.id reqs).world :=
-      (h.adopt hm).update
-        (ht.imp id fun ⟨h, hn⟩ => ⟨h, fun y hy hyt => absurd hyt (hn y hy)⟩)
-    cases xs <;> cases c.onDuplicate <;>
-      first | exact post | exact adopted | exact h
+  cases hhb : heldBack c e with
+  | true => exact h
+  | false =>
+    simp only [Bool.false_eq_true, ite_false]
+    cases hh : held e w with
+    | nil => exact post
+    | cons x xs =>
+      have hm : x ∈ w.canvas.items := by
+        have : x ∈ held e w := by rw [hh]; simp
+        unfold held at this
+        split at this
+        · simp only [Canvas.titled, List.mem_filter] at this; exact this.1
+        · simp at this
+      have adopted : c.onDuplicate = .adopt →
+          Honest (PushModel.update c e (w.adopt x) x.id reqs).world :=
+        fun hc => (h.adopt hm).update (adopt_trusted hhb hc hb)
+      cases xs <;> cases hc : c.onDuplicate <;>
+        first | exact post | exact adopted hc | exact h
 
 theorem Honest.backfill {c : Config} {e : Env} {w : World} {id : Nat}
     (h : Honest w) :
@@ -860,6 +1012,13 @@ theorem Honest.backfill {c : Config} {e : Env} {w : World} {id : Nat}
     · exact h
   · exact h
 
+theorem Honest.skip {c : Config} {e : Env} {w : World} {id : Nat}
+    (h : Honest w) : Honest (skip c e w id).world := by
+  unfold PushModel.skip
+  split
+  · exact h
+  · exact h.backfill
+
 theorem Honest.push {c : Config} {e : Env} {w : World} (h : Honest w)
     (ht : Trusted e w) : Honest (push c e w).world := by
   unfold PushModel.push
@@ -867,14 +1026,14 @@ theorem Honest.push {c : Config} {e : Env} {w : World} (h : Honest w)
   split
   · rename_i id hs
     split
-    · exact h.backfill
+    · exact h.skip
     · split
       · exact h
       · exact h.update (ht.stamped hs)
   · rename_i hs
     split
     · exact h
-    · exact h.create (ht.unstamped hs)
+    · exact h.create (ht.unstamped hs) ht.edits
 
 theorem Honest.step {a b : World} (h : Honest a) (s : Step a b) :
     Honest b := by
@@ -899,7 +1058,18 @@ theorem Honest.fresh {w : World} (hok : w.canvas.Ok)
 
 theorem afterTimeout_ne_skipped (e : Env) (w : World) (cv : Canvas)
     (reqs : List Request) : (afterTimeout e w cv reqs).outcome ≠ .skipped := by
-  unfold afterTimeout; split <;> simp
+  unfold afterTimeout; split
+  · split <;> simp
+  · simp
+
+theorem afterPutTimeout_ne_skipped (c : Config) (e : Env) (w : World)
+    (id : Nat) (cv : Canvas) (reqs : List Request) :
+    (afterPutTimeout c e w id cv reqs).outcome ≠ .skipped := by
+  unfold afterPutTimeout; split
+  · simp
+  · dsimp only; split
+    · split <;> simp
+    · simp
 
 theorem sendPost_ne_skipped (e : Env) (w : World) (cv : Canvas)
     (reqs : List Request) : (sendPost e w cv reqs).outcome ≠ .skipped := by
@@ -918,7 +1088,7 @@ theorem sendPut_ne_skipped (c : Config) (e : Env) (w : World) (id : Nat)
       split
       · unfold sendTwinPut; cases e.fault <;> simp
       · exact sendPost_ne_skipped _ _ _ _
-  · cases e.fault <;> simp [afterTimeout_ne_skipped]
+  · cases e.fault <;> simp [afterPutTimeout_ne_skipped]
 
 theorem update_ne_skipped (c : Config) (e : Env) (w : World) (id : Nat)
     (reqs : List Request) : (update c e w id reqs).outcome ≠ .skipped := by
@@ -937,23 +1107,29 @@ theorem create_ne_skipped (c : Config) (e : Env) (w : World)
     (reqs : List Request) : (create c e w reqs).outcome ≠ .skipped := by
   unfold create
   split
-  · exact sendPost_ne_skipped _ _ _ _
-  · exact sendPost_ne_skipped _ _ _ _
-  · exact update_ne_skipped _ _ _ _ _
   · simp
+  · split
+    · exact sendPost_ne_skipped _ _ _ _
+    · exact sendPost_ne_skipped _ _ _ _
+    · exact update_ne_skipped _ _ _ _ _
+    · simp
 
 theorem preview_ne_skipped (c : Config) (e : Env) (w : World) :
     preview c e w ≠ .skipped := by
-  unfold preview; split <;> split <;> simp
+  unfold preview; split
+  · split <;> simp
+  · split
+    · simp
+    · split <;> simp
 
 /-- After any history of Org edits, Canvas edits, creates, deletes and
 syncs (with any of the model's faults but the untrusted timeouts), a
 heading skipped as unchanged really does match its item on Canvas, if
-the snapshot was read and the item still exists. -/
+detection is on, the snapshot was read and the item still exists. -/
 theorem skipped_means_agreement {w₀ w : World} (h₀ : Honest w₀)
     (hist : Steps w₀ w) (c : Config) (e : Env) {id : Nat} {it : Item}
     (ho : (push c e w).outcome = .skipped)
-    (hr : readable c e = true)
+    (hdet : c.detect = true) (hr : readable e = true)
     (hs : w.heading.stamp = some id) (hf : w.canvas.byId id = some it) :
     it.title = w.heading.title ∧ it.body = w.heading.body := by
   have h := h₀.steps hist
@@ -965,13 +1141,25 @@ theorem skipped_means_agreement {w₀ w : World} (h₀ : Honest w₀)
       beq_iff_eq] at hc
     obtain ⟨hh, hd⟩ := hc
     obtain ⟨b, hb, hall⟩ := h.hashed _ hh
-    simp only [drifted, hr, hf, World.baseline, hb, Option.some_or,
+    simp only [drifted, hdet, hr, hf, World.baseline, hb, Option.some_or,
       Bool.true_and, decide_eq_false_iff_not, Nat.not_lt] at hd
     have := hall id it hs hf hd
     simpa using this
   · split at ho
     · exact absurd ho (preview_ne_skipped c e w)
     · exact absurd ho (update_ne_skipped _ _ _ _ _)
+
+/-- An unchanged heading whose item the snapshot does not show is said to
+be gone, once the item itself says so, and nothing is sent. -/
+theorem missing_item_is_named (c : Config) (e : Env) (w : World) {id : Nat}
+    (hs : w.heading.stamp = some id)
+    (hh : w.heading.hash = some (w.heading.title, w.heading.body))
+    (hf : w.canvas.byId id = none)
+    (hr : readable e = true) (hread : e.checkFails = false) :
+    (push c e w).outcome = .gone ∧ (push c e w).world = w ∧
+      ∀ r ∈ (push c e w).requests, r.isWrite = false := by
+  simp [push, hs, Heading.unchanged, hh, drifted, hf, skip, hr, hread,
+    Request.isWrite]
 
 /-- After any such history, an edit made on Canvas between two syncs
 survives the second one under skip: whatever the heading says, Canvas

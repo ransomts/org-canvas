@@ -244,9 +244,12 @@ limit retries (HTTP 429) use `org-canvas-rate-limit-wait' separately."
 (defcustom org-canvas-detect-conflicts t
   "When non-nil, check for remote changes before overwriting.
 Before a PUT request, GET the item from Canvas and compare its
-`updated_at' timestamp with the local `LAST_SYNCED'.  If Canvas
-is newer, warn and skip the item.  Set to nil or use
-`org-canvas-force-push' to bypass."
+`updated_at' with the heading's baseline: its `CANVAS_UPDATED_AT', or
+the file's `#+LAST_SYNCED' header.  When Canvas is newer, ask whether
+to push, pull or skip (`org-canvas-conflict-strategy' answers without
+asking).  Set to nil or use `org-canvas-force-push' to overwrite
+without looking.  New headings are still checked for a title Canvas
+already holds; `org-canvas-duplicate-title-strategy' governs that."
   :type 'boolean
   :group 'org-canvas)
 
@@ -785,6 +788,21 @@ The feature registry's entry for FILE, or else an entry of
       (org-canvas--registry-entry-for-file
        file org-canvas--pull-feature-registry)))
 
+(defun org-canvas--check-active-course-file (what)
+  "Refuse WHAT when this buffer's file is not one of the active course's.
+Every request goes to the active course, whichever directory the file
+is in, so a push from another course's file would put its content
+there.  A buffer that visits no file is let through."
+  (let ((file (buffer-file-name (buffer-base-buffer))))
+    (when (and file
+               (not (org-canvas--registry-entry-for-file
+                     file (mapcar (lambda (entry) (list :file-var (car entry)))
+                                  org-canvas--file-var-registry))))
+      (user-error "%s is not one of the active course's Canvas files (%s), so %s was refused.  Switch courses with M-x org-canvas-activate-course"
+                  (abbreviate-file-name file)
+                  (abbreviate-file-name (or org-canvas-directory "no directory set"))
+                  what))))
+
 (defun org-canvas--recompute-file-paths ()
   "Recompute all file-path variables from `org-canvas-directory'."
   (dolist (entry org-canvas--file-var-registry)
@@ -1120,7 +1138,8 @@ the sync had already written (issue #97)."
     :module-items-relocated
     :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
     :dry-run-uncompared :dry-run-preview-fn
-    :outcome :heading-report :heading-payload :file-links-unsynced)
+    :outcome :heading-report :heading-payload :file-links-unsynced
+    :registry-name :recreated :gone)
   "Every key a sync run context may carry, present from creation.
 Static: :feature-name, :feature-upper, :title-key, the pipeline
 functions, :total-count, :hash-extra-fn.  Snapshot: :baseline (the
@@ -1155,6 +1174,11 @@ Canvas holds, issue #410), :file-links-unsynced (settings, inside
 `org-canvas-sync': (PATH . DIR) for each syllabus link to a file
 files.org has not uploaded yet, sent as text and retried after the
 files tier, issue #477).
+:registry-name is the feature's name in the registry when
+:feature-name is not (a push at point runs under the singular; see
+`org-canvas--ctx-feature').  :recreated is set while a push whose item
+Canvas had lost creates it again, and :gone when a push at point finds
+the item of an unchanged heading gone.
 Every key is present so `plist-put' always mutates the context in
 place and the functions sharing it see one another's writes.")
 

@@ -977,6 +977,7 @@ Return `synced', or under a dry run `dry-run', having sent no write
 and changed nothing in the file (issue #692); `conflict' or `pulled'
 when Canvas's copy changed since the last sync."
   (interactive)
+  (org-canvas--check-active-course-file "a push at point")
   (org-back-to-heading t)
   (unless (= (org-outline-level) 1)
     (user-error "Point must be on a level-1 quiz heading"))

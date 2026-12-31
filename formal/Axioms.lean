@@ -9,7 +9,8 @@ open PushModel
 #print axioms skipped_means_agreement
 #print axioms canvas_edit_survives_skip
 #print axioms Counterexamples.race_loses_the_edit
-#print axioms Counterexamples.lost_put_is_recorded_as_synced
-#print axioms Counterexamples.lost_put_always_lies
-#print axioms Counterexamples.timeout_moves_the_stamp
-#print axioms Counterexamples.unread_snapshot_creates_a_second_copy
+#print axioms unread_list_creates_nothing
+#print axioms lost_put_is_not_synced
+#print axioms missing_item_is_named
+#print axioms Counterexamples.lost_put_with_an_edit_lies
+#print axioms Counterexamples.lost_create_can_take_an_older_item

@@ -77,3 +77,6 @@
 1.4 test/org-canvas-transient-test.el
 7.2 test/org-canvas-validate-test.el
 2.9 test/org-canvas-test.el
+5.5 test/org-canvas-push-model-test.el
+6.0 test/org-canvas-push-simulation-test.el
+1.0 test/org-canvas-push-recovery-test.el

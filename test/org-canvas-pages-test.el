@@ -546,7 +546,7 @@ Page content.
                            (lambda (method _url &rest _args)
                              (when (eq method 'POST)
                                (setq synced-count (1+ synced-count)))
-                             '((url . "test-page-url")))))
+                             (if (eq method 'GET) [] '((url . "test-page-url"))))))
                   (org-canvas-sync-pages)
                   (expect synced-count :to-equal 1)
                   ;; Check CANVAS_URL was saved

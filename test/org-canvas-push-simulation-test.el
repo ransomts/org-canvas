@@ -139,7 +139,11 @@
 (defun sim--write (method id data)
   "Answer METHOD on item ID with payload DATA."
   (push (list method id) sim--writes)
-  (let ((fault (and (memq sim--fault '(lost-write late-write)) sim--fault)))
+  (let ((fault (and (memq sim--fault '(lost-write late-write race-lost))
+                    sim--fault)))
+    (when (eq fault 'race-lost)
+      (sim--web-edit (sim--item id))
+      (setq fault 'lost-write))
     (when fault (setq sim--fault nil))
     (when (eq fault 'lost-write) (sim--signal "Request timed out"))
     (let ((item (pcase method
@@ -250,7 +254,7 @@ it stands."
 (defconst sim--titles '("Alpha" "Beta" "Gamma")
   "Titles of headings and items, few so that they meet.")
 
-(defconst sim--faults '(nil nil nil no-snapshot late-create)
+(defconst sim--faults '(nil nil nil no-snapshot lost-write late-write)
   "Faults a random sync may suffer and must survive.")
 
 (defun sim--step-add (title)
@@ -296,22 +300,21 @@ push of a heading whose own item is gone: it updates the title's twin."
           sim--consented (sim--consent duplicate)
           sim--snapshot-read nil
           sim--writes nil
-          ;; A write that times out after landing, on a create only.
-          sim--fault (if (eq fault 'late-create)
-                         (and (cl-every (lambda (h) (null (nth 1 h)))
-                                        (sim--headings))
-                              'late-write)
-                       fault))
+          sim--fault fault)
     (prog1 (funcall fn)
       (setq sim--fault nil)
       (sim--check-pulled)
       (sim--check-claims))))
 
 (defun sim--check-pulled ()
-  "Mark as seen the items whose text a heading now holds."
+  "Mark as seen the items a heading now holds, or was told to overwrite."
   (pcase-dolist (`(,_ ,id ,text ,_) (sim--headings))
     (let ((item (and id (sim--item id))))
-      (when (and item (equal text (sim--body-text (plist-get item :message))))
+      (when (and item
+                 (or (equal text (sim--body-text (plist-get item :message)))
+                     ;; Adopted, but the write was lost: the choice to
+                     ;; overwrite this item stands until it changes again.
+                     (member id sim--consented)))
         (plist-put item :unseen nil)))))
 
 (defun sim--check-claims ()
@@ -410,7 +413,7 @@ push of a heading whose own item is gone: it updates the title's twin."
   "Check that fault-free syncs reach agreement and then send nothing.
 A heading whose title several items carry has no one item to adopt and
 is left out (PUSH-28), and so is one sent as it stands whose item
-Canvas has since deleted (see \"known limits\")."
+Canvas has since deleted (PUSH-15)."
   (sim--step-sync 'push 'adopt nil)
   (sim--step-sync 'push 'adopt nil)
   (pcase-dolist (`(,title ,id ,text ,claimed) (sim--headings))
@@ -513,36 +516,53 @@ FINALLY is as in `sim--run'."
                         (sync nil nil no-read)))
             :to-equal '("a change made in Canvas to 101 was overwritten unasked")))
 
-  (it "an update that times out and never lands is recorded as sent"
-    (expect (sim--run '((add "Alpha") (sync nil nil nil) (edit 0)
-                        (sync nil nil lost-write)))
-            :to-equal
-            '("'Alpha' is marked as sent, but Canvas holds something else")))
+  (it "a web edit in the middle of a lost update is taken for the update"
+    ;; The item did change after the read, so the lost PUT counts as sent.
+    (let (counters)
+      (sim--run '((add "Alpha") (sync nil nil nil) (edit 0))
+                (lambda ()
+                  (setq sim--fault 'race-lost
+                        counters (sim--sync-counters))))
+      (expect (seq-take counters 3) :to-equal '(1 0 0)))))
 
-  (it "an update that times out moves the heading to an older item of its title"
-    ;; The heading owns 102; 101 is the older item, made in Canvas.
+;; Known limits until OQ-5, OQ-6 and OQ-7 were decided.
+(describe "push simulation: a request that fails"
+  (it "leaves an update that never landed failed, and sends it again"
+    (let (first second)
+      (expect (sim--run '((add "Alpha") (sync nil nil nil) (edit 0))
+                        (lambda ()
+                          (setq sim--fault 'lost-write
+                                first (sim--sync-counters)
+                                second (sim--sync-counters))))
+              :to-be nil)
+      (expect (seq-take first 3) :to-equal '(0 0 1))
+      (expect (seq-take second 3) :to-equal '(1 0 0))))
+
+  (it "keeps the heading on its own item when an update lands late"
+    ;; The heading owns 102; 101 is an older item of the same title.
     (let (headings)
       (expect (sim--run '((web-create "Alpha") (add "Alpha")
                           (sync nil create nil) (edit 0)
                           (sync nil nil late-write))
                         (lambda () (setq headings (sim--headings))))
               :to-be nil)
-      (expect (nth 1 (car headings)) :to-equal "101")))
+      (expect (nth 1 (car headings)) :to-equal "102")
+      (expect (nth 3 (car headings)) :to-be-truthy)))
 
-  (it "a heading that lost its stamp is created again when the list cannot be read"
+  (it "does not take an older item for the one a lost create meant to make"
+    (let (headings)
+      (sim--run '((web-create "Alpha") (add "Alpha")
+                  (sync nil create lost-write))
+                (lambda () (setq headings (sim--headings))))
+      (expect (nth 1 (car headings)) :to-be nil)))
+
+  (it "creates nothing when the list cannot be read"
     (let (items)
       (expect (sim--run '((add "Alpha") (sync nil nil nil) (lose-stamps 0)
                           (sync nil nil no-snapshot))
                         (lambda () (setq items (sim--titled "Alpha"))))
               :to-be nil)
-      (expect (length items) :to-equal 2)))
-
-  (it "a heading whose item Canvas deleted is skipped as unchanged"
-    (let (counters)
-      (sim--run '((add "Alpha") (sync nil nil nil) (web-delete 0))
-                (lambda () (setq counters (sim--sync-counters))))
-      ;; Success, skip, fail.
-      (expect (seq-take counters 3) :to-equal '(0 1 0)))))
+      (expect (length items) :to-equal 1))))
 
 ;; Found by the histories above.
 (describe "push simulation: a pull at a conflict in a file sync"

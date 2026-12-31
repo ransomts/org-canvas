@@ -214,6 +214,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: blocker (content, possibly an announcement, appears in the wrong live course).
 - Confidence: verified by running (page with an id; new announcement).
 - Suggested change: code: before a push at point, refuse a buffer that is not one of the active course's files. =org-canvas-adopt-at-point= already does this with "%s is not one of this course's Canvas files" (=lisp/org-canvas-adopt.el:38=). Docs, today: correct the FAQ answer to name =org-canvas-activate-course=.
+- Status: fixed: a push at point from a file outside the active course is refused, naming the course and =org-canvas-activate-course=.
 
 *** A-F2 The first sync after an import rewrites every pulled item, though the manual says only the edited one is pushed
 :PROPERTIES:
@@ -549,6 +550,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker. A single conflict cannot be resolved with the documented keys; only the "all" keys work.
 - Confidence: verified by running. With =p=, =l= and =s= the only request was the GET; with =P= the PUT went out. The specs mock =org-canvas--resolve-conflict= or use only capitals, so none covers the plain answers' return value.
 - Suggested change (code): add a branch returning =push=, =pull= and =skip= unchanged, and a spec for each. PUSH-23 in =documentation/specs/push-pipeline.org= is not met today.
+- Status: fixed: =p=, =l= and =s= answer the conflict prompt.
 
 *** B-F3 The module item example in workflows.org is skipped, and everything says it worked
 :PROPERTIES:
@@ -573,6 +575,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker. It puts stray items in front of students; from =announcements.org= it posts a new announcement. The readme's own example assignment has a =** Requirements= sub-heading.
 - Confidence: verified by running for assignments, pages, discussions, announcements and quizzes. Modules climb to the right heading; rubrics stop with an error.
 - Suggested change (code): climb to the item's level first, as the module push and =org-canvas-publish-at-point= already do.
+- Status: fixed: a push from a sub-heading climbs to the heading that owns it.
 
 *** B-F6 Two recommended commands delete a student's extension without asking
 :PROPERTIES:
@@ -609,6 +612,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. It invites discarding local work, and with B-F1 the pull key that works is =L=, for every later conflict of that type.
 - Confidence: verified by running for pages; the two others verified in code (=lisp/org-canvas-announcements.el:109=, =lisp/org-canvas-discussions.el:394=).
 - Suggested change (code): read =:description=, then =:body=, then =:message=.
+- Status: fixed: the screen reads each type's own text.
 
 *** B-F10 The conflict screen does not show a changed date, points or publish state
 :PROPERTIES:
@@ -621,6 +625,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. Due dates are a likely thing for a TA to change.
 - Confidence: verified by running.
 - Suggested change (code): list the differing properties above the body, using the comparison the drift report already has. The manual's description (=documentation/manual.org:3687-3692=, "side-by-side", "truncated to 500 characters") is also out of date.
+- Status: fixed: the screen lists every compared property that differs.
 
 *** B-F8 "Adopt" overwrites an earlier announcement that has the same title
 :PROPERTIES:
@@ -633,6 +638,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. The old post is rewritten and the new one never goes out, while the message says "synced".
 - Confidence: verified by running.
 - Suggested change (code): when another heading in the file already has that id, say so and do not offer adopt.
+- Status: fixed: an item another heading is stamped with is never adopted, and the prompt says so.
 
 *** B-F9 "Push the change to Canvas now?" pushes every pending edit in the course
 :PROPERTIES:
@@ -693,6 +699,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major.
 - Confidence: verified by running.
 - Suggested change (code): add the conflict and pulled counts, and choose the dry-run wording from =org-canvas--dry-run=.
+- Status: fixed: the closing line names conflicts, pulls and what was created again.
 
 *** B-F14 Status counts an edited, unpushed heading as "Synced"
 :PROPERTIES:
@@ -729,6 +736,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: minor.
 - Confidence: verified in code.
 - Suggested change (docs and wording): "all remaining conflicts of this type".
+- Status: fixed: the prompt and guides say "of this content type".
 
 *** B-F17 The workflow does not say that a new assignment is published at once
 :PROPERTIES:
@@ -753,6 +761,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: minor.
 - Confidence: verified by running.
 - Suggested change (code): single percent signs, then =eldev clean all=.
+- Status: fixed: the lines name the item.
 
 ** Works well (group B)
 - =org-canvas-publish-at-point= and =org-canvas-unpublish-at-point= climb to the item, refuse other files, and say that only the flag was sent.
@@ -1194,6 +1203,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified by running
 - Suggested change: code. List the differing properties, as the drift report's CHANGED row does; at the least say "title and body match; the change is in another field, see org-canvas-diff".
+- Status: fixed: same change as B-F10.
 
 *** D-F6 A sync silently recreates what the teammate deleted
 :PROPERTIES:
@@ -1206,6 +1216,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified by running, with an edited heading; an unchanged heading was not tried
 - Suggested change: code. Say "recreated: it had been deleted on Canvas" in the item line and the closing line. Docs: add deletions to the Canvas-only section.
+- Status: fixed: a changed heading whose item was deleted is counted and named as created again; an unchanged one is named and nothing is created.
 
 *** D-F7 An unattended =sync= that leaves conflicts exits 0
 :PROPERTIES:

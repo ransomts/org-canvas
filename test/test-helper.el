@@ -376,9 +376,21 @@ pushes (issue #163)."
   `(let ((test-org-canvas-api-calls nil)
          (test-org-canvas-api-responses nil)
          (test-org-canvas-api-handler nil))
-     (cl-letf (((symbol-function 'org-canvas-api-request)
-                #'test-org-canvas-mock-api-request))
+     (cl-letf* ((pager (symbol-function 'org-canvas-api-request-all-pages))
+                ((symbol-function 'org-canvas-api-request)
+                 #'test-org-canvas-mock-api-request)
+                ((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest args)
+                   (test-org-canvas-items-only (apply pager args)))))
        ,@body)))
+
+(defun test-org-canvas-items-only (reply)
+  "Return REPLY, or nil when it is one item rather than a list of them.
+A spec that answers every request with the created item means \"Canvas
+holds nothing yet\" for the list; taken literally, the list is
+unreadable and nothing is created (PUSH-27)."
+  (and (cl-every (lambda (item) (consp (car-safe item))) (append reply nil))
+       reply))
 
 (defmacro test-org-canvas-recording-requests (var &rest body)
   "Run BODY with every way to reach Canvas recorded in VAR, answering nil.
@@ -525,6 +537,19 @@ since the pandoc and abort specs answer them differently."
                        test-org-canvas--pull-fn-labels))
      ,@body))
 
+(defvar test-org-canvas-course-file nil
+  "The scratch file a spec has the active course own.")
+
+(defmacro with-course-file (file &rest body)
+  "Run BODY with FILE counted among the active course's files.
+A push at point refuses any other file."
+  (declare (indent 1))
+  `(let ((test-org-canvas-course-file ,file)
+         (org-canvas--file-var-registry
+          (cons '(test-org-canvas-course-file . "scratch.org")
+                org-canvas--file-var-registry)))
+     ,@body))
+
 (defmacro with-temp-org-buffer (content &rest body)
   "Create a temp buffer with CONTENT in Org mode, then execute BODY.
 Ensures proper org-mode initialization for consistent behavior
@@ -538,7 +563,7 @@ across Emacs versions."
              (insert ,content))
            (with-current-buffer (find-file-noselect temp-file)
              (unwind-protect
-                 (progn
+                 (with-course-file temp-file
                    (goto-char (point-min))
                    ,@body)
                (kill-buffer))))

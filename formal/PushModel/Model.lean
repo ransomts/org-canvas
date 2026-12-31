@@ -87,6 +87,8 @@ def Request.isWrite : Request → Bool
 inductive Outcome
   | skipped | synced | conflict | pulled | duplicate | failed
   | dryRun | dryRunConflict
+  /-- Unchanged here, and its item is no longer on Canvas. -/
+  | gone
 deriving Repr, DecidableEq
 
 structure Result where
@@ -168,13 +170,27 @@ search that fails answers nothing, as one that finds nothing does. -/
 def search (e : Env) (cv : Canvas) (title : Nat) : Option Item :=
   if e.searchFails then none else cv.items.find? (fun it => it.title == title)
 
-/-- `org-canvas--handle-timeout-recovery`.  An item under the title is
-taken for the one the timed-out request wrote. -/
+/-- Whether the run's list was read.  It is asked for with conflict
+detection off too, for the titles. -/
+def readable (e : Env) : Bool := !e.snapshotFails
+
+/-- What the snapshot says of `title`; nothing when there is none. -/
+def held (e : Env) (w : World) : List Item :=
+  if readable e then w.canvas.titled w.heading.title else []
+
+/-- `org-canvas--push-known-ids`: who carried the title before. -/
+def known (e : Env) (w : World) : List Nat := (held e w).map (·.id)
+
+/-- `org-canvas--handle-timeout-recovery`, for a create.  An item under
+the title is the one the timed-out POST made, unless it was there
+before. -/
 def afterTimeout (e : Env) (w : World) (cv : Canvas) (reqs : List Request) :
     Result :=
   let reqs := reqs ++ [.search w.heading.title]
   match search e cv w.heading.title with
-  | some it => ⟨w.stampFrom cv it, reqs, .synced⟩
+  | some it =>
+    if it.id ∈ known e w then ⟨{ w with canvas := cv }, reqs, .failed⟩
+    else ⟨w.stampFrom cv it, reqs, .synced⟩
   | none => ⟨{ w with canvas := cv }, reqs, .failed⟩
 
 def sendPost (e : Env) (w : World) (cv : Canvas) (reqs : List Request) :
@@ -208,6 +224,28 @@ def after404 (c : Config) (e : Env) (w : World) (cv : Canvas)
     | some twin => sendTwinPut e w cv twin reqs
     | none => sendPost e w cv reqs
 
+/-- The time the item showed before the PUT: the conflict check's
+reading of it, else the snapshot's, else nothing. -/
+def before (c : Config) (e : Env) (w : World) (id : Nat) : Option Nat :=
+  if (c.detect && w.baseline.isSome && !e.checkFails) || readable e then
+    (w.canvas.byId id).map (·.updated)
+  else none
+
+/-- `org-canvas--handle-update-timeout`: the item is read by its own id
+and believed only when it changed since `before`.  This read fails when
+the check's does. -/
+def afterPutTimeout (c : Config) (e : Env) (w : World) (id : Nat)
+    (cv : Canvas) (reqs : List Request) : Result :=
+  match before c e w id with
+  | none => ⟨{ w with canvas := cv }, reqs, .failed⟩
+  | some b =>
+    let reqs := reqs ++ [.read id]
+    match (if e.checkFails then none else cv.byId id) with
+    | some it =>
+      if b < it.updated then ⟨w.stampFrom cv it, reqs, .synced⟩
+      else ⟨{ w with canvas := cv }, reqs, .failed⟩
+    | none => ⟨{ w with canvas := cv }, reqs, .failed⟩
+
 def sendPut (c : Config) (e : Env) (w : World) (id : Nat)
     (reqs : List Request) : Result :=
   let h := w.heading
@@ -219,8 +257,8 @@ def sendPut (c : Config) (e : Env) (w : World) (id : Nat)
     let cv' := cv.set id h.title h.body
     match e.fault with
     | .ok => ⟨w.stampFrom cv' ⟨id, h.title, h.body, cv.clock⟩, reqs, .synced⟩
-    | .timeoutLanded => afterTimeout e w cv' reqs
-    | .timeoutLost => afterTimeout e w cv reqs
+    | .timeoutLanded => afterPutTimeout c e w id cv' reqs
+    | .timeoutLost => afterPutTimeout c e w id cv reqs
 
 /-- `org-canvas--conflict-check`: the item, when it is newer than the
 baseline.  A failed read and a missing item both answer no conflict. -/
@@ -250,33 +288,29 @@ def update (c : Config) (e : Env) (w : World) (id : Nat)
       | .skip => ⟨w, reqs, .conflict⟩
   else sendPut c e w id reqs
 
-/-- A sync reads the list once, only with conflict detection on. -/
-def readable (c : Config) (e : Env) : Bool := c.detect && !e.snapshotFails
-
-/-- What the snapshot says of `title`; nothing when there is none. -/
-def held (c : Config) (e : Env) (w : World) : List Item :=
-  if readable c e then w.canvas.titled w.heading.title else []
+/-- `org-canvas--push-hold-back`: with the list unread nobody can say
+whether the title is there, so nothing is created. -/
+def heldBack (c : Config) (e : Env) : Bool :=
+  !readable e && decide (c.onDuplicate ≠ .create)
 
 /-- `org-canvas--push-guard-duplicate`, then the POST or adopted PUT. -/
 def create (c : Config) (e : Env) (w : World) (reqs : List Request) : Result :=
-  match held c e w, c.onDuplicate with
+  if heldBack c e then ⟨w, reqs, .failed⟩ else
+  match held e w, c.onDuplicate with
   | [], _ | _, .create => sendPost e w w.canvas reqs
   | [it], .adopt => update c e (w.adopt it) it.id reqs
   | _, _ => ⟨w, reqs, .duplicate⟩
 
 /-- `org-canvas--sync-remote-drifted-p`, from the snapshot. -/
 def drifted (c : Config) (e : Env) (w : World) (id : Nat) : Bool :=
-  readable c e &&
+  c.detect && readable e &&
     match w.canvas.byId id, w.baseline with
     | some it, some b => decide (b < it.updated)
     | _, _ => false
 
-def listRequests (c : Config) : List Request :=
-  if c.detect then [.list] else []
-
 /-- `org-canvas--sync-backfill-baseline`. -/
 def backfill (c : Config) (e : Env) (w : World) (id : Nat) : World :=
-  if readable c e && !c.dryRun && w.header.isSome && w.heading.base.isNone then
+  if c.detect && readable e && !c.dryRun && w.header.isSome && w.heading.base.isNone then
     match w.canvas.byId id with
     | some it => { w with heading := { w.heading with base := some it.updated } }
     | none => w
@@ -288,15 +322,23 @@ def Heading.unchanged (h : Heading) : Bool := h.hash == some (h.title, h.body)
 def preview (c : Config) (e : Env) (w : World) : Outcome :=
   match w.heading.stamp with
   | some id => if drifted c e w id then .dryRunConflict else .dryRun
-  | none => if held c e w = [] then .dryRun else .dryRunConflict
+  | none =>
+    if heldBack c e then .dryRunConflict
+    else if held e w = [] then .dryRun else .dryRunConflict
+
+/-- `org-canvas--sync-skip-unchanged`: an item the snapshot does not
+show is read once, to be sure. -/
+def skip (c : Config) (e : Env) (w : World) (id : Nat) : Result :=
+  if readable e && (w.canvas.byId id).isNone then
+    ⟨w, [.list, .read id], if e.checkFails then .skipped else .gone⟩
+  else ⟨backfill c e w id, [.list], .skipped⟩
 
 /-- `org-canvas--sync-execute-pipeline`. -/
 def push (c : Config) (e : Env) (w : World) : Result :=
-  let reqs := listRequests c
+  let reqs := [.list]
   match w.heading.stamp with
   | some id =>
-    if w.heading.unchanged && !drifted c e w id then
-      ⟨backfill c e w id, reqs, .skipped⟩
+    if w.heading.unchanged && !drifted c e w id then skip c e w id
     else if c.dryRun then ⟨w, reqs, preview c e w⟩
     else update c e w id reqs
   | none =>

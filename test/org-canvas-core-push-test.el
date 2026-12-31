@@ -1463,7 +1463,7 @@ Returns (RESULT . WARNINGS)."
                                 :items)))
           (expect (alist-get 'name (gethash "1" items)) :to-equal "R11")))))
 
-  (it "warns that creates go unchecked when the list request fails"
+  (it "says the list is unread, and that nothing will be created, when it fails"
     (with-org-canvas-test-config
       (let ((warnings nil))
         (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
@@ -1471,8 +1471,10 @@ Returns (RESULT . WARNINGS)."
                   ((symbol-function 'org-canvas--log-warning)
                    (lambda (_logger fmt &rest args)
                      (push (apply #'format fmt args) warnings))))
-          (expect (org-canvas--sync-fetch-remote-snapshot "assignments") :to-be nil)
-          (expect (car warnings) :to-match "creates will not be checked"))))))
+          (let ((snapshot (org-canvas--sync-fetch-remote-snapshot "assignments")))
+            (expect (car (plist-get snapshot :titles)) :to-be 'unread)
+            (expect (plist-get snapshot :updated) :to-be nil))
+          (expect (car warnings) :to-match "new headings will not be created"))))))
 
 (describe "org-canvas--sync-dry-run-reason (issue #636)"
   (defun test-dry-run-636--ctx (item &optional uncompared)

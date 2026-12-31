@@ -3689,7 +3689,8 @@ When a conflict is detected, org-canvas opens a =*canvas-conflict*= buffer showi
 - Timestamps (the local baseline -- =CANVAS_UPDATED_AT=, or the file-level
   =#+LAST_SYNCED= when the entry has none -- vs remote =updated_at=)
 - Title differences (if the title changed remotely)
-- Body/description preview (truncated to 500 characters)
+- Every property that differs, such as the due date, points or publish state, with both values
+- The differences in the text, or a line saying the text is the same
 
 You then choose an action with a single keypress:
 
@@ -3698,11 +3699,11 @@ You then choose an action with a single keypress:
 | =p=   | Push      | Overwrite the remote item with your local version        |
 | =l=   | Pull      | Overwrite the local heading with the remote version      |
 | =s=   | Skip      | Leave both versions unchanged, move to the next item     |
-| =P=   | Push All  | Push this and all remaining conflicts without prompting  |
-| =L=   | Pull All  | Pull this and all remaining conflicts without prompting  |
-| =S=   | Skip All  | Skip this and all remaining conflicts without prompting  |
+| =P=   | Push All  | Push this and all remaining conflicts of this type       |
+| =L=   | Pull All  | Pull this and all remaining conflicts of this type       |
+| =S=   | Skip All  | Skip this and all remaining conflicts of this type       |
 
-The capital-letter variants apply the chosen action to *all subsequent conflicts* in the current sync, so you only need to decide once if you want a consistent policy.
+The capital-letter variants apply the chosen action to *all subsequent conflicts of the same content type* in the current sync. A full sync asks again when it reaches the next type.
 
 *** Pull Behavior
 
@@ -3767,6 +3768,14 @@ a hit it asks:
   summary so the number of pushes does not quietly shrink.
 - *Create anyway* does what the sync used to do.  Titles are not unique on
   Canvas, so this remains available -- as the explicit choice, not the default.
+
+An item that another heading of the file is already stamped with is never
+adopted: two weekly announcements may share a title, and adopting would
+overwrite the earlier one.  The prompt then offers only skip and create.
+
+When Canvas's list cannot be read, a sync creates nothing in that run: the new
+headings are counted as failed and the next sync tries them again.  Updates go
+through.  The list is read with =org-canvas-detect-conflicts= off as well.
 
 When several remote items carry the title there is nothing to adopt, so the
 heading is skipped with a warning naming the ids.  Set
@@ -6585,7 +6594,7 @@ A final review workflow before making the course visible to students.
 
 *** "Request failed: Timeout"
 
-The API request timed out. org-canvas has built-in timeout recovery that searches Canvas for recently created items and retries if needed.
+The API request timed out.  org-canvas then asks Canvas whether the write arrived: it searches for a new item by title, and reads an updated item by its id to see whether it changed.  If it did, the heading counts as sent.  If not, the heading is reported as failed and the next sync sends it again.
 
 *** "CANVAS_ID not found for linked item"
 

@@ -99,61 +99,47 @@ theorem header_minute_loses_the_edit :
 
 /-! ## "Synced" that is not -/
 
-/-- A PUT that times out without landing is recorded as synced, because
-the search finds the item that was there all along.  Canvas still holds
-body 0, the hash says body 1 was sent, and the next sync, calm, skips
-the heading as unchanged. -/
-theorem lost_put_is_recorded_as_synced :
+/-- A lost PUT is told apart: the item is no newer than it was, so the
+push fails, and the next sync, calm, sends it again. -/
+theorem lost_put_is_sent_again :
     let r := push batch { calm with fault := .timeoutLost } edited
     let again := push batch calm r.world
-    r.outcome = .synced ∧
-    r.world.canvas.byId 1 = some ⟨1, 0, 0, 100⟩ ∧
-    r.world.heading.hash = some (0, 1) ∧
-    again.outcome = .skipped ∧
-    again.world.canvas.byId 1 = some ⟨1, 0, 0, 100⟩ := by
+    r.outcome = .failed ∧ r.world = edited ∧
+    again.outcome = .synced ∧
+    again.world.canvas.byId 1 = some ⟨1, 0, 1, 1000⟩ := by
   decide
 
-/-- That is not one unlucky world.  Whenever the stamped item is found
-under the heading's title and somebody has to send the PUT, a lost PUT
-is reported as synced and Canvas is left as it was. -/
-theorem lost_put_always_lies (c : Config) (e : Env) (w : World)
-    {id : Nat} {it x : Item} {reqs : List Request}
-    (hf : w.canvas.byId id = some it)
-    (hx : search e w.canvas w.heading.title = some x)
-    (hb : e.between = .none) (hl : e.fault = .timeoutLost) :
-    (sendPut c e w id reqs).outcome = .synced ∧
-    (sendPut c e w id reqs).world.canvas = w.canvas ∧
-    (sendPut c e w id reqs).world.heading.hash =
-      some (w.heading.title, w.heading.body) := by
-  simp [sendPut, hb, Interference.apply, hf, hl, afterTimeout, hx,
-    World.stampFrom]
+/-- Unless somebody edits the item in the very moment the PUT is lost:
+their edit, body 7, is what makes the item newer.  The next sync skips
+the heading as unchanged. -/
+theorem lost_put_with_an_edit_lies :
+    let r := push batch
+      { calm with fault := .timeoutLost, between := .edit 0 7 } edited
+    r.outcome = .synced ∧
+    r.world.canvas.byId 1 = some ⟨1, 0, 7, 1000⟩ ∧
+    r.world.heading.hash = some (0, 1) ∧
+    (push batch calm r.world).outcome = .skipped := by
+  decide
 
-/-- The lost PUT also breaks the invariant, so nothing later is owed. -/
-theorem lost_put_breaks_honesty :
-    ¬ Honest (push batch { calm with fault := .timeoutLost } edited).world := by
-  intro h
-  obtain ⟨b, hb, hall⟩ := h.hashed (0, 1) (by decide)
-  have hb' : b = 100 := by
-    have : (push batch { calm with fault := .timeoutLost } edited).world.heading.base
-        = some 100 := by decide
-    rw [this] at hb; exact (Option.some.inj hb).symm
-  subst hb'
-  have := hall 1 ⟨1, 0, 0, 100⟩ (by decide) (by decide) (by decide)
-  exact absurd this (by decide)
-
-/-- Two items share the title and the heading owns the second.  Even a
-PUT that did land moves the stamp to the first after a timeout: item 5
-got the content, the heading now names item 1, and the next sync skips. -/
-theorem timeout_moves_the_stamp :
+/-- Two items share the title and the heading owns the second.  A PUT
+that landed but timed out is found under its own id, and the stamp
+stays. -/
+theorem landed_put_keeps_its_stamp :
     let w : World :=
       { canvas := ⟨[⟨1, 0, 3, 50⟩, ⟨5, 0, 0, 100⟩], 10, 1000⟩
         heading := ⟨0, 1, some 5, some 100, some (0, 0)⟩
         header := some 120 }
     let r := push batch { calm with fault := .timeoutLanded } w
-    r.outcome = .synced ∧ r.world.heading.stamp = some 1 ∧
-    r.world.canvas.byId 1 = some ⟨1, 0, 3, 50⟩ ∧
-    r.world.canvas.byId 5 = some ⟨5, 0, 1, 1000⟩ ∧
-    (push batch calm r.world).outcome = .skipped := by
+    r.outcome = .synced ∧ r.world.heading.stamp = some 5 ∧
+    r.world.canvas.byId 5 = some ⟨5, 0, 1, 1000⟩ := by
+  decide
+
+/-- With nothing read before the PUT there is nothing to compare, and an
+update that did land is reported as failed. -/
+theorem landed_put_can_fail :
+    let r := push batch { calm with
+      fault := .timeoutLanded, snapshotFails := true, checkFails := true } edited
+    r.outcome = .failed ∧ r.world.canvas.byId 1 = some ⟨1, 0, 1, 1000⟩ := by
   decide
 
 /-! ## Creates that make a second copy -/
@@ -166,17 +152,25 @@ def unstamped : World :=
 theorem guard_stops : (push batch calm unstamped).outcome = .duplicate := by
   decide
 
-/-- With no readable snapshot nothing is looked up: a second copy. -/
-theorem unread_snapshot_creates_a_second_copy :
+/-- With no readable snapshot nothing can be looked up, and nothing is
+created. -/
+theorem unread_snapshot_holds_back :
     let r := push batch { calm with snapshotFails := true } unstamped
-    r.outcome = .synced ∧ (r.world.canvas.titled 0).length = 2 := by
+    r.outcome = .failed ∧ r.world = unstamped ∧ r.requests = [.list] := by
   decide
 
-/-- Turning conflict detection off turns the duplicate guard off too,
-since both read the one snapshot. -/
-theorem no_detection_creates_a_second_copy :
-    let r := push { batch with detect := false } calm unstamped
-    r.outcome = .synced ∧ (r.world.canvas.titled 0).length = 2 := by
+/-- Turning conflict detection off leaves the duplicate guard on. -/
+theorem guard_stops_without_detection :
+    (push { batch with detect := false } calm unstamped).outcome = .duplicate := by
+  decide
+
+/-- Under `create`, with the list unread, a POST that was lost is taken
+to have made the item that was there all along. -/
+theorem lost_create_can_take_an_older_item :
+    let r := push { batch with onDuplicate := .create }
+      { calm with snapshotFails := true, fault := .timeoutLost } unstamped
+    r.outcome = .synced ∧ r.world.heading.stamp = some 1 ∧
+    r.world.canvas.byId 1 = some ⟨1, 0, 0, 100⟩ := by
   decide
 
 /-- After a 404, a search that fails counts as one that found nothing. -/
@@ -188,13 +182,14 @@ theorem failed_search_creates_a_second_copy :
 
 /-! ## "Unchanged" that is not -/
 
-/-- The snapshot was read and shows the item gone, and the heading is
-still skipped as unchanged. -/
-theorem deleted_item_is_skipped :
+/-- The snapshot shows the item gone, but the read that would settle it
+fails: an ordinary skip. -/
+theorem unsure_deletion_is_skipped :
     let w := { edited with
       canvas := edited.canvas.remove 1
       heading := { edited.heading with hash := some (0, 1) } }
-    (push batch calm w).outcome = .skipped ∧ w.canvas.items = [] := by
+    (push batch { calm with checkFails := true } w).outcome = .skipped ∧
+    (push batch calm w).outcome = .gone := by
   decide
 
 /-- With the snapshot unread, an edit on Canvas goes unseen (PUSH-17

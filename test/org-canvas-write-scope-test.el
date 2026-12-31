@@ -33,7 +33,7 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
            (setq buf (find-file-noselect file))
            (with-current-buffer buf
              (goto-char (point-min))
-             ,@body))
+             (with-course-file file ,@body)))
        (test-org-canvas-course-cleanup dir))))
 
 (defmacro test-write-scope--with-grading-file (content &rest body)

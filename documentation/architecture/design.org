@@ -563,13 +563,13 @@ Sometimes conflict detection produces false positives:
 - Canvas updates =updated_at= for system reasons (scheduler, etc.)
 - Coordinated multi-instructor workflows where conflicts are expected
 
-Setting =org-canvas-detect-conflicts= to nil bypasses the check.
+Setting =org-canvas-detect-conflicts= to nil bypasses the check. The duplicate-title guard stays on: it protects against a second copy, not against overwriting.
 
 ** Batch Decisions
 
 When syncing 50 items and 10 have conflicts, answering each
 individually is tedious. Capital-letter choices (P/L/S) apply to all
-remaining conflicts in the current sync run, remembered in that run's
+remaining conflicts of the same content type, remembered in that run's
 context under =:conflict-apply-all= (=:duplicate-apply-all= for the
 create guard's A/S/C). Because the context is created by the run and
 discarded with it, the answer cannot outlive the run that gave it —

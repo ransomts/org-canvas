@@ -113,7 +113,7 @@ Content two.
                            (lambda (method _url &rest _args)
                              (when (eq method 'POST)
                                (setq post-count (1+ post-count)))
-                             '((url . "test-url")))))
+                             (if (eq method 'GET) [] '((url . "test-url"))))))
                   (org-canvas-sync-pages)
                   (expect post-count :to-equal 2)
                   ;; Verify CANVAS_URL was saved
@@ -138,7 +138,8 @@ Content two.
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
                 (cl-letf (((symbol-function 'org-canvas-api-request)
-                           (lambda (_m _u &rest _a) '((url . "u")))))
+                           (lambda (method _u &rest _a)
+                             (if (eq method 'GET) [] '((url . "u"))))))
                   (spy-on 'message :and-call-through)
                   (org-canvas-sync-pages)
                   (let ((reported nil))
