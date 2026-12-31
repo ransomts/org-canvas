@@ -1308,7 +1308,7 @@
      (expect (org-canvas--module-due-for-release-p (point)) :to-be nil))))
 
 (describe "org-canvas--module-publish-at-time"
-  (it "returns nil for an unparsable timestamp rather than signalling"
+  (it "is never, not now, for an unparsable timestamp"
     (with-temp-org-buffer
      "* Week 03
 :PROPERTIES:
@@ -1316,7 +1316,8 @@
 :END:
 "
      (org-back-to-heading)
-     (expect (org-canvas--module-publish-at-time (point)) :to-be nil))))
+     (expect (org-canvas--module-publish-at-time (point))
+             :to-equal org-canvas--module-never))))
 
 (describe "org-canvas--module-item-held-p"
   (it "holds an item whose own release date is still ahead"
@@ -1845,7 +1846,7 @@ PUBLISHED is the heading's state and ANSWER what Canvas replied."
       (expect (test-modules-b-f7--published
                org-canvas-modules-file #'org-canvas--module-parse-entry
                "Week 13" "Past" "Forced" "Draft" "Blank" "Unreadable")
-              :to-equal '(nil t t nil nil t))))
+              :to-equal '(nil t t nil nil nil))))
 
   (it "sends the content the module links unpublished, of every type"
     (test-modules-b-f7--with-course

@@ -583,7 +583,7 @@ An object's published state must be sent from its own heading, as declared there
 :CUSTOM_ID: push-44
 :END:
 
-=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
+=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing, and a date is applied once ([[file:modules.org::#mod-36][MOD-36]]). A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "publishes a module whose PUBLISH_AT has passed and no other"
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "is idempotent once the release has been applied"

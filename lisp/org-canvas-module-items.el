@@ -1764,9 +1764,9 @@ inserted."
 
 (defun org-canvas--module-pull-local-items (module-pom)
   "Return the parts of the item headings under MODULE-POM a pull retains.
-A plist: :publish-at, an alist of (CANVAS_ID . PUBLISH_AT) for the
-stamped items carrying a release date, which is org-canvas's own and
-Canvas never holds; :unstamped, the text of each item heading with no
+A plist: :publish-at, an alist of (CANVAS_ID PUBLISH_AT RELEASED_FOR)
+for the stamped items carrying a release date, which is org-canvas's
+own and Canvas never holds; :unstamped, the text of each item heading with no
 CANVAS_ID, subtree and all, in file order, which Canvas cannot list
 since it has never seen it (issue #688)."
   (let (publish-at unstamped)
@@ -1775,7 +1775,8 @@ since it has never seen it (issue #688)."
             (date (org-entry-get marker "PUBLISH_AT")))
         (cond ((not (org-canvas--nonempty-string-p id))
                (push (org-canvas--module-subtree-text marker) unstamped))
-              (date (push (cons id date) publish-at))))
+              (date (push (list id date (org-entry-get marker "RELEASED_FOR"))
+                          publish-at))))
       (set-marker marker nil))
     (list :publish-at publish-at :unstamped (nreverse unstamped))))
 
@@ -1789,8 +1790,10 @@ markers are collected before any property is written (Hard Rule 9)."
     (insert text))
   (when-let* ((dates (plist-get kept :publish-at)))
     (dolist (marker (org-canvas--module-collect-item-markers module-pom))
-      (when-let* ((date (cdr (assoc (org-entry-get marker "CANVAS_ID") dates))))
-        (org-canvas-org-set-property marker "PUBLISH_AT" date))
+      (when-let* ((kept (cdr (assoc (org-entry-get marker "CANVAS_ID") dates))))
+        (org-canvas-org-set-property marker "PUBLISH_AT" (car kept))
+        (when (cadr kept)
+          (org-canvas-org-set-property marker "RELEASED_FOR" (cadr kept))))
       (set-marker marker nil))))
 
 (defun org-canvas--module-pull-replace-items (items)

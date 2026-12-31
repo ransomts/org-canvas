@@ -793,7 +793,7 @@ questions and New Quiz items — share this walk."
 
 (defconst org-canvas--children-digest-excluded-props
   '("CANVAS_ID" "CANVAS_ITEM_ID" "CANVAS_URL" "LAST_SYNCED"
-    "CANVAS_UPDATED_AT" "PAYLOAD_HASH" "CANVAS_HASH")
+    "CANVAS_UPDATED_AT" "PAYLOAD_HASH" "CANVAS_HASH" "RELEASED_FOR")
   "Sync-state properties excluded from `org-canvas--org-children-digest'.
 Finalize writes these right after the parent's payload hash is
 computed, so including them would dirty the parent on every run.")

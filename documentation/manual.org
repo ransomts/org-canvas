@@ -3934,7 +3934,11 @@ Every =org-canvas-sync= applies any release whose date has passed, before the
 first feature syncs -- so the objects it publishes are pushed by that same run.
 The publish is written into the Org files as ordinary =PUBLISHED: true=
 properties, so the files stay the source of truth and re-running changes
-nothing.
+nothing.  =RELEASED_FOR= is written beside the date to record that it has been
+acted on: if you unpublish the week afterwards it stays unpublished.  To release
+it again, write another =PUBLISH_AT=.
+
+The date releases the headings that say nothing about =PUBLISHED=.  One that writes =PUBLISHED: false=, such as a page of solutions, stays unpublished, and the sync names it.  =M-x org-canvas-publish-module= publishes those too, and names every heading it changed.  The date is read in the course's time zone; one that cannot be read releases nothing.
 
 Until its date a module goes to Canvas unpublished, and so does each assignment, classic quiz, discussion, page and file it links, so a whole semester can be authored and synced in August without showing Week 13.  Nothing has to say =PUBLISHED: false=.
 
@@ -7089,6 +7093,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =NEW_TAB= | boolean | true, false |  | Open external URL in new tab |
 | =PUBLISHED= | boolean | true, false |  | Publish state of a SubHeader or external URL item; content items take their object's |
 | =PUBLISH_AT= | timestamp |  |  | Release date for this item; overrides the module's own PUBLISH_AT |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** Modules
 
@@ -7101,6 +7106,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =POSITION= | number |  |  | Position in the module list |
 | =PREREQUISITE_MODULE_IDS= | csv-enum |  |  | Canvas ids of modules that must be completed first (comma separated) |
 | =PUBLISH_AT= | timestamp |  |  | Release date: sync publishes this module and its contents once passed |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** New Quiz Items
 

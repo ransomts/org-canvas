@@ -500,6 +500,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - Checked: run (t5.el, whole command with yes): messages "Unpublished 'Week 5': 2 heading(s) changed", "Published 'Week 5': 2 heading(s) changed", then =PUT pages/exam-solutions= with ="published": true=, then "Sync complete: 3 synced". The item case is run in t7.el.
 - Smallest fix: a written =PUBLISHED: false= beside a =PUBLISH_AT= that has passed is not released, only named ("held: PUBLISHED: false"); the silence rule already covers modules waiting for their date. Or have unpublish remove or comment the date.
 - Multi-request?: yes, the unpublish edits several files before any request; the course sync sends pages before modules.
+- Status: fixed on 2026-12-31, a release date acts once, recorded in RELEASED_FOR, so an unpublish stays
 
 *** H-A11 A module edit clears the lock date and prerequisites set on the web
 :PROPERTIES:
@@ -523,6 +524,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: a week lists the notes and the solutions, and the solutions page writes =PUBLISHED: false= to stay back. When the week's date passes, every linked object is set to true. The echo line gives a count, no titles. The manual says a heading that writes =PUBLISHED: true= decides for itself; it does not say that false does not.
 - Checked: run (t4.el): the page was rewritten to =PUBLISHED: true=, "Published 'Week 5': 2 heading(s) changed", and validation was clean beforehand.
 - Smallest fix: on a scheduled release leave a written false alone and name it; the by-hand =publish-module= may keep today's behavior if it lists the titles.
+- Status: fixed on 2026-12-31, a scheduled release leaves PUBLISHED: false alone and names it; the command by hand names what it changed
 
 *** H-A13 A release runs in the machine's time zone, and an unreadable date releases at once
 :PROPERTIES:
@@ -534,6 +536,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: every other date is read in the course's zone, this one in the machine's. A nightly or hourly sync on a UTC machine releases a New York module 4 to 5 hours early. Separately, a =PUBLISH_AT= that does not parse ("Dec 10 2027") counts as no schedule, so the module and its content are published on the next sync.
 - Checked: run. t4.el: machine in UTC, course America/New_York, module due in three hours: released now, while =org-canvas-org-parse-timestamp= gave the right later time. t6.el: "Dec 10 2027" sent the solutions page with ="published": true= and no warning from the push; validation does call the date an error.
 - Smallest fix: read the date through =org-canvas-org-parse-timestamp=; an unreadable =PUBLISH_AT= holds the module back and warns.
+- Status: fixed on 2026-12-31, PUBLISH_AT is read in the course's zone, and an unreadable one releases nothing
 
 *** H-A14 An announcement for one section goes to the whole class when the section name is wrong
 :PROPERTIES:

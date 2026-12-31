@@ -256,7 +256,7 @@ When Canvas answers the create of a SubHeader or ExternalUrl (by POST, by the re
 :CUSTOM_ID: mod-18
 :END:
 
-An item heading whose =PUBLISH_AT= is still ahead must be left alone, and named as held, when its module is published by hand or by its release date; unpublishing the module must take it down with the rest. An unreadable =PUBLISH_AT= must neither hold nor release anything. =PUBLISH_AT= on an item, like a module's, must never be sent to Canvas.
+An item heading whose =PUBLISH_AT= is still ahead must be left alone, and named as held, when its module is published by hand or by its release date; unpublishing the module must take it down with the rest. An unreadable =PUBLISH_AT= holds the item as a date ahead does (MOD-38). =PUBLISH_AT= on an item, like a module's, must never be sent to Canvas.
 
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-item-held-p"
 - Verified: =test/org-canvas-modules-test.el= › "publishing a module around a scheduled item"
@@ -477,7 +477,7 @@ When one module is pulled (the pull answer at a conflict, PUSH-25, or a pull of 
 :CUSTOM_ID: mod-35
 :END:
 
-A module, SubHeader or external URL heading whose =PUBLISH_AT= is still ahead and that writes no =PUBLISHED= (a blank one counts as none) must be sent unpublished. So must the assignment, classic quiz, discussion, page or file a module item links, when its own heading writes no =PUBLISHED= and the date that rules the item is ahead: the item's own =PUBLISH_AT=, or else its module's, unless the module says =PUBLISHED: true=. A written =PUBLISHED= must always be sent as written. Content another item has out already (its module has no date, says =PUBLISHED: true=, or a date has passed) must stay published, and so must the front page. An unreadable =PUBLISH_AT= holds nothing back. A pull, the drift report and the heading check must read the same silence the same way: a pull of an item Canvas holds published must write =PUBLISHED: true= on such a heading, and an item Canvas holds unpublished must be no drift. A New Quiz carries no publish state in a push and is not covered.
+A module, SubHeader or external URL heading whose =PUBLISH_AT= is still ahead and that writes no =PUBLISHED= (a blank one counts as none) must be sent unpublished. So must the assignment, classic quiz, discussion, page or file a module item links, when its own heading writes no =PUBLISHED= and the date that rules the item is ahead: the item's own =PUBLISH_AT=, or else its module's, unless the module says =PUBLISHED: true=. A written =PUBLISHED= must always be sent as written. Content another item has out already (its module has no date, says =PUBLISHED: true=, or a date has passed) must stay published, and so must the front page. An unreadable =PUBLISH_AT= counts as ahead (MOD-38). A pull, the drift report and the heading check must read the same silence the same way: a pull of an item Canvas holds published must write =PUBLISHED: true= on such a heading, and an item Canvas holds unpublished must be no drift. A New Quiz carries no publish state in a push and is not covered.
 
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "sends the module unpublished until its date, unless PUBLISHED is written"
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "sends the content the module links unpublished, of every type"
@@ -486,6 +486,47 @@ A module, SubHeader or external URL heading whose =PUBLISH_AT= is still ahead an
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "publishes once the date passes or the module's date is taken away"
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "reads silence the same way in a pull and in the drift report"
 - Source: [[file:../cognitive-walkthroughs.org::#b-f7][B-F7]]; hard rule 17
+
+*** MOD-36 A release date acts once
+:PROPERTIES:
+:CUSTOM_ID: mod-36
+:END:
+
+When a =PUBLISH_AT= on a module or an item has passed and been acted on, by the release pass or by publishing or unpublishing the module by hand, its value must be written as =RELEASED_FOR= beside it, and that date must release nothing again: what is unpublished afterwards, by command or by hand, must stay unpublished. A module already published when its date passes must only be marked. Another date in =PUBLISH_AT= is a new release. =RELEASED_FOR= must never be sent, must not make a module dirty, and must survive a pull as =PUBLISH_AT= does (MOD-30). An item whose link resolves to no heading is not marked.
+
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "leaves a module unpublished afterwards alone, with all it lists"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "leaves one item's content unpublished afterwards alone"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "marks a date that passed while the module was already out"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "releases again for another date"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "marks the date an unpublish comes after, though no sync has applied it"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "reads the modules below one it wrote to at their new places"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "changes no module's items digest, so nothing is pushed for the mark"
+- Verified: =test/org-canvas-release-test.el= › "a release date acts once (H-A10)" › "keeps the mark over a pull that rewrites the items"
+- Source: [[file:../hazards.org::#h-a10][hazards, H-A10]]
+
+*** MOD-37 A scheduled release leaves a written PUBLISHED: false alone
+:PROPERTIES:
+:CUSTOM_ID: mod-37
+:END:
+
+When a module's own date releases it, an item's content (or a SubHeader or external URL) whose heading writes =PUBLISHED: false= must stay as it is and be named in a warning, unless the item has a due date of its own. Publishing the module by hand must publish it with the rest (MOD-17), and the closing message must name every item changed.
+
+- Verified: =test/org-canvas-release-test.el= › "a scheduled release and content held back on purpose (H-A12)" › "leaves a written false alone and names it"
+- Verified: =test/org-canvas-release-test.el= › "a scheduled release and content held back on purpose (H-A12)" › "is overruled by publishing the module by hand, which names what it changed"
+- Source: [[file:../hazards.org::#h-a12][hazards, H-A12]]
+
+*** MOD-38 A release date is read as other dates are, and never early
+:PROPERTIES:
+:CUSTOM_ID: mod-38
+:END:
+
+=PUBLISH_AT= in =modules.org= must be read in the course's time zone (PUSH-75). One that cannot be read must release nothing: the heading and the content it links, where they write no =PUBLISHED=, count as waiting for a date still ahead, the release pass must log a warning naming the module, and a push must hold the module heading back (PUSH-56), whatever its =PUBLISHED= says. A blank one is no date.
+
+- Verified: =test/org-canvas-release-test.el= › "how a release date is read (H-A13)" › "is read in the course's zone, not the machine's"
+- Verified: =test/org-canvas-release-test.el= › "how a release date is read (H-A13)" › "releases nothing when it cannot be read, and says so"
+- Verified: =test/org-canvas-release-test.el= › "how a release date is read (H-A13)" › "holds the module heading back from a push"
+- Verified: =test/org-canvas-release-test.el= › "how a release date is read (H-A13)" › "is no schedule when blank"
+- Source: [[file:../hazards.org::#h-a13][hazards, H-A13]]
 
 * Left Open
 
