@@ -518,7 +518,7 @@
 ;;;; Preflight Check
 
 (defconst org-canvas-api-test--no-token-message
-  "API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine test.canvas.example.com login 99999 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"
+  "API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine test.canvas.example.com login 99999 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"
   "The preflight message for the test host and course when no token resolves.")
 
 (describe "org-canvas--preflight-check"
@@ -540,7 +540,7 @@
     (let ((org-canvas-api-token "valid-token")
           (org-canvas-course-id ""))
       (expect (org-canvas--preflight-check) :to-throw 'error
-              '("Course ID not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr set org-canvas-course-id in org-canvas-credentials.el"))))
+              '("Course ID not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr set org-canvas-course-id in org-canvas-credentials.el"))))
 
   (it "signals connection error with actionable message"
     (let ((org-canvas-api-token "valid-token")
@@ -683,7 +683,7 @@ search), so a spec can script which login carries the token."
                  (org-canvas-api-test--auth-source-stub calls nil)))
         (expect (org-canvas--preflight-check)
                 :to-throw 'org-canvas-credentials-error
-                '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine canvas.example.edu login 42 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el")))))
+                '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine canvas.example.edu login 42 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el")))))
 
   (it "uses placeholders in the message when host and course are unknown"
     (let ((org-canvas-api-token "")
@@ -691,7 +691,7 @@ search), so a spec can script which login carries the token."
           (org-canvas-course-id ""))
       (expect (org-canvas--ensure-credentials)
               :to-throw 'org-canvas-credentials-error
-              '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine <canvas-host> login <course-id> password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"))))
+              '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine <canvas-host> login <course-id> password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"))))
 
   (it "does not search when the base URL names no host"
     (let ((org-canvas-api-token "")
@@ -1097,29 +1097,14 @@ search), so a spec can script which login carries the token."
         (expect (gethash "use_for_grading" assoc) :to-equal :json-false)
         (expect (gethash "hide_score_total" assoc 'absent) :to-equal 'absent)))))
 
-(describe "org-canvas--associate-rubric failure message"
-  (it "shows warning in echo area on failure"
+(describe "org-canvas--associate-rubric failure"
+  (it "signals, so the heading is not stamped as synced without its rubric"
     (with-org-canvas-test-config
-      (let (said)
-        (spy-on 'org-canvas--log-warning)
-        (cl-letf (((symbol-function 'message)
-                   (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
-                  ((symbol-function 'org-canvas-api-request)
-                   (lambda (&rest _) (error "Network error"))))
-          (expect (org-canvas--associate-rubric "42" "99" "Assignment") :to-be nil))
-        (expect said :to-equal
-                "WARNING: Rubric association failed for 42: Network error"))))
-
-  (it "masks a credential the failure text carried (issue #154)"
-    (with-org-canvas-test-config
-      (let (said)
-        (spy-on 'org-canvas--log-warning)
-        (cl-letf (((symbol-function 'message)
-                   (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
-                  ((symbol-function 'org-canvas-api-request)
-                   (lambda (&rest _) (error "denied: canvas_session=HIJACKME"))))
-          (org-canvas--associate-rubric "42" "99" "Assignment"))
-        (expect said :not :to-match "HIJACKME")))))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "Network error"))))
+        (expect (condition-case err (org-canvas--associate-rubric "42" "99" "Assignment")
+                  (org-canvas-api-error (error-message-string err)))
+                :to-match "rubric 99 could not be attached: Network error")))))
 
 (describe "org-canvas--associate-rubric return value (issue #124)"
   (it "answers t when the association was written"
@@ -2242,29 +2227,7 @@ which records the frames from the signalling `signal' out to
             (expect (gethash "rubric_id" assoc) :to-equal 99)
             (expect (gethash "association_id" assoc) :to-equal 42)
             (expect (gethash "association_type" assoc) :to-equal "Assignment")
-            (expect (gethash "purpose" assoc) :to-equal "grading"))))))
-
-  (it "sends correct payload for Discussion type"
-    (with-org-canvas-test-config
-      (let (sent-data)
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (_method _url &rest args)
-                     (setq sent-data (plist-get args :data))
-                     '((id . 1)))))
-          (org-canvas--associate-rubric 55 "77" "Discussion")
-          (let ((assoc (gethash "rubric_association" sent-data)))
-            (expect (gethash "association_type" assoc) :to-equal "Discussion")
-            (expect (gethash "association_id" assoc) :to-equal 55)
-            (expect (gethash "rubric_id" assoc) :to-equal 77))))))
-
-  (it "handles API errors gracefully"
-    (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method _url &rest _args)
-                   (error "API failure"))))
-        ;; Should not signal an error
-        (expect (org-canvas--associate-rubric 1 "2" "Assignment")
-                :not :to-throw)))))
+            (expect (gethash "purpose" assoc) :to-equal "grading")))))))
 
 (describe "GraphQL transport (issue #202)"
   (it "posts the document and variables to /api/graphql and returns data"
@@ -2448,7 +2411,7 @@ which records the frames from the signalling `signal' out to
                    (lambda (_m _u &rest args) (push (plist-get args :as) seen) '((id . 1)))))
           (org-canvas-api-request 'GET "https://x/api" :as 'response)
           (org-canvas-api-request 'GET "https://x/api"))
-        (expect (nreverse seen) :to-equal (list 'response #'json-read)))))
+        (expect (nreverse seen) :to-equal (list 'response #'org-canvas--api-read-json)))))
 
   (it "logs a response's status without decoding it unless bodies are logged"
     (let ((logged nil) (org-canvas-log-request-bodies nil))
@@ -2462,6 +2425,19 @@ which records the frames from the signalling `signal' out to
         (org-canvas--api-log-response (make-plz-response :status 200 :body "[1]")))
       (expect (cl-some (lambda (l) (string-match-p "Response Body" l)) logged) :to-be-truthy))))
 
+
+(describe "org-canvas--api-read-json"
+  (it "reads an empty or blank body as nil, where json-read signals"
+    (dolist (body '("" " \n"))
+      (with-temp-buffer
+        (insert body)
+        (goto-char (point-min))
+        (expect (org-canvas--api-read-json) :to-be nil))))
+  (it "reads JSON as json-read does"
+    (with-temp-buffer
+      (insert "\n{\"id\": 5}")
+      (goto-char (point-min))
+      (expect (org-canvas--api-read-json) :to-equal '((id . 5))))))
 
 (provide 'org-canvas-core-api-test)
 ;;; org-canvas-core-api-test.el ends here

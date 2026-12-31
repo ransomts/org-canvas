@@ -38,40 +38,57 @@
   (mapconcat (lambda (x) (format "'%s'" x)) titles ", "))
 
 (defun org-canvas--publish-report (title state result)
-  "Report RESULT of setting publish STATE on module TITLE."
+  "Report RESULT of setting publish STATE on module TITLE.
+The items changed are named, since one of them may have been held back
+on purpose."
   (let ((changed (plist-get result :changed))
+        (titles (plist-get result :titles))
         (unresolved (plist-get result :unresolved))
         (held (plist-get result :held))
+        (kept (plist-get result :kept))
         (verb (if state "Published" "Unpublished")))
     (org-canvas--log-info org-canvas--logger
-      "[Publish] %s '%s': %d heading(s) changed" verb title changed)
+      "[Publish] %s '%s': %d heading(s) changed%s" verb title changed
+      (if titles (concat ": " (org-canvas--publish-quote-titles titles)) ""))
     (when unresolved
       (org-canvas--log-warning org-canvas--logger
         "[Publish] %d item(s) in '%s' could not be resolved to an object: %s"
         (length unresolved) title
         (org-canvas--publish-quote-titles unresolved)))
+    (when kept
+      (org-canvas--log-warning org-canvas--logger
+        "[Release] %d item(s) in '%s' stay unpublished, since their headings write PUBLISHED: false: %s — remove that line, or run M-x org-canvas-publish-module, to show them"
+        (length kept) title (org-canvas--publish-quote-titles kept)))
     (when held
       (org-canvas--log-info org-canvas--logger
         "[Publish] %d item(s) in '%s' held for their own PUBLISH_AT: %s"
         (length held) title (org-canvas--publish-quote-titles held)))
-    (message "%s '%s': %d heading(s) changed%s%s"
+    (message "%s '%s': %d heading(s) changed%s%s%s%s"
              verb title changed
+             (if titles
+                 (format " (%s)" (org-canvas--publish-quote-titles titles))
+               "")
              (if unresolved
                  (format ", %d unresolved" (length unresolved))
                "")
-             (if held (format ", %d held" (length held)) ""))))
+             (if held (format ", %d held" (length held)) "")
+             (if kept
+                 (format ", left unpublished: %s"
+                         (org-canvas--publish-quote-titles kept))
+               ""))))
 
-(defun org-canvas--publish-module-1 (title state)
+(defun org-canvas--publish-module-1 (title state &optional pom scheduled)
   "Set publish STATE on module TITLE and everything it lists.
-Returns the result plist from `org-canvas--module-publish-apply'."
-  (let* ((modules (org-canvas--module-positions))
-         (pom (cdr (assoc title modules))))
+POM is the module's position, looked up by TITLE when nil; SCHEDULED is
+passed on.  Returns the result plist from
+`org-canvas--module-publish-apply'."
+  (let ((pom (or pom (cdr (assoc title (org-canvas--module-positions))))))
     (unless pom
       (user-error "No module named '%s' in %s" title org-canvas-modules-file))
     (let ((result (with-current-buffer
                       (org-canvas--find-file-noselect
                        (expand-file-name org-canvas-modules-file))
-                    (org-canvas--module-publish-apply pom state))))
+                    (org-canvas--module-publish-apply pom state scheduled))))
       (org-canvas--publish-report title state result)
       result)))
 
@@ -82,7 +99,7 @@ module, and \"the change\" sent every half-finished edit in the other
 files with it (walkthrough finding B-F9)."
   (when (and (not noninteractive)
              (y-or-n-p (format "Sync all of %s to Canvas now, every unpushed edit in every file included? "
-                               (org-canvas--course-label))))
+                               (org-canvas--course-question-label))))
     (org-canvas-sync)))
 
 ;;;###autoload
@@ -93,7 +110,8 @@ that owns each linked object, in whichever file that is — the publish
 state belongs to the object, so this edits the file that declares it
 rather than relying on a module item to carry it (see issue #47).
 SubHeaders and external URLs, which have no object of their own, are
-set in place.
+set in place.  A heading that says PUBLISHED: false is published too:
+the closing message names every heading changed.
 
 An item carrying its own PUBLISH_AT is held back until that date and
 named in the report, so a week can go live with pieces of it still
@@ -115,18 +133,25 @@ than leaving scheduled content live behind an unpublished module."
     (org-canvas--publish-offer-sync)))
 
 (defun org-canvas--release-due-modules ()
-  "Publish every module whose PUBLISH_AT has passed.  Return their titles."
+  "Publish every module whose PUBLISH_AT has passed.  Return their titles.
+A date is acted on once (`org-canvas--module-date-spent-p'); a module
+published by hand before its date only has the date marked."
   (let ((released nil))
-    (dolist (entry (org-canvas--module-positions))
-      (let ((title (car entry))
-            (pom (cdr entry)))
-        (when (with-current-buffer
-                  (org-canvas--find-file-noselect (expand-file-name org-canvas-modules-file))
-                (and (org-canvas--module-due-for-release-p pom)
-                     (not (org-canvas--interpret-boolean
-                           (org-entry-get pom "PUBLISHED")))))
-          (org-canvas--publish-module-1 title t)
-          (push title released))))
+    (dolist (entry (org-canvas--module-markers))
+      (pcase-let ((`(,title . ,pom) entry))
+        (with-current-buffer (marker-buffer pom)
+          (cond
+           ((not (org-canvas--module-publish-at-readable-p pom))
+            (org-canvas--log-warning org-canvas--logger
+              "[Release] '%s' is not released: its PUBLISH_AT '%s' is not a date"
+              title (org-entry-get pom "PUBLISH_AT")))
+           ((not (org-canvas--module-due-for-release-p pom)))
+           ((org-canvas--interpret-boolean (org-entry-get pom "PUBLISHED"))
+            (org-canvas--module-spend-date pom)
+            (org-canvas--save-buffer))
+           (t (org-canvas--publish-module-1 title t pom t)
+              (push title released))))
+        (set-marker pom nil)))
     (nreverse released)))
 
 (defun org-canvas--release-report-items (result)
@@ -153,9 +178,12 @@ item now live inside a module that is still unpublished."
 (defun org-canvas-apply-scheduled-releases ()
   "Publish every module and module item whose PUBLISH_AT has passed.
 Lets a whole semester's release plan be declared once, in the Org
-files, instead of being applied by hand each week.  Idempotent: a
-module already carrying PUBLISHED: true is left alone, and the
-publish is written into the Org files as explicit properties.
+files, instead of being applied by hand each week.  Idempotent: the
+publish is written into the Org files as explicit properties, and
+RELEASED_FOR records the date acted on, so what you unpublish
+afterwards stays unpublished until you give it another date.  A linked
+heading that writes PUBLISHED: false is left alone and named; an item's
+own PUBLISH_AT does release it.
 
 A module item may carry its own PUBLISH_AT, which outranks its
 module's: publishing the module leaves that item alone until its own
@@ -264,19 +292,20 @@ TITLE the heading's.  Only an unpublish is ever refused."
   "Return non-nil when REMOTE changed on Canvas after the heading's baseline.
 FEATURE is the registry entry, whose modified field and scheduled
 dates are compared as a push's conflict check compares them; TITLE
-names the heading in the log.  Never true with
-`org-canvas-detect-conflicts' off."
+names the heading in the log.  An item without a time is compared by its
+content (PUSH-59).  Never true with `org-canvas-detect-conflicts' off."
   (when org-canvas-detect-conflicts
     (let ((local (org-canvas--conflict-baseline (point)))
           (remote-time (org-canvas--parse-iso8601-time
                         (alist-get (org-canvas--feature-modified-field feature)
                                    remote))))
-      (and local remote-time (time-less-p local remote-time)
-           (not (org-canvas--conflict-scheduled-bump
-                 local remote-time
-                 (org-canvas--conflict-scheduled-dates
-                  (org-canvas--feature-scheduled-dates-fn feature)
-                  remote title)))))))
+      (or (and local remote-time (time-less-p local remote-time)
+               (not (org-canvas--conflict-scheduled-bump
+                     local remote-time
+                     (org-canvas--conflict-scheduled-dates
+                      (org-canvas--feature-scheduled-dates-fn feature)
+                      remote title))))
+          (org-canvas--digest-changes (point) remote feature)))))
 
 (defun org-canvas--publish-heading-clean-p (spec)
   "Return non-nil when the heading at point is what its last push sent.
@@ -294,7 +323,8 @@ now (`org-canvas--sync-heading-hash')."
 (defun org-canvas--publish-stamp (target published response keep-hash drifted)
   "Write PUBLISHED into the heading at point, TARGET's, and save.
 RESPONSE is Canvas's reply to the PUT, or nil when nothing was sent;
-its modified field becomes CANVAS_UPDATED_AT, unless DRIFTED says
+its modified field becomes CANVAS_UPDATED_AT, and its state goes into
+the digest of an item without one, unless DRIFTED says
 Canvas had changed the item since the baseline, which is kept so the
 next push still reports that change.  With KEEP-HASH and not DRIFTED,
 PAYLOAD_HASH is restamped for the new state; otherwise it is dropped,
@@ -304,6 +334,9 @@ so the next push sends the whole heading.  Return the new hash, or nil."
     (org-canvas-org-set-property (point) "PUBLISHED" (if published "true" "false"))
     (when (stringp updated)
       (org-canvas-org-set-property (point) "CANVAS_UPDATED_AT" updated))
+    (when (and response (not drifted))
+      (org-canvas--digest-complete
+       (point) response (plist-get target :feature) '(published)))
     (let ((hash (and keep-hash (not drifted)
                      (org-canvas--sync-heading-hash (plist-get target :spec)))))
       (if hash

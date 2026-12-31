@@ -235,32 +235,105 @@ above the marker, then file an issue at the project URL."
       (goto-char (point-min)))
     (pop-to-buffer buf)))
 
+(defvar org-canvas--sync-not-yours nil
+  "The course files this run may not push, for `org-canvas-sync's last line.
+Names of files that exist and that `org-canvas-write-allowlist' lacks,
+each once, newest first.")
+
+(defun org-canvas--sync-file-edited-p (file)
+  "Return non-nil when FILE has something its last push did not send.
+That is a heading with no Canvas id, or one whose payload hash no
+longer matches.  A heading a pull wrote carries no hash and tells
+nothing, so it counts as unedited.  Sends nothing."
+  (when-let* ((feature (org-canvas--registry-feature-for-file file))
+              (spec (org-canvas--drift-entry-spec feature))
+              (id-property (or (plist-get feature :id-property) "CANVAS_ID"))
+              (hash-property org-canvas--prop-payload-hash))
+    (with-current-buffer (org-canvas--find-file-noselect file)
+      (org-with-wide-buffer
+       (cl-some #'identity
+                (org-map-entries
+                 (lambda ()
+                   (let ((hash (org-entry-get (point) hash-property))
+                         (container-p (org-canvas--feature-container-heading-p
+                                       (plist-get feature :name))))
+                     (cond ((and container-p (funcall container-p)) nil)
+                           ((not (org-entry-get (point) id-property)) t)
+                           (hash (not (equal hash (org-canvas--sync-heading-hash
+                                                   spec)))))))
+                 (org-canvas--feature-heading-query (plist-get feature :name))
+                 'file))))))
+
+(defun org-canvas--sync-record-not-yours (label message)
+  "Record that the allowlist kept LABEL's file from being pushed.
+MESSAGE is the refusal's text, which names the file.  A file that does
+not exist holds nothing to push, and one that two types share was named
+before: neither is worth more than a debug line."
+  (let* ((name (and (string-match "refused: \\(\\S-+\\) is not in it" message)
+                    (match-string 1 message)))
+         (file (and name (org-canvas--path name)))
+         (new (and file (file-exists-p file)
+                   (not (member name org-canvas--sync-not-yours)))))
+    (if (or new (null name))
+        (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s" label message)
+      (org-canvas--log-debug org-canvas--logger "[Skip] %s: %s" label message))
+    (when new
+      (push name org-canvas--sync-not-yours)
+      (org-canvas--sync-record-feature-stats
+       label
+       (append (list :not-yours 1
+                     :skipped-titles
+                     '("whole file: not in org-canvas-write-allowlist"))
+               (and (org-canvas--sync-file-edited-p file)
+                    (list :not-yours-edited 1)))))))
+
+(defun org-canvas--sync-file-missing-p (err)
+  "Return non-nil when ERR is about a missing Org file of a type's own."
+  (string-match-p "\\(?:file not found\\|no such file\\).*\\.org\\_>"
+                  (downcase (error-message-string err))))
+
 (defun org-canvas--safe-sync (sync-fn label)
   "Call SYNC-FN, catching file-not-found errors gracefully.
-LABEL is used for logging (e.g., \"Pages\").  Returns what SYNC-FN
+LABEL is used for logging (e.g., \"Pages\").  Any other error stops
+this type alone and is counted as a failure of the whole type, so the
+run's last line and exit status show it.  Returns what SYNC-FN
 returns — the run context for a pipeline sync — or nil when it failed."
   (condition-case err
       (funcall sync-fn)
     ;; A file outside `org-canvas-write-allowlist' is skipped with a
-    ;; warning and counted as a skip, never failed: a scoped
-    ;; collaborator's sync runs their files and names the rest (issue
-    ;; #550).
+    ;; warning, never failed: a scoped collaborator's sync runs their
+    ;; files and names the rest (issue #550).
     (org-canvas-write-scope-error
-     (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s"
-       label (error-message-string err))
-     (org-canvas--sync-record-feature-stats
-      label (list :skip 1
-                  :skipped-titles
-                  '("whole file: not in org-canvas-write-allowlist")))
+     (org-canvas--sync-record-not-yours label (error-message-string err))
+     nil)
+    ;; A token that is no longer valid, or a course marked read-only,
+    ;; stops every type alike: say it once, last (PUSH-62).
+    ((org-canvas-credentials-error org-canvas-read-only-error)
+     (org-canvas--sync-record-type-failure label (error-message-string err))
+     (when (org-canvas--sync-stop-error-p err)
+       (org-canvas--log-error org-canvas--logger
+         ">>> GLOBAL SYNC STOPPED: nothing after %s was sent" label)
+       (org-canvas--sync-log-global-summary)
+       (org-canvas--sync-report-global-counters)
+       (signal (car err) (cdr err)))
      nil)
     (error
      (let ((msg (error-message-string err)))
-       (if (string-match-p "file not found\\|no such file" (downcase msg))
+       (if (org-canvas--sync-file-missing-p err)
            (org-canvas--log-info org-canvas--logger
              "[Skip] %s: %s\n  To import from Canvas: M-x org-canvas-pull-%s\n  To create skeleton files: M-x org-canvas-init"
              label msg (downcase (replace-regexp-in-string " " "-" label)))
-         (org-canvas--log-error org-canvas--logger "[FAILED] %s: %s" label msg))
+         (org-canvas--sync-record-type-failure label msg))
        nil))))
+
+(defun org-canvas--sync-record-type-failure (label message)
+  "Log and count that the type LABEL failed as a whole, with MESSAGE."
+  (org-canvas--log-error org-canvas--logger "[FAILED] %s: %s" label message)
+  (org-canvas--sync-record-feature-stats
+   label (list :fail 1
+               :failed-titles
+               (list (org-canvas--log-redact
+                      (format "whole type: %s" message))))))
 
 (defun org-canvas--tier-description (tier)
   "Return a comma-separated string of labels in TIER."
@@ -308,8 +381,57 @@ the orchestrator can read a run's context back — the master sync
 takes the module items left pending from the modules run — instead
 of through a global (issue #141)."
   (mapcar (lambda (entry)
-            (cons (car entry) (funcall wrapper-fn (car entry) (cadr entry))))
+            (cons (car entry)
+                  (if (org-canvas--dry-run-pull-p (car entry))
+                      (org-canvas--log-info org-canvas--logger
+                        "[DRY-RUN] Would pull %s; the Org file is left as it is"
+                        (cadr entry))
+                    (funcall wrapper-fn (car entry) (cadr entry)))))
           tier))
+
+(defun org-canvas--dry-run-pull-p (fn)
+  "Return non-nil when FN is a pull a dry run must not make.
+A sync reads the sections and the grading periods into their files,
+and a dry run changes no Org file."
+  (and org-canvas--dry-run
+       (string-prefix-p "org-canvas-pull-" (symbol-name fn))))
+
+(defun org-canvas--sync-unsaved-buffers ()
+  "Return the buffers of unsaved course files for a sync."
+  (delq nil
+        (mapcar
+         (lambda (entry)
+           (let* ((file (org-canvas--bound-file (car entry)))
+                  (buffer (and file
+                               (not (member (cdr entry)
+                                            org-canvas--student-data-files))
+                               (find-buffer-visiting file))))
+             (and buffer (buffer-modified-p buffer) buffer)))
+         org-canvas--file-var-registry)))
+
+(defun org-canvas--sync-check-files-course ()
+  "Refuse the course sync when a course file belongs to another course.
+Checked for every file before the first request, so a copied directory
+is never pushed in part (`org-canvas--check-file-course')."
+  (dolist (entry org-canvas--file-var-registry)
+    (let ((file (org-canvas--bound-file (car entry))))
+      (when file
+        (org-canvas--check-file-course file "This sync")))))
+
+(defun org-canvas--sync-save-course-files ()
+  "Ask once to save the unsaved course files, and save them.
+A no stops the run with nothing sent.  Each type used to ask for its
+own file as its turn came, so a run left alone stood waiting."
+  (when-let* ((buffers (org-canvas--sync-unsaved-buffers)))
+    (unless (org-canvas--confirm
+             (format "Unsaved changes in %s.  Save before syncing? "
+                     (mapconcat (lambda (b)
+                                  (file-name-nondirectory (buffer-file-name b)))
+                                buffers ", ")))
+      (user-error "Aborted, nothing sent: unsaved changes in %d course file(s)"
+                  (length buffers)))
+    (dolist (buffer buffers)
+      (with-current-buffer buffer (org-canvas--save-buffer)))))
 
 ;; Sync in dependency order (see documentation/manual.org for details):
 ;;   Tier -1: Grading schemes, then course settings (which name one), before any content
@@ -344,18 +466,31 @@ of through a global (issue #141)."
 ;;;###autoload
 (defun org-canvas-sync ()
   "Sync all enabled Canvas features.
+Unsaved course files are asked about once, before the first request.
 Return the run's counters, a plist of :success, :skip, :fail, :dry-run
 and :deferred, so a batch caller can set its exit status."
   (interactive)
   (when org-canvas--sync-in-progress
     (user-error "A sync is already in progress.  Please wait for it to finish"))
+  (org-canvas--check-buffer-course "this sync")
+  (unless org-canvas--dry-run
+    (org-canvas--check-writable 'PUT "a sync"))
+  (org-canvas--sync-check-files-course)
+  (org-canvas--time-zone-reset)
+  (org-canvas--check-time-zone)
+  (org-canvas--sync-save-course-files)
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (let ((org-canvas--inhibit-log-clear t)
         (org-canvas--sync-in-progress t)
+        (org-canvas--log-warning-count 0)
         (org-canvas--sync-global-counters
          (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
         (org-canvas--sync-global-feature-stats nil)
+        (org-canvas--sync-not-yours nil)
+        ;; The run's own pulls (sections, grading periods) match by id
+        ;; and keep the user's titles, so there is nothing to ask.
+        (org-canvas--pull-overwrite-asked t)
         (org-canvas--preflight-passed nil)
         (results nil))
     (org-canvas--log-info org-canvas--logger "========================================")
@@ -419,6 +554,28 @@ and :deferred, so a batch caller can set its exit status."
     (org-canvas--sync-report-global-counters)
     (copy-sequence org-canvas--sync-global-counters)))
 
+(defun org-canvas--sync-counters-bad-p (counters)
+  "Return non-nil when COUNTERS say an edit in Org did not reach Canvas.
+A failure, a heading held at a conflict or as a duplicate title, or an
+edited file the allowlist refuses.  It decides the WARNING of the last
+line and the shell command's exit status."
+  (cl-some (lambda (key) (> (or (plist-get counters key) 0) 0))
+           '(:fail :conflict :duplicate :not-yours-edited)))
+
+(defun org-canvas--sync-closing-not-yours ()
+  "Return the last line's words on files the allowlist refused, or \"\"."
+  (if org-canvas--sync-not-yours
+      (format " %d file(s) not yours to push%s: %s."
+              (length org-canvas--sync-not-yours)
+              (if (> (or (plist-get org-canvas--sync-global-counters
+                                    :not-yours-edited)
+                         0)
+                     0)
+                  ", with edits not on Canvas"
+                "")
+              (string-join (reverse org-canvas--sync-not-yours) ", "))
+    ""))
+
 (defun org-canvas--sync-closing-count (key format-string)
   "Return FORMAT-STRING with the run's KEY count, or \"\" when it is zero."
   (let ((count (or (plist-get org-canvas--sync-global-counters key) 0)))
@@ -433,29 +590,44 @@ otherwise the last line of the run says nothing is outstanding."
     (if (or org-canvas--dry-run
             (> (funcall count :dry-run) 0)
             (> (funcall count :dry-run-conflict) 0))
-        (message "Dry-run complete: %d would sync, %d skipped%s%s.  See *canvas-log* for details."
+        (message "%s: %d would sync, %d skipped%s%s.%s  See *canvas-log* for details."
+                 (org-canvas--with-course "Dry-run complete")
                  (funcall count :dry-run) (funcall count :skip)
                  (org-canvas--sync-closing-count
                   :dry-run-conflict ", %d would stop at a conflict")
-                 (org-canvas--sync-closing-count :fail ", %d failed"))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s"
-               (if (> (+ (funcall count :fail) (funcall count :conflict)) 0)
+                 (org-canvas--sync-closing-count :fail ", %d failed")
+                 (org-canvas--sync-closing-not-yours))
+      (message "%s%s: %d synced, %d skipped, %d failed.%s%s%s%s%s%s%s%s%s%s"
+               (if (org-canvas--sync-counters-bad-p
+                    org-canvas--sync-global-counters)
                    "WARNING: "
                  "")
+               (org-canvas--with-course "Sync complete")
                (funcall count :success) (funcall count :skip)
                (funcall count :fail)
                (org-canvas--sync-closing-count
                 :conflict " %d not pushed: changed on Canvas too.")
+               (org-canvas--sync-closing-count
+                :duplicate " %d not pushed: Canvas already holds the title.")
+               (org-canvas--sync-closing-not-yours)
                (org-canvas--sync-closing-count :pulled " %d pulled from Canvas.")
                (org-canvas--sync-closing-count
                 :recreated
                 " %d created again (deleted on Canvas since the last push).")
+               (org-canvas--sync-closing-count
+                :gone
+                " %d no longer on Canvas: delete the heading, or remove its id to create it again.")
                (org-canvas--sync-closing-count
                 :deferred " %d deferred (will apply on a future sync).")
                ;; A role refusal or a disabled feature (issue #686).
                (org-canvas--sync-closing-count
                 :refused
                 " %d refused by Canvas (a role refusal or a disabled feature).")
+               (if (> (or org-canvas--log-warning-count 0) 0)
+                   (format " %d warning%s in *canvas-log*."
+                           org-canvas--log-warning-count
+                           (if (= org-canvas--log-warning-count 1) "" "s"))
+                 "")
                (if (> (funcall count :fail) 0)
                    " Check *canvas-log* for error details."
                  "")))))
@@ -614,24 +786,28 @@ reached."
 (defun org-canvas-force-push ()
   "Sync all features, overwriting whatever was changed on Canvas.
 Like `org-canvas-sync' but with `org-canvas-detect-conflicts' set to nil,
-so no edit made on Canvas to a heading being pushed is noticed.  Asks
+so no edit made on Canvas is noticed, and with every heading sent, also
+one that did not change here: what was changed on Canvas alone is
+overwritten too.  A file is still uploaded only when it changed.  Asks
 once, naming the course; batch Emacs and `org-canvas-assume-yes' answer
 yes, and a dry run asks nothing."
   (interactive)
   (unless (or org-canvas--dry-run
               (org-canvas--confirm
-               (format "Force push all of %s, overwriting any edits made on Canvas to the headings it sends? "
-                       (org-canvas--course-label))))
+               (format "Force push all of %s, overwriting any edits made on Canvas? "
+                       (org-canvas--course-question-label))))
     (user-error "Aborted; nothing was sent"))
-  (let ((org-canvas-detect-conflicts nil))
+  (let ((org-canvas-detect-conflicts nil)
+        (org-canvas--force-push t))
     (org-canvas-sync)))
 
 ;;;; Dry-Run Preview
 
 ;;;###autoload
 (defun org-canvas-sync-dry-run ()
-  "Preview what a full sync would do without contacting the API.
-No properties are modified and no API requests are sent."
+  "Preview what a full sync would do, sending nothing.
+Canvas is read, to say what is new, changed or in conflict; no Org
+file is written, sections.org and grading-periods.org included."
   (interactive)
   (let ((org-canvas--dry-run t))
     (org-canvas-sync)))
@@ -661,6 +837,7 @@ Local edits to this heading are discarded, which is the point; you are
 asked to confirm first.  Returns nil when you say no, `pulled', or
 `gone' when Canvas no longer has the item."
   (interactive)
+  (org-canvas--check-active-course-file "pulling")
   (org-back-to-heading t)
   (run-hooks 'org-canvas--operation-start-hook)
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))
@@ -814,12 +991,14 @@ carrying a Canvas id across every content type and names the total.
 Both questions confirm the pull that was asked for, so they go through
 `org-canvas--confirm': batch Emacs and `org-canvas-assume-yes' answer
 yes rather than reading stdin (issue #388).  Overwriting local headings
-with Canvas's copy is what a pull does; it deletes nothing."
+with Canvas's copy is what a pull does; it deletes nothing.  The second
+names the headings edited since their push, which a run nobody answers
+leaves alone (`org-canvas--pull-confirm-overwrite')."
   (unless (executable-find "pandoc")
     (unless (org-canvas--confirm
              "Pandoc not found.  HTML will be stored raw.  Continue? ")
       (user-error "Aborted")))
-  (let ((existing 0))
+  (let ((existing 0) (unpushed nil))
     (dolist (entry (org-canvas--status-content-types))
       (let ((file-var (cadr entry)))
         (when (and (boundp file-var)
@@ -829,10 +1008,15 @@ with Canvas's copy is what a pull does; it deletes nothing."
                          (caddr entry)
                          (org-canvas--feature-heading-query (car entry))
                          (org-canvas--feature-container-heading-p (car entry)))))
-            (setq existing (+ existing (plist-get counts :synced)))))))
+            (setq existing (+ existing (plist-get counts :synced))))
+          (unless (org-canvas--pull-unattended-p)
+            (setq unpushed (append unpushed
+                                   (org-canvas--pull-unpushed
+                                    (expand-file-name (symbol-value file-var)))))))))
     (when (> existing 0)
       (unless (org-canvas--confirm
-               (format "Pull will overwrite %d existing local headings.  Continue? " existing))
+               (format "Pull will overwrite %d existing local headings%s.  Continue? "
+                       existing (org-canvas--pull-unpushed-note unpushed)))
         (user-error "Aborted")))))
 
 (defun org-canvas--pull-count-titles (file)

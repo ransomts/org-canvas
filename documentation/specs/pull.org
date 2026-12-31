@@ -541,7 +541,7 @@ When a buffer visiting the file a whole-file pull writes has unsaved changes, th
 :CUSTOM_ID: pull-40
 :END:
 
-Every whole-file pull of a course file, the generated content-type pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings, grading periods, classic quizzes, New Quizzes, modules, outcomes and files, must ask the same question before writing into a file that exists and is not empty, and stop with a =user-error= on no, the file unchanged. Under =noninteractive= or with =org-canvas-assume-yes= the answer must be yes. Inside =org-canvas-pull-all=, whose own question covers the course (PULL-28), no type must ask again.
+Every whole-file pull of a course file, the generated content-type pulls (announcements, assignment groups, assignments, discussions, grading schemes, group categories, pages, rubrics) and the pulls of calendar events, sections, settings, grading periods, classic quizzes, New Quizzes, modules, outcomes and files, must ask the same question before writing into a file that exists and is not empty, and stop with a =user-error= on no, the file unchanged. The question must name the headings edited since their last push (their =PAYLOAD_HASH= no longer matches). Under =noninteractive= or with =org-canvas-assume-yes= the answer must be yes, except for those headings, which must be left as they are and listed in the pull summary unless =org-canvas-pull-overwrite-unpushed= is set. A sub-heading tagged =:noexport:=, which a push never sends, must survive the pull of its page or assignment. Inside =org-canvas-pull-all=, whose own question covers the course (PULL-28), no type must ask again.
 
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas-define-pull" › "aborts when user declines overwrite of existing file"
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas-define-pull" › "proceeds without prompting when file does not exist"
@@ -550,6 +550,11 @@ Every whole-file pull of a course file, the generated content-type pulls (announ
 - Verified: =test/org-canvas-core-pull-test.el= › "every whole-file pull asks before overwriting (issue #687)" › "asks in the quizzes, New Quizzes, modules, outcomes and files pulls"
 - Verified: =test/org-canvas-core-pull-test.el= › "every whole-file pull asks before overwriting (issue #687)" › "asks nothing once the running command has asked"
 - Verified: =test/org-canvas-test.el= › "org-canvas-pull-all checks, asks and reports once (issue #687)" › "runs one preflight, one question and one summary for every type"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a pull over writing that was not pushed (PULL-40)" › "leaves such a heading alone when nobody can answer, and says so"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a pull over writing that was not pushed (PULL-40)" › "overwrites it when `org-canvas-pull-overwrite-unpushed' says so"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a pull over writing that was not pushed (PULL-40)" › "names it in the one question, and a yes overwrites it"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a pull over writing that was not pushed (PULL-40)" › "names it in the question of a pull of everything too"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a pull over writing that was not pushed (PULL-40)" › "keeps a :noexport: sub-heading, which Canvas never had"
 - Source: #388, #687
 
 *** PULL-41 A prefix argument scopes a generated pull to what the file claims
@@ -596,11 +601,13 @@ In a nested =files.org=, each file must be matched by its =CANVAS_ID= wherever i
 :CUSTOM_ID: pull-44
 :END:
 
-The files pull must download a file only when nothing is at its local path, or when Canvas reports a size and the local copy is a different length. A failed download must be logged and must not stop the pull.
+The files pull must download a file only when nothing is at its local path, or when Canvas reports a size and the local copy is a different length. A local copy the instructor changed, one that is neither what the last push sent (=PAYLOAD_HASH=) nor, without that, as long as the last pull recorded (=SIZE=), must never be overwritten: it must be kept, named in a warning and in the closing line, and the heading must keep its =CANVAS_UPDATED_AT= and =PAYLOAD_HASH=, so the next push meets the conflict check. A failed download must be logged, must leave the local file as it was, and must not stop the pull.
 
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "skips when the local copy is already the right size (issue #158)"
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "fetches again when the local copy is a different length (issue #158)"
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "handles download errors gracefully"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "leaves the old copy whole when the download breaks off"
+- Verified: =test/org-canvas-files-pull-test.el= › "a files pull and a local file changed since (H-L6)"
 - Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
 
 ** Saving
@@ -660,3 +667,4 @@ None is open. OQ-1 to OQ-6 were decided on 2026-12-02 and built in #687: PULL-06
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
 - PULL-17: a grading period's item read answered 404 on a sandbox (2026-12-22) for an id Canvas does not have, and the pull marked its heading. That a period which existed and was deleted answers the same was not tried, since the course refuses new periods. A deleted section's does, seen the same day.
+- PULL-40: a heading that was pulled and not pushed since has no =PAYLOAD_HASH=, so an edit made to it is not recognised and a later pull overwrites it. Files, sections, settings, grading periods and grading schemes keep no such hash either.

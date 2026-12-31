@@ -125,7 +125,10 @@ theorem dryRun_writes_nothing (c : Config) (e : Env) (w : World)
     · unfold skip; split
       · exact ⟨rfl, by simp [Request.isWrite]⟩
       · exact ⟨by simp [backfill, hd], hl⟩
-    · first | exact ⟨rfl, hl⟩ | (simp only [hd, ite_true]; exact ⟨trivial, hl⟩)
+    · refine ⟨rfl, ?_⟩
+      split
+      · simp [Request.isWrite]
+      · exact hl
   · first | exact ⟨rfl, hl⟩ | (simp only [hd, ite_true]; exact ⟨trivial, hl⟩)
 
 /-! ## 2. Creates (PUSH-27, PUSH-33) -/
@@ -259,7 +262,7 @@ theorem no_create_when_stamp_live {id : Nat} {it : Item}
   split
   · exact skip_no_post c e w id
   · split
-    · exact hl
+    · dsimp only; split <;> simp
     · exact update_no_post c e w hl hf
 
 theorem sendTwinPut_no_post {cv : Canvas} {tw : Item} {reqs : List Request}
@@ -267,15 +270,62 @@ theorem sendTwinPut_no_post {cv : Canvas} {tw : Item} {reqs : List Request}
     Request.post ∉ (sendTwinPut e w cv tw reqs).requests := by
   unfold sendTwinPut; cases e.fault <;> simp [hr]
 
-/-- After a 404 the title's twin is updated rather than created again,
-provided the search is answered. -/
+/-- A list or a search that finds the title says it is held, by somebody other
+than the item that is gone. -/
+theorem holders_ne_nil {e : Env} {w : World} {id : Nat} {cv : Canvas}
+    {twin : Item} (hgone : cv.byId id = none)
+    (hit : twin ∈ cv.items) (ht : twin.title = w.heading.title)
+    (hq : twin ∈ held e w ∨ e.searchFails = false) :
+    holders e w id cv ≠ [] := by
+  have hid : twin.id ≠ id := by
+    simp only [Canvas.byId, List.find?_eq_none] at hgone
+    simpa using hgone twin hit
+  unfold holders
+  rcases hq with hq | hq
+  · intro hnil
+    have : twin ∈ (held e w).filter (fun it => it.id != id) :=
+      List.mem_filter.mpr ⟨hq, by simp [hid]⟩
+    rw [(List.append_eq_nil_iff.mp hnil).1] at this
+    cases this
+  cases hf : search e cv w.heading.title with
+  | none =>
+    simp only [search, hq, Bool.false_eq_true, ite_false,
+      List.find?_eq_none] at hf
+    exact absurd (hf twin hit) (by simp [ht])
+  | some t =>
+    dsimp only
+    split
+    · rename_i hk
+      have hne : t.id ≠ id := by
+        have hm : t ∈ cv.items := by
+          simp only [search, hq, Bool.false_eq_true, ite_false] at hf
+          exact List.mem_of_find?_eq_some hf
+        simp only [Canvas.byId, List.find?_eq_none] at hgone
+        simpa using hgone t hm
+      obtain ⟨x, hx, hxi⟩ := List.mem_map.mp hk
+      intro hnil
+      have : x ∈ (held e w).filter (fun it => it.id != id) :=
+        List.mem_filter.mpr ⟨hx, by simp [hxi, hne]⟩
+      simp only [List.append_nil] at hnil
+      rw [hnil] at this
+      cases this
+    · simp
+
+theorem held_or_searched {e : Env} (w : World) {twin : Item}
+    (hit : twin ∈ w.canvas.items) (ht : twin.title = w.heading.title)
+    (hq : readable e = true ∨ e.searchFails = false) :
+    twin ∈ held e w ∨ e.searchFails = false :=
+  hq.imp (fun hr => by simp [held, hr, Canvas.titled, hit, ht]) id
+
+/-- After a 404 a title that is still on Canvas is not created again,
+provided the list was read or the search is answered. -/
 theorem no_create_after_404_with_twin {id : Nat} {twin : Item}
     (hs : w.heading.stamp = some id)
     (hgone : w.canvas.byId id = none)
     (hi : e.between = .none)
     (hit : twin ∈ w.canvas.items) (ht : twin.title = w.heading.title)
     (hc : c.onDuplicate ≠ .create)
-    (hq : e.searchFails = false) :
+    (hq : readable e = true ∨ e.searchFails = false) :
     Request.post ∉ (push c e w).requests := by
   have hl : Request.post ∉ [Request.list] := by simp
   have key : ∀ reqs, Request.post ∉ reqs →
@@ -283,19 +333,20 @@ theorem no_create_after_404_with_twin {id : Nat} {twin : Item}
     intro reqs hr
     unfold sendPut
     simp only [hi, Interference.apply, hgone, after404, hc, ite_false]
-    cases hf : search e w.canvas w.heading.title with
-    | none =>
-      simp only [search, hq, Bool.false_eq_true, ite_false,
-        List.find?_eq_none] at hf
-      exact absurd (hf twin hit) (by simp [ht])
-    | some t => exact sendTwinPut_no_post e w (by simp [hr])
+    cases hf : holders e w id w.canvas with
+    | nil => exact absurd hf (holders_ne_nil hgone hit ht (held_or_searched w hit ht hq))
+    | cons t ts =>
+      dsimp only
+      split
+      · exact sendTwinPut_no_post e w (by simp [hr])
+      · simp [hr]
   unfold push
   rw [hs]
   dsimp only
   split
   · exact skip_no_post c e w id
   · split
-    · exact hl
+    · dsimp only; split <;> simp
     · unfold update
       have hc' : Request.post ∉ [Request.list] ++ checkRequests w id := by
         unfold checkRequests; split <;> simp [hl]
@@ -308,6 +359,44 @@ theorem no_create_after_404_with_twin {id : Nat} {twin : Item}
           · exact hc'
           · exact hc'
       · exact key _ hl
+
+/-- Under skip, nothing on Canvas changes when the heading's own item is
+gone and its title is held by another: that one is somebody else's. -/
+theorem lost_item_leaves_twin {id : Nat} {twin : Item}
+    (hs : w.heading.stamp = some id)
+    (hgone : w.canvas.byId id = none)
+    (hi : e.between = .none)
+    (hit : twin ∈ w.canvas.items) (ht : twin.title = w.heading.title)
+    (hc : c.onDuplicate = .skip)
+    (hq : readable e = true ∨ e.searchFails = false) :
+    (push c e w).world.canvas = w.canvas := by
+  have key : ∀ reqs, (sendPut c e w id reqs).world.canvas = w.canvas := by
+    intro reqs
+    unfold sendPut
+    simp only [hi, Interference.apply, hgone, after404, hc]
+    cases hf : holders e w id w.canvas with
+    | nil => exact absurd hf (holders_ne_nil hgone hit ht (held_or_searched w hit ht hq))
+    | cons t ts => simp
+  have hn : newer e w id = none := by
+    unfold newer
+    split
+    · rfl
+    · simp [hgone]
+  unfold push
+  rw [hs]
+  dsimp only
+  split
+  · unfold skip backfill; split
+    · rfl
+    · split
+      · split <;> rfl
+      · rfl
+  · split
+    · rfl
+    · unfold update
+      split
+      · simp only [hn]; exact key _
+      · exact key _
 
 end Creates
 
@@ -334,7 +423,7 @@ theorem skip_keeps_newer_item (c : Config) (e : Env) (w : World)
   rw [hs]
   dsimp only
   split
-  · simp only [skip, hf, Option.isNone_some, Bool.and_false,
+  · simp only [skip, unlisted, hf, Option.isNone_some, Bool.and_false,
       Bool.false_eq_true, ite_false]
     refine ⟨?_, hl⟩
     unfold backfill
@@ -342,7 +431,11 @@ theorem skip_keeps_newer_item (c : Config) (e : Env) (w : World)
     · split <;> rfl
     · rfl
   · split
-    · exact ⟨rfl, hl⟩
+    · refine ⟨rfl, ?_⟩
+      dsimp only
+      split
+      · simp [Request.isWrite]
+      · exact hl
     · have hn : newer e w id = some it := by
         simp [newer, hb, hread, hf, hnew]
       simp only [update, hdet, ite_true, hn, hskip]
@@ -424,6 +517,40 @@ theorem search_mem {e : Env} {cv : Canvas} {t : Nat} {x : Item}
   split at hs
   · contradiction
   · exact ⟨List.mem_of_find?_eq_some hs, by simpa using List.find?_some hs⟩
+
+/-- Somebody touching item `id` leaves every other item as it was. -/
+theorem Interference.keeps {cv : Canvas} {i : Interference} {id : Nat}
+    {x : Item} (hx : x ∈ cv.items) (hne : x.id ≠ id) :
+    x ∈ (i.apply id cv).items := by
+  cases i with
+  | none => exact hx
+  | edit t b =>
+    simp only [Interference.apply, Canvas.set, List.mem_map]
+    exact ⟨x, hx, by simp [hne]⟩
+  | delete =>
+    simp only [Interference.apply, Canvas.remove, List.mem_filter]
+    exact ⟨hx, by simp [hne]⟩
+
+theorem holders_mem {e : Env} {w : World} {id : Nat} {i : Interference}
+    {x : Item} (hx : x ∈ holders e w id (i.apply id w.canvas)) :
+    x ∈ (i.apply id w.canvas).items := by
+  unfold holders at hx
+  rcases List.mem_append.mp hx with h | h
+  · obtain ⟨hh, hne⟩ := List.mem_filter.mp h
+    refine Interference.keeps ?_ (by simpa using hne)
+    unfold held at hh
+    split at hh
+    · exact (List.mem_filter.mp hh).1
+    · cases hh
+  · cases hs : search e (i.apply id w.canvas) w.heading.title with
+    | none => simp [hs] at h
+    | some y =>
+      simp only [hs] at h
+      split at h
+      · cases h
+      · rw [List.mem_singleton] at h
+        subst h
+        exact (search_mem hs).1
 
 /-- Once item `id` is gone, whoever still carries the title was known. -/
 theorem TrustedFor.post {e : Env} {w : World} {id : Nat}
@@ -547,6 +674,7 @@ theorem sendPut_agrees {c : Config} {e : Env} {w : World} {id : Nat}
     Agrees (sendPut c e w id reqs).world := by
   have hok' := Interference.apply_ok hok e.between id
   have hpost := ht.post
+  have hmem := fun x => @holders_mem e w id e.between x
   have hlost : e.fault = .timeoutLost →
       e.between.apply id w.canvas = w.canvas ∨
         (e.between.apply id w.canvas).byId id = none := by
@@ -572,13 +700,17 @@ theorem sendPut_agrees {c : Config} {e : Env} {w : World} {id : Nat}
     · rename_i hc
       simp only [hc, ite_false]
       dsimp only at ho ⊢
-      cases hs : search e cv w.heading.title with
-      | some t =>
-        simp only [hs] at ho ⊢
-        exact sendTwinPut_agrees (search_mem hs).1 ho
-      | none =>
+      cases hs : holders e w id cv with
+      | nil =>
         simp only [hs] at ho ⊢
         exact sendPost_agrees hok' hp ho
+      | cons t ts =>
+        simp only [hs] at ho ⊢
+        split at ho
+        · rename_i hc
+          simp only [hc, and_self, ite_true]
+          exact sendTwinPut_agrees (hmem t (by simp [hs])) ho
+        · simp at ho
   | some it =>
     simp only [hf] at ho ⊢
     cases h : e.fault with
@@ -677,7 +809,9 @@ theorem create_agrees {c : Config} {e : Env} {w : World}
 theorem preview_ne_synced (c : Config) (e : Env) (w : World) :
     preview c e w ≠ .synced := by
   unfold preview; split
-  · split <;> simp
+  · split
+    · simp
+    · split <;> simp
   · split
     · simp
     · split <;> simp
@@ -904,6 +1038,7 @@ theorem Honest.sendPut {c : Config} {e : Env} {w : World} {id : Nat}
     Honest (sendPut c e w id reqs).world := by
   have hs := @sendPut_agrees c e w id reqs h.ok ht
   have hpost := ht.post
+  have hmem := fun x => @holders_mem e w id e.between x
   have hi := h.interference e.between id
   revert hs
   unfold PushModel.sendPut
@@ -918,9 +1053,13 @@ theorem Honest.sendPut {c : Config} {e : Env} {w : World} {id : Nat}
     split
     · exact hi.sendPost hp
     · dsimp only
-      cases hq : search e cv w.heading.title with
-      | none => exact hi.sendPost hp
-      | some t => exact hi.sendTwinPut (search_mem hq).1
+      cases hq : holders e w id cv with
+      | nil => exact hi.sendPost hp
+      | cons t ts =>
+        dsimp only
+        split
+        · exact hi.sendTwinPut (hmem t (by simp [hq]))
+        · exact hi
   | some it =>
     have ha := hi.canvas_set id w.heading.title w.heading.body
     dsimp only
@@ -1086,8 +1225,10 @@ theorem sendPut_ne_skipped (c : Config) (e : Env) (w : World) (id : Nat)
     · exact sendPost_ne_skipped _ _ _ _
     · dsimp only
       split
-      · unfold sendTwinPut; cases e.fault <;> simp
       · exact sendPost_ne_skipped _ _ _ _
+      · split
+        · unfold sendTwinPut; cases e.fault <;> simp
+        · simp
   · cases e.fault <;> simp [afterPutTimeout_ne_skipped]
 
 theorem update_ne_skipped (c : Config) (e : Env) (w : World) (id : Nat)
@@ -1117,7 +1258,9 @@ theorem create_ne_skipped (c : Config) (e : Env) (w : World)
 theorem preview_ne_skipped (c : Config) (e : Env) (w : World) :
     preview c e w ≠ .skipped := by
   unfold preview; split
-  · split <;> simp
+  · split
+    · simp
+    · split <;> simp
   · split
     · simp
     · split <;> simp
@@ -1158,7 +1301,7 @@ theorem missing_item_is_named (c : Config) (e : Env) (w : World) {id : Nat}
     (hr : readable e = true) (hread : e.checkFails = false) :
     (push c e w).outcome = .gone ∧ (push c e w).world = w ∧
       ∀ r ∈ (push c e w).requests, r.isWrite = false := by
-  simp [push, hs, Heading.unchanged, hh, drifted, hf, skip, hr, hread,
+  simp [push, hs, Heading.unchanged, hh, drifted, hf, skip, unlisted, hr, hread,
     Request.isWrite]
 
 /-- After any such history, an edit made on Canvas between two syncs

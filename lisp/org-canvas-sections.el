@@ -271,8 +271,13 @@ Return parsed table via `org-table-to-lisp', or nil if not found."
 LINK-STRING should be in the form [[file:sections.org::*Heading][Display]].
 SOURCE-DIR is the directory of the file containing the link.
 Follows the link to find the heading and reads its CANVAS_ID property.
+A bare id, `123' or `#123', is that section: a pull writes one for a
+section sections.org does not have.
 Returns the CANVAS_ID string, or nil if the link cannot be resolved."
-  (when (string-match "\\[\\[file:\\(.+?\\)::\\*\\(.+?\\)\\]\\[.+?\\]\\]" link-string)
+  (cond
+   ((string-match "\\`[ \t]*#?\\([0-9]+\\)[ \t]*\\'" link-string)
+    (match-string 1 link-string))
+   ((string-match "\\[\\[file:\\(.+?\\)::\\*\\(.+?\\)\\]\\[.+?\\]\\]" link-string)
     (let* ((file (match-string 1 link-string))
            (heading (match-string 2 link-string))
            (abs-file (expand-file-name file source-dir)))
@@ -281,8 +286,15 @@ Returns the CANVAS_ID string, or nil if the link cannot be resolved."
           (save-excursion
             (goto-char (point-min))
             (when (re-search-forward
-                   (format "^\\*+ +%s" (regexp-quote heading)) nil t)
-              (org-entry-get (point) "CANVAS_ID"))))))))
+                   ;; To the end of the heading: "Section 1" is not
+                   ;; "Section 10".  A cookie and tags may follow.
+                   (format "^\\*+ +%s[ \t]*\\(?:\\[[0-9/%%]*\\][ \t]*\\)?\\(?::[^ \t\n]+:[ \t]*\\)?$"
+                           (regexp-quote heading))
+                   nil t)
+              (org-entry-get (point) "CANVAS_ID")))))))))
+
+(defconst org-canvas--override-everyone-regexp "\\`All Sections\\'"
+  "Match the first cell of a pulled row for an override Canvas gives everyone.")
 
 (defconst org-canvas--override-group-regexp "\\`Group:[ \t]*\\(.+?\\)[ \t]*\\'"
   "Match the first cell of a group override row; group 1 is the title or #id.")
@@ -317,10 +329,13 @@ resolves: an override for half the people named would be a surprise."
 
 (defun org-canvas--override-parse-target (cell source-dir)
   "Parse CELL, the first cell of an override row, into who the override is for.
-Returns (:section-id ID), (:group-id ID) or (:student-ids IDS), or
-nil with one warning when the cell resolves to nothing.  SOURCE-DIR
-is the directory of the file holding the table, for section links."
+Returns (:section-id ID), (:group-id ID), (:student-ids IDS) or, for
+\"All Sections\", (:everyone t), or nil with one warning when the cell
+resolves to nothing.  SOURCE-DIR is the directory of the file
+holding the table, for section links."
   (cond
+   ((string-match-p org-canvas--override-everyone-regexp cell)
+    (list :everyone t))
    ((string-match org-canvas--override-group-regexp cell)
     (let* ((title (match-string 1 cell))
            (id (org-canvas--override-resolve-group-id title)))
@@ -381,8 +396,22 @@ function turns a link into an ID; this one turns an ID into a link."
           target)))))
 
 (defun org-canvas--override-format-cell (iso8601)
-  "Format ISO8601 as an Org timestamp string, or empty string if nil."
-  (or (and iso8601 (org-canvas--iso8601-to-org-timestamp iso8601)) ""))
+  "Format ISO8601 as an Org timestamp string, or empty string if nil.
+The symbol `none', a date an override takes away, is the word none."
+  (cond ((eq iso8601 'none) "none")
+        (iso8601 (or (org-canvas--iso8601-to-org-timestamp iso8601) ""))
+        (t "")))
+
+(defun org-canvas--override-remote-date (ov field)
+  "Return the date FIELD of the Canvas override OV, an empty one included.
+Its ISO 8601 string; nil when OV leaves the date to the assignment,
+which Canvas says by leaving the field out; `none' when OV has the
+field empty, which is \"no such date for these students\"."
+  (let* ((cell (assq field ov))
+         (value (cdr cell)))
+    (cond ((null cell) nil)
+          ((and (stringp value) (not (string-empty-p value))) value)
+          (t 'none))))
 
 (defun org-canvas--override-fetch (assignment-id)
   "GET overrides for ASSIGNMENT-ID; return a list of override alists or nil.
@@ -412,30 +441,26 @@ ISO8601 strings (or nil).  An override row is redundant when every
 date it carries is either absent or identical to the parent's
 corresponding date — emitting it would clutter the file with rows
 that say nothing."
-  (let ((due    (alist-get 'due_at    ov))
-        (unlock (alist-get 'unlock_at ov))
-        (lock   (alist-get 'lock_at   ov)))
-    (and (or (null due)    (equal due    parent-due))
-         (or (null unlock) (equal unlock parent-unlock))
-         (or (null lock)   (equal lock   parent-lock)))))
+  (cl-every (lambda (field parent)
+              (let ((value (org-canvas--override-remote-date ov field)))
+                (or (null value)
+                    (equal (if (eq value 'none) nil value) parent))))
+            '(due_at unlock_at lock_at)
+            (list parent-due parent-unlock parent-lock)))
 
 (defun org-canvas--override-group-cell (group-id)
   "Render GROUP-ID as a `Group: <title>' cell, `Group: #id' when unresolved."
   (format "Group: %s"
-          (or (org-canvas--heading-title-by-property
-               (org-canvas--bound-file 'org-canvas-groups-file)
-               "CANVAS_ID" group-id "LEVEL=2")
-              (format "#%s" group-id))))
+          (org-canvas--title-or-literal-id
+           'org-canvas-groups-file "CANVAS_ID" group-id "LEVEL=2")))
 
 (defun org-canvas--override-students-cell (student-ids)
   "Render STUDENT-IDS as a `Students: <name>; <name>' cell, `#id' when unresolved."
-  (let ((file (org-canvas--bound-file 'org-canvas-people-file)))
-    (format "Students: %s"
-            (mapconcat (lambda (id)
-                         (or (org-canvas--heading-title-by-property
-                              file "USER_ID" id "LEVEL=2")
-                             (format "#%s" id)))
-                       student-ids "; "))))
+  (format "Students: %s"
+          (mapconcat (lambda (id)
+                       (org-canvas--title-or-literal-id
+                        'org-canvas-people-file "USER_ID" id "LEVEL=2"))
+                     student-ids "; ")))
 
 (defun org-canvas--override-target-cell (ov)
   "Render who override OV is for: a section link, a group, students, or everyone."
@@ -453,9 +478,9 @@ that say nothing."
 Returns a list (TARGET DUE UNLOCK LOCK) of strings; TARGET is the
 section link, `Group: ...' or `Students: ...' cell."
   (list (org-canvas--override-target-cell ov)
-        (org-canvas--override-format-cell (alist-get 'due_at    ov))
-        (org-canvas--override-format-cell (alist-get 'unlock_at ov))
-        (org-canvas--override-format-cell (alist-get 'lock_at   ov))))
+        (org-canvas--override-format-cell (org-canvas--override-remote-date ov 'due_at))
+        (org-canvas--override-format-cell (org-canvas--override-remote-date ov 'unlock_at))
+        (org-canvas--override-format-cell (org-canvas--override-remote-date ov 'lock_at))))
 
 (defconst org-canvas--override-emit-columns
   '(("Due At" "--------" 1) ("Unlock At" "-----------" 2)
@@ -609,23 +634,103 @@ log keeps the reason, which the file no longer can."
       "[Override] Pull of '%s' dropped row '%s' (Canvas holds no such override); its Accept cell was: %s"
       title (car entry) (cadr entry))))
 
-(defun org-canvas--override-parse-timestamp-cell (cell)
-  "Parse a table CELL containing an Org timestamp.
-Returns an ISO8601 string or nil for empty/whitespace cells."
+(defconst org-canvas--override-date-titles
+  '(("Due At" "due") ("Unlock At" "unlock") ("Lock At" "lock"))
+  "The date columns of an overrides table, each (TITLE SHORT-TITLE).
+Either title names the column, in any case.")
+
+(defconst org-canvas--override-other-titles '("Accept" "Note" "Notes" "Reason")
+  "The columns of an overrides table that a push does not send.")
+
+(defun org-canvas--override-parse-timestamp-cell (cell &optional property)
+  "Parse a table CELL holding a date.
+Returns an ISO8601 string, nil for an empty cell, or the symbol `none'
+for the word none, which takes the date away from the row's students.
+A date is written as in a drawer, its brackets optional.  PROPERTY is
+the drawer property the column stands for: without a time, a due or a
+lock date is the end of its day.  Text that is no date is refused as
+`org-canvas-org-parse-timestamp' refuses it."
   (let ((trimmed (string-trim cell)))
-    (when (and (not (string-empty-p trimmed))
-               (string-match-p "^<" trimmed))
-      (org-canvas-org-parse-timestamp trimmed))))
+    (cond ((string-empty-p trimmed) nil)
+          ((string= (downcase trimmed) "none") 'none)
+          (t (org-canvas-org-parse-timestamp trimmed property)))))
 
 (defun org-canvas--override-date-columns (header)
   "Return the column indexes of the due, unlock and lock cells from HEADER.
 HEADER is the table's first row.  When it names any of the three
-\(Due At, Unlock At, Lock At, case aside) each column is found by its
-title and an unnamed one is absent (nil): a pulled table drops a
-column no row fills, so position alone would read a lock date as a
-due date.  A header naming none falls back to positions 1, 2 and 3."
+\(Due At, Unlock At, Lock At, or Due, Unlock, Lock, case aside) each
+column is found by its title and an unnamed one is absent (nil): a
+pulled table drops a column no row fills, so position alone would read
+a lock date as a due date.  A header naming none falls back to
+positions 1, 2 and 3; a push refuses such a table before it gets here
+\(`org-canvas--override-header-problems')."
   (org-canvas--table-columns-by-title
-   header '(("due at" . 1) ("unlock at" . 2) ("lock at" . 3))))
+   (mapcar (lambda (cell)
+             (let ((title (cl-find (downcase (string-trim cell))
+                                   org-canvas--override-date-titles
+                                   :key #'cadr :test #'string=)))
+               (if title (car title) cell)))
+           header)
+   (cl-loop for (title) in org-canvas--override-date-titles
+            for k from 1 collect (cons (downcase title) k))))
+
+(defun org-canvas--override-header-problems (table)
+  "Return what is wrong with the header of the overrides TABLE, as phrases.
+TABLE is what `org-table-to-lisp' gives.  A title that is none of the
+known ones would leave its dates unread, and a date not sent is one
+Canvas drops (H-A4); so would a column with no title above filled
+cells."
+  (let ((known (append (mapcan #'copy-sequence
+                               (copy-tree org-canvas--override-date-titles))
+                       org-canvas--override-other-titles))
+        (rows (cl-remove-if-not #'listp (cdr table))))
+    (cl-loop for title in (cdr (car table))
+             for col from 1
+             for text = (string-trim title)
+             if (and (string-empty-p text)
+                     (cl-some (lambda (row)
+                                (not (string-blank-p (or (nth col row) ""))))
+                              rows))
+             collect (format "column %d has cells and no title" (1+ col))
+             else unless (or (string-empty-p text)
+                             (cl-member text known :test #'cl-equalp))
+             collect (format "column '%s' is none of Due At, Unlock At, Lock At, Accept and Note"
+                             text))))
+
+(defun org-canvas--override-row-cells (row columns)
+  "Return the date cells of ROW, trimmed, at COLUMNS: due, unlock and lock."
+  (mapcar (lambda (col) (string-trim (or (and col (nth col row)) "")))
+          columns))
+
+(defun org-canvas--override-cell-problems (row columns)
+  "Return what is wrong with the date cells of ROW at COLUMNS, as phrases."
+  (cl-loop for cell in (org-canvas--override-row-cells row columns)
+           for (title) in org-canvas--override-date-titles
+           unless (or (string-empty-p cell)
+                      (string= (downcase cell) "none")
+                      (org-canvas--timestamp-parts cell t))
+           collect (format "%s '%s' is not a date such as <2027-01-05 Tue 23:59>, nor none"
+                           title cell)))
+
+(defun org-canvas--override-blank-row-p (row)
+  "Return non-nil when ROW is a rule or has nothing in any cell."
+  (or (not (listp row)) (cl-every #'string-blank-p row)))
+
+(defun org-canvas--override-table-problems (table columns source-dir)
+  "Return every reason not to send the overrides TABLE, as phrases.
+COLUMNS are its date columns and SOURCE-DIR resolves its links.  A row
+left out would be an override not given, or one deleted, so one bad
+row refuses the table (H-A26)."
+  (append
+   (org-canvas--override-header-problems table)
+   (cl-loop for row in (cdr table)
+            for who = (and (listp row) (string-trim (or (car row) "")))
+            unless (org-canvas--override-blank-row-p row)
+            nconc (mapcar
+                   (lambda (problem) (format "row '%s': %s" who problem))
+                   (append (unless (org-canvas--override-parse-target who source-dir)
+                             (list "names no section, group or student this course's files know"))
+                           (org-canvas--override-cell-problems row columns))))))
 
 (defun org-canvas--override-parse-table (table source-dir)
   "Parse an overrides TABLE into a list of override plists.
@@ -633,29 +738,41 @@ TABLE is the result of `org-table-to-lisp'.
 SOURCE-DIR is the directory containing the assignments.org file.
 Each plist names who the override is for, as :section-id, :group-id
 or :student-ids (see `org-canvas--override-parse-target'), and
-carries :due-at, :unlock-at and :lock-at as ISO8601 strings or nil.
-A row that resolves to nothing is skipped with a warning."
-  (let* ((header (car table))
-         (columns (org-canvas--override-date-columns header))
+carries :due-at, :unlock-at and :lock-at as ISO8601 strings, nil or
+`none'.  Under `org-canvas--strict-values', which a push binds, any
+column title, row or date that cannot be read refuses the whole table,
+each named.  Elsewhere such a row is skipped with a warning."
+  (let* ((columns (org-canvas--override-date-columns (car table)))
+         (problems (and org-canvas--strict-values
+                        (org-canvas--override-table-problems
+                         table columns source-dir)))
          (overrides nil))
+    (when problems
+      (org-canvas--signal 'org-canvas-validation-error
+        "Its overrides table was held back, nothing in it sent: %s"
+        (string-join problems "; ")))
     (dolist (row (cdr table))
-      (unless (eq row 'hline)
+      (unless (org-canvas--override-blank-row-p row)
         (let ((target (org-canvas--override-parse-target
                        (string-trim (or (nth 0 row) "")) source-dir)))
           (when target
             (push (append target
-                          (cl-mapcan (lambda (key col)
+                          (cl-mapcan (lambda (key cell property)
                                        (list key (org-canvas--override-parse-timestamp-cell
-                                                  (or (and col (nth col row)) ""))))
-                                     '(:due-at :unlock-at :lock-at) columns))
+                                                  cell property)))
+                                     '(:due-at :unlock-at :lock-at)
+                                     (org-canvas--override-row-cells row columns)
+                                     '("DUE_AT" "UNLOCK_AT" "LOCK_AT")))
                   overrides)))))
     (nreverse overrides)))
 
 (defun org-canvas--override-target-field (override)
   "Return the alist entry naming who OVERRIDE is for, as Canvas wants it.
 One of `course_section_id', `group_id' or `student_ids' (a vector, so
-it encodes as a JSON array)."
+it encodes as a JSON array).  A row for everyone, which is never
+sent, answers `everyone'."
   (cond
+   ((plist-get override :everyone) (cons 'everyone t))
    ((plist-get override :section-id)
     (cons 'course_section_id (string-to-number (plist-get override :section-id))))
    ((plist-get override :group-id)
@@ -664,20 +781,25 @@ it encodes as a JSON array)."
     (cons 'student_ids (vconcat (mapcar #'string-to-number
                                         (plist-get override :student-ids)))))))
 
-(defun org-canvas--override-build-payload (override)
-  "Build a Canvas assignment_override payload from OVERRIDE plist."
-  (let ((payload `((assignment_override
-                    . (,(org-canvas--override-target-field override))))))
-    (when (plist-get override :due-at)
-      (push `(due_at . ,(plist-get override :due-at))
-            (alist-get 'assignment_override payload)))
-    (when (plist-get override :unlock-at)
-      (push `(unlock_at . ,(plist-get override :unlock-at))
-            (alist-get 'assignment_override payload)))
-    (when (plist-get override :lock-at)
-      (push `(lock_at . ,(plist-get override :lock-at))
-            (alist-get 'assignment_override payload)))
-    payload))
+(defconst org-canvas--override-date-fields
+  '((:due-at . due_at) (:unlock-at . unlock_at) (:lock-at . lock_at))
+  "The dates of an override: the row's key and Canvas's field.")
+
+(defun org-canvas--override-build-payload (override &optional existing)
+  "Build a Canvas assignment_override payload from OVERRIDE plist.
+A date the row leaves blank is left out, so the assignment's applies,
+and `none' goes as null.  EXISTING is the Canvas override it updates:
+a date that one has empty is sent as null for a blank cell too, or the
+assignment's lock would come back (H-A8)."
+  (let ((fields (list (org-canvas--override-target-field override))))
+    (pcase-dolist (`(,key . ,field) org-canvas--override-date-fields)
+      (let ((value (or (plist-get override key)
+                       (and (eq (org-canvas--override-remote-date existing field)
+                                'none)
+                            'none))))
+        (when value
+          (push (cons field (if (eq value 'none) nil value)) fields))))
+    (list (cons 'assignment_override fields))))
 
 (defun org-canvas--override-existing-label (item)
   "Describe who the Canvas override ITEM is for, for a log line."
@@ -711,9 +833,17 @@ groups.org and sections.org, and by id when no heading is found."
                (format "%s%s"
                        (org-canvas--override-who item)
                        (if (alist-get 'due_at item)
-                           (format " due %s" (alist-get 'due_at item))
+                           ;; The course's time, as the table writes it.
+                           (format " due %s" (org-canvas--override-format-cell
+                                              (alist-get 'due_at item)))
                          "")))
              items "; "))
+
+(defvar org-canvas--override-failures nil
+  "What the running reconcile could not do, newest first, as phrases.
+Bound by `org-canvas--override-sync-for-assignment'.  A refused request
+is one row's failure and not the others', so the reconcile goes on and
+says at its end what did not go through (H-A26).")
 
 (defvar org-canvas--override-prune nil
   "When non-nil, a push by heading deletes the overrides its table lacks.
@@ -722,55 +852,143 @@ answers its own question (issue #566).  A student's extension is still
 not recoverable, so the flag is the consent: without it an interactive
 push asks, and a batch push keeps them (issue #411).")
 
-(defun org-canvas--override-confirm-deletes (items)
-  "Ask whether a push by heading may delete ITEMS, overrides its table lacks.
-Answers t without asking when ITEMS is empty, or when
-`org-canvas--override-prune' is non-nil — the user said
-`--prune-overrides' (issue #566).  Otherwise asks with `y-or-n-p'
-whatever `org-canvas-assume-yes' says, since a student's extension is
-not recoverable from Org once gone; under `noninteractive' answers nil,
-keeping them, so a batch push of one heading never deletes an override
-no one has seen (issue #411).  A dry run asks nothing and answers as
-the same batch push would, keeping them: the only other answer a live
-push can get is a prompt nobody has answered yet (issue #566)."
-  (cond
-   ((null items) t)
-   (org-canvas--override-prune t)
-   ((or noninteractive org-canvas--dry-run)
-    (org-canvas--log-warning org-canvas--logger
-      "[Override] Keeping %d override(s) Canvas holds that the table lacks (%s): a push of one heading deletes none in a batch Emacs or under a dry run; drop the rows and push interactively, or push --prune-overrides (issue #566)"
-      (length items) (org-canvas--override-describe-unclaimed items))
-    nil)
-   (t (y-or-n-p (format "Delete %d override(s) Canvas holds that this table lacks (%s)? "
-                        (length items)
-                        (org-canvas--override-describe-unclaimed items))))))
+;;;; One Question for What a Sync Takes Away
+;;
+;; The whole-file sync used to delete every override its tables lack, and
+;; to put an older date back over an extension given in the web UI,
+;; without a word (B-F6 in documentation/cognitive-walkthroughs.org, H-A1
+;; in documentation/hazards.org).  Every override that would go or end
+;; earlier is now found before the first write and asked about once.
+
+(defun org-canvas--override-earlier-p (ours theirs)
+  "Return non-nil when OURS closes before THEIRS, or may.
+Each is an ISO 8601 string, `none' for no such date, which is never, or
+`unknown', which is taken for earlier."
+  (cond ((eq ours 'unknown) t)
+        ((eq ours 'none) nil)
+        ((eq theirs 'none) t)
+        (t (time-less-p (date-to-time ours) (date-to-time theirs)))))
+
+(defun org-canvas--override-shortened (override item class)
+  "Return the due and lock dates OVERRIDE would move earlier on ITEM.
+OVERRIDE is a parsed row, ITEM the Canvas override it claims and CLASS
+the assignment's own dates, a plist with :due-at and :lock-at.  Each is
+a phrase with both dates.  A date left blank is the assignment's; one
+the heading does not write is unknown for the row, and none for
+Canvas's override, so that what cannot be told is asked."
+  (cl-loop
+   for (key field word) in '((:due-at due_at "due") (:lock-at lock_at "lock"))
+   for row = (plist-get override key)
+   for held = (org-canvas--override-remote-date item field)
+   for own = (plist-get class key)
+   when (and (or row (stringp held))
+             (org-canvas--override-earlier-p
+              (or row own 'unknown) (or held own 'none)))
+   collect (format "%s %s on Canvas, %s in the table" word
+                   (org-canvas--override-format-cell (or held own 'none))
+                   (if row (org-canvas--override-format-cell row)
+                     "the assignment's own"))))
+
+(defun org-canvas--override-at-stake (entry existing)
+  "Return what the reconcile of ENTRY takes from someone, or nil.
+ENTRY is (CANVAS-ID TITLE OVERRIDES CLASS), as
+`org-canvas--override-read-entry' gives it, and EXISTING the overrides
+Canvas holds.  The answer is a plist: :title, :gone the overrides no
+row claims, and :earlier an (ITEM . PHRASES) for each one a row would
+end earlier (`org-canvas--override-shortened')."
+  (let ((claimed nil) (earlier nil))
+    (dolist (override (nth 2 entry))
+      (when-let* ((item (org-canvas--override-find-existing override existing)))
+        (push (alist-get 'id item) claimed)
+        (when-let* (((not (plist-get override :everyone)))
+                    (phrases (org-canvas--override-shortened
+                              override item (nth 3 entry))))
+          (push (cons item phrases) earlier))))
+    (let ((gone (org-canvas--override-unclaimed existing claimed)))
+      (when (or gone earlier)
+        (list :title (or (nth 1 entry) (format "assignment %s" (nth 0 entry)))
+              :gone gone :earlier (nreverse earlier))))))
+
+(defun org-canvas--override-stake-lines (stakes key describe)
+  "Return one line per assignment of STAKES with anything under KEY.
+DESCRIBE turns the list under KEY into text."
+  (cl-loop for stake in stakes
+           for items = (plist-get stake key)
+           when items
+           collect (format "'%s': %s" (plist-get stake :title)
+                           (funcall describe items))))
+
+(defun org-canvas--override-describe-earlier (items)
+  "Describe ITEMS, the (ITEM . PHRASES) a sync would end earlier."
+  (mapconcat (lambda (item)
+               (format "%s (%s)" (org-canvas--override-who (car item))
+                       (string-join (cdr item) ", ")))
+             items "; "))
+
+(defun org-canvas--override-consent (stakes)
+  "Return the ids of the overrides in STAKES a sync may take away or shorten.
+STAKES are what `org-canvas--override-at-stake' found.  All of them are
+one question, asked whatever `org-canvas-assume-yes' says, since a
+student's extension is not recoverable from Org once gone.  A batch
+Emacs and a dry run ask nothing, keep what Canvas holds and log each
+one (issues #411, #566).  `org-canvas--override-prune' answers yes for
+the overrides the tables lack, and for no other."
+  (let* ((ids (lambda (items) (mapcar (lambda (item) (alist-get 'id item)) items)))
+         (gone (funcall ids (cl-mapcan (lambda (s) (copy-sequence (plist-get s :gone)))
+                                       stakes)))
+         (earlier (funcall ids (mapcar #'car (cl-mapcan
+                                              (lambda (s) (copy-sequence
+                                                           (plist-get s :earlier)))
+                                              stakes))))
+         (gone-lines (unless org-canvas--override-prune
+                       (org-canvas--override-stake-lines
+                        stakes :gone #'org-canvas--override-describe-unclaimed)))
+         (earlier-lines (org-canvas--override-stake-lines
+                         stakes :earlier #'org-canvas--override-describe-earlier))
+         (allowed (and org-canvas--override-prune gone)))
+    (cond
+     ((not (or gone-lines earlier-lines)) allowed)
+     ((or noninteractive org-canvas--dry-run)
+      (dolist (line gone-lines)
+        (org-canvas--log-warning org-canvas--logger
+          "[Override] Keeping what Canvas holds and the table lacks for %s: a batch Emacs or a dry run deletes no override; sync interactively, or push --prune-overrides that heading"
+          line))
+      (dolist (line earlier-lines)
+        (org-canvas--log-warning org-canvas--logger
+          "[Override] Keeping Canvas's later date for %s: a batch Emacs or a dry run ends no override earlier; sync interactively, or pull the heading"
+          line))
+      allowed)
+     ((y-or-n-p
+       (concat (and gone-lines
+                    (format "Canvas holds %d override(s) the tables lack: %s.  "
+                            (length gone) (string-join gone-lines "; ")))
+               (and earlier-lines
+                    (format "%d override(s) on Canvas end later than the tables say: %s.  "
+                            (length earlier) (string-join earlier-lines "; ")))
+               "Go ahead, so that everyone named has only what the tables and the assignment say? "))
+      (append gone earlier))
+     (t allowed))))
 
 (defun org-canvas--override-delete-removed (endpoint existing matched-ids
                                                      &optional confirm)
   "Delete overrides in EXISTING whose id is not in MATCHED-IDS.
-CONFIRM says which may go: nil, all of them; t, those the question
-`org-canvas--override-confirm-deletes' asks about, on a yes; and
-\(:only IDS), those whose id is in IDS, which is how the whole-file
-sync passes on the one answer it got.  MATCHED-IDS are the ids of the
+CONFIRM says which may go: nil, all of them, and \(:only IDS), those
+whose id is in IDS, which is the answer `org-canvas--override-consent'
+got.  MATCHED-IDS are the ids of the
 Canvas overrides a table row claimed;
 an override is deleted only when the table no longer matches it by
 kind, never for lacking a section id, which a student's or a group's
 override lacks by nature (issue #224).  ENDPOINT is the overrides API
 URL.  Returns (DELETED . KEPT): the number deleted, and the number
 CONFIRM kept (issue #411).  During a dry run the deletions are logged but
-never issued, and the confirm answers as the same batch push would, so
-a dry run reports the kept overrides the real push would leave
-\(issue #566)."
+never issued."
   (let* ((deleted 0)
          (unclaimed (org-canvas--override-unclaimed existing matched-ids))
-         (doomed (cond ((null confirm) unclaimed)
-                       ((consp confirm)
-                        (cl-remove-if-not
-                         (lambda (item) (member (alist-get 'id item)
-                                                (plist-get confirm :only)))
-                         unclaimed))
-                       ((org-canvas--override-confirm-deletes unclaimed)
-                        unclaimed)))
+         (doomed (if (null confirm) unclaimed
+                   (cl-remove-if-not
+                    (lambda (item) (member (alist-get 'id item)
+                                           (plist-get confirm :only)))
+                    unclaimed)))
          (kept (- (length unclaimed) (length doomed))))
     (when (> kept 0)
       (org-canvas--log-info org-canvas--logger
@@ -793,12 +1011,16 @@ a dry run reports the kept overrides the real push would leave
           (error
            (org-canvas--log-error org-canvas--logger
              "[Override] Delete failed for override %s: %s"
-             item-id (error-message-string err))))))
+             item-id (error-message-string err))
+           (push (format "deleting the one for %s (%s)"
+                         label (error-message-string err))
+                 org-canvas--override-failures)))))
     (cons deleted kept)))
 
 (defun org-canvas--override-label (override)
   "Describe who the table OVERRIDE is for, for a log line."
   (cond
+   ((plist-get override :everyone) "everyone (All Sections)")
    ((plist-get override :section-id) (format "section %s" (plist-get override :section-id)))
    ((plist-get override :group-id) (format "group %s" (plist-get override :group-id)))
    (t (format "students %s" (mapconcat #'identity (plist-get override :student-ids) ", ")))))
@@ -807,10 +1029,13 @@ a dry run reports the kept overrides the real push would leave
   "Return the Canvas override in EXISTING that the table OVERRIDE claims, or nil.
 A section row matches by `course_section_id', a group row by
 `group_id', and a student row by an identical set of `student_ids':
-a changed set is a new override, and the old one is deleted."
+a changed set is a new override, and the old one is deleted.  A row
+for everyone matches the override that names no one."
   (cl-find-if
    (lambda (item)
      (cond
+      ((plist-get override :everyone)
+       (string= (org-canvas--override-target-cell item) "All Sections"))
       ((plist-get override :section-id)
        (equal (alist-get 'course_section_id item)
               (string-to-number (plist-get override :section-id))))
@@ -828,7 +1053,7 @@ a changed set is a new override, and the old one is deleted."
   "PUT OVERRIDE onto EXISTING-OVERRIDE, or POST it, at ENDPOINT.
 Returns `updated' or `created'; an API error is logged and answered
 with nil.  Under `org-canvas--dry-run' the write is logged, not sent."
-  (let ((payload (org-canvas--override-build-payload override))
+  (let ((payload (org-canvas--override-build-payload override existing-override))
         (label (org-canvas--override-label override))
         (override-id (alist-get 'id existing-override)))
     (condition-case err
@@ -854,6 +1079,8 @@ with nil.  Under `org-canvas--dry-run' the write is logged, not sent."
        (org-canvas--log-error org-canvas--logger
                               "[Override] Failed for %s: %s"
                               label (error-message-string err))
+       (push (format "%s (%s)" label (error-message-string err))
+             org-canvas--override-failures)
        nil))))
 
 (defun org-canvas--override-same-time-p (ours theirs)
@@ -876,28 +1103,38 @@ nothing, so the row is sent as before."
   "Return non-nil when EXISTING-OVERRIDE already carries OVERRIDE's dates.
 OVERRIDE is a parsed table row, EXISTING-OVERRIDE the Canvas override it
 claims.  Every one of the three dates is compared, a blank cell against
-an absent one, because the PUT sends only the dates the row fills and
-Canvas clears the ones it omits: a match means the PUT would change
-nothing (issue #380)."
+an absent or an empty one, because the PUT leaves out the dates the
+row leaves blank and Canvas clears the ones it omits: a match means
+the PUT would change nothing (issue #380).  `none' matches only a date
+Canvas has empty."
   (cl-every (lambda (pair)
-              (org-canvas--override-same-time-p
-               (plist-get override (car pair))
-               (alist-get (cdr pair) existing-override)))
-            '((:due-at . due_at) (:unlock-at . unlock_at) (:lock-at . lock_at))))
+              (let ((ours (plist-get override (car pair)))
+                    (theirs (org-canvas--override-remote-date
+                             existing-override (cdr pair))))
+                (if (eq ours 'none)
+                    (eq theirs 'none)
+                  (org-canvas--override-same-time-p ours theirs))))
+            org-canvas--override-date-fields))
 
 (defun org-canvas--override-reconcile-one (endpoint override existing-override)
   "Push OVERRIDE at ENDPOINT unless EXISTING-OVERRIDE already matches it.
 Return `unchanged' without a request when the claimed override carries
 the row's dates (issue #380), else what `org-canvas--override-push-one'
-returns."
-  (if (and existing-override
-           (org-canvas--override-dates-match-p override existing-override))
-      (progn
-        (org-canvas--log-debug org-canvas--logger
-          "[Override] Override %s for %s unchanged; not sent"
-          (alist-get 'id existing-override) (org-canvas--override-label override))
-        'unchanged)
-    (org-canvas--override-push-one endpoint override existing-override)))
+returns.  A row for everyone is Canvas's own, written by a pull: it is
+never sent, and one edited or typed by hand is a failure that says so."
+  (cond
+   ((and existing-override
+         (org-canvas--override-dates-match-p override existing-override))
+    (org-canvas--log-debug org-canvas--logger
+      "[Override] Override %s for %s unchanged; not sent"
+      (alist-get 'id existing-override) (org-canvas--override-label override))
+    'unchanged)
+   ((plist-get override :everyone)
+    (let ((why "the row 'All Sections' (it cannot be sent; dates for everyone go in the heading's own drawer)"))
+      (org-canvas--log-error org-canvas--logger "[Override] Not sent: %s" why)
+      (push why org-canvas--override-failures))
+    nil)
+   (t (org-canvas--override-push-one endpoint override existing-override))))
 
 (defvar org-canvas--override-course-cache nil
   "Course-wide overrides the current override sync has read, if any.
@@ -966,8 +1203,31 @@ it stays a skip."
              "Could not read the overrides Canvas holds for assignment %s (%s); its table was not reconciled"
              assignment-id (error-message-string err))))))))
 
+(defun org-canvas--override-held (stake confirm)
+  "Return the ids of the overrides of STAKE to leave with their later date.
+CONFIRM is nil, which keeps none, or (:only IDS), which gives up IDS."
+  (and confirm
+       (cl-set-difference (mapcar (lambda (e) (alist-get 'id (car e)))
+                                  (plist-get stake :earlier))
+                          (plist-get confirm :only))))
+
+(defun org-canvas--override-reconcile-rows (endpoint overrides existing held)
+  "Send each row of OVERRIDES to ENDPOINT that differs from EXISTING.
+Rows claiming an override whose id is in HELD are passed over.  Return
+\(CREATED UPDATED CLAIMED-IDS)."
+  (let ((created 0) (updated 0) (claimed nil))
+    (dolist (override overrides)
+      (let* ((item (org-canvas--override-find-existing override existing))
+             (id (alist-get 'id item)))
+        (when item (push id claimed))
+        (unless (and item (memq id held))
+          (pcase (org-canvas--override-reconcile-one endpoint override item)
+            ('created (cl-incf created))
+            ('updated (cl-incf updated))))))
+    (list created updated claimed)))
+
 (defun org-canvas--override-sync-for-assignment (assignment-id overrides
-                                                              &optional confirm)
+                                                              &optional confirm entry)
   "Reconcile OVERRIDES for ASSIGNMENT-ID on Canvas.
 OVERRIDES is a list of parsed override plists from
 `org-canvas--override-parse-table'.
@@ -977,34 +1237,40 @@ Fetches existing overrides from Canvas, then for each local override:
     an identical set of `student_ids'.  A claimed override that already
     carries the row's dates is left alone and counted nowhere (#380)
   - Creates a new override when none is claimed (POST)
-  - Deletes the remote overrides no row claimed (DELETE), by id — after
-    asking, when CONFIRM is t (issue #411), without asking when
-    `org-canvas--override-prune' says the user asked for it (issue
-    #566), or only those CONFIRM names, as (:only IDS)
+  - Deletes the remote overrides no row claimed (DELETE), by id
+CONFIRM says what may be taken from a student: nil, anything; t, what
+`org-canvas--override-consent' is told when asked before the first
+write (issue #411); (:only IDS), the overrides with those ids.  An
+override that would go or end earlier without that is kept.  ENTRY,
+from `org-canvas--override-read-entry', has the title and the
+assignment's own dates for the question.
 Returns a plist (:created N :updated N :deleted N :kept N), KEPT the
-overrides Canvas holds that no row claims and the reconcile did
-not delete: always 0 without CONFIRM.
-Under `org-canvas--dry-run' the remote is still read but no write is
-issued; the counts then report what the same batch push would have
-done, overrides the table lacks counted as kept (issue #566)."
+overrides no row claims that were left, with :kept-dates, those left
+with a later date, and :failed, a phrase for each request Canvas
+refused, when there are any.  Under `org-canvas--dry-run' the remote is
+still read but no write is issued; the counts then report what the same
+batch push would have done (issue #566)."
   (let* ((endpoint (org-canvas-api-course-endpoint
                     "assignments/%s/overrides" assignment-id))
          (existing (org-canvas--override-fetch-existing endpoint assignment-id))
-         (created 0) (updated 0)
-         (matched-ids nil))
-    (dolist (override overrides)
-      (let* ((existing-override (org-canvas--override-find-existing override existing))
-             (outcome (org-canvas--override-reconcile-one
-                       endpoint override existing-override)))
-        (when existing-override
-          (push (alist-get 'id existing-override) matched-ids))
-        (pcase outcome
-          ('created (setq created (1+ created)))
-          ('updated (setq updated (1+ updated))))))
-    (let ((removed (org-canvas--override-delete-removed
-                    endpoint existing matched-ids confirm)))
-      (list :created created :updated updated
-            :deleted (car removed) :kept (cdr removed)))))
+         (stake (org-canvas--override-at-stake
+                 (or entry (list assignment-id nil overrides)) existing))
+         (confirm (if (eq confirm t)
+                      (list :only (org-canvas--override-consent (list stake)))
+                    confirm))
+         (held (org-canvas--override-held stake confirm))
+         (org-canvas--override-failures nil))
+    (pcase-let* ((`(,created ,updated ,claimed)
+                  (org-canvas--override-reconcile-rows
+                   endpoint overrides existing held))
+                 (`(,deleted . ,kept)
+                  (org-canvas--override-delete-removed
+                   endpoint existing claimed confirm)))
+      (append (list :created created :updated updated
+                    :deleted deleted :kept kept)
+              (and held (list :kept-dates (length held)))
+              (and org-canvas--override-failures
+                   (list :failed (reverse org-canvas--override-failures)))))))
 
 ;;;; Keeping the Assignment's Baseline (issue #348)
 ;;
@@ -1150,13 +1416,16 @@ carries a `:mismatch-fn' that finds the heading's own fields agreeing
 with Canvas, in which case the drift was the overrides just matched
 and the stamp moves (issue #410; `org-canvas--override-restamp-explained').
 `:confirm-deletes' in OPTIONS is the CONFIRM of
-`org-canvas--override-delete-removed': t asks before an override
-Canvas holds is deleted (issue #411).  Return the reconcile's counts
-plist."
+`org-canvas--override-sync-for-assignment': t asks before an override
+Canvas holds is deleted or ends earlier (issue #411); `:entry' is its
+ENTRY.  Return the reconcile's counts plist.  A request Canvas refused
+is signalled once the rest is done and stamped, so that the heading
+counts as failed (H-A26)."
   (let* ((clean (org-canvas--override-baseline-clean-p
                  pom assignment-id title))
          (counts (org-canvas--override-sync-for-assignment
-                  assignment-id overrides (plist-get options :confirm-deletes)))
+                  assignment-id overrides (plist-get options :confirm-deletes)
+                  (plist-get options :entry)))
          (mismatch-fn (plist-get options :mismatch-fn)))
     (cond
      ((zerop (+ (plist-get counts :created)
@@ -1171,22 +1440,36 @@ plist."
         (concat "[Override] '%s' had drifted from Canvas before its "
                 "override writes; stamp left alone")
         title)))
+    (when-let* ((failed (plist-get counts :failed)))
+      (org-canvas--signal 'org-canvas-api-error
+        "%d of its overrides did not go through: %s; %d created, %d updated, %d deleted"
+        (length failed) (string-join failed "; ")
+        (plist-get counts :created) (plist-get counts :updated)
+        (plist-get counts :deleted)))
     counts))
 
 (defun org-canvas--override-read-entry (pom source-dir)
   "Read the overrides table under the assignment heading at POM.
-Return (CANVAS-ID TITLE OVERRIDES), section links resolved against
-SOURCE-DIR, or nil when the heading has no CANVAS_ID or no table."
+Return (CANVAS-ID TITLE OVERRIDES CLASS), section links resolved
+against SOURCE-DIR and CLASS the heading's own dates as (:due-at ISO
+:lock-at ISO), or nil when the heading has no CANVAS_ID or no table.
+A table or a date that cannot be read is refused, since what is read
+here is sent."
   (org-with-point-at pom
     (org-back-to-heading t)
-    (let* ((canvas-id (org-canvas-org-get-property (point) "CANVAS_ID"))
+    (let* ((org-canvas--strict-values t)
+           (canvas-id (org-canvas-org-get-property (point) "CANVAS_ID"))
            (title (org-canvas--strip-statistics-cookie (org-get-heading t t t t)))
            (end (save-excursion (org-end-of-subtree t) (point)))
            (table (org-canvas--override-find-table end)))
       (when (and canvas-id table)
         (list canvas-id title
               (org-canvas--override-parse-table
-               table (or source-dir (file-name-directory (buffer-file-name)))))))))
+               table (or source-dir (file-name-directory (buffer-file-name))))
+              (cl-loop for (key property) in '((:due-at "DUE_AT") (:lock-at "LOCK_AT"))
+                       append (list key (org-canvas-org-parse-timestamp
+                                         (org-entry-get (point) property)
+                                         property))))))))
 
 (defun org-canvas--override-sync-entry (pom &optional source-dir options)
   "Reconcile the overrides table under the assignment heading at POM.
@@ -1206,11 +1489,12 @@ heading runs for its own (issue #380)."
     (org-back-to-heading t)
     (pcase (or (plist-get options :entry)
                (org-canvas--override-read-entry pom source-dir))
-      (`(,canvas-id ,title ,overrides)
+      ((and entry `(,canvas-id ,title ,overrides . ,_))
        (org-canvas--log-info org-canvas--logger
          "[Override] Processing overrides for '%s' (ID: %s)" title canvas-id)
        (org-canvas--override-sync-heading
-        pom canvas-id overrides title options)))))
+        pom canvas-id overrides title
+        (append (list :entry entry) options))))))
 
 (defun org-canvas--override-sync-entry-safely (pom source-dir &optional options)
   "Reconcile the table under POM as `org-canvas--override-sync-entry' does.
@@ -1230,62 +1514,19 @@ the whole-file sync goes on to the next heading (issue #704)."
                                  title why)
        'failed))))
 
-;;;; One Question for the Whole File
-;;
-;; The whole-file sync, and `org-canvas-sync' with it, used to delete
-;; every override its tables lack without a word: an extension given in
-;; the web UI went, and the student lost a granted deadline (B-F6 in
-;; documentation/cognitive-walkthroughs.org).  It now reads every table
-;; and what Canvas holds first, and asks once.
-
-(defun org-canvas--override-entry-unclaimed (entry)
-  "Return the overrides Canvas has that no row of ENTRY claims.
-ENTRY is what `org-canvas--override-read-entry' returns.  A list that
-cannot be read answers nil: that heading's reconcile meets the same
-failure and reports it, and deletes nothing it was not told to."
-  (let ((existing (condition-case nil
-                      (org-canvas--override-fetch-existing
-                       (org-canvas-api-course-endpoint
-                        "assignments/%s/overrides" (nth 0 entry))
-                       (nth 0 entry))
-                    (error nil))))
-    (org-canvas--override-unclaimed
-     existing
-     (delq nil (mapcar (lambda (override)
-                         (alist-get 'id (org-canvas--override-find-existing
-                                         override existing)))
-                       (nth 2 entry))))))
-
-(defun org-canvas--override-file-consent (entries)
-  "Ask once whether the overrides the tables of ENTRIES lack may go.
-ENTRIES are what `org-canvas--override-read-entry' returned for the
-file's headings.  Return the ids that may be deleted, nil for none.
-The question names each assignment, who loses what, and the date.  A
-batch Emacs and a dry run ask nothing and keep them all, logging each,
-as a push of one heading does (issue #411); `org-canvas--override-prune'
-answers yes in advance (issue #566)."
-  (let* ((found (delq nil (mapcar
-                           (lambda (entry)
-                             (let ((items (org-canvas--override-entry-unclaimed entry)))
-                               (and items (cons (nth 1 entry) items))))
-                           entries)))
-         (items (apply #'append (mapcar #'cdr found)))
-         (lines (mapcar (lambda (f)
-                          (format "'%s': %s" (car f)
-                                  (org-canvas--override-describe-unclaimed (cdr f))))
-                        found)))
-    (cond
-     ((null items) nil)
-     (org-canvas--override-prune (mapcar (lambda (i) (alist-get 'id i)) items))
-     ((or noninteractive org-canvas--dry-run)
-      (dolist (line lines)
-        (org-canvas--log-warning org-canvas--logger
-          "[Override] Keeping what Canvas holds and the table lacks for %s: a batch Emacs or a dry run deletes no override; sync interactively, or push --prune-overrides that heading"
-          line))
-      nil)
-     ((y-or-n-p (format "Canvas holds %d override(s) the tables lack: %s.  Delete them, so each student goes back to the assignment's or section's dates? "
-                        (length items) (string-join lines "; ")))
-      (mapcar (lambda (i) (alist-get 'id i)) items)))))
+(defun org-canvas--override-entry-stake (entry)
+  "Return what the reconcile of ENTRY would take from someone, or nil.
+ENTRY is what `org-canvas--override-read-entry' returns; see
+`org-canvas--override-at-stake'.  A list that cannot be read answers
+nil: that heading's reconcile meets the same failure and reports it,
+and takes nothing it was not told to."
+  (when-let* ((existing (condition-case nil
+                            (org-canvas--override-fetch-existing
+                             (org-canvas-api-course-endpoint
+                              "assignments/%s/overrides" (nth 0 entry))
+                             (nth 0 entry))
+                          (error nil))))
+    (org-canvas--override-at-stake entry existing)))
 
 (defun org-canvas--override-read-file (markers source-dir)
   "Read the overrides table under each heading of MARKERS.
@@ -1328,17 +1569,20 @@ reconciles them with Canvas assignment overrides.  An override that
 already carries its row's dates is not sent again (issue #380); a
 push of one assignment heading reconciles that heading's table.
 
-Before the first write, overrides Canvas holds that the tables lack
-are named in one question, with who loses what; a no keeps them, and
-so does a batch Emacs or a dry run, which asks nothing.  They are
-counted as kept in the closing line."
+Before the first write, overrides Canvas holds that the tables lack,
+or that the tables would end earlier, are named in one question, with
+who loses what; a no keeps them, and so does a batch Emacs or a dry
+run, which asks nothing.  They are counted as kept in the closing
+line.  A table with a column, a row or a date that cannot be read is
+held back whole and counted as failed."
   (interactive)
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (let* ((assignments-file (org-canvas--override-sync-preflight))
          (source-dir (file-name-directory assignments-file))
           (total-created 0) (total-updated 0) (total-deleted 0)
-          (total-kept 0) (total-failed 0) (assignments-processed 0)
+          (total-kept 0) (total-kept-dates 0)
+          (total-failed 0) (assignments-processed 0)
           ;; Read every assignment's overrides in one request, on the
           ;; first table this run reaches, and answer each reconcile
           ;; from it (issue #635).  `:unfetched' keeps a run with no
@@ -1348,8 +1592,9 @@ counted as kept in the closing line."
       (with-current-buffer (org-canvas--find-file-noselect assignments-file)
         (let* ((markers (org-map-entries (lambda () (point-marker)) "LEVEL=1" 'file))
                (read (org-canvas--override-read-file markers source-dir))
-               (consent (list :only (org-canvas--override-file-consent
-                                     (delq nil (mapcar #'cdr read))))))
+               (consent (list :only (org-canvas--override-consent
+                                     (delq nil (mapcar #'org-canvas--override-entry-stake
+                                                       (delq nil (mapcar #'cdr read))))))))
           (pcase-dolist (`(,marker . ,entry) read)
             (let ((counts (org-canvas--override-sync-entry-safely
                            marker source-dir
@@ -1361,24 +1606,29 @@ counted as kept in the closing line."
                 (setq total-updated (+ total-updated (plist-get counts :updated)))
                 (setq total-deleted (+ total-deleted (plist-get counts :deleted)))
                 (setq total-kept (+ total-kept (or (plist-get counts :kept) 0)))
+                (setq total-kept-dates (+ total-kept-dates
+                                          (or (plist-get counts :kept-dates) 0)))
                 (setq assignments-processed (1+ assignments-processed))))))
           (dolist (m markers) (set-marker m nil))
           (org-canvas--save-buffer)))
 
       (org-canvas--log-info org-canvas--logger "========================================")
       (org-canvas--log-info org-canvas--logger ">>> OVERRIDE SYNC COMPLETE")
-      (org-canvas--log-info org-canvas--logger "Assignments: %d | Created: %d | Updated: %d | Deleted: %d | Kept: %d | Failed: %d"
+      (org-canvas--log-info org-canvas--logger "Assignments: %d | Created: %d | Updated: %d | Deleted: %d | Kept: %d | Later dates kept: %d | Failed: %d"
                  assignments-processed total-created total-updated total-deleted
-                 total-kept total-failed)
+                 total-kept total-kept-dates total-failed)
       (org-canvas--log-info org-canvas--logger "========================================")
       (let ((total (+ total-created total-updated total-deleted)))
         (org-canvas--sync-record-feature-stats "Overrides"
           (list (if org-canvas--dry-run :dry-run :success) total
                 :fail total-failed)))
-      (message "Override sync: %d assignments, %d created, %d updated, %d deleted%s%s.%s"
+      (message "Override sync: %d assignments, %d created, %d updated, %d deleted%s%s%s.%s"
                assignments-processed total-created total-updated total-deleted
                (if (> total-kept 0)
                    (format ", %d kept that the tables lack" total-kept) "")
+               (if (> total-kept-dates 0)
+                   (format ", %d left with Canvas's later date" total-kept-dates)
+                 "")
                (if (> total-failed 0) (format ", %d failed" total-failed) "")
                (if org-canvas--dry-run " (dry run — nothing sent)" ""))))
 
@@ -1525,7 +1775,10 @@ nil when there is no such heading or table."
   "Hours after a new due time that `org-canvas-extend-student' locks at.
 The lock prompt offers the due time plus this many hours, and
 `org-canvas-extend-student-named' uses it when no lock is named; 0
-locks at the due time itself."
+locks at the due time itself.  A lock that already applies to the
+student is offered instead when it is later, and none is when nothing
+locks the assignment for them: an extension must not shut a student
+out while the class may still submit."
   :type 'number
   :group 'org-canvas)
 
@@ -1579,9 +1832,11 @@ them beside others, and nil when it is another row or names no one."
   (if (listp row) (string-trim (or (car row) "")) ""))
 
 (defun org-canvas--extend-cell (row index)
-  "Return the trimmed cell INDEX of ROW if a timestamp, else nil."
+  "Return the trimmed cell INDEX of ROW if a date or the word none, else nil."
   (let ((cell (and index (listp row) (string-trim (or (nth index row) "")))))
-    (and cell (string-prefix-p "<" cell) cell)))
+    (and cell
+         (or (string= (downcase cell) "none") (org-canvas--timestamp-parts cell t))
+         cell)))
 
 (defun org-canvas--extend-section-row-p (cell keys)
   "Return non-nil when CELL is a section row naming one of KEYS."
@@ -1609,6 +1864,49 @@ them in gives it; failing that, the heading's UNLOCK_AT."
                         (org-canvas--extend-cell row col)))
                  (cdr rows))
         (org-entry-get (point) "UNLOCK_AT"))))
+
+(defun org-canvas--extend-applying-lock (rows student)
+  "Return the time STUDENT is locked out of the assignment at point, or nil.
+ROWS is its overrides table, nil without one.  Their own row and the
+row of each section people.org puts them in count, the latest of them
+as on Canvas, a row with no lock having the heading's LOCK_AT; with no
+such row the heading's applies.  Nil when nothing locks it."
+  (let* ((keys (org-canvas--section-keys (or (nth 2 student) "")))
+         (col (nth 2 (org-canvas--override-date-columns (car rows))))
+         (own (org-entry-get (point) "LOCK_AT"))
+         (locks (cl-loop for row in (cdr rows)
+                         for who = (org-canvas--extend-first-cell row)
+                         when (or (eq (org-canvas--extend-row-claim who (nth 1 student))
+                                      'exact)
+                                  (org-canvas--extend-section-row-p who keys))
+                         collect (or (org-canvas--extend-cell row col) own)))
+         (times (mapcar (lambda (text)
+                          (let ((parts (and text (org-canvas--timestamp-parts text t))))
+                            (and parts
+                                 (encode-time (append '(0) parts '(nil -1 nil))))))
+                        (or locks (list own)))))
+    (unless (memq nil times)
+      (car (sort times (lambda (a b) (time-less-p b a)))))))
+
+(defun org-canvas--extend-default-lock (due-time applying)
+  "Return the lock an extension to DUE-TIME gets when none is named, or nil.
+APPLYING is the lock the student has now.  The later of that and
+`org-canvas-extend-student-late-hours' after DUE-TIME; none when none
+applies (H-A5)."
+  (when applying
+    (let ((late (org-canvas--extend-lock-time due-time)))
+      (if (time-less-p applying late) late applying))))
+
+(defun org-canvas--extend-lock-note (student lock-time applying)
+  "Return a warning when LOCK-TIME is before APPLYING, STUDENT's lock now.
+Nil when it is not, or when there is no LOCK-TIME."
+  (when (and lock-time (or (null applying) (time-less-p lock-time applying)))
+    (format "  This locks %s out %s."
+            (car student)
+            (if applying
+                (format "earlier than now, which is %s"
+                        (org-canvas--extend-timestamp applying))
+              "of an assignment that nothing locks for them now"))))
 
 (defun org-canvas--extend-widen (rows)
   "Return (ROWS . COLUMNS), ROWS with every date column it lacks appended.
@@ -1762,56 +2060,75 @@ be on Canvas before an override can be."
       (user-error "'%s' has no CANVAS_ID; push the assignment first" title))
     (cons id title)))
 
-(defun org-canvas--extend-report (student title dates outcome)
-  "Say how giving STUDENT DATES on TITLE came out, OUTCOME the push's answer."
+(defun org-canvas--extend-report (student title dates outcome &optional note)
+  "Say how giving STUDENT DATES on TITLE came out, OUTCOME the push's answer.
+NOTE, from `org-canvas--extend-lock-note', follows."
   (let ((head (format "%s on '%s': due %s, lock %s" (car student) title
                       (nth 0 dates) (or (nth 2 dates) "none"))))
     (org-canvas--log-info org-canvas--logger "[Extend] %s: %s"
       head (or outcome "failed"))
-    (message "%s; %s." head
+    (message "%s; %s.%s" head
              (pcase outcome
                ('created "override created")
                ('updated "override updated")
                ('unchanged "Canvas already held these dates, nothing sent")
-               (_ "row written but the override was not sent, see the log")))))
+               (_ "row written but the override was not sent, see the log"))
+             (or note ""))))
 
-(defun org-canvas--extend-dry-run (pom heading student override)
+(defun org-canvas--extend-dry-run (pom heading student override shown)
   "Preview giving STUDENT OVERRIDE on HEADING, (ID . TITLE) at POM.
 The overrides are read and the write is logged, never sent; no row is
-written.  Return `dry-run'."
+written.  SHOWN is (DATES . NOTE), the cells and the lock note that
+`org-canvas--extend-report' takes.  Return `dry-run'."
   (org-canvas--log-info org-canvas--logger
     "[DRY-RUN] Would write %s's row under '%s'" (car student) (cdr heading))
   (org-canvas--override-push-alone pom (car heading) override (cdr heading))
-  (message "Would extend %s on '%s' (dry run); nothing sent or written."
-           (car student) (cdr heading))
+  (let ((dates (car shown)))
+    (message "Would extend %s on '%s' to due %s, lock %s (dry run); nothing sent or written.%s"
+             (car student) (cdr heading) (nth 0 dates)
+             (if (member (nth 2 dates) '(nil "none")) "none" (nth 2 dates))
+             (or (cdr shown) "")))
   'dry-run)
 
 (defun org-canvas--extend-student-here (student due-time lock-time)
   "Give STUDENT DUE-TIME and LOCK-TIME on the assignment heading at point.
 STUDENT is an entry of `org-canvas--extend-students'; the times are
-Lisp time values, LOCK-TIME nil for no lock.  The student's row of
+Lisp time values, LOCK-TIME nil for no lock, which is written as none
+when the assignment has one, and `default' for the lock
+`org-canvas--extend-default-lock' works out.  The student's row of
 the overrides table is written, with the unlock
 `org-canvas--extend-unlock' finds, and saved; then that override alone
 is sent (`org-canvas--override-push-alone').  A LOCK-TIME before
 DUE-TIME is refused.  A dry run writes no row and sends nothing.
 Return what the push returned, or `dry-run'."
-  (org-canvas--extend-check-order due-time lock-time)
+  (unless (eq lock-time 'default)
+    (org-canvas--extend-check-order due-time lock-time))
+  (org-canvas--check-write-scope (buffer-file-name) "an extension")
   (org-canvas-clear-log)
   (let* ((heading (org-canvas--extend-heading))
          (pom (point-marker))
          (rows (org-canvas--override-find-table
                 (save-excursion (org-end-of-subtree t) (point))))
+         (applying (org-canvas--extend-applying-lock rows student))
+         (lock-time (if (eq lock-time 'default)
+                        (org-canvas--extend-default-lock due-time applying)
+                      lock-time))
+         (note (org-canvas--extend-lock-note student lock-time applying))
          (dates (list (org-canvas--extend-timestamp due-time)
                       (org-canvas--extend-unlock rows student)
-                      (and lock-time (org-canvas--extend-timestamp lock-time))))
+                      (cond (lock-time (org-canvas--extend-timestamp lock-time))
+                            ((org-entry-get (point) "LOCK_AT") "none"))))
          (new-rows (org-canvas--extend-rows rows student dates))
          (override (list :student-ids (list (nth 1 student))
-                         :due-at (org-canvas-org-parse-timestamp (nth 0 dates))
-                         :unlock-at (org-canvas-org-parse-timestamp (nth 1 dates))
-                         :lock-at (org-canvas-org-parse-timestamp (nth 2 dates)))))
+                         :due-at (org-canvas-org-parse-timestamp (nth 0 dates) "DUE_AT")
+                         :unlock-at (org-canvas--override-parse-timestamp-cell
+                                     (or (nth 1 dates) "") "UNLOCK_AT")
+                         :lock-at (org-canvas--override-parse-timestamp-cell
+                                   (or (nth 2 dates) "") "LOCK_AT"))))
     (unwind-protect
         (if org-canvas--dry-run
-            (org-canvas--extend-dry-run pom heading student override)
+            (org-canvas--extend-dry-run pom heading student override
+                                        (cons dates note))
           (org-canvas--check-writable 'POST (format "extending '%s'" (cdr heading)))
           (org-canvas--ensure-buffer-fresh)
           (org-canvas--extend-write-table new-rows)
@@ -1819,29 +2136,40 @@ Return what the push returned, or `dry-run'."
           (let ((outcome (org-canvas--override-push-alone
                           pom (car heading) override (cdr heading))))
             (org-canvas--save-buffer)
-            (org-canvas--extend-report student (cdr heading) dates outcome)
+            (org-canvas--extend-report student (cdr heading) dates outcome note)
             outcome))
       (set-marker pom nil))))
 
 (defun org-canvas--extend-read-args ()
   "Read a student, a due time and a lock time; return (STUDENT DUE LOCK).
-The lock prompt offers the due time plus
-`org-canvas-extend-student-late-hours'."
+Point is on the assignment heading.  The lock prompt offers what
+`org-canvas--extend-default-lock' works out; when nothing locks the
+assignment for the student there is no such prompt and LOCK is nil."
   (let* ((students (org-canvas--extend-students))
          (name (completing-read "Student: " (mapcar #'car students) nil t))
          (student (org-canvas--extend-find-student students name))
-         (due (org-read-date t t nil (format "Due for %s: " name)))
-         (lock (org-read-date t t nil "Lock: " nil
-                              (format-time-string
-                               "%Y-%m-%d %H:%M"
-                               (org-canvas--extend-lock-time due)))))
+         (due (org-canvas--extend-due-date
+               (org-read-date nil nil nil (format "Due for %s: " name))))
+         (offer (org-canvas--extend-default-lock
+                 due (org-canvas--extend-applying-lock
+                      (org-canvas--override-find-table
+                       (save-excursion (org-end-of-subtree t) (point)))
+                      student)))
+         (lock (and offer
+                    (org-canvas--extend-parse-date
+                     (org-read-date nil nil nil "Lock: " nil
+                                    (format-time-string "%Y-%m-%d %H:%M" offer))
+                     "LOCK"))))
     (list student due lock)))
 
 ;;;###autoload
 (defun org-canvas-extend-student ()
   "Give one student a new deadline on the assignment heading at point.
-Ask for a student from people.org, a due time and a lock time (the
-due time plus `org-canvas-extend-student-late-hours' by default).
+Ask for a student from people.org, a due time and a lock time (by
+default the due time plus `org-canvas-extend-student-late-hours', or
+the lock they have now when that is later; not asked when nothing locks
+the assignment for them).  A date without a time is the end of its
+day, and a due time in the past is refused.
 The unlock is the student's own row's, else their section's row's,
 else the heading's UNLOCK_AT.  A `Students: NAME' row is written into
 the heading's `#+NAME: overrides' table, replacing the student's own
@@ -1851,8 +2179,10 @@ else touched (issue #526).  CANVAS_UPDATED_AT is restamped when the
 heading agreed with Canvas before (issue #348).  A dry run writes and
 sends nothing; a read-only course refuses."
   (interactive)
-  (let ((args (org-canvas--extend-read-args)))
-    (org-canvas--extend-student-here (nth 0 args) (nth 1 args) (nth 2 args))))
+  (save-excursion
+    (org-canvas--extend-heading)
+    (let ((args (org-canvas--extend-read-args)))
+      (org-canvas--extend-student-here (nth 0 args) (nth 1 args) (nth 2 args)))))
 
 ;; `org-read-date' reads text it does not understand as the current
 ;; time, so a stray word given as LOCK once locked a student out at
@@ -1860,8 +2190,10 @@ sends nothing; a read-only course refuses."
 (defun org-canvas--extend-parse-date (text what)
   "Return the time TEXT names, the way `org-read-date' does.
 WHAT, \"DUE\" or \"LOCK\", names the argument in the `user-error' that
-refuses a TEXT holding no date: one whose day `org-read-date' has to
-take from the default."
+refuses a TEXT holding no date, one whose day `org-read-date' has to
+take from the default, or a day or a time that does not exist, which it
+would move on to the next one that does.  Without a time of day it is
+the end of that day."
   (let* ((probe (encode-time 0 5 4 31 1 2001))
          (day (lambda (time) (format-time-string "%Y-%m-%d" time)))
          (read (condition-case nil (org-read-date t t text nil probe)
@@ -1869,7 +2201,38 @@ take from the default."
     (when (equal (funcall day read) (funcall day probe))
       (user-error "%s is not a date: \"%s\"; write it like \"2027-01-05 17:00\"; nothing was sent"
                   what text))
-    (org-read-date t t text)))
+    (unless (org-canvas--extend-date-exists-p text)
+      (user-error "%s names a day or a time that does not exist: \"%s\"; nothing was sent"
+                  what text))
+    (let ((time (org-read-date t t text))
+          (case-fold-search t))
+      (if (string-match-p "[0-9]:[0-9]\\|[0-9][ \t]*[ap]m\\|[0-9]h\\b" text)
+          time
+        (encode-time (append '(0 59 23) (nthcdr 3 (decode-time time))))))))
+
+(defun org-canvas--extend-date-exists-p (text)
+  "Return nil when TEXT writes a day or a time of day that does not exist."
+  (and (or (not (string-match "\\([0-9]\\{4\\}\\)-\\([0-9]+\\)-\\([0-9]+\\)" text))
+           (let ((year (string-to-number (match-string 1 text)))
+                 (month (string-to-number (match-string 2 text)))
+                 (day (string-to-number (match-string 3 text))))
+             (and (<= 1 month 12)
+                  (<= 1 day (calendar-last-day-of-month month year)))))
+       (or (not (string-match "\\([0-9]+\\):\\([0-9]+\\)" text))
+           (and (< (string-to-number (match-string 1 text)) 24)
+                (< (string-to-number (match-string 2 text)) 60)))))
+
+(defun org-canvas--extend-due-date (text)
+  "Return the due time TEXT names, refusing one already past.
+A new deadline in the past extends nothing."
+  (let ((due (org-canvas--extend-parse-date text "DUE")))
+    ;; Compared in the course's zone, where the row's text is read.
+    (when (time-less-p (date-to-time (org-canvas-org-parse-timestamp
+                                      (org-canvas--extend-timestamp due)))
+                       nil)
+      (user-error "DUE is already past: \"%s\" is %s; nothing was sent"
+                  text (org-canvas--extend-timestamp due)))
+    due))
 
 (defun org-canvas--extend-check-order (due-time lock-time)
   "Refuse with a `user-error' a LOCK-TIME before DUE-TIME.
@@ -1884,13 +2247,17 @@ A nil LOCK-TIME, no lock, passes."
   "Give STUDENT a DUE time on ASSIGNMENT, all named, without asking.
 ASSIGNMENT is an assignments.org heading's exact title, or #CANVAS_ID;
 STUDENT a people.org title, or #USER_ID.  DUE and LOCK are dates as
-`org-read-date' reads them (\"2026-10-22 16:00\"); LOCK nil is DUE
-plus `org-canvas-extend-student-late-hours'.  A DUE or LOCK holding
-no date is refused before anything is read.  Otherwise as
+`org-read-date' reads them (\"2026-10-22 16:00\"); LOCK nil is DUE plus
+`org-canvas-extend-student-late-hours', or the lock the student has now
+when that is later, and none when nothing locks the assignment for
+them.  LOCK \"none\" gives no lock.  A DUE or LOCK holding no date, or
+one that does not exist, and a DUE in the past are refused before
+anything is read.  Otherwise as
 `org-canvas-extend-student'; return what it returns."
-  (let* ((due-time (org-canvas--extend-parse-date due "DUE"))
-         (lock-time (if lock (org-canvas--extend-parse-date lock "LOCK")
-                      (org-canvas--extend-lock-time due-time)))
+  (let* ((due-time (org-canvas--extend-due-date due))
+         (lock-time (cond ((null lock) 'default)
+                          ((string= (downcase (string-trim lock)) "none") nil)
+                          (t (org-canvas--extend-parse-date lock "LOCK"))))
          (file (or (org-canvas--bound-file 'org-canvas-assignments-file)
                    (user-error "No assignments.org in this course")))
          (id (org-canvas--literal-id assignment))

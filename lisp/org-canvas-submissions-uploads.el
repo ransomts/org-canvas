@@ -341,7 +341,7 @@ rather than repeating the text."
   "Write TEXT beside this column's downloads; return the file written."
   (let ((file (expand-file-name
                (format "files/%s/uploads.org"
-                       (org-canvas--submissions-sanitize-filename
+                       (org-canvas--submissions-column-folder
                         org-canvas-submissions--assignment-name))
                (org-canvas--submissions-dir))))
     (make-directory (file-name-directory file) t)

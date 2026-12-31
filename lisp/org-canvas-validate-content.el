@@ -232,6 +232,8 @@ typo is reported here rather than scoring a column against no window
 
 (declare-function org-canvas--message-unresolved-advice "org-canvas-messages" (kind))
 
+(declare-function org-canvas--message-quoted-names "org-canvas-messages" (names))
+
 (declare-function org-canvas--message-body "org-canvas-messages" ())
 
 (declare-function org-canvas--message-target-kind "org-canvas-messages" (to))
@@ -261,7 +263,7 @@ is a warning naming what to pull.  Self resolves offline."
       (org-canvas--validate-make-issue
        'warning loc "TO"
        (format "TO: could not resolve %s (%s)"
-               (mapconcat (lambda (n) (format "'%s'" n)) (plist-get target :unresolved) ", ")
+               (org-canvas--message-quoted-names (plist-get target :unresolved))
                (org-canvas--message-unresolved-advice (plist-get target :kind)))))
      ((org-canvas--validate-message-departed to)
       (org-canvas--validate-make-issue
@@ -496,6 +498,31 @@ and so is whether a new survey says it is anonymous (issue #349)."
   "Split the table LINE into trimmed cells."
   (mapcar #'string-trim (split-string (string-trim line "|" "|") "|")))
 
+(declare-function org-canvas--accommodation-header-problems
+                  "org-canvas-quiz-accommodations" (header rows))
+
+(declare-function org-canvas--accommodation-unlocked-cell
+                  "org-canvas-quiz-accommodations" (cell))
+
+(defun org-canvas--validate-accommodation-unread (table header-loc)
+  "Return an error for each unknown title of the accommodations TABLE.
+HEADER-LOC locates its header.  A push refuses the table, since a
+column it cannot name would be sent as zero for everyone (H-A3)."
+  (mapcar (lambda (problem)
+            (org-canvas--validate-make-issue
+             'error header-loc nil (format "Accommodations table: %s" problem)))
+          (org-canvas--accommodation-header-problems (car table) (cdr table))))
+
+(defun org-canvas--validate-accommodation-unlocked (cells header row-loc)
+  "Return an error, in a list, when a row's Unlocked cell cannot be read.
+CELLS is the row, HEADER the table's titles and ROW-LOC the row's place."
+  (let ((col (cl-position "unlocked" header :key #'downcase :test #'equal)))
+    (condition-case err
+        (ignore (org-canvas--accommodation-unlocked-cell (and col (nth col cells))))
+      (org-canvas-config-error
+       (list (org-canvas--validate-make-issue
+              'error row-loc nil (error-message-string err)))))))
+
 (defun org-canvas--validate-accommodation-number-columns (header)
   "Return the indexes of the Extra attempts and Extra time cells in HEADER.
 HEADER is the table's first row, as cells.  A header naming neither
@@ -517,8 +544,10 @@ the sync refuses the table).  ROW-LOC locates the row."
       (push (org-canvas--validate-push-only
              (org-canvas--validate-make-issue
               'warning row-loc nil
-              (format "Accommodation student '%s' is not in people.org (pull people first, or write #id)"
-                      student)))
+              (or (org-canvas--title-or-id-ambiguity
+                   student 'org-canvas-people-file "USER_ID" "LEVEL=2")
+                  (format "Accommodation student '%s' is not in people.org (pull people first, or write #id)"
+                          student))))
             issues))
     (when (org-canvas--validate-departed-people (list student))
       (push (org-canvas--validate-push-only
@@ -547,10 +576,14 @@ LOC is a (:file :line :heading) plist.  Nil without a table."
       (forward-line 1)
       (unless (looking-at "^|")
         (cl-return-from org-canvas--validate-quiz-accommodations nil))
-      (let ((columns (org-canvas--validate-accommodation-number-columns
-                      (org-canvas--validate-accommodation-cells
-                       (buffer-substring-no-properties
-                        (line-beginning-position) (line-end-position))))))
+      (let* ((header (org-canvas--validate-accommodation-cells
+                      (buffer-substring-no-properties
+                       (line-beginning-position) (line-end-position))))
+             (columns (org-canvas--validate-accommodation-number-columns header)))
+        (setq issues (org-canvas--validate-accommodation-unread
+                      (org-table-to-lisp)
+                      (list :file (plist-get loc :file) :line (line-number-at-pos)
+                            :heading (plist-get loc :heading))))
         (forward-line 1)
         (when (looking-at "^|-")
           (forward-line 1))
@@ -562,7 +595,9 @@ LOC is a (:file :line :heading) plist.  Nil without a table."
                         (buffer-substring-no-properties
                          (line-beginning-position) (line-end-position)))))
             (setq issues (nconc issues (org-canvas--validate-accommodation-row
-                                        cells columns row-loc))))
+                                        cells columns row-loc)
+                                (org-canvas--validate-accommodation-unlocked
+                                 cells header row-loc))))
           (forward-line 1))))
     issues))
 
@@ -731,12 +766,10 @@ syllabus holding raw HTML is flagged too
 ;;;; 7. Module Item Ids
 
 (defun org-canvas--validate-module-item-ids (file)
-  "Warn when two module item headings in FILE claim the same CANVAS_ID.
-An item's id belongs to one module.  A block copied under a second
-module with its drawer intact claims an item the first module holds;
-the sync copes — the copy is created fresh where it sits (issue #105)
-— but two headings naming one id is never what was meant, and the
-extra copy is what a move that should have been a cut looks like.
+  "Report two module item headings in FILE that claim the same CANVAS_ID.
+A block copied with its drawer intact claims the item it was copied
+from.  The push sends neither, since the copy would rename that item or
+take it out of its module.
 A heading Canvas deleted, or one under a module it deleted, claims
 nothing: a push skips it (issue #402).
 Returns a list of issues, one per duplicated id."
@@ -758,14 +791,143 @@ Returns a list of issues, one per duplicated id."
       (let ((places (reverse (gethash id seen))))
         (when (cdr places)
           (push (org-canvas--validate-make-issue
-                 'warning
+                 'error
                  (list :file file :line (car (car places)) :heading (cdr (car places)))
                  "CANVAS_ID"
-                 (format "Module item CANVAS_ID %s is claimed by %d headings (lines %s) — an item belongs to one module; drop the id on the copy so it is created fresh"
+                 (format "Module item CANVAS_ID %s is claimed by %d headings (lines %s) — a push sends none of them; delete the CANVAS_ID line from the copy so it is created fresh"
                          id (length places)
                          (mapconcat (lambda (p) (format "%d" (car p))) places ", ")))
                 issues))))
     (nreverse issues)))
+
+;;;; Questions Without a Right Answer, and Outcomes Without Ratings
+
+(declare-function org-canvas--quiz-parse-nested-blanks "org-canvas-quizzes" ())
+(declare-function org-canvas--quiz-question-heading-p "org-canvas-quizzes" ())
+(declare-function org-canvas--new-quiz-parse-ordering-list
+                  "org-canvas-new-quiz-items" ())
+(declare-function org-canvas--new-quiz-parse-categorization-list
+                  "org-canvas-new-quiz-items" ())
+(declare-function org-canvas--new-quiz-unsent-names "org-canvas-new-quizzes" ())
+(declare-function org-canvas--new-quiz-unsent-text "org-canvas-new-quizzes" (names))
+(declare-function org-canvas--outcome-parse-ratings "org-canvas-outcomes" ())
+
+(defun org-canvas--validate-checked-answer-p ()
+  "Return non-nil when an answer of the question at point is marked right."
+  (cl-some #'cdr (org-canvas--parse-checkbox-list)))
+
+(defun org-canvas--validate-blanks-answered-p ()
+  "Return non-nil when every blank of the question at point has an answer."
+  (let ((blanks (org-canvas--quiz-parse-nested-blanks)))
+    (and blanks
+         (cl-every (lambda (blank) (cl-some #'cdr (cdr blank))) blanks))))
+
+(defun org-canvas--validate-matching-pair-p ()
+  "Return non-nil when the matching question at point has a pair."
+  (cl-some #'cdr (org-canvas--parse-matching-list)))
+
+(defconst org-canvas--validate-right-answers
+  (let ((checked "mark one with [X]"))
+    `(("multiple_choice_question" org-canvas--validate-checked-answer-p ,checked)
+      ("true_false_question" org-canvas--validate-checked-answer-p ,checked)
+      ("multiple_answers_question" org-canvas--validate-checked-answer-p ,checked)
+      ("short_answer_question" org-canvas--validate-checked-answer-p ,checked)
+      ("fill_in_multiple_blanks_question" org-canvas--validate-blanks-answered-p
+       "mark one with [X] under every blank")
+      ("multiple_dropdowns_question" org-canvas--validate-blanks-answered-p
+       "mark one with [X] under every blank")
+      ("matching_question" org-canvas--validate-matching-pair-p
+       "write the pairs as `- left = right'")
+      ("numerical_question" org-canvas--parse-numerical-answer
+       "write it as `- [X] 42'")
+      ("choice" org-canvas--validate-checked-answer-p ,checked)
+      ("true-false" org-canvas--validate-checked-answer-p ,checked)
+      ("multi-answer" org-canvas--validate-checked-answer-p ,checked)
+      ("short-answer" org-canvas--validate-checked-answer-p ,checked)
+      ("matching" org-canvas--validate-matching-pair-p
+       "write the pairs as `- left = right'")
+      ("numerical" org-canvas--parse-numerical-answer "write it as `- [X] 42'")
+      ("ordering" org-canvas--new-quiz-parse-ordering-list
+       "write the items as a numbered list, in the right order")
+      ("categorization" org-canvas--new-quiz-parse-categorization-list
+       "write the lines as `- Category: item, item'")))
+  "How each question type shows its right answer: (TYPE PREDICATE HINT).
+PREDICATE is called with point on the question and says whether it has
+one.  A type not listed, such as an essay, needs none.")
+
+(defun org-canvas--validate-answer-issue (type loc)
+  "Return an error when the question at point, of TYPE, has no right answer.
+LOC is a (:file :line :heading) plist.  Every student who answers such
+a question is marked wrong; one worth no points marks nobody, so it is
+left alone."
+  (pcase-let ((`(,predicate ,hint)
+               (cdr (assoc type org-canvas--validate-right-answers)))
+              (points (org-entry-get (point) "POINTS")))
+    (when (and predicate
+               (not (and points (org-canvas--number-string-p points)
+                         (zerop (string-to-number points))))
+               (not (funcall predicate)))
+      (org-canvas--validate-make-issue
+       'error loc "TYPE"
+       (format "No right answer is marked, so every student would be marked wrong; %s"
+               hint)))))
+
+(defun org-canvas--validate-question-answer (loc)
+  "Return the finding for the classic quiz question at point, in a list.
+LOC is a (:file :line :heading) plist.  A survey has no right answers,
+and a heading that is no question is not looked at."
+  (let ((survey (save-excursion
+                  (while (org-up-heading-safe))
+                  (member (org-entry-get (point) "QUIZ_TYPE")
+                          org-canvas--validate-survey-quiz-types))))
+    (when (and (not survey) (org-canvas--quiz-question-heading-p))
+      (delq nil
+            (list (org-canvas--validate-answer-issue
+                   (or (org-entry-get (point) "TYPE")
+                       (org-entry-get (point) "QUESTION_TYPE")
+                       "multiple_choice_question")
+                   loc))))))
+
+(defun org-canvas--validate-new-quiz-item (loc)
+  "Return the findings for the New Quiz item at point.
+A type a push refuses, or no right answer; an ITEM_KIND heading, whose
+answers live in Canvas, is asked for none.  LOC is a
+\(:file :line :heading) plist."
+  (nconc (org-canvas--validate-new-quiz-item-type loc)
+         (unless (org-entry-get (point) "ITEM_KIND")
+           (delq nil (list (org-canvas--validate-answer-issue
+                            (or (org-entry-get (point) "TYPE") "choice") loc))))))
+
+(defun org-canvas--validate-new-quiz-unsent (loc)
+  "Return an error when the New Quiz at point has properties never sent.
+Dates and publish state: the instructor believes the exam is scheduled,
+and on Canvas it is not.  LOC is a (:file :line :heading) plist."
+  (when-let* ((names (org-canvas--new-quiz-unsent-names)))
+    (list (org-canvas--validate-make-issue
+           'error loc (car names) (org-canvas--new-quiz-unsent-text names)))))
+
+(defun org-canvas--validate-outcome-ratings (loc)
+  "Return the warnings for the ratings of the outcome at point.
+A rating written without its brackets is read as description, and
+mastery above the highest rating can never be reached.  LOC is a
+\(:file :line :heading) plist."
+  (let* ((ratings (org-canvas--outcome-parse-ratings))
+         (mastery (org-entry-get (point) "MASTERY_POINTS"))
+         (highest (and ratings
+                       (apply #'max (mapcar (lambda (rating)
+                                              (alist-get 'points rating))
+                                            ratings)))))
+    (cond
+     ((null ratings)
+      (list (org-canvas--validate-make-issue
+             'warning loc nil
+             "Outcome has no rating; write each as `- [5] Exceeds' (without the brackets it is part of the description)")))
+     ((and mastery (org-canvas--number-string-p mastery)
+           (> (string-to-number mastery) highest))
+      (list (org-canvas--validate-make-issue
+             'warning loc "MASTERY_POINTS"
+             (format "MASTERY_POINTS is %s but the highest rating is %s, so nobody can reach mastery"
+                     mastery highest)))))))
 
 (provide 'org-canvas-validate-content)
 ;;; org-canvas-validate-content.el ends here

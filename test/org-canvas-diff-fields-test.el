@@ -431,6 +431,13 @@ specs; returns the differing fields."
     (expect (org-canvas--diff-format-remote 'csv-enum "teachers,students")
             :to-equal "teachers,students"))
 
+  (it "prints a date as a pull writes it, in the course's zone (F-F5)"
+    (let ((org-canvas-time-zone "EST5EDT,M3.2.0,M11.1.0"))
+      (expect (org-canvas--diff-format-remote 'timestamp "2027-09-16T03:59:00Z")
+              :to-equal "<2027-09-15 Wed 23:59>"))
+    (expect (org-canvas--diff-format-remote 'timestamp "soon") :to-equal "soon")
+    (expect (org-canvas--diff-format-remote 'timestamp nil) :to-equal "(unset)"))
+
   (it "prints an unset value plainly"
     (expect (org-canvas--diff-format-remote 'string :null) :to-equal "(unset)"))
 

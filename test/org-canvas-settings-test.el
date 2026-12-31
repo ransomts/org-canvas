@@ -407,7 +407,8 @@ Welcome to the course.
           (org-canvas-sync-settings)
           (with-current-buffer (find-file-noselect org-canvas-settings-file)
             (goto-char (point-min))
-            (org-back-to-heading)
+            (re-search-forward "^\\*+ ")
+            (org-back-to-heading t)
             (expect-synced-timestamp (point)))))))
 
   (it "records a dry run as would-sync, not as a success"
@@ -1377,6 +1378,7 @@ Syllabus text.
       (expect (gethash "image_url" course nil) :to-be nil))))
 
 (describe "org-canvas--settings-resolve-course-image"
+  (test-org-canvas-specs-in-org-buffer)
   (it "uploads file and adds :course-image-id"
     (cl-letf (((symbol-function 'org-canvas--upload-file)
                (lambda (_path &optional _url _name)
@@ -1750,6 +1752,7 @@ Some text.
 ;;;; Coverage: image upload error (Lines 444-446)
 
 (describe "org-canvas--settings-resolve-course-image (upload error)"
+  (test-org-canvas-specs-in-org-buffer)
   (it "logs warning and returns data unchanged when upload raises error"
     (let* ((temp-file (make-temp-file "img-test" nil ".png"))
            (warning-logged nil))
@@ -2161,6 +2164,8 @@ Old syllabus.
             (let ((org-canvas-settings-file file))
               (cl-letf (((symbol-function 'org-canvas--settings-push)
                          (lambda (&rest _) (push 'put order) '((id . 1))))
+                        ((symbol-function 'org-canvas--course-post-policy)
+                         (lambda () "automatic"))
                         ((symbol-function 'org-canvas--settings-push-post-policy)
                          (lambda (data) (push (list 'policy (plist-get data :post-policy)) order)))
                         ((symbol-function 'org-canvas--settings-push-late-policy) #'ignore)

@@ -128,10 +128,11 @@ A rubric heading with a =CANVAS_ID= must be sent as a PUT to =rubrics/ID=; a rub
 :CUSTOM_ID: rub-08
 :END:
 
-Before the PUT of a stamped rubric, the push must read the rubric as Canvas holds it, with its associations (=include[]=associations=). When that read fails, the push must log a warning and still send the PUT, with the criterion ids the headings store (RUB-11) and no association taken off (RUB-15). A create must send its POST without reading the rubric first.
+Before the PUT of a stamped rubric, the push must read the rubric as Canvas holds it, with its associations (=include[]=associations=). When Canvas answers that it has no such rubric (404), the push must log a warning and still send the PUT, with the criterion ids the headings store (RUB-11), which then follows [[file:push-pipeline.org::#push-33][PUSH-33]]. When the read fails in any other way, nothing more may be sent and the heading must fail: a push that cannot count the rubric's assignments could make a second rubric (RUB-15) or lose the scores given with it (RUB-38). A create must send its POST without reading the rubric first.
 
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "reads the rubric with its associations and sends the pinned ids"
-- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "still PUTs, with the stored ids, when the rubric cannot be read first"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "still PUTs, with the stored ids, when Canvas no longer has the rubric"
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "sends nothing when the rubric cannot be read first"
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "creates without reading anything first"
 - Source: #255, #256
 
@@ -214,24 +215,27 @@ A rubric's =PAYLOAD_HASH= must be computed from its content only: stamping =CANV
 :CUSTOM_ID: rub-15
 :END:
 
-When the rubric read before an update (RUB-08) lists more than one association of type =Assignment=, every one but the first must be deleted, each through =rubric_associations/ID= with the association's own id, before the PUT; after the PUT, whether it succeeded or failed, each association deleted must be created again with a POST to =rubric_associations= on the same rubric id, carrying its =association_id=, =association_type=, =purpose= (=grading= when it had none) and each of =use_for_grading=, =hide_score_total=, =hide_points= and =hide_outcome_results= it carried as true or false. The rubric must never stand without an assignment association during the update, and associations of other types must not be touched. A rubric with one assignment association, or none, must be updated with the read and the PUT alone.
+When the rubric read before an update (RUB-08) lists more than one association of type =Assignment=, every one but one (the one students were graded through, when there is one: RUB-38; else the first) must be deleted, each through =rubric_associations/ID= with the association's own id, before the PUT; after the PUT, whether it succeeded or failed, each association deleted must be created again with a POST to =rubric_associations= on the same rubric id, carrying its =association_id=, =association_type=, =purpose= (=grading= when it had none) and each of =use_for_grading=, =hide_score_total=, =hide_points= and =hide_outcome_results= it carried as true or false. The rubric must never stand without an assignment association during the update, and associations of other types must not be touched. A rubric with one assignment association, or none, must be updated with the read and the PUT alone.
 
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "takes all but one assignment off, PUTs, and puts them back with their flags"
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "puts the assignments back even when the PUT fails"
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "leaves a rubric one assignment grades with alone (issue #123)"
 - Verified: manual, live course: on a sandbox (2026-12-22) a rubric two assignments graded with kept its id through an update, no copy appeared, and both assignments kept it with their use-for-grading flags. No hidden score total was set, so that flag was not exercised.
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "keeps the graded association on and takes the other off"
 - Source: hard rule 7; #255; [[file:../architecture/decisions/push-and-publish.org::*Rubric Updates Keep Their Ids and Their Assignments (issues #255, #256)][push decisions, "Rubric Updates Keep Their Ids and Their Assignments"]]
 
-*** RUB-16 Only what came off goes back, and a failed restore names its assignment
+*** RUB-16 A refused take-off stops the update, and a failed restore fails the heading
 :PROPERTIES:
 :CUSTOM_ID: rub-16
 :END:
 
-An association whose delete failed must not be created again. An association that cannot be put back must be logged as one error naming its assignment (its title, or "assignment ID" when the read gave none) and saying to push that assignment again; it must not change the rubric push's own outcome.
+When Canvas refuses to delete one of the associations, the PUT must not be sent, since Canvas would answer it with a second rubric; those already deleted must be put back, the one that was refused must not be created again, and the heading must fail. An association that cannot be put back must be logged as one error naming its assignment (its heading in =assignments.org=, else its title, else "assignment ID"); the rubric heading must then count as failed, with its id stamped and no =PAYLOAD_HASH=, so that the next sync puts it back (RUB-39).
 
 - Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "puts back only the associations it managed to take off"
-- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "names the assignment to push again when an association cannot be put back"
-- Source: #255
+- Verified: =test/org-canvas-rubrics-test.el= › "org-canvas--rubric-push-to-api on a rubric several assignments grade with (issue #255)" › "names the assignment when an association cannot be put back"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "is not sent when an assignment could not be taken off, and what was off goes back"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "fails the heading and keeps the record when an assignment would not go back"
+- Source: #255; [[file:../sandbox-runs.org][sandbox-runs.org]], "One Refused Request Is Counted as a Success"
 
 *** RUB-17 A changed total warns about the assignments it regrades
 :PROPERTIES:
@@ -271,10 +275,10 @@ Before a rubric update, each assignment association whose assignment has a headi
 :CUSTOM_ID: rub-20
 :END:
 
-When an assignment, discussion or New Quiz heading has a =RUBRIC_LINK= that resolves to a rubric heading with a =CANVAS_ID=, its push must, after the item's own write, POST to =rubric_associations= with that =rubric_id=, =purpose= =grading=, and the item: =association_type= =Assignment= with the assignment's id, =Discussion= with the topic's id, or =Assignment= with a New Quiz's backing assignment id. It must do so each time the heading is sent, not only the first, since Canvas updates the existing association for the pair. A heading without a resolvable =RUBRIC_LINK= must send no association.
+When an assignment, discussion or New Quiz heading has a =RUBRIC_LINK= that resolves to a rubric heading with a =CANVAS_ID=, its push must, after the item's own write, POST to =rubric_associations= with that =rubric_id=, =purpose= =grading=, and the item: =association_type= =Assignment= with the assignment's id, =Assignment= with the id of the assignment behind a graded discussion (Canvas answers =Discussion= with a server error), or =Assignment= with a New Quiz's backing assignment id. It must do so each time the heading is sent, not only the first, since Canvas updates the existing association for the pair. A heading without a resolvable =RUBRIC_LINK= must send no association.
 
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric" › "sends correct payload for Assignment type"
-- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric" › "sends correct payload for Discussion type"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric Canvas would not attach" › "goes on a graded discussion's assignment, not on the topic"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "associates rubric when rubric-id present"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "skips rubric association when no rubric-id"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-post-finalize" › "calls associate-rubric when rubric-id present"
@@ -294,19 +298,21 @@ An assignment's =RUBRIC_USE_FOR_GRADING= and =RUBRIC_HIDE_SCORE_TOTAL= must be s
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "passes RUBRIC_USE_FOR_GRADING through to the association (#118)"
 - Source: #118
 
-*** RUB-22 A failed association warns and never fails the item
+*** RUB-22 A failed association fails the item, which the next sync sends again
 :PROPERTIES:
 :CUSTOM_ID: rub-22
 :END:
 
-When the association request fails, the push must log a warning and show one in the echo area naming the item's id and the error (with any credential masked), and the item's own push must still count as synced. When the association is written, the item's =CANVAS_UPDATED_AT= must be re-read afterwards ([[file:push-pipeline.org::#push-26][PUSH-26]]); when none was written, no re-read is owed.
+When the association request fails, or Canvas names no assignment for a discussion that links a rubric, the item must count as failed with one error line naming it and the reason, its Canvas id stamped and no =PAYLOAD_HASH= stored, so that the next sync sends it again. An assignment, discussion or New Quiz must never count as synced without the rubric it links. When the association is written, the item's =CANVAS_UPDATED_AT= must be re-read afterwards ([[file:push-pipeline.org::#push-26][PUSH-26]]); when none was written, no re-read is owed.
 
-- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-associate-rubric (mocked)" › "handles association error gracefully"
-- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric failure message" › "shows warning in echo area on failure"
-- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric failure message" › "masks a credential the failure text carried (issue #154)"
+- Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-associate-rubric (mocked)" › "signals when Canvas refuses the association"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--associate-rubric failure" › "signals, so the heading is not stamped as synced without its rubric"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric Canvas would not attach" › "fails the assignment, which the next sync sends again"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric Canvas would not attach" › "fails a discussion for which Canvas names no assignment"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric Canvas would not attach" › "fails a New Quiz after its baseline is restamped"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "reports the association so the baseline is re-read (issue #124)"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-post-finalize" › "reports nothing when there was no rubric to associate"
-- Source: #124, #154
+- Source: #124; [[file:../sandbox-runs.org][sandbox-runs.org]], "One Refused Request Is Counted as a Success"
 
 *** RUB-23 Changing the link or a flag makes the item changed
 :PROPERTIES:
@@ -525,6 +531,34 @@ Until a command for rubric assessment outside the grading file exists, per-stude
 
 - Untested (gap): proposed behaviour from the coverage map; not built
 - Source: [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage.org, "Left Undone, Ranked"]] item 4; [[file:../user-stories.org][user-stories.org]], "Deliberately not stories"
+
+*** RUB-38 An update that would remove assessments already given is refused
+:PROPERTIES:
+:CUSTOM_ID: rub-38
+:END:
+
+Taking an association off a rubric removes the per-criterion scores and comments given through it, and putting it back does not bring them back. When an update would have to take associations off (RUB-15), the push must first read the rubric's assessments (=include[]=assessments=, =style=full=) and see through which associations students were graded. One graded association must be the one that stays on. With two or more, or when the read fails or an assessment names no association, the push must send nothing, leave the heading's stamps as they are, count it as failed, and name the assignments. =org-canvas-force-sync-rubric-at-point= must name them in one question and go ahead only when the user types yes; unattended it must refuse. A rubric one assignment grades with loses nothing and is updated without this read.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "is left alone when two of its assignments were graded"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "is left alone when the assessments cannot be read"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "keeps the graded association on and takes the other off"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "is updated by the force command once the user says yes, and not after no"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric students were already graded with" › "is never forced unattended"
+- Verified: =test/org-canvas-web-changes-test.el= › "the assessments a rubric was used for"
+- Source: hard rule 7; [[file:../sandbox-runs.org][sandbox-runs.org]], "A Rubric Edit Loses Assessments"; decided 2026-12-31
+
+*** RUB-39 What an update has taken off is written in the file until it is back
+:PROPERTIES:
+:CUSTOM_ID: rub-39
+:END:
+
+Before the first association is deleted, the associations to delete must be written on the rubric's heading as =CANVAS_RUBRIC_OFF=, its =PAYLOAD_HASH= removed, and =rubrics.org= saved; each must be removed from the property, and the file saved, when it is back. A push that finds the property must first put back each association Canvas does not list, before it reads assessments or sends the rubric; when one will not go back, nothing else may be sent and the heading must fail. An association Canvas lists again is only taken off the record.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "has what is off on disk before the first request that takes it off"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "is put right by the next push before anything else is sent"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "forgets the record of an assignment that is on again"
+- Verified: =test/org-canvas-web-changes-test.el= › "a rubric update that is cut short" › "sends nothing while what an earlier update left off will not go back"
+- Source: [[file:../sandbox-runs.org][sandbox-runs.org]], "Stopped at Every Write"
 
 * Left Open
 

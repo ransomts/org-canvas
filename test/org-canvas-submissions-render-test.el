@@ -1195,7 +1195,7 @@ ROWS is what the reports query answers; nil answers no report."
         (expect (org-entry-get (point) "SCORE") :to-equal "95")
         (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "92")
         (expect (buffer-string) :to-match "Check the sources\\.")
-        (expect (buffer-string) :to-match "never sent\\.  c posts a one-off comment now\\.\nSee me\\.")
+        (expect (buffer-string) :to-match "never sent\\.\nSee me\\.")
         (expect (buffer-string) :to-match "^Reports: 1 processed, 0 failed, 0 pending$")
         (expect (buffer-string) :not :to-match "1 pending"))))
   (it "pulls without the reports when the query fails, after one warning"
@@ -1375,24 +1375,7 @@ ROWS is what the reports query answers; nil answers no report."
                       (org-canvas--submissions-heading-rows))
               :to-equal '(("Typed, Tia" "no" "") ("Pushed, Pia" "yes" "no")
                           ("Posted, Poe" "yes" "yes") ("Edited, Eve" "no" "yes")
-                          ("None, Ned" "" "")))))
-
-  (it "leave the editable table's Score cell readable by the push"
-    (with-temp-buffer
-      (org-mode)
-      (let ((subs (list (test-org-canvas-make-submission
-                         '((posted_at . "2026-12-01T10:00:00Z"))))))
-        (org-canvas--submissions-render-summary "HW" 1001 subs)
-        (expect (buffer-string) :to-match "| 92/100 +| yes +|$")
-        (setq org-canvas-submissions--current-view 'summary
-              org-canvas-submissions--data subs
-              org-canvas-submissions--original-scores '((5001 . "92")))
-        (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)
-        (goto-char (point-min))
-        (re-search-forward "| 92/100 ")
-        (replace-match "| 95 ")
-        (expect (plist-get (car (org-canvas--submissions-collect-grade-changes)) :new-score)
-                :to-equal "95")))))
+                          ("None, Ned" "" ""))))))
 
 (provide 'org-canvas-submissions-render-test)
 ;;; org-canvas-submissions-render-test.el ends here

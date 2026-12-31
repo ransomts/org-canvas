@@ -22,7 +22,7 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 | =p=   | =org-canvas-pull-all=         | Import entire Canvas course                   |
 | =P=   | /pull-single submenu/         | Pull one content type                         |
 | =u=   | =org-canvas-pull-at-point=    | Replace the heading at point with Canvas's version |
-| =A=   | =org-canvas-adopt-at-point=   | Stamp the heading with the Canvas item of its title |
+| =A=   | =org-canvas-adopt-at-point=   | Link the heading to the Canvas item of its title; fills an empty one |
 
 From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-canvas-pull-assignment=, ...), or =org-canvas-pull-headings= for a list; no prompt, file saved.
 
@@ -102,6 +102,7 @@ part of a sync.
 |-------------------+---------+-------------------------------------|
 | =CANVAS_ID=         | auto    | Canvas ID (set after sync)          |
 | =CANVAS_UPDATED_AT= | auto    | Remote modification time (conflict baseline) |
+| =CANVAS_HASH=       | auto    | Digest of what Canvas held, for types without that time |
 | =PAYLOAD_HASH=      | auto    | Hash for skip-if-unchanged          |
 | =PUBLISHED=         | boolean | Visible to students (default: =true=) |
 
@@ -356,19 +357,18 @@ Tier 2:    modules
 
 * Grading File Keys
 
-At the start of a heading line; anywhere else they insert their letter.
+=C-c= keys work anywhere in the file; the single letters only at the start of a heading line, anywhere else they insert their letter.  Posting grades has no key: =M-x org-canvas-submissions-post-grades=, or the menu.
 
-| Key | Action                                                     |
-|-----+------------------------------------------------------------|
-| =v=   | Toggle summary table / grading file                        |
-| =c=   | Send a comment to the student at point (asks)              |
-| =d=   | Download the attachments at point                          |
-| =D=   | Download every student's attachments                       |
-| =S=   | Push changed scores, rubric rows, late statuses, drafted comments and new Comment Bank items |
-| =P=   | Post grades to students (manual post policy; asks)         |
-| =g=   | Refresh from Canvas (typed work comes back)                |
-| =B=   | Read SpeedGrader's comment library into =* Comment Bank=    |
-| =x=   | Delete a Comment Bank item on Canvas (asks which)          |
+| Key         | Action                                                                                       |
+|-------------+----------------------------------------------------------------------------------------------|
+| =v=         | Toggle summary table / grading file                                                          |
+| =C-c C-v c= | Send a comment to the student at point (asks)                                                |
+| =d=         | Download the attachments at point                                                            |
+| =D=         | Download every student's attachments                                                         |
+| =C-c C-s=   | Push changed scores, rubric rows, late statuses, drafted comments and new Comment Bank items |
+| =g=         | Refresh from Canvas (typed work comes back)                                                  |
+| =B=         | Read SpeedGrader's comment library into =* Comment Bank=                                     |
+| =C-c C-v x= | Delete a Comment Bank item on Canvas (asks which)                                            |
 
 Per student: =SCORE= (or =EX=), =LATE_STATUS= (late, missing, extended, none), a =Rubric= table (a =Score= cell of =none= clears that row on Canvas), a =Comment to post= draft.  Written by pull: =CANVAS_SCORE=, =CANVAS_LATE_STATUS=, =DAYS_LATE=, =ATTEMPT=, =GRADED_ATTEMPT=, =SIMILARITY=, =AI_WRITING=, =CONFLICT=.
 
@@ -380,7 +380,7 @@ In =*canvas-diff*= (=M-x org-canvas-diff=):
 |-----------+-----------------------------------------------------------------|
 | =RET=       | Visit the heading, or open the Canvas object of an EXTRA/MOVED row |
 | =b= / =B=   | Open the Canvas page / edit page                                |
-| =a=         | Acknowledge an EXTRA/UNCLAIMED/MOVED row; adopt the stamp of a CHANGED row with nothing to compare |
+| =a=         | Acknowledge an EXTRA/MOVED row; adopt an UNCLAIMED row's item; adopt the stamp of a CHANGED row with nothing to compare |
 | =k=         | Delete the remote object (asks; JSON snapshot saved first)      |
 | =p=         | Pull the Canvas version (CHANGED; EXTRA quizzes and New Quizzes) |
 | =s=         | Stamp a MOVED row's item id on its paired heading               |

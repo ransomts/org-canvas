@@ -32,6 +32,9 @@
 ;; (default true) sends one private conversation per recipient; false
 ;; sends one group conversation everyone can see.
 ;;
+;; A heading marked COMMENT, Org's "not this one", is never sent, and
+;; comment lines (starting with `# ') are left out of the text.
+;;
 ;; After a send the heading carries SENT_AT, RECIPIENTS (the recipient
 ;; ids or context Canvas was given), CONVERSATION_IDS (when Canvas
 ;; answers with them) and PAYLOAD_HASH (the body's md5, so validate
@@ -53,8 +56,16 @@
 ;;   command, never in `org-canvas-pull-all' or any sync or pull tier.
 ;; - A heading with SENT_AT is skipped, always.  To send again, add a
 ;;   new heading.
-;; - Interactive use confirms once, naming every message and its
-;;   target; batch and `org-canvas-assume-yes' proceed.
+;; - Interactive use confirms once, naming every message, the people it
+;;   reaches and whether they share one thread; batch and
+;;   `org-canvas-assume-yes' proceed.
+;; - A name that two people or two groups share is refused, with the
+;;   #ids to choose from.
+;; - The file is saved around each message: SEND_STARTED before the
+;;   request, SENT_AT after it.  A heading left with SEND_STARTED alone
+;;   (no answer from Canvas, or Emacs stopped) is looked up among the
+;;   sent conversations before anything is sent again.
+;; - `org-canvas-write-allowlist' must name "messages" when it is set.
 ;; - The dry run (`org-canvas--dry-run', or a prefix argument) resolves
 ;;   the recipients, logs them and sends nothing (Hard Rule 1).
 ;; - A course marked `org-canvas-read-only' is refused before anything
@@ -112,6 +123,8 @@ record."
      :doc "One private conversation per recipient; false sends one group conversation")
     (:org-prop "SENT_AT" :data-key :sent_at :type timestamp :pull-only t
      :doc "When the message was sent; a heading that carries it is never sent again")
+    (:org-prop "SEND_STARTED" :data-key :send_started :type timestamp :pull-only t
+     :doc "When a send began whose answer never came; the next send looks for the message in your sent conversations before it sends again")
     (:org-prop "RECIPIENTS" :data-key :recipients :type string :pull-only t
      :doc "The user ids or Canvas context the message was sent to")
     (:org-prop "CONVERSATION_IDS" :data-key :conversation_ids :type string :pull-only t
@@ -169,25 +182,69 @@ surprise, so it is all or nothing."
                         (org-canvas--resolve-title-or-id
                          n 'org-canvas-people-file "USER_ID" "LEVEL=2"))
                       names))
-         (unresolved (cl-loop for n in names for id in ids unless id collect n)))
+         (unresolved (cl-loop for n in names for id in ids unless id
+                              collect (org-canvas--message-name-problem
+                                       n 'org-canvas-people-file "USER_ID" "LEVEL=2"))))
     (cond
      ((null names) (list :unresolved '("nobody")))
      (unresolved (list :unresolved unresolved))
      (t (list :recipients ids
-              :label (format "%d student%s" (length ids) (if (= (length ids) 1) "" "s")))))))
+              :label (format "%d student%s" (length ids) (if (= (length ids) 1) "" "s"))
+              :people names)))))
+
+(defun org-canvas--message-name-problem (name var property match)
+  "Return NAME, or why it names two headings when it does.
+VAR, PROPERTY and MATCH are as in `org-canvas--resolve-title-or-id'."
+  (or (org-canvas--title-or-id-ambiguity name var property match) name))
+
+(defun org-canvas--message-group-people (group-id)
+  "Return (SET . MEMBERS) for GROUP-ID as groups.org has them, or nil.
+SET is the title of the group set, MEMBERS the names listed under it."
+  (let ((pos (org-canvas--file-heading-position-by-property
+              (org-canvas--bound-file 'org-canvas-groups-file)
+              "CANVAS_ID" group-id "LEVEL=2")))
+    (when pos
+      (org-with-point-at pos
+        (let ((end (save-excursion (outline-next-heading) (point)))
+              (names nil))
+          (save-excursion
+            (while (re-search-forward "^- \\(.+?\\)[ \t]*$" end t)
+              (push (match-string-no-properties 1) names)))
+          (cons (progn (org-up-heading-safe) (org-get-heading t t t t))
+                (nreverse names)))))))
+
+(defun org-canvas--message-course-students ()
+  "Return the names of the students people.org lists as enrolled, or nil."
+  (let ((file (org-canvas--bound-file 'org-canvas-people-file)))
+    (when file
+      (with-current-buffer (org-canvas--find-file-noselect file)
+        (org-with-wide-buffer
+         (delq nil
+               (org-map-entries
+                (lambda ()
+                  (and (not (org-canvas--people-departed-state-p
+                             (org-entry-get (point) "ENROLLMENT_STATE")))
+                       (equal (save-excursion (org-up-heading-safe)
+                                              (org-get-heading t t t t))
+                              "Students")
+                       (org-get-heading t t t t)))
+                "LEVEL=2" 'file)))))))
 
 (defun org-canvas--message-resolve-context (kind text)
   "Resolve TEXT, a section or group title or #id, for KIND (`section' or `group').
 Returns (:recipients (CONTEXT) :label LABEL) or (:unresolved (TEXT))."
-  (let ((id (if (eq kind 'section)
-                (org-canvas--resolve-title-or-id
-                 text 'org-canvas-sections-file "CANVAS_ID" "LEVEL=1")
-              (org-canvas--resolve-title-or-id
-               text 'org-canvas-groups-file "CANVAS_ID" "LEVEL=2"))))
+  (let* ((where (if (eq kind 'section)
+                    '(org-canvas-sections-file "CANVAS_ID" "LEVEL=1")
+                  '(org-canvas-groups-file "CANVAS_ID" "LEVEL=2")))
+         (id (apply #'org-canvas--resolve-title-or-id text where))
+         (group (and id (eq kind 'group) (org-canvas--message-group-people id))))
     (if id
-        (list :recipients (list (format "%s_%s" kind id))
-              :label (format "%s '%s'" kind text))
-      (list :unresolved (list text)))))
+        (append (list :recipients (list (format "%s_%s" kind id))
+                      :label (concat (format "%s '%s'" kind text)
+                                     (and group (format " of %s" (car group)))))
+                (and (cdr group) (list :people (cdr group))))
+      (list :unresolved
+            (list (apply #'org-canvas--message-name-problem text where))))))
 
 (defun org-canvas--message-target-kind (to)
   "Return (KIND . REST) for the TO text, or nil when it is none of the kinds.
@@ -204,8 +261,9 @@ KIND is one of `self', `course', `section', `group' and `students'."
 
 (defun org-canvas--message-resolve-target (to &optional offline)
   "Resolve the TO text to who gets the message.
-Returns a plist: (:recipients LIST :label LABEL) when resolved, where
-LIST holds user ids or one Canvas context string; (:unresolved NAMES
+Returns a plist: (:recipients LIST :label LABEL :people NAMES) when
+resolved, where LIST holds user ids or one Canvas context string and
+NAMES who that is as far as the pulled files say; (:unresolved NAMES
 :kind KIND) when a name matches nothing pulled; or (:invalid t) when
 TO is none of the kinds.  OFFLINE, for validation, resolves Self
 without asking Canvas."
@@ -217,8 +275,10 @@ without asking Canvas."
            (list :recipients (list id) :label "yourself")
          (list :unresolved '("Self") :kind 'self))))
     (`(course . ,_)
-     (list :recipients (list (format "course_%s_students" org-canvas-course-id))
-           :label "every student in the course"))
+     (append (list :recipients (list (format "course_%s_students" org-canvas-course-id))
+                   :label "every student in the course")
+             (let ((people (org-canvas--message-course-students)))
+               (and people (list :people people)))))
     (`(students . ,rest)
      (let ((r (org-canvas--message-resolve-students rest)))
        (if (plist-get r :unresolved) (plist-put r :kind 'students) r)))
@@ -241,16 +301,24 @@ without asking Canvas."
 The property drawer and planning lines are skipped, and the body ends
 at the next heading of any level, so the replies the pull writes
 beneath a sent message are not part of its text; the text is sent as
-it stands, since Canvas renders no markup in a conversation."
+it stands, since Canvas renders no markup in a conversation, except
+that Org's comment lines (`# ') are left out."
   (save-excursion
     (org-back-to-heading t)
     (let ((end (save-excursion (outline-next-heading) (point))))
       (org-end-of-meta-data t)
-      (string-trim (buffer-substring-no-properties (min (point) end) end)))))
+      (string-trim
+       (mapconcat #'identity
+                  (cl-remove-if
+                   (lambda (line) (string-match-p "\\`[ \t]*#\\(?:[ \t]\\|\\'\\)" line))
+                   (split-string (buffer-substring-no-properties
+                                  (min (point) end) end)
+                                 "\n"))
+                  "\n")))))
 
 (defun org-canvas--message-parse-entry ()
   "Parse the message heading at point into a plist.
-Keys: :subject :body :to :bulk :sent-at :marker."
+Keys: :subject :body :to :bulk :sent-at :started :comment :marker."
   (save-excursion
     (org-back-to-heading t)
     (list :subject (org-get-heading t t t t)
@@ -258,6 +326,8 @@ Keys: :subject :body :to :bulk :sent-at :marker."
           :to (org-entry-get (point) "TO")
           :bulk (org-canvas--interpret-boolean (org-entry-get (point) "BULK") t)
           :sent-at (org-entry-get (point) "SENT_AT")
+          :started (org-entry-get (point) "SEND_STARTED")
+          :comment (org-in-commented-heading-p)
           :marker (point-marker))))
 
 ;;;; Sending
@@ -273,21 +343,97 @@ Keys: :subject :body :to :bulk :sent-at :marker."
       (group_conversation . ,(if bulk :json-false t))
       (force_new . t))))
 
+(defun org-canvas--message-now ()
+  "Return the current time as an Org timestamp."
+  (org-canvas--iso8601-to-org-timestamp (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))
+
+(defun org-canvas--message-mark-started (entry started)
+  "Set or, with STARTED nil, remove ENTRY's SEND_STARTED, and save the file.
+On disk before the request goes out, so a run that stops during it
+leaves a heading the next run looks up instead of sending again."
+  (let ((pom (plist-get entry :marker)))
+    (if started
+        (org-canvas-org-set-property pom "SEND_STARTED" started)
+      (org-entry-delete pom "SEND_STARTED"))
+    (with-current-buffer (marker-buffer pom)
+      (org-canvas--save-buffer))))
+
 (defun org-canvas--message-stamp (entry target reply)
-  "Stamp ENTRY's heading after a send to TARGET answered with REPLY."
+  "Stamp ENTRY's heading after a send to TARGET answered with REPLY.
+The file is saved at once, so a run stopped later sends only the rest."
   (let ((pom (plist-get entry :marker))
         (ids (mapconcat (lambda (c) (format "%s" (alist-get 'id c)))
                         (cl-remove-if-not (lambda (c) (and (listp c) (alist-get 'id c)))
                                           (append reply nil))
                         ", ")))
-    (org-canvas-org-set-property
-     pom "SENT_AT"
-     (org-canvas--iso8601-to-org-timestamp (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))
+    (org-canvas-org-set-property pom "SENT_AT" (org-canvas--message-now))
     (org-canvas-org-set-property
      pom "RECIPIENTS" (mapconcat #'identity (plist-get target :recipients) ", "))
     (unless (string-empty-p ids)
       (org-canvas-org-set-property pom "CONVERSATION_IDS" ids))
-    (org-canvas-org-set-property pom "PAYLOAD_HASH" (md5 (plist-get entry :body)))))
+    (org-canvas-org-set-property pom "PAYLOAD_HASH" (md5 (plist-get entry :body)))
+    (org-canvas--message-mark-started entry nil)))
+
+(defun org-canvas--message-stamped-ids (entry)
+  "Return the CONVERSATION_IDS every heading of ENTRY's file carries."
+  (with-current-buffer (marker-buffer (plist-get entry :marker))
+    (org-with-wide-buffer
+     (apply #'append
+            (org-map-entries
+             (lambda ()
+               (org-canvas--message-split-ids
+                (or (org-entry-get (point) "CONVERSATION_IDS") "")))
+             "LEVEL=1" 'file)))))
+
+(defun org-canvas--message-is-entry-p (conversation entry since taken)
+  "Return non-nil when CONVERSATION is the message ENTRY describes.
+The subject, the start of the text and a time after SINCE must agree,
+and its id must not be in TAKEN, the ids other headings carry."
+  (let ((squeeze (lambda (text) (replace-regexp-in-string "[ \t\n\r]+" " " (string-trim text))))
+        (text (or (alist-get 'last_authored_message conversation)
+                  (alist-get 'last_message conversation)))
+        (at (or (alist-get 'last_authored_message_at conversation)
+                (alist-get 'last_message_at conversation))))
+    (and (equal (alist-get 'subject conversation) (plist-get entry :subject))
+         (not (member (format "%s" (alist-get 'id conversation)) taken))
+         (stringp text)
+         (string-prefix-p (replace-regexp-in-string
+                           "\\(?:\\.\\.\\.\\|\u2026\\)\\'" "" (funcall squeeze text))
+                          (funcall squeeze (plist-get entry :body)))
+         (org-canvas--iso8601-date-p at)
+         (not (time-less-p (date-to-time at) since)))))
+
+(defun org-canvas--message-find-sent (entry started)
+  "Return ENTRY's conversations on Canvas, sent at STARTED or later.
+The token owner's sent conversations of this course are read; STARTED
+is an Org timestamp."
+  (let ((since (time-subtract (date-to-time (org-canvas-org-parse-timestamp started)) 60))
+        (taken (org-canvas--message-stamped-ids entry)))
+    (cl-remove-if-not
+     (lambda (c) (org-canvas--message-is-entry-p c entry since taken))
+     (append (org-canvas-api-request-all-pages
+              'GET (org-canvas--message-conversations-url)
+              `(("scope" . "sent")
+                ("filter" . ,(format "course_%s" org-canvas-course-id))))
+             nil))))
+
+(defun org-canvas--message-recover (entry target started)
+  "Stamp ENTRY as sent to TARGET when the send begun at STARTED is on Canvas.
+Returns non-nil when it does.  The read-back failing counts as not
+found: a message is never sent twice on a guess."
+  (let ((found (condition-case err
+                   (org-canvas--message-find-sent entry started)
+                 (org-canvas-api-error
+                  (org-canvas--log-warning org-canvas--logger
+                    "[Messages] Could not read your sent conversations: %s"
+                    (error-message-string err))
+                  nil))))
+    (when found
+      (org-canvas--message-stamp entry target found)
+      (org-canvas--log-info org-canvas--logger
+        "[Messages] '%s' had reached Canvas (%d conversation%s); marked as sent"
+        (plist-get entry :subject) (length found) (if (cdr found) "s" "")))
+    found))
 
 (defun org-canvas--message-send-one (entry target)
   "Send ENTRY to TARGET, or log what would be sent under the dry run.
@@ -300,13 +446,54 @@ Returns `dry-run' or `sent'."
             "[DRY-RUN] Would send '%s' to %s (%s)"
             subject (plist-get target :label) (mapconcat #'identity recipients ", "))
           'dry-run)
-      (let ((reply (org-canvas-api-request
-                    'POST (org-canvas--message-conversations-url)
-                    :data (org-canvas--message-build-payload entry target))))
-        (org-canvas--message-stamp entry target reply)
-        (org-canvas--log-info org-canvas--logger
-          "[Messages] Sent '%s' to %s" subject (plist-get target :label))
-        'sent))))
+      (org-canvas--message-post entry target)
+      (org-canvas--log-info org-canvas--logger
+        "[Messages] Sent '%s' to %s" subject (plist-get target :label))
+      'sent)))
+
+(defun org-canvas--message-post (entry target)
+  "POST ENTRY to TARGET once and stamp its heading.
+A refused request leaves the heading as it was.  One without an answer
+is looked for among the sent conversations: found, it is stamped, and
+otherwise the heading keeps SEND_STARTED and an error says so."
+  (let ((started (org-canvas--message-now)))
+    (org-canvas--message-mark-started entry started)
+    (condition-case err
+        (org-canvas--message-stamp
+         entry target
+         (org-canvas-api-request
+          'POST (org-canvas--message-conversations-url)
+          :data (org-canvas--message-build-payload entry target)))
+      (org-canvas-api-error
+       (cond
+        ((not (org-canvas--timeout-error-p err))
+         (org-canvas--message-mark-started entry nil)
+         (signal (car err) (cdr err)))
+        ((org-canvas--message-recover entry target started))
+        (t (error "Canvas did not answer and your sent conversations do not show it yet; it may still arrive.  SEND_STARTED marks the heading, and the next send looks again before sending")))))))
+
+(defun org-canvas--message-resend-p (entry target)
+  "Return non-nil when ENTRY, whose earlier send got no answer, may be sent.
+TARGET is where it goes, for the search of the sent conversations.
+Nil when Canvas turns out to hold it, which stamps the heading, and
+when nobody is there to say that it never arrived: batch and
+`org-canvas-assume-yes' leave it and say how to go on."
+  (let ((subject (plist-get entry :subject))
+        (started (plist-get entry :started)))
+    (cond
+     ((null started) t)
+     (org-canvas--dry-run t)
+     ((org-canvas--message-recover entry target started) nil)
+     ((and (not noninteractive) (not org-canvas-assume-yes)
+           (yes-or-no-p
+            (format "The send of '%s' at %s got no answer, and Canvas shows no copy of it.  Did you check the Sent folder, and should it go out again? "
+                    subject started)))
+      t)
+     (t
+      (org-canvas--log-error org-canvas--logger
+        "[Messages] '%s' was not sent again: the send at %s got no answer.  Look in the Sent folder of the Canvas Inbox; if it is not there, delete SEND_STARTED from the heading and send again"
+        subject started)
+      nil))))
 
 (defun org-canvas--message-prepare (entry)
   "Resolve ENTRY's target, or log why it cannot be sent and return nil.
@@ -314,6 +501,10 @@ Returns (ENTRY . TARGET)."
   (let ((subject (plist-get entry :subject))
         (target (org-canvas--message-resolve-target (plist-get entry :to))))
     (cond
+     ((plist-get entry :comment)
+      (org-canvas--log-info org-canvas--logger
+        "[Messages] Skipping '%s': the heading is marked COMMENT" subject)
+      nil)
      ((plist-get entry :sent-at)
       (org-canvas--log-info org-canvas--logger
         "[Messages] Skipping '%s': already sent %s (add a new heading to send again)"
@@ -331,10 +522,34 @@ Returns (ENTRY . TARGET)."
      ((plist-get target :unresolved)
       (org-canvas--log-warning org-canvas--logger
         "[Messages] '%s': could not resolve %s (%s)"
-        subject (mapconcat (lambda (n) (format "'%s'" n)) (plist-get target :unresolved) ", ")
+        subject (org-canvas--message-quoted-names (plist-get target :unresolved))
         (org-canvas--message-unresolved-advice (plist-get target :kind)))
       nil)
-     (t (cons entry target)))))
+     ((org-canvas--message-resend-p entry target) (cons entry target)))))
+
+(defun org-canvas--message-quoted-names (names)
+  "Return NAMES quoted and comma separated.
+One that already says why it is refused is left as it stands."
+  (mapconcat (lambda (n) (if (string-prefix-p "'" n) n (format "'%s'" n))) names ", "))
+
+(defun org-canvas--message-audience (entry target)
+  "Describe who gets ENTRY, resolved to TARGET, for the question.
+Names the people the pulled files list, a long list by its count, and
+says when they all share one thread."
+  (let* ((people (plist-get target :people))
+         (count (length people))
+         (names (mapconcat #'identity (seq-take people 6) "; ")))
+    (concat
+     (plist-get target :label)
+     (and (> count 0)
+          (format " (%s%s%s)"
+                  (if (string-match-p "\\`[0-9]" (plist-get target :label)) ""
+                    (format "%d %s: " count (if (= count 1) "person" "people")))
+                  names
+                  (if (> count 6) (format "; and %d more" (- count 6)) "")))
+     (and (not (plist-get entry :bulk))
+          (not (equal (plist-get target :label) "yourself"))
+          " in ONE SHARED THREAD: everyone sees all names and replies"))))
 
 (defun org-canvas--message-entries (file at-point)
   "Return the message entries of FILE, or only the one at point when AT-POINT.
@@ -359,7 +574,7 @@ Silent under the dry run; `org-canvas--confirm' answers yes in batch."
                (length prepared) (if (= (length prepared) 1) "" "s")
                (mapconcat (lambda (p)
                             (format "'%s' to %s" (plist-get (car p) :subject)
-                                    (plist-get (cdr p) :label)))
+                                    (org-canvas--message-audience (car p) (cdr p))))
                           prepared "; ")))
       (user-error "Cancelled; nothing was sent")))
 
@@ -394,6 +609,7 @@ Returns (SENT PREVIEWED FAILED)."
   "Send the unsent messages of FILE, or the one at point when AT-POINT.
 The shared body of the two commands."
   (org-canvas--check-writable 'POST "sending messages")
+  (org-canvas--check-write-feature 'messages "sending messages")
   (org-canvas--start-operation (if org-canvas--dry-run "PREVIEWING MESSAGES" "SENDING MESSAGES"))
   (org-canvas--message-check-file file)
   (let* ((org-canvas--message-self-id nil)
@@ -402,9 +618,7 @@ The shared body of the two commands."
          (counts (list 0 0 0)))
     (when prepared
       (org-canvas--message-confirm prepared)
-      (setq counts (org-canvas--message-deliver prepared))
-      (with-current-buffer (org-canvas--find-file-noselect file)
-        (org-canvas--save-buffer)))
+      (setq counts (org-canvas--message-deliver prepared)))
     (apply #'org-canvas--log-info org-canvas--logger
            "[Messages] Done: %d sent, %d previewed, %d failed" counts)
     (apply #'message "Messages: %d sent, %d previewed, %d failed" counts)))

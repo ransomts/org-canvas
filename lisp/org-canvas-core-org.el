@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'org)
+(require 'calendar)
 (require 'subr-x)
 (require 'org-canvas-core-config)
 (require 'org-canvas-core-api)
@@ -23,27 +24,83 @@
   "Get Org PROPERTY at POM (point or marker)."
   (org-entry-get pom property))
 
-(defun org-canvas--interpret-boolean (value &optional default-true)
-  "Interpret string VALUE as a boolean (pure, no buffer access).
-If DEFAULT-TRUE is non-nil, returns t unless VALUE is \"false\".
-Otherwise returns t only if VALUE is \"true\".  Letter case is
-ignored, as validation ignores it: PUBLISHED: FALSE is false (issue
-#693).  VALUE may be nil (property not set)."
-  (let ((value (and value (downcase value))))
-    (if default-true
-        (not (string-equal "false" value))
-      (string-equal "true" value))))
+;; A push reads the drawer with `org-canvas--strict-values' bound, so a
+;; value it cannot read fails the heading before any request.  Reading it
+;; as something else is what published work marked "PUBLISHED: no".
 
-(defun org-canvas--interpret-tristate (value)
-  "Return t for \"true\", `:json-false' for \"false\", else nil.
+(defvar org-canvas--dry-run)               ; org-canvas-core-sync
+(defvar org-canvas--strict-values nil
+  "Non-nil while a push reads a heading.
+A property value that cannot be read then signals an
+`org-canvas-validation-error', which holds that heading back and counts
+it as failed; at any other time it is only warned about.")
+
+(defun org-canvas--property-holding (value)
+  "Return the name of the property at point whose value is VALUE, or nil."
+  (and (derived-mode-p 'org-mode)
+       (not (org-before-first-heading-p))
+       (car (rassoc value (org-entry-properties nil 'standard)))))
+
+(defun org-canvas--bad-value (value property expected)
+  "Refuse VALUE, which PROPERTY cannot hold; EXPECTED describes a good value.
+PROPERTY is nil when the caller does not know the name; it is then
+looked for in the drawer at point.  Signals under
+`org-canvas--strict-values', else logs a warning and returns nil."
+  (let ((text (format "%s: '%s' is not %s"
+                      (or property (org-canvas--property-holding value) "A property")
+                      value expected)))
+    (if org-canvas--strict-values
+        (org-canvas--signal 'org-canvas-validation-error
+          "%s; the heading was held back" text)
+      (when (boundp 'org-canvas--logger)
+        (org-canvas--log-warning org-canvas--logger "[Parse] %s" text))
+      nil)))
+
+(defconst org-canvas--true-words '("true" "yes" "on" "t" "1")
+  "What a property may say for true, in lower case.")
+
+(defconst org-canvas--false-words '("false" "no" "off" "nil" "0")
+  "What a property may say for false, in lower case.")
+
+(defun org-canvas--boolean-word (value)
+  "Return `true', `false' or nil for the string VALUE.
+Letter case and surrounding blanks are ignored (issue #693)."
+  (let ((word (and value (downcase (string-trim value)))))
+    (cond ((member word org-canvas--true-words) 'true)
+          ((member word org-canvas--false-words) 'false))))
+
+(defun org-canvas--boolean-unread-p (value)
+  "Return non-nil when VALUE is written and is neither true nor false."
+  (and value
+       (not (string-blank-p value))
+       (not (org-canvas--boolean-word value))))
+
+(defun org-canvas--interpret-boolean (value &optional default-true property)
+  "Interpret string VALUE as a boolean.
+If DEFAULT-TRUE is non-nil, returns t unless VALUE says false.
+Otherwise returns t only if VALUE says true.  \"yes\" and \"no\" are read
+as \"true\" and \"false\" are (`org-canvas--true-words').  VALUE may be
+nil (property not set).  Any other word is refused through
+`org-canvas--bad-value', which names PROPERTY."
+  (when (and org-canvas--strict-values (org-canvas--boolean-unread-p value))
+    (org-canvas--bad-value value property "true or false"))
+  (let ((word (org-canvas--boolean-word value)))
+    (if default-true
+        (not (eq word 'false))
+      (eq word 'true))))
+
+(defun org-canvas--interpret-tristate (value &optional property)
+  "Return t for a true VALUE, `:json-false' for a false one, else nil.
 VALUE is a property string, nil when the property is not set.  An
 optional flag reads through this rather than a plain boolean so that
 one written false is sent as false while one left out of the drawer
-is not sent at all (issue #711).  Letter case is ignored, as
-`org-canvas--interpret-boolean' ignores it (issue #693)."
-  (pcase (and value (downcase value))
-    ("true" t)
-    ("false" :json-false)))
+is not sent at all (issue #711).  Any other word is refused through
+`org-canvas--bad-value', which names PROPERTY."
+  (when (and org-canvas--strict-values (org-canvas--boolean-unread-p value))
+    (org-canvas--bad-value value property "true or false"))
+  (pcase (org-canvas--boolean-word value)
+    ('true t)
+    ('false :json-false)))
 
 (defun org-canvas--interpret-number (value &optional default)
   "Interpret string VALUE as a number (pure, no buffer access).
@@ -65,27 +122,32 @@ Warn if the value is non-numeric."
         (org-canvas--safe-string-to-number val property)
       (or default 0))))
 
+(defun org-canvas--number-string-p (value)
+  "Return non-nil when the string VALUE is a plain decimal number."
+  (and (string-match-p "\\`[ \t]*[-+]?\\(?:[0-9]+\\.?[0-9]*\\|\\.[0-9]+\\)[ \t]*\\'" value)
+       t))
+
 (defun org-canvas--safe-string-to-number (val property)
-  "Convert VAL to a number, warn if it is non-numeric.
-PROPERTY is the property name, used in the warning message.
-Returns the result of `string-to-number'."
-  (when (and val
-             (not (string-match-p "\\`-?[0-9]*\\.?[0-9]+\\'" val))
-             (boundp 'org-canvas--logger))
-    (org-canvas--log-warning org-canvas--logger
-      "[Parse] Property %s has non-numeric value \"%s\", treating as %s"
-      property val (string-to-number val)))
+  "Convert VAL to a number.
+PROPERTY is the property name.  A VAL that is not a number is refused
+through `org-canvas--bad-value'; when that only warns, the result is
+that of `string-to-number'."
+  (when (and val (not (org-canvas--number-string-p val)))
+    (org-canvas--bad-value val property "a number"))
   (string-to-number val))
 
 (defun org-canvas--validate-property (value allowed property-name &optional default)
   "Validate VALUE is in ALLOWED list for PROPERTY-NAME.
-Returns VALUE if valid and DEFAULT if VALUE is nil.  A VALUE outside
-ALLOWED is warned about and returns nil, so nothing is sent for the
-field and Canvas keeps what it holds: a typo never substitutes another
-value (issues #730, #732)."
+Returns VALUE if valid and DEFAULT if VALUE is nil.  A typo never
+substitutes another value (issues #730, #732): a push holds the heading
+back (`org-canvas--bad-value'), and outside one a VALUE that is not
+ALLOWED is warned about and returns nil."
   (cond
    ((null value) default)
    ((member value allowed) value)
+   (org-canvas--strict-values
+    (org-canvas--bad-value value property-name
+                           (format "one of: %s" (string-join allowed ", "))))
    (t (when (boundp 'org-canvas--logger)
         (org-canvas--log-warning org-canvas--logger
           "[Validate] %s: '%s' is not valid (expected: %s); nothing is sent for it"
@@ -126,7 +188,7 @@ When BOOLEAN-P is non-nil, convert \"true\"/\"false\" to t/:json-false."
 (defconst org-canvas--sync-property-names
   `("CANVAS_ID" "CANVAS_URL" "CANVAS_UPDATED_AT"
     ,org-canvas--prop-last-synced ,org-canvas--prop-payload-hash
-    ,org-canvas--prop-remote-hash)
+    ,org-canvas--prop-remote-hash ,org-canvas--prop-creating)
   "Properties managed by the sync pipeline.")
 
 (defun org-canvas--delete-id-property-names ()
@@ -464,17 +526,75 @@ like a span (issue #93)."
         (b (org-canvas--org-timestamp-date end)))
     (and a b (not (string= a b)))))
 
-(defun org-canvas-org-parse-timestamp (ts-string)
+(defconst org-canvas--closing-date-properties
+  '("DUE_AT" "LOCK_AT" "PEER_REVIEW_DUE_AT"
+    "CHECKPOINT_TOPIC_DUE_AT" "CHECKPOINT_REPLY_DUE_AT")
+  "Properties whose date closes something for students.
+Written without a time, such a date means the end of that day; every
+other one means its start.")
+
+(defconst org-canvas--timestamp-regexp
+  (concat "\\`[ \t]*[[<]?"
+          "\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+          ;; Day name.
+          "\\(?:[ \t]+[^]\n>0-9 \t+-]+\\)?"
+          ;; Time, an optional half of the day, an optional end time.
+          "\\(?:[ \t]+\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)"
+          "[ \t]*\\([aApP]\\.?[mM]\\.?\\)?"
+          "\\(?:-[0-9]\\{1,2\\}:[0-9]\\{2\\}\\)?\\)?"
+          ;; Repeater and delay.
+          "\\(?:[ \t]+[.+-]?[+-][0-9]+[hdwmy]\\(?:/[0-9]+[hdwmy]\\)?\\)*"
+          "[ \t]*[]>]?[ \t]*"
+          ;; The end of a range, which only a calendar event reads.
+          "\\(?:--[[<].*\\)?\\'")
+  "What a timestamp a push reads may look like.
+Groups: year, month, day, hour, minute, am or pm.")
+
+(defun org-canvas--timestamp-clock (hour minute half)
+  "Return (HOUR MINUTE) on a 24-hour clock, or nil when there is no such time.
+HALF is \"am\" or \"pm\" in any spelling, or nil."
+  (let ((pm (and half (eq (downcase (aref half 0)) ?p))))
+    (cond ((> minute 59) nil)
+          ((null half) (and (< hour 24) (list hour minute)))
+          ((<= 1 hour 12) (list (+ (mod hour 12) (if pm 12 0)) minute)))))
+
+(defun org-canvas--timestamp-parts (ts-string closing)
+  "Return (MINUTE HOUR DAY MONTH YEAR) as TS-STRING writes them, or nil.
+CLOSING non-nil makes a date without a time the end of its day.  Nil
+means that TS-STRING is no timestamp, or names a day or a time that
+does not exist."
+  (save-match-data
+    (when (string-match org-canvas--timestamp-regexp ts-string)
+      (let* ((num (lambda (n) (string-to-number (match-string n ts-string))))
+             (year (funcall num 1)) (month (funcall num 2)) (day (funcall num 3))
+             (clock (if (match-string 4 ts-string)
+                        (org-canvas--timestamp-clock (funcall num 4) (funcall num 5)
+                                                     (match-string 6 ts-string))
+                      (if closing '(23 59) '(0 0)))))
+        (and clock
+             (<= 1 month 12)
+             (<= 1 day (calendar-last-day-of-month month year))
+             (list (cadr clock) (car clock) day month year))))))
+
+(defun org-canvas-org-parse-timestamp (ts-string &optional property)
   "Transform an Org timestamp TS-STRING into a Canvas ISO8601 string.
 The timestamp is read in `org-canvas--time-zone', the same zone the
 pull side writes in, so a deadline survives a round trip (issue #136).
-A timestamp that names no time is midnight in that zone."
-  (when ts-string
-    (let ((decoded (org-parse-time-string ts-string))
+Written without a time it is the end of its day when PROPERTY is one of
+`org-canvas--closing-date-properties', else the start.  \"11:59pm\" is
+read as 23:59.  Text that is no timestamp, or names a day or a time
+that does not exist, is refused through `org-canvas--bad-value'."
+  (when (and ts-string (not (string-blank-p ts-string)))
+    (let ((parts (org-canvas--timestamp-parts
+                  ts-string
+                  (member property org-canvas--closing-date-properties)))
           (zone (org-canvas--time-zone)))
-      (when zone
-        (setf (nth 8 decoded) zone))
-      (format-time-string "%Y-%m-%dT%H:%M:%SZ" (encode-time decoded) t))))
+      (if parts
+          (format-time-string
+           "%Y-%m-%dT%H:%M:%SZ"
+           (encode-time (append '(0) parts (list nil -1 zone))) t)
+        (org-canvas--bad-value ts-string property
+                               "a date Org can read, such as <2027-01-05 Tue 23:59>")))))
 
 (defun org-canvas-current-iso8601-timestamp ()
   "Return the current time as a Canvas ISO8601 string."
@@ -510,6 +630,107 @@ what keeps push and pull agreeing (issue #136)."
         (unless (or org-canvas--pull-tz-cache org-canvas--time-zone-resolved)
           (org-canvas--pull-resolve-tz))
         org-canvas--pull-tz-cache)))
+
+(defconst org-canvas--zoneinfo-directories
+  '("/usr/share/zoneinfo" "/etc/zoneinfo" "/usr/lib/zoneinfo"
+    "/usr/share/lib/zoneinfo" "/var/db/timezone/zoneinfo"
+    "/run/current-system/sw/share/zoneinfo")
+  "Where systems keep their time zone files; TZDIR is looked at first.")
+
+(defconst org-canvas--time-zones-without-summer-time '("EST" "MST" "HST")
+  "Zone names the system knows that never move to daylight time.
+A course that writes EST means New York, an hour off half the year.")
+
+(defun org-canvas--time-zone-file-p (zone)
+  "Return non-nil when a time zone file of the system is named ZONE."
+  (and (string-match-p "\\`[A-Za-z][A-Za-z0-9_+/-]*\\'" zone)
+       (cl-some (lambda (dir)
+                  (and dir (file-regular-p (expand-file-name zone dir))))
+                (cons (getenv "TZDIR") org-canvas--zoneinfo-directories))))
+
+(defun org-canvas--time-zone-read-p (zone)
+  "Return non-nil when this Emacs gives the zone name ZONE its own time.
+A zone file on the system is not enough: an Emacs built apart from it,
+as Nix builds one, does not find the file and takes the name as UTC.
+It then abbreviates the zone by the letters its name starts with."
+  (let ((now (current-time-zone nil zone)))
+    (or (/= 0 (car now))
+        (and (org-canvas--time-zone-file-p zone)
+             (not (equal (cadr now)
+                         (and (string-match "\\`[A-Za-z]+" zone)
+                              (match-string 0 zone))))))))
+
+(defun org-canvas--time-zone-known-p (zone)
+  "Return non-nil when Emacs knows the zone name ZONE for what it is.
+The system library takes a name it does not know as UTC and says
+nothing, so a deadline moves by hours.  Known are nil (no zone given),
+a name Emacs gives its own time, such as America/New_York, a UTC name, and
+a written-out rule such as EST5EDT,M3.2.0,M11.1.0."
+  (or (null zone)
+      (not (stringp zone))
+      (and (not (member zone org-canvas--time-zones-without-summer-time))
+           (or (string-match-p "\\`\\(?:[A-Za-z]\\{3,\\}\\|<[^>]+>\\)[-+]?[0-9]" zone)
+               (member zone '("UTC" "GMT" "UCT" "Zulu" "Universal" "Greenwich"
+                              "Etc/UTC" "Etc/GMT"))
+               (org-canvas--time-zone-read-p zone)))))
+
+(defun org-canvas--time-zone-problem (zone)
+  "Return why ZONE cannot be used, as a sentence, or nil when it can."
+  (unless (org-canvas--time-zone-known-p zone)
+    (format (if (member zone org-canvas--time-zones-without-summer-time)
+                "%s has no daylight time, so dates would be an hour off for half the year; write a place, such as America/New_York"
+              "%s is not a time zone Emacs knows, and it would be read as UTC, moving every date by hours; write Area/City, such as America/New_York")
+            zone)))
+
+(defun org-canvas--check-time-zone ()
+  "Refuse to push dates in a time zone Emacs cannot read.
+The message names the setting to correct."
+  (when-let* ((problem (org-canvas--time-zone-problem (org-canvas--time-zone))))
+    (org-canvas--signal 'org-canvas-config-error
+      "Nothing sent: the zone %s (%s)" problem
+      (if org-canvas-time-zone "org-canvas-time-zone" "TIME_ZONE in settings.org"))))
+
+(defvar org-canvas--preflight-time-zone nil
+  "The `time_zone' Canvas gave for the course at the last preflight.")
+
+(defun org-canvas--pull-check-time-zone ()
+  "Make sure the pull writes its dates in a time zone Emacs can read.
+When TIME_ZONE in settings.org is not one, the course's own zone, which
+Canvas has just given, is used for the pull and a warning is logged.
+Without that either, the pull is refused."
+  (when-let* ((problem (org-canvas--time-zone-problem (org-canvas--time-zone))))
+    (if (or org-canvas-time-zone
+            (null org-canvas--preflight-time-zone)
+            (org-canvas--time-zone-problem org-canvas--preflight-time-zone))
+        (org-canvas--check-time-zone)
+      (org-canvas--log-warning org-canvas--logger
+        "[Time zone] TIME_ZONE in settings.org: %s.  This pull writes dates in the course's zone on Canvas, %s"
+        problem org-canvas--preflight-time-zone)
+      (setq org-canvas--pull-tz-cache org-canvas--preflight-time-zone
+            org-canvas--time-zone-resolved t))))
+
+(defun org-canvas--time-zone-differs-p (zone)
+  "Return non-nil when this computer's clock and ZONE differ this year."
+  (let ((year (nth 5 (decode-time))))
+    (cl-some (lambda (month)
+               (let ((time (encode-time (list 0 0 12 1 month year nil -1 t))))
+                 (/= (car (current-time-zone time))
+                     (car (current-time-zone time zone)))))
+             '(1 7))))
+
+(defun org-canvas--note-course-time-zone (course)
+  "Keep the time zone of COURSE, and warn when dates are read in another.
+That happens when no TIME_ZONE is written: each computer then reads the
+same Org file in its own zone, and gives another deadline."
+  (let ((zone (alist-get 'time_zone course)))
+    (setq org-canvas--preflight-time-zone (and (stringp zone) zone))
+    (when (and org-canvas--preflight-time-zone
+               (null (org-canvas--time-zone))
+               (org-canvas--time-zone-known-p zone)
+               (org-canvas--time-zone-differs-p zone))
+      (org-canvas--log-warning org-canvas--logger
+        "[Time zone] settings.org has no TIME_ZONE, so dates are read in this computer's zone, but the course is in %s: write TIME_ZONE: %s on the heading of settings.org"
+        zone zone))))
 
 (defun org-canvas--iso8601-date-p (value)
   "Return non-nil when VALUE is a string beginning with an ISO8601 date.
@@ -583,7 +804,8 @@ questions and New Quiz items — share this walk."
 
 (defconst org-canvas--children-digest-excluded-props
   '("CANVAS_ID" "CANVAS_ITEM_ID" "CANVAS_URL" "LAST_SYNCED"
-    "CANVAS_UPDATED_AT" "PAYLOAD_HASH" "CANVAS_HASH")
+    "CANVAS_UPDATED_AT" "PAYLOAD_HASH" "CANVAS_HASH" "RELEASED_FOR"
+    "CANVAS_CREATING")
   "Sync-state properties excluded from `org-canvas--org-children-digest'.
 Finalize writes these right after the parent's payload hash is
 computed, so including them would dirty the parent on every run.")
@@ -669,34 +891,49 @@ The caller owns the marker and should set it to nil when done."
         (with-current-buffer (org-canvas--find-file-noselect abs-file)
           (copy-marker point))))))
 
+(defun org-canvas--link-unresolved (link-string why &optional later)
+  "Log WHY LINK-STRING resolves to nothing; return nil.
+While a push reads the heading this holds it back: sent without the
+link, an assignment lands in Canvas's default group and counts as
+synced (H-A26).  LATER non-nil says that the target only waits for its
+own first push, which a dry run cannot give it."
+  (org-canvas--log-warning org-canvas--logger "[Links] %s" why)
+  (when (and org-canvas--strict-values
+             (not (and later org-canvas--dry-run)))
+    (org-canvas--bad-value link-string nil (format "a usable link (%s)" why))))
+
 (defun org-canvas--resolve-link-property (link-string id-property source-file)
   "Resolve LINK-STRING to a property value by following the Org link.
 ID-PROPERTY is the property to retrieve (e.g., \"CANVAS_ID\").
-SOURCE-FILE is the file containing the link, used to resolve relative paths."
-  (when-let* ((target (org-canvas--link-file-and-heading link-string source-file)))
-    (let ((abs-file (car target))
-          (clean-heading (cdr target)))
-      (cond
-       ((not (file-exists-p abs-file))
-        (org-canvas--log-warning org-canvas--logger
-          "[Links] File not found: %s (from link %s)" abs-file link-string)
-        nil)
-       (t
-        (let ((marker (org-canvas--link-target-marker abs-file clean-heading)))
-          (if (not marker)
-              (progn
-                (org-canvas--log-warning org-canvas--logger
-                  "[Links] Heading '%s' not found in %s" clean-heading abs-file)
-                nil)
-            (unwind-protect
-                (with-current-buffer (marker-buffer marker)
-                  (let ((value (org-entry-get marker id-property)))
-                    (unless value
-                      (org-canvas--log-warning org-canvas--logger
-                        "[Links] Property %s not set on '%s' in %s"
-                        id-property clean-heading abs-file))
-                    value))
-              (set-marker marker nil)))))))))
+SOURCE-FILE is the file containing the link, used to resolve relative paths.
+Nil when it does not resolve, or an error while a push reads the heading
+\(`org-canvas--link-unresolved')."
+  (let* ((target (org-canvas--link-file-and-heading link-string source-file))
+         (abs-file (car target))
+         (clean-heading (cdr target))
+         (marker (and target (org-canvas--link-target-marker abs-file clean-heading))))
+    (cond
+     ((or (null link-string) (string-blank-p link-string)) nil)
+     ((null target)
+      (when org-canvas--strict-values
+        (org-canvas--link-unresolved
+         link-string (format "'%s' does not link to a heading of a file" link-string))))
+     (marker
+      (unwind-protect
+          (or (with-current-buffer (marker-buffer marker)
+                (org-entry-get marker id-property))
+              (org-canvas--link-unresolved
+               link-string
+               (format "Property %s not set on '%s' in %s; push or pull that one first"
+                       id-property clean-heading abs-file)
+               t))
+        (set-marker marker nil)))
+     ((not (file-exists-p abs-file))
+      (org-canvas--link-unresolved
+       link-string (format "File not found: %s (from link %s)" abs-file link-string)))
+     (t
+      (org-canvas--link-unresolved
+       link-string (format "Heading '%s' not found in %s" clean-heading abs-file))))))
 
 (defun org-canvas--resolve-link-or-raw (pom property id-property source-file)
   "Get PROPERTY at POM, resolving Org links or returning raw value.
@@ -742,22 +979,33 @@ Returns the ID string, or nil if unresolvable."
     (message "Warning: Cannot resolve section '%s' (no sections file)" name)
     nil)))
 
+(defun org-canvas--split-section-names (names-string)
+  "Return the section names in the comma-separated NAMES-STRING."
+  (mapcar #'string-trim (split-string (or names-string "") "," t "[ \t\n]+")))
+
 (defun org-canvas--resolve-section-names-to-ids (names-string)
   "Resolve comma-separated section NAMES-STRING to comma-separated CANVAS_IDs.
 Look up each name as a heading in the sections file and return its CANVAS_ID.
-Names that are already numeric are passed through unchanged.
-Unresolvable names are warned about and skipped.
+Names that are already numeric are passed through unchanged, and so is
+\"all\", Canvas's word for every section.
+A name that does not resolve is warned about and skipped, except while
+a push reads the heading: left out it would mean everyone, and an
+announcement is mailed at once, so the heading is held back (H-A14).
 Returns the resolved ID string, or nil if nothing resolved."
-  (when (and names-string (not (string-empty-p names-string)))
-    (let* ((sections-file (when (boundp 'org-canvas-sections-file)
-                            (expand-file-name (symbol-value 'org-canvas-sections-file))))
-           (names (mapcar #'string-trim (split-string names-string "," t)))
-           (ids (delq nil (mapcar (lambda (name)
-                                    (org-canvas--resolve-single-section-name
-                                     name sections-file))
-                                  names))))
-      (when ids
-        (mapconcat #'identity ids ",")))))
+  (let* ((sections-file (when (boundp 'org-canvas-sections-file)
+                          (expand-file-name (symbol-value 'org-canvas-sections-file))))
+         (names (org-canvas--split-section-names names-string)))
+    (if (equal (mapcar #'downcase names) '("all"))
+        "all"
+      (let ((ids (delq nil
+                       (mapcar
+                        (lambda (name)
+                          (or (org-canvas--resolve-single-section-name name sections-file)
+                              (org-canvas--bad-value
+                               name "SPECIFIC_SECTIONS"
+                               "a section in sections.org (run M-x org-canvas-pull-sections, or correct the name)")))
+                        names))))
+        (and ids (mapconcat #'identity ids ","))))))
 
 ;;;; Heading Lookup Across Files
 
@@ -910,14 +1158,74 @@ reader may not require, so it reads them by name when they exist."
   "Return the digits of TEXT when it is a literal #123, else nil."
   (and (string-match "\\`#\\([0-9]+\\)\\'" text) (match-string 1 text)))
 
+(defun org-canvas--headings-by-title (file title property &optional match)
+  "Return (ID . PARENT) for each heading of FILE titled TITLE.
+ID is the heading's PROPERTY; a heading without it is left out, and one
+ID is listed once.  PARENT is the title of the heading above it, a
+group's set or a person's role, or nil.  MATCH limits the search as in
+`org-canvas--heading-property-by-title'; nil when FILE is nil or missing.
+More than one entry means the title names more than one person or group."
+  (when (and file (file-exists-p file))
+    (let ((found nil))
+      (with-current-buffer (org-canvas--find-file-noselect file)
+        (org-with-wide-buffer
+         (org-map-entries
+          (lambda ()
+            (let ((id (and (equal (org-get-heading t t t t) title)
+                           (org-entry-get (point) property))))
+              (when (and id (not (assoc id found)))
+                (push (cons id (save-excursion
+                                 (and (org-up-heading-safe)
+                                      (org-get-heading t t t t))))
+                      found))))
+          match 'file)))
+      (nreverse found))))
+
+(defun org-canvas--title-or-id-ambiguity (text var property match)
+  "Describe why TEXT names more than one heading, or return nil.
+TEXT, VAR, PROPERTY and MATCH are as in `org-canvas--resolve-title-or-id'.
+The description lists the #ids to choose from, each with the heading
+above it."
+  (let ((found (and (not (org-canvas--literal-id text))
+                    (org-canvas--headings-by-title
+                     (org-canvas--bound-file var) text property match))))
+    (when (cdr found)
+      (format "'%s' is the name of %d headings in %s; write one of %s instead"
+              text (length found)
+              (file-name-nondirectory (org-canvas--bound-file var))
+              (mapconcat (lambda (h)
+                           (concat "#" (car h) (and (cdr h) (format " (%s)" (cdr h)))))
+                         found ", ")))))
+
 (defun org-canvas--resolve-title-or-id (text var property match)
   "Resolve TEXT, a heading title or #id, to PROPERTY of that heading.
 A literal #id is its own answer.  A title is looked up under MATCH in
 the file VAR names (`org-canvas--bound-file'); nil when VAR is unbound,
-its file is missing or no heading carries the title (issue #667)."
+its file is missing or no heading carries the title (issue #667).
+A title that names two people or groups resolves to nothing, with one
+warning that lists their #ids: the first match would be a guess, and it
+gave one student another's grade, message or extension."
   (or (org-canvas--literal-id text)
-      (org-canvas--heading-property-by-title
-       (org-canvas--bound-file var) text property match)))
+      (let ((found (org-canvas--headings-by-title
+                    (org-canvas--bound-file var) text property match)))
+        (if (cdr found)
+            (progn (org-canvas--log-warning org-canvas--logger "%s"
+                     (org-canvas--title-or-id-ambiguity text var property match))
+                   nil)
+          (car (car found))))))
+
+(defun org-canvas--title-or-literal-id (var property value match)
+  "Return the name a written table gives the heading whose PROPERTY is VALUE.
+Its title when `org-canvas--resolve-title-or-id' reads that back as
+VALUE, else #VALUE: a person or group without a heading in the file VAR
+names, or one who shares the title with another."
+  (let* ((file (org-canvas--bound-file var))
+         (title (org-canvas--heading-title-by-property file property value match)))
+    (if (and title
+             (equal (mapcar #'car (org-canvas--headings-by-title file title property match))
+                    (list (format "%s" value))))
+        title
+      (format "#%s" value))))
 
 (defun org-canvas--table-columns-by-title (header specs)
   "Return the column indexes in HEADER of the cells SPECS names.
@@ -1004,7 +1312,17 @@ The first checked item is the answer: an exact value, returned as
                     :start (string-to-number (match-string 1 text))
                     :end (string-to-number (match-string 2 text)))
             (list :type 'exact
-                  :value (string-to-number text))))))))
+                  :value (org-canvas--answer-number text))))))))
+
+(defun org-canvas--answer-number (text)
+  "Return the number a numerical question's answer line TEXT writes.
+A line that is no number (\"1,000\", \"ten\") is refused through
+`org-canvas--bad-value': read as 1 or 0, it would grade every right
+answer wrong."
+  (unless (string-match-p
+           "\\`[-+]?\\(?:[0-9]+\\.?[0-9]*\\|\\.[0-9]+\\)\\(?:[eE][-+]?[0-9]+\\)?\\'" text)
+    (org-canvas--bad-value text "The right answer" "a number or a [low, high] range"))
+  (string-to-number text))
 
 (defun org-canvas--publish-at-scheduled-p (pom)
   "Return non-nil when the heading at POM carries a non-blank PUBLISH_AT.
@@ -1228,6 +1546,8 @@ calls this before its first write: a one-type sync, a push at point
 and a push by title stop with one message saying what to fix rather
 than failing at each heading (issue #686)."
   (unless org-canvas--preflight-passed
+    (org-canvas--check-buffer-course "this sync")
+    (org-canvas--check-time-zone)
     (org-canvas--preflight-check)))
 
 (defun org-canvas--preflight-check ()
@@ -1238,7 +1558,8 @@ Signals error with actionable message on failure."
       (let ((course (org-canvas-api-request 'GET
                       (org-canvas-api-course-endpoint ""))))
         (org-canvas--log-info org-canvas--logger "[Preflight] Connected to: %s"
-          (alist-get 'name course)))
+          (alist-get 'name course))
+        (org-canvas--note-course-time-zone course))
     (error
      (org-canvas--signal 'org-canvas-api-error
        "Connection failed: %s\nCheck your API token, course ID, and network connection"

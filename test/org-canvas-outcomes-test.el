@@ -927,7 +927,7 @@ Content.
             (setq org-canvas-outcomes-file temp-file)
             (with-org-canvas-test-config
               (let ((deleted-count 0))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method url &rest _args)
                              (cond
@@ -948,7 +948,7 @@ Content.
     (with-org-canvas-test-config
       (with-delete-snapshot-dir
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--delete-items-queued)
                      (lambda (_items _options)
                        (cons 1 nil)))
@@ -969,7 +969,7 @@ Content.
 
   (it "aborts when user cancels"
     (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
         (expect (org-canvas-delete-all-outcomes) :to-throw 'user-error))))
 
   (it "continues after delete error"
@@ -980,7 +980,7 @@ Content.
             (with-org-canvas-test-config
               (let ((org-canvas-outcomes-file temp-file)
                     (delete-attempts 0))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method url &rest _args)
                              (cond
@@ -1173,7 +1173,8 @@ Students will write clearly.
                     ;; Verify CANVAS_IDs were saved
                     (with-current-buffer (find-file-noselect temp-file)
                       (goto-char (point-min))
-                      (org-back-to-heading)
+                      (re-search-forward "^\\*+ ")
+                      (org-back-to-heading t)
                       (expect (org-entry-get (point) "CANVAS_ID") :to-equal "2000")))))))
         (when (file-exists-p temp-file) (delete-file temp-file)))))
 
@@ -1339,7 +1340,7 @@ Content.
             (let ((org-canvas-outcomes-file temp-file))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (method url &rest _args)
                                (cond
@@ -1361,7 +1362,7 @@ Content.
         (dir :files '(("outcomes.org"
                        "* Course\n:PROPERTIES:\n:CANVAS_ID: 1000\n:END:\n** Linked\n:PROPERTIES:\n:CANVAS_ID: 201\n:END:\n* Group 1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n** Gone\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n")))
       (with-sync-test-env
-        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                   ((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest _args)
                      (cond ((string-match "root_outcome_group" url) '((id . 1000)))
@@ -1376,7 +1377,7 @@ Content.
     (with-org-canvas-test-config
       (with-sync-test-env
         (let ((requests nil))
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method url &rest _args)
                        (push (list method url) requests)
@@ -1461,11 +1462,11 @@ Description B.
                           ((symbol-function 'org-canvas--outcome-group-parse-entry)
                            (lambda () '(:title "Group" :canvas-id "100" :pom 1)))
                           ((symbol-function 'org-canvas--outcome-group-push-to-api)
-                           (lambda (_d _r) '((id . 100))))
+                           (lambda (_d _r &optional _ctx) '((id . 100))))
                           ((symbol-function 'org-canvas--outcome-group-finalize)
                            (lambda (&rest _) nil))
                           ((symbol-function 'org-canvas--outcome-push-to-api)
-                           (lambda (_data)
+                           (lambda (_data &optional _ctx)
                              (setq push-count (1+ push-count))
                              (when (= push-count 1)
                                (signal 'error '("API error for outcome A")))
@@ -1780,6 +1781,25 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
           (expect (test-org-canvas-179-o--request requests 'PUT "outcome_groups/5$") :to-be-truthy)
           (expect (test-org-canvas-179-o--request requests 'POST ".") :to-be nil)))))
 
+  (it "leaves Canvas's description alone when the adopting heading has no text"
+    (with-org-canvas-test-config
+      (let ((sent nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest args)
+                     (if (eq method 'GET)
+                         [((outcome . ((id . 8) (title . "Writing")
+                                       (description . "<p>Theirs</p>"))))]
+                       (push (cons method (plist-get args :data)) sent)
+                       '((id . 8))))))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id nil :parent-group-id 100 :description ""))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id "8" :parent-group-id 100
+                 :description "<p>Mine</p>")))
+        (expect (mapcar #'car sent) :to-equal '(PUT PUT))
+        (expect (assq 'description (cdr (nth 1 sent))) :to-be nil)
+        (expect (alist-get 'description (cdr (nth 0 sent))) :to-equal "<p>Mine</p>"))))
+
   (it "adopts the outcome of its title in its group"
     (with-org-canvas-test-config
       (test-org-canvas-179-o--with-remote [] [((outcome . ((id . 8) (title . "Writing"))))]
@@ -1810,11 +1830,79 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
   (it "updates the title's twin when the stamped id is gone"
     (with-org-canvas-test-config
       (test-org-canvas-179-o--with-remote [((id . 5) (title . "Skills"))] []
-        (let* ((data (list :title "Skills" :canvas-id "999"))
+        (let* ((org-canvas-duplicate-title-strategy 'adopt)
+               (data (list :title "Skills" :canvas-id "999"))
                (result (org-canvas--outcome-group-push-to-api data 100)))
           (expect (alist-get 'id result) :to-equal 5)
           (expect (test-org-canvas-179-o--request requests 'PUT "outcome_groups/5$") :to-be-truthy)
           (expect (test-org-canvas-179-o--request requests 'POST ".") :to-be nil)))))
+
+  (defconst test-org-canvas-179-o--file
+    "* Skills
+:PROPERTIES:
+:CANVAS_ID: 5
+:END:
+* Skills
+** Writing
+"
+    "Two groups of one title, the first on Canvas.")
+
+  (defun test-org-canvas-179-o--second (id)
+    "Return the data of the second group of the current buffer, under ID."
+    (goto-char (point-max))
+    (re-search-backward "^\\* Skills")
+    (list :title "Skills" :canvas-id id :pom (point-marker)))
+
+  (it "never takes the group another heading owns, stamped or not"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer test-org-canvas-179-o--file
+        (test-org-canvas-179-o--with-remote [((id . 5) (title . "Skills"))] []
+          (let ((org-canvas-duplicate-title-strategy 'adopt)
+                (ctx (org-canvas--sync-make-ctx)))
+            ;; Its own is gone: it is made again.
+            (org-canvas--outcome-group-push-to-api
+             (test-org-canvas-179-o--second "999") 100 ctx)
+            (expect (test-org-canvas-179-o--request requests 'POST ".") :to-be-truthy)
+            (expect (test-org-canvas-179-o--request requests 'PUT "/5$") :to-be nil)
+            (expect (org-canvas--ctx-get ctx :recreated) :to-be t)
+            ;; It never had one: it waits for another name.
+            (setq requests nil)
+            (expect (org-canvas--outcome-group-push-to-api
+                     (test-org-canvas-179-o--second nil) 100 ctx)
+                    :to-be 'duplicate)
+            (expect (mapcar #'car requests) :not :to-contain 'POST)
+            (expect (mapcar #'car requests) :not :to-contain 'PUT))))))
+
+  (it "leaves a lost outcome alone when nobody can say whose the twin is"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "* Skills\n** Writing\n"
+        (test-org-canvas-179-o--with-remote [] [((outcome . ((id . 8) (title . "Writing"))))]
+          (let ((org-canvas-duplicate-title-strategy nil))
+            (goto-char (point-max))
+            (re-search-backward "^\\*\\* Writing")
+            (expect (org-canvas--outcome-push-to-api
+                     (list :title "Writing" :canvas-id "999" :parent-group-id 100
+                           :pom (point-marker)
+                           :description "" :calculation_method "highest"))
+                    :to-be 'duplicate)
+            (expect (length (cl-remove 'GET requests :key #'car)) :to-equal 1))))))
+
+  (it "counts such a group, and such an outcome, as a duplicate in a sync"
+    (dolist (case '((org-canvas-sync-outcome-groups "* Skills\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n* Skills\n")
+                    (org-canvas-sync-outcomes "* Skills\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Writing\n:PROPERTIES:\n:CANVAS_ID: 8\n:END:\n** Writing\n")))
+      (with-test-course (dir :files (list (cons "outcomes.org" (nth 1 case))))
+        (with-org-canvas-test-config
+          (with-sync-test-env
+            (test-org-canvas-179-o--with-remote
+                [((id . 5) (title . "Skills"))] [((outcome . ((id . 8) (title . "Writing"))))]
+              (let (counted)
+                (cl-letf (((symbol-function 'org-canvas--sync-log-summary)
+                           (lambda (_name _file counters)
+                             (setq counted (plist-get counters :duplicate))))
+                          ((symbol-function 'org-canvas--outcome-get-root-group-id)
+                           (lambda (&rest _) 100)))
+                  (funcall (car case)))
+                (expect counted :to-equal 1))))))))
 
   (it "creates when the stamped outcome is gone and no twin carries the title"
     (with-org-canvas-test-config
@@ -1824,6 +1912,42 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
           (org-canvas--outcome-push-to-api data)
           (expect (test-org-canvas-179-o--request requests 'POST "outcome_groups/100/outcomes$")
                   :to-be-truthy))))))
+
+(describe "an unchanged outcome pushed at point"
+  (it "is not taken for deleted because no group has its id"
+    (with-test-course (dir :files '(("outcomes.org" . "* Skills
+:PROPERTIES:
+:CANVAS_ID: 5
+:END:
+** Writing
+:PROPERTIES:
+:CANVAS_ID: 8
+:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z
+:END:
+")))
+      (with-org-canvas-test-config
+        (with-sync-test-env
+          (with-current-buffer (org-canvas--find-file-noselect
+                                (expand-file-name "outcomes.org" dir))
+            (let ((said nil) (requests nil))
+              (cl-letf (((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest _)
+                           (push (list method url) requests)
+                           (if (string-match-p "outcome_groups/8" url)
+                               (signal 'org-canvas-api-error '("not found (HTTP 404)"))
+                             '((id . 8) (title . "Writing")))))
+                        ((symbol-function 'message)
+                         (lambda (format-string &rest args)
+                           (when format-string
+                             (push (apply #'format format-string args) said)))))
+                (goto-char (point-max))
+                (re-search-backward "^\\*\\* Writing")
+                (org-canvas-sync-outcome-at-point)
+                (setq requests nil said nil)
+                (org-canvas-sync-outcome-at-point)
+                (expect (string-join said "\n") :to-match "unchanged")
+                (expect (string-join said "\n") :not :to-match "no longer")
+                (expect (cl-find 'PUT requests :key #'car) :to-be nil)))))))))
 
 (describe "outcomes on the sync macro"
   (it "defines a sync per level and a push at point for each"
@@ -1840,7 +1964,7 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
           (cl-letf (((symbol-function 'display-buffer) (lambda (&rest _) nil))
                     ((symbol-function 'org-canvas--outcome-get-root-group-id) (lambda () 1000))
                     ((symbol-function 'org-canvas--outcome-group-push-to-api)
-                     (lambda (_data root) (push root parents) '((id . 2000))))
+                     (lambda (_data root &optional _ctx) (push root parents) '((id . 2000))))
                     ((symbol-function 'org-canvas--outcome-group-finalize) (lambda (&rest _) nil)))
             (org-canvas-sync-outcome-group-at-point)))
         (expect parents :to-equal '(1000)))))
@@ -1854,7 +1978,7 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
         (with-org-canvas-test-config
           (cl-letf (((symbol-function 'display-buffer) (lambda (&rest _) nil))
                     ((symbol-function 'org-canvas--outcome-push-to-api)
-                     (lambda (data) (setq pushed data) '((id . 200))))
+                     (lambda (data &optional _ctx) (setq pushed data) '((id . 200))))
                     ((symbol-function 'org-canvas--outcome-finalize) (lambda (&rest _) nil)))
             (org-canvas-sync-outcome-at-point)))
         (expect (plist-get pushed :title) :to-equal "Outcome A")
@@ -1958,7 +2082,7 @@ for `outcome_style' full; otherwise abbreviated, as Canvas answers."
                        (ratings (append (alist-get 'ratings payload) nil)))
                   (expect put :to-be-truthy)
                   (expect (alist-get 'title payload) :to-equal (alist-get 'title canvas))
-                  (expect (test-outcome-728--text (alist-get 'description payload))
+                  (expect (test-outcome-728--text (or (alist-get 'description payload) ""))
                           :to-equal (test-outcome-728--text (alist-get 'description canvas)))
                   (expect (alist-get 'calculation_method payload)
                           :to-equal (alist-get 'calculation_method canvas))

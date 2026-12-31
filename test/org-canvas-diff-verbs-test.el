@@ -676,7 +676,7 @@ prompt text and the report text come back as (PROMPT . REPORT)."
             (test-org-canvas--diff-goto-row 'extra)
             (org-canvas-diff-delete)))
         (expect asked :to-equal
-                "Delete Assignments 'Session 87' (id 701) from Canvas, although the assignment has 1 submission(s) and 0 score(s)? ")
+                "Delete Assignments 'Session 87' (id 701) from Canvas course 99999 (its title could not be read), although the assignment has 1 submission(s) and 0 score(s)? ")
         (expect (test-org-canvas--diff-deletes) :to-be nil)))))
 
 ;;;; Deleting an Owned Assignment (issue #366)
@@ -824,7 +824,7 @@ ANSWER is what the question gets; return the question asked."
   (it "names a graded discussion in its question and deletes nothing on no"
     (test-org-canvas--with-batch-delete
       (expect (test-org-canvas-366--k test-org-canvas-366--discussion nil)
-              :to-equal "Delete Assignments 'Session 87' (id 701) from Canvas, although the assignment belongs to discussion 'Week 3 forum' (a graded discussion, in discussions.org)? ")
+              :to-equal "Delete Assignments 'Session 87' (id 701) from Canvas course 'Mock Response' (id 99999), although the assignment belongs to discussion 'Week 3 forum' (a graded discussion, in discussions.org)? ")
       (expect (test-org-canvas--diff-deleted-urls) :to-be nil)))
 
   (it "names a classic quiz in its question"
@@ -848,9 +848,52 @@ ANSWER is what the question gets; return the question asked."
   (it "asks plainly about an ordinary assignment and deletes it"
     (test-org-canvas--with-batch-delete
       (expect (test-org-canvas-366--k test-org-canvas-366--ordinary t)
-              :to-equal "Delete Assignments 'Session 87' (id 701) from Canvas? ")
+              :to-equal "Delete Assignments 'Session 87' (id 701) from Canvas course 'Mock Response' (id 99999)? ")
       (expect (test-org-canvas--diff-deleted-urls)
               :to-equal (list (org-canvas-api-course-endpoint "assignments/701"))))))
+
+(describe "deleting an EXTRA row of a type without a guard of its own (H-L1)"
+  (defconst test-h-l1--rows
+    '(("Discussions" ((id . 5) (title . "X") (discussion_subentry_count . 48))
+       "it has 48 replies")
+      ("Quizzes" ((id . 5) (title . "X") (quiz_type . "assignment") (assignment_id . 701))
+       "students have submitted work to it")
+      ("Group Categories" ((id . 5) (name . "X") (groups_count . 12))
+       "it holds 12 group(s) of students, which Canvas deletes with it")
+      ("Assignment Groups" ((id . 5) (name . "X") (assignments . [((id . 1))]))
+       "it holds 1 assignment(s), which Canvas deletes with it"))
+    "What Canvas holds under four EXTRA rows, and why each must stay.")
+
+  (defun test-h-l1--respond (object)
+    "Answer reads with OBJECT, or with a submitted assignment."
+    (setq test-org-canvas-api-handler
+          (lambda (_method url &rest _)
+            (if (string-match-p "/assignments/701" url)
+                '((id . 701) (has_submitted_submissions . t))
+              object))))
+
+  (it "is refused in batch, naming what the students would lose"
+    (dolist (row test-h-l1--rows)
+      (test-org-canvas--with-batch-delete
+        (test-h-l1--respond (nth 1 row))
+        (let ((outcome (car (org-canvas-diff-delete-rows
+                             (list (list :feature (car row) :all t))
+                             :results (list (list :name (car row)
+                                                  :extra '((:kind extra :title "X" :id "5"))))))))
+          (expect (list (car row) (plist-get outcome :outcome) (plist-get outcome :reason))
+                  :to-equal (list (car row) 'refused (nth 2 row)))
+          (expect (test-org-canvas--diff-deleted-urls) :to-be nil)))))
+
+  (it "is named in the question k asks, with the course"
+    (test-org-canvas--with-batch-delete
+      (test-h-l1--respond (nth 1 (car test-h-l1--rows)))
+      (let ((asked nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (setq asked q) nil)))
+          (with-current-buffer (test-org-canvas--diff-report-buffer
+                                '((:name "Discussions" :extra ((:kind extra :title "X" :id "5")))))
+            (test-org-canvas--diff-goto-row 'extra)
+            (org-canvas-diff-delete)))
+        (expect asked :to-match "from Canvas course .*99999.*, although it has 48 replies")))))
 
 (describe "org-canvas--diff-snapshot-dir (issue #345)"
   (it "defaults to canvas-snapshots/ under the course directory, resolved when used"

@@ -99,6 +99,7 @@ shaped like `org-canvas--diff-feature''s, with :heading and :id beside
   (org-back-to-heading t)
   (when (plist-get feature :pull-whole-entry)
     (while (org-up-heading-safe)))
+  (org-canvas--check-item-heading feature)
   (let* ((name (plist-get feature :name))
          (entry (append (org-canvas--diff-local-entry
                          (org-canvas--diff-heading-id-property feature))
@@ -235,6 +236,7 @@ has no id (issue #670).  Returns the number of divergences, plus one
 when the heading could not be checked, so a script can refuse to push
 on non-zero.  Asks nothing, so it runs in batch too."
   (interactive)
+  (org-canvas--check-active-course-file "a drift check")
   (let ((feature (org-canvas--diff-heading-feature-here))
         (marker (point-marker)))
     (org-canvas--preflight-check)

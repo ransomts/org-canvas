@@ -92,7 +92,7 @@ A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning na
 :CUSTOM_ID: asgn-05
 :END:
 
-=POINTS=, =DUE_AT=, =UNLOCK_AT=, =LOCK_AT=, =ALLOWED_EXTENSIONS=, =MAX_ATTEMPTS=, =GROUP=, =GROUP_CATEGORY_ID=, =GRADING_STANDARD_ID= and =POSITION= must each be sent (as =points_possible=, =due_at=, =unlock_at=, =lock_at=, =allowed_extensions=, =allowed_attempts=, =assignment_group_id=, =group_category_id=, =grading_standard_id=, =position=) only when the heading writes a value for it, and left out of the body otherwise. A property removed from the drawer therefore leaves Canvas's value as it was: removing =DUE_AT= does not clear the due date. This is intended (decided 2026-12-14): absence is no opinion, as for every other content type, and a date is cleared in the web UI. Dates are sent as ISO 8601 times; =ALLOWED_EXTENSIONS= is split on commas and white space.
+=POINTS=, =DUE_AT=, =UNLOCK_AT=, =LOCK_AT=, =ALLOWED_EXTENSIONS=, =MAX_ATTEMPTS=, =GROUP=, =GROUP_CATEGORY_ID=, =GRADING_STANDARD_ID= and =POSITION= must each be sent (as =points_possible=, =due_at=, =unlock_at=, =lock_at=, =allowed_extensions=, =allowed_attempts=, =assignment_group_id=, =group_category_id=, =grading_standard_id=, =position=) only when the heading writes a value for it, and left out of the body otherwise. A property removed from the drawer therefore leaves Canvas's value as it was: removing =DUE_AT= does not clear the due date. This is intended (decided 2026-12-14): absence is no opinion, as for every other content type, and a date is cleared in the web UI. A date Canvas keeps so is named after the push ([[file:push-pipeline.org::#push-77][PUSH-77]]). Dates are sent as ISO 8601 times; =ALLOWED_EXTENSIONS= is split on commas and white space.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes points_possible"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes due_at when present"
@@ -165,12 +165,12 @@ When the heading writes =EXTERNAL_TOOL_URL= or =EXTERNAL_TOOL_ID=, the push must
 :CUSTOM_ID: asgn-10
 :END:
 
-=GROUP= must be an Org link to a heading in =assignment-groups.org=, and the push must send that heading's =CANVAS_ID= as =assignment_group_id=. A link that does not resolve to a heading with a =CANVAS_ID= must send no =assignment_group_id=, so Canvas keeps the assignment where it is. =GROUP_CATEGORY_ID= may be a link to =group-categories.org= or a bare id.
+=GROUP= must be an Org link to a heading in =assignment-groups.org=, and the push must send that heading's =CANVAS_ID= as =assignment_group_id=. A =GROUP= that does not resolve to a heading with a =CANVAS_ID= holds the assignment back ([[file:push-pipeline.org::#push-76][PUSH-76]]). =GROUP_CATEGORY_ID= may be a link to =group-categories.org= or a bare id.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "resolves GROUP link to assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "returns number for assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-resolve-link-id"
-- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment_group_id when the GROUP link does not resolve"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment whose GROUP link does not resolve"
 
 *** ASGN-11 Dates out of order or in the past warn and never stop the push
 :PROPERTIES:
@@ -370,13 +370,15 @@ A full pull must take assignments grouped by =assignment_group_id=, and within a
 :CUSTOM_ID: asgn-26
 :END:
 
-A pull must write the overrides Canvas holds for an assignment as one =#+NAME: overrides= table after the heading's drawer, replacing any table the heading held, with no table when Canvas holds none. A row whose every date matches the assignment's own must be left out, and so must a date column empty in every row written; no table is written when every row is left out. An Accept cell the old table held must be written back on the row of the override it was for, keeping that row even when it only repeats the assignment, and one whose override Canvas no longer holds must be logged.
+A pull must write the overrides Canvas holds for an assignment as one =#+NAME: overrides= table after the heading's drawer, replacing any table the heading held, with no table when Canvas holds none. A row whose every date matches the assignment's own must be left out, and so must a date column empty in every row written; no table is written when every row is left out. A date the override has empty, which is Canvas's "no such date for these students", must be written =none=, and is a difference when the assignment has one; a date the override leaves out is a blank cell. An Accept cell the old table held must be written back on the row of the override it was for, keeping that row even when it only repeats the assignment, and one whose override Canvas no longer holds must be logged.
 
 - Verified: =test/org-canvas-assignments-test.el= › "assignment override pull"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--override-emit-table"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-after replaces the table (issue #411)"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-pull-after keeps Accept cells (issue #538)"
-- Source: #411, #538
+- Verified: =test/org-canvas-web-changes-test.el= › "an override with no lock at all (H-A8)" › "is pulled as none, and none goes back as null"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-row-redundant-p" › "is a difference when the override takes the parent's date away"
+- Source: #411, #538; [[file:../hazards.org::#h-a8][hazards, H-A8]]
 
 *** ASGN-27 An override read that fails on a pull is recorded and writes no table
 :PROPERTIES:
@@ -393,22 +395,28 @@ When the pull cannot read an assignment's overrides, it must record the failure 
 :CUSTOM_ID: asgn-28
 :END:
 
-An override row's first cell must name who it is for: an Org link to a heading in =sections.org= (its =CANVAS_ID=), =Group: TITLE= for a heading in =groups.org=, or =Students: NAME; NAME= for headings in =people.org= (their =USER_ID=), where =#ID= stands for a title. The date columns must be found by their header titles (Due At, Unlock At, Lock At), falling back to position when the header names none. A pull writes these forms back, so a pulled table pushes back to the same overrides.
+An override row's first cell must name who it is for: an Org link to a heading in =sections.org= (its =CANVAS_ID=), =Group: TITLE= for a heading in =groups.org=, or =Students: NAME; NAME= for headings in =people.org= (their =USER_ID=), where =#ID= stands for a title; a bare id is a section's. A section link must match the whole heading: "Section 1" is not "Section 10". The date columns must be found by their header titles (Due At, Unlock At, Lock At, or Due, Unlock, Lock); Accept, Note and Reason columns are not sent, and any other title is ASGN-42's. A cell is a date as a drawer writes it, its brackets optional and a due or lock date without a time the end of that day; =none=, which takes the date away from the row's students; or blank, which leaves them the assignment's. A pulled row for =All Sections= is an override Canvas gives everyone: it is matched to that override and never sent, and one that differs from it, or matches none, is a failure saying that such dates go in the heading's drawer. A pull writes these forms back, so a pulled table pushes back to the same overrides.
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-target (issue #224)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-table by header (issue #224)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-target-cell (issue #224)" › "round-trips a pulled table with every kind back into the same overrides"
-- Source: #224
+- Verified: =test/org-canvas-web-changes-test.el= › "an overrides table that cannot be read (H-A4, H-A26)" › "is not one whose dates have no brackets, or whose titles are short"
+- Verified: =test/org-canvas-web-changes-test.el= › "a section row's link (H-A26)"
+- Verified: =test/org-canvas-web-changes-test.el= › "a pulled row for All Sections (H-A26)"
+- Source: #224; [[file:../hazards.org::#h-a4][hazards, H-A4]]
 
-*** ASGN-29 A row that resolves to nothing is skipped with a warning
+*** ASGN-29 A row that resolves to nothing holds its whole table back
 :PROPERTIES:
 :CUSTOM_ID: asgn-29
 :END:
 
-A row whose first cell does not resolve must log one warning naming what did not resolve and send nothing for that row; the other rows go on.
+A push must send nothing from a table with a row whose first cell does not resolve, delete nothing for it, count its heading as failed and name every such row: a row left out would be an override not given, and Canvas's own for that section one that no row claims. A push of one heading then exits 1 from the shell. A reader that sends nothing (the drift report, a pull) skips the row with one warning. A row with nothing in any cell is passed over.
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-target (issue #224)" › "answers nil with one warning naming what did not resolve"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-parse-table" › "skips rows with unresolvable section links"
+- Verified: =test/org-canvas-web-changes-test.el= › "an overrides table that cannot be read (H-A4, H-A26)" › "is held back whole and counted as failed, each reason named"
+- Verified: =test/org-canvas-web-changes-test.el= › "an overrides table that cannot be read (H-A4, H-A26)" › "fails a push of the heading, in the shell too"
+- Source: [[file:../hazards.org::#h-a26][hazards, H-A26]]
 
 *** ASGN-30 A row claims the Canvas override of the same kind and target
 :PROPERTIES:
@@ -428,20 +436,21 @@ A section row must claim the Canvas override with the same =course_section_id=, 
 :CUSTOM_ID: asgn-31
 :END:
 
-A claimed override must not be sent when all three of its dates agree with the row's: two times agree when they name the same instant however the zone is spelled, two blanks agree, and a blank never agrees with a date, since a PUT that omits a date clears it on Canvas. A row's PUT or POST must send only the dates the row fills.
+A claimed override must not be sent when all three of its dates agree with the row's: two times agree when they name the same instant however the zone is spelled, two blanks agree, a blank never agrees with a date, since a PUT that omits a date clears it on Canvas, and =none= agrees only with a date the override has empty. A row's PUT or POST must send only the dates the row fills, =none= as null; a PUT must also send null for a blank cell where the override has that date empty, or the assignment's lock would come back.
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-same-time-p (issue #380)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-dates-match-p (issue #380)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment skips unchanged (issue #380)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-build-payload" › "omits optional dates when nil"
-- Source: #380
+- Verified: =test/org-canvas-web-changes-test.el= › "an override with no lock at all (H-A8)"
+- Source: #380; [[file:../hazards.org::#h-a8][hazards, H-A8]]
 
-*** ASGN-32 An override the table lacks is deleted only with consent
+*** ASGN-32 An override is deleted, or ends earlier, only with consent
 :PROPERTIES:
 :CUSTOM_ID: asgn-32
 :END:
 
-An override Canvas holds that no row claims must never be deleted without consent. =org-canvas-sync-overrides= (and the course sync's overrides step) must read every table and what Canvas holds before its first write and ask one question for the whole file, naming each assignment and who loses what there; a yes must delete those overrides and no other, one that turned up after the question included. A push of one heading must ask the same for its own table. Both ask whatever =org-canvas-assume-yes= says, keep the overrides on no, in a batch Emacs and under a dry run, logging why and counting them as kept, and delete without asking only when =org-canvas--override-prune= is bound, as =push --prune-overrides= binds it. A heading without a table or without a =CANVAS_ID= reconciles nothing and deletes nothing.
+An override Canvas holds that no row claims must never be deleted without consent, and one a row claims must never have its due or lock date moved earlier without it: a later date there is most often an extension given on the website. A date that is absent is later than any; a blank cell is the assignment's date, taken for earlier when the heading does not write one. =org-canvas-sync-overrides= (and the course sync's overrides step) must read every table and what Canvas holds before its first write and ask one question for the whole file, naming each assignment and who loses what there, both dates included where one would move; a yes must delete or shorten those overrides and no other, one that turned up after the question included. A push of one heading must ask the same for its own table. Both ask whatever =org-canvas-assume-yes= says, keep the overrides on no, in a batch Emacs and under a dry run, logging why and counting them as kept, and delete without asking only when =org-canvas--override-prune= is bound, as =push --prune-overrides= binds it, which gives no leave to shorten one. A heading without a table or without a =CANVAS_ID= reconciles nothing and deletes nothing.
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-delete-removed asks before deleting (issue #411)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment" › "deletes removed overrides"
@@ -453,19 +462,21 @@ An override Canvas holds that no row claims must never be deleted without consen
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "keeps an override that turned up after the question"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without override tables"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without CANVAS_ID"
-- Source: #411, #566; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Overrides Tables (issue #411)][drift-report decisions, "The Drift Report Compares Overrides Tables"]]; [[file:push-pipeline.org::#push-14][PUSH-14]]
+- Verified: =test/org-canvas-web-changes-test.el= › "an extension changed on the Canvas website (H-A1)"
+- Source: #411, #566; [[file:../hazards.org::#h-a1][hazards, H-A1]]; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Overrides Tables (issue #411)][drift-report decisions, "The Drift Report Compares Overrides Tables"]]; [[file:push-pipeline.org::#push-14][PUSH-14]]
 
 *** ASGN-33 A push of one heading reconciles its table after the assignment
 :PROPERTIES:
 :CUSTOM_ID: asgn-33
 :END:
 
-A push of one assignment heading, at point or by title, must reconcile that heading's overrides table after the assignment's own push went through ([[file:push-pipeline.org::#push-09][PUSH-09]]), and report the counts created, updated, deleted and, when any, kept. A reconcile that fails must be reported as failed, naming the error, while the assignment still counts as synced.
+A push of one assignment heading, at point or by title, must reconcile that heading's overrides table after the assignment's own push went through ([[file:push-pipeline.org::#push-09][PUSH-09]]), and report the counts created, updated, deleted and, when any, kept and left with Canvas's later date. A reconcile that fails, or in which Canvas refused a row or a delete, must be reported as failed, naming the error, while the assignment still counts as synced.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas-sync-assignment reconciles the heading's overrides (issue #380)"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-overrides-note (issue #411)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-entry (issue #380)"
-- Source: #380, #411
+- Verified: =test/org-canvas-web-changes-test.el= › "an override Canvas refused (H-A26)"
+- Source: #380, #411, [[file:../hazards.org::#h-a26][hazards, H-A26]]
 
 *** ASGN-34 Override writes move the heading's baseline only when nothing else drifted
 :PROPERTIES:
@@ -509,12 +520,13 @@ When a push cannot read the overrides Canvas holds for an assignment, that headi
 :CUSTOM_ID: asgn-37
 :END:
 
-=org-canvas-sync-overrides= must report the number of assignments that carried a table and the overrides created, updated and deleted, name how many it kept that the tables lack when there are any, counting a create or delete whose request failed nowhere, and must record the total in the run summary under Overrides as =:success=, or as =:dry-run= under a dry run, which sends no write ([[file:push-pipeline.org::#push-11][PUSH-11]]).
+=org-canvas-sync-overrides= must report the number of assignments that carried a table and the overrides created, updated and deleted, name how many it kept that the tables lack when there are any, and how many it left with Canvas's later date. A heading with a create, update or delete that Canvas refused must be counted as failed and named, its other rows sent and its stamp moved for them. It must record the total in the run summary under Overrides as =:success=, or as =:dry-run= under a dry run, which sends no write ([[file:push-pipeline.org::#push-11][PUSH-11]]).
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides reported totals" › "counts each assignment that carried an overrides table"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment reported counts"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "asks once for the file, naming who loses which override"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment dry run"
+- Verified: =test/org-canvas-web-changes-test.el= › "an override Canvas refused (H-A26)" › "fails its heading, the other rows sent and the heading restamped"
 - Source: hard rule 15
 
 ** Deletes
@@ -545,17 +557,39 @@ When a push cannot read the overrides Canvas holds for an assignment, that headi
 
 ** One Student's Extension
 
-*** ASGN-40 An extension takes only a date, and no lock before the due time
+*** ASGN-40 An extension takes only a date to come, and no lock before the due time
 :PROPERTIES:
 :CUSTOM_ID: asgn-40
 :END:
 
-=org-canvas-extend-student-named= (the shell's =extend=) must refuse a due or lock time that holds no date, naming it, before anything is read, written or sent: =org-read-date= reads such text as the current time, which locked a student out at once. It and =org-canvas-extend-student= must refuse a lock time before the due time and send nothing. A date relative to today (=+2d=) is a date.
+=org-canvas-extend-student-named= (the shell's =extend=) must refuse a due or lock time that holds no date, naming it, before anything is read, written or sent: =org-read-date= reads such text as the current time, which locked a student out at once. A day or a time of day that does not exist, and a due time already past, must be refused the same way; a day without a time is the end of that day. A dry run must say the due and the lock time it would send. It and =org-canvas-extend-student= must refuse a lock time before the due time and send nothing. A date relative to today (=+2d=) is a date.
 
 - Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "refuses a DUE or LOCK that is no date, reading and sending nothing"
 - Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "refuses a lock before the due time, sending nothing"
 - Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "still reads a date relative to today"
-- Source: #526; [[file:../cognitive-walkthroughs.org::#d-f2][cognitive walkthroughs, D-F2]]
+- Verified: =test/org-canvas-extend-student-test.el= › "what an extension's dates may be (HW-F9)"
+- Source: #526; [[file:../cognitive-walkthroughs-2.org::#hw-f9][second walkthroughs, HW-F9]]; [[file:../cognitive-walkthroughs.org::#d-f2][cognitive walkthroughs, D-F2]]
+
+*** ASGN-41 An extension never locks a student out before the class unasked
+:PROPERTIES:
+:CUSTOM_ID: asgn-41
+:END:
+
+The lock time =extend= works out when none is named, and the one the prompt offers, must be the later of the due time plus =org-canvas-extend-student-late-hours= and the lock that applies to the student now: their own row's, their section's row's, else the heading's =LOCK_AT=. When nothing locks the assignment for them there must be no lock and no prompt for one. A lock of =none= must be sent as null when the assignment has a lock. A lock typed earlier than the one that applies must be sent and the closing line must say so. The command must refuse, before it writes the row, under a write allowlist that leaves =assignments.org= out.
+
+- Verified: =test/org-canvas-extend-student-test.el= › "the lock of an extension (H-A5)"
+- Verified: =test/org-canvas-extend-student-test.el= › "an extension under a write allowlist (H-L11)"
+- Source: [[file:../hazards.org::#h-a5][hazards, H-A5]] and [[file:../hazards.org::#h-l11][H-L11]]
+
+*** ASGN-42 A column title no push reads refuses the overrides table
+:PROPERTIES:
+:CUSTOM_ID: asgn-42
+:END:
+
+An overrides table must be held back whole, as in ASGN-29, when a column has a title that is not one of those in ASGN-28, or has no title above a filled cell, or when a date cell holds text that is neither a date nor =none=. Read as absent, that date would be left out of the PUT, and Canvas drops a date that is left out. Every reason must be named at once.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "an overrides table that cannot be read (H-A4, H-A26)" › "is held back whole and counted as failed, each reason named"
+- Source: [[file:../hazards.org::#h-a4][hazards, H-A4]]; the validator's part is [[file:validation.org::#val-82][VAL-82]]
 
 * Left Open
 

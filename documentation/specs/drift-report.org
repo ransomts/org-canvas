@@ -132,7 +132,7 @@ An item in Canvas's list whose id no heading of the file carries must produce an
 :CUSTOM_ID: diff-09
 :END:
 
-An EXTRA item whose title equals the title an unstamped heading shows (a link heading by its description, a bare heading link by its target, a bare file link by the file name, statistics cookies dropped) must instead produce an UNCLAIMED row naming the id property to stamp and =org-canvas-adopt-at-point=. That heading must then not also be PENDING.
+An EXTRA item whose title equals the title an unstamped heading shows (a link heading by its description, a bare heading link by its target, a bare file link by the file name, statistics cookies dropped) must instead produce an UNCLAIMED row naming the id property to stamp and =org-canvas-adopt-at-point=. That heading must then not also be PENDING. An item =org-canvas-diff-known-extras= acknowledges must still get its UNCLAIMED row (DIFF-18).
 
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-pair-unclaimed (issue #85)" › "re-kinds an extra whose title an unstamped heading shares"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-pair-unclaimed on the shown title (issue #294)" › "pairs an extra with an unstamped heading that is a link"
@@ -242,9 +242,10 @@ A section named in =org-canvas-diff-excluded-features= (in any spelling the regi
 :CUSTOM_ID: diff-18
 :END:
 
-An EXTRA, UNCLAIMED or MOVED item whose id =org-canvas-diff-known-extras= acknowledges under its section's name (in any spelling; a module item under "module-items", a New Quiz item under "new-quiz-items") must produce no row and no drift, and the footer must count the acknowledged items. Acknowledgment must never affect orphan cleanup or prune.
+An EXTRA or MOVED item whose id =org-canvas-diff-known-extras= acknowledges under its section's name (in any spelling; a module item under "module-items", a New Quiz item under "new-quiz-items") must produce no row and no drift, and the footer must count the acknowledged items. An acknowledged item a heading of its title waits for (UNCLAIMED, DIFF-09) must be shown all the same. Acknowledgment must never affect orphan cleanup or prune.
 
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "keeps an acknowledged extra out of the report and counts it"
+- Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "shows an acknowledged item all the same when a heading has its title (F-F11)"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas-diff-known-extras (issue #98)" › "matches feature names however they are spelled"
 - Verified: =test/org-canvas-diff-items-test.el= › "org-canvas--diff-module-items (issue #177)" › "silences an acknowledged item and counts it, filed under module-items"
 - Source: #98, #177
@@ -331,8 +332,9 @@ A property whose Canvas field is nested or renamed must be read through its spec
 :CUSTOM_ID: diff-25
 :END:
 
-Booleans must compare =true= against Canvas's true and anything else against false or null; numbers by value whatever their spelling; timestamps by whole minute (=xx:59:59= on Canvas agrees with =xx:59= in Org, =xx+1:00= does not); comma-separated enumerations as sets, whether Canvas sent an array or a string; anything else as strings.
+Booleans must compare =true= against Canvas's true and anything else against false or null; numbers by value whatever their spelling; timestamps by whole minute (=xx:59:59= on Canvas agrees with =xx:59= in Org, =xx+1:00= does not); comma-separated enumerations as sets, whether Canvas sent an array or a string; anything else as strings. A date Canvas holds must be shown as a pull writes it, in the course's time zone.
 
+- Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-format-remote" › "prints a date as a pull writes it, in the course's zone (F-F5)"
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-values-equal-p"
 - Verified: =test/org-canvas-diff-fields-test.el= › "org-canvas--diff-values-equal-p string-shaped numbers" › "compares a Canvas number returned as a string"
 - Source: #63, #176; [[file:../architecture/decisions/drift-report.org::*Timestamps Compare at Minute Precision (issue #176)][drift decisions, "Timestamps Compare at Minute Precision"]]
@@ -464,10 +466,12 @@ The Assignments list must be read with its overrides, and each stamped assignmen
 :CUSTOM_ID: diff-36
 :END:
 
-=org-canvas-diff-at-point= and =org-canvas-diff-headings= must read each heading's item on its own, by the id its drawer carries now, and give it the row the course report would: CHANGED, MISSING (a 404 or a deleted state), NOTE, or PENDING for a heading with no id, which must be read nothing for. A heading of a content type that pushes whole entries (a quiz) must be checked at its level-1 heading. EXTRA, UNCLAIMED, MOVED and the child sections must never appear in this check.
+=org-canvas-diff-at-point= and =org-canvas-diff-headings= must read each heading's item on its own, by the id its drawer carries now, and give it the row the course report would: CHANGED, MISSING (a 404 or a deleted state), NOTE, or PENDING for a heading with no id, which must be read nothing for. A heading of a content type that pushes whole entries (a quiz) must be checked at its level-1 heading. A heading whose id the type's item read does not answer for (an outcome under its group) must be refused by name, never called MISSING; the show and the pull at point must refuse it the same way, reading and marking nothing. A file of another course must be refused naming both courses and the command that switches, as a push at point does (the show, pull, adopt and browse commands at point too). EXTRA, UNCLAIMED, MOVED and the child sections must never appear in this check.
 
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "gives the row the full report gives the same heading"
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "names a heading Canvas no longer holds MISSING"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "never calls an outcome MISSING, nor marks it deleted: its id is no group's (HW-F1)"
+- Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "names both courses when the file is another course's, as every at-point command does (E-F16)"
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "lists an unstamped heading PENDING without reading or counting it"
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-at-point (issue #670)" › "checks a quiz question's quiz, which pushes whole"
 - Source: #670; [[file:../architecture/decisions/drift-report.org::*A Heading Is Checked for Drift on Its Own, With the Full Report's Row (issue #670)][drift decisions, "A Heading Is Checked for Drift on Its Own, With the Full Report's Row"]]
@@ -526,14 +530,15 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 - Verified: =test/org-canvas-diff-heading-test.el= › "org-canvas-diff-headings (issue #670)" › "shows the rows in the report mode, and g checks the same headings again"
 - Source: hard rule 1; hard rule 19; #103, #694; [[file:../architecture/decisions/drift-report.org::*The Drift Report Has Verbs (issue #103)][drift decisions, "The Drift Report Has Verbs"]]; [[file:../architecture/decisions/drift-report.org::*Every Drift Verb Honours a Dry Run (issue #694)][drift decisions, "Every Drift Verb Honours a Dry Run"]]
 
-*** DIFF-41 Acknowledging edits the known-extras list and nothing else
+*** DIFF-41 Acknowledging edits the known-extras list and nothing else; on an UNCLAIMED row the key adopts
 :PROPERTIES:
 :CUSTOM_ID: diff-41
 :END:
 
-=a= on an EXTRA, UNCLAIMED or MOVED row must add =(SECTION ID NOTE)= to =org-canvas-diff-known-extras=, the note optional, and pass the whole new list to =org-canvas-diff-acknowledge-function= (by default saved through Customize); on a STALE-ACK row it must remove the entry the same way. It must send nothing and write no course file. Under a dry run it must leave the list and its saved copy as they are, ask for no note, and name the row. =a= on a PENDING, RELOCATE or override row must refuse.
+=a= on an EXTRA or MOVED row must add =(SECTION ID NOTE)= to =org-canvas-diff-known-extras=, the note optional, and pass the whole new list to =org-canvas-diff-acknowledge-function= (by default saved through Customize); on a STALE-ACK row it must remove the entry the same way. It must send nothing and write no course file. Under a dry run it must leave the list and its saved copy as they are, ask for no note, and name the row. =a= on a PENDING, RELOCATE or override row must refuse. On an UNCLAIMED row =a= must never touch the list: it must run =org-canvas-adopt-at-point= at the heading of the row's title ([[file:course-lifecycle.org::#life-13][LIFE-13]]) and mark the row, only mark it under a dry run, and refuse a module item or a New Quiz item, which the next sync adopts by itself.
 
 - Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-acknowledge (issue #103)"
+- Verified: =test/org-canvas-diff-report-test.el= › "org-canvas-diff-acknowledge (issue #103)" › "adopts an UNCLAIMED row's item at its heading instead of hiding it (F-F11)"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "the drift report's writing verbs under a dry run (issue #694)" › "a on an extra or a stale acknowledgment names it and leaves the list alone"
 - Verified: =test/org-canvas-diff-report-test.el= › "report verbs on the new rows (issue #294)" › "acknowledges a MOVED row, and refuses to acknowledge or delete a PENDING one"
 - Verified: =test/org-canvas-diff-items-test.el= › "the RELOCATE row (issue #343)" › "visits the stamped heading, opens the Canvas item, and refuses to acknowledge, delete or stamp it"
@@ -589,11 +594,12 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-46
 :END:
 
-=A= on a CHANGED row (=org-canvas-diff-adopt-drift=) must write, for each field the row lists, Canvas's value and nothing else: a registered property in the spelling a pull writes, even when it is the default, deleted when Canvas holds nothing; =TITLE= as the heading's text, keyword, priority and tags kept. A declared intent, a link property (DIFF-22; adopting it would mean writing a link) and a field no spec registers must never be written, each held with the reason. The body must be written only when the user says yes (=--body= in batch), only the heading's own text replaced with its overrides and accommodations tables kept verbatim; a body read through a module's own extractor, or one whose heading has sub-headings, must be held with the reason. =CANVAS_UPDATED_AT= must take Canvas's time only when every field was written. A heading that matched its last push must be hashed again; one with local edits must keep its =PAYLOAD_HASH=. When interactive and a title or property would be replaced, the verb must first ask, naming the Org and Canvas values, unless the heading is what its last push sent, and on a no write nothing. A row with no field listed must adopt its stamp as DIFF-42 does. Nothing may be sent.
+=A= on a CHANGED row (=org-canvas-diff-adopt-drift=) must write, for each field the row lists, Canvas's value and nothing else: a registered property in the spelling a pull writes, even when it is the default, deleted when Canvas holds nothing; =TITLE= as the heading's text, keyword, priority and tags kept. A declared intent, a link property (DIFF-22; adopting it would mean writing a link) and a field no spec registers must never be written, each held with the reason. The body must be written only when the user says yes (=--body= in batch); the question must name the fields written whatever the answer is, and a no must hold the body as declined. When it is written, only the heading's own text replaced with its overrides and accommodations tables kept verbatim; a body read through a module's own extractor, or one whose heading has sub-headings, must be held with the reason. =CANVAS_UPDATED_AT= must take Canvas's time only when every field was written. A heading that matched its last push must be hashed again; one with local edits must keep its =PAYLOAD_HASH=. When interactive and a title or property would be replaced, the verb must first ask, naming the Org and Canvas values, unless the heading is what its last push sent, and on a no write nothing. A row with no field listed must adopt its stamp as DIFF-42 does. Nothing may be sent.
 
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)" › "never adopts a link, holding it with the reason and keeping the stamp (issue #694)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before replacing a body, interactively"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "names the fields it writes whatever the answer, and holds a declined body as declined (F-F10)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before replacing an edit not pushed yet, and writes nothing on a no"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks nothing about edits when the heading is what was last pushed, or under a dry run"
 - Source: hard rule 19; #466, #498, #694; [[file:../architecture/decisions/drift-report.org::*A CHANGED Row Adopts What It Names, and Nothing Else (issue #498)][drift decisions, "A CHANGED Row Adopts What It Names, and Nothing Else"]]
@@ -640,7 +646,7 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-50
 :END:
 
-=k= must refuse any row but EXTRA, UNCLAIMED or MOVED. It must read the object first, run the same checks as DIFF-52, and ask once, its question naming what a check found; on no it must send nothing and write no snapshot; on yes it must snapshot and delete as DIFF-53 says. Under a dry run it must read and check, then ask nothing, write no snapshot, send no DELETE, and name the delete with what a check found. A module item must be deleted from its module (for a MOVED row, the copy in the old module) and a New Quiz item from its quiz at the quiz service.
+=k= must refuse any row but EXTRA, UNCLAIMED or MOVED. It must read the object first, run the same checks as DIFF-52, and ask once, its question naming the course by title and id and what a check found; on no it must send nothing and write no snapshot; on yes it must snapshot and delete as DIFF-53 says. Under a dry run it must read and check, then ask nothing, write no snapshot, send no DELETE, and name the delete with what a check found. A module item must be deleted from its module (for a MOVED row, the copy in the old module) and a New Quiz item from its quiz at the quiz service.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete (issue #103)"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "the drift report's writing verbs under a dry run (issue #694)" › "k reads and checks, then names the delete without asking, a snapshot or a DELETE"
@@ -670,7 +676,7 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-52
 :END:
 
-Before any delete the object must be read at the URL the delete goes to. An assignment another object owns (a graded discussion, a classic quiz, a New Quiz) must be refused naming its owner; an assignment, or a New Quiz, with a submission turned in or a score, or that Canvas flags as submitted to, must be refused naming the counts; a rubric must be checked as [[file:rubrics.org::#rub-32][RUB-32]] says; an empty reply must be refused, since there is nothing to snapshot. =org-canvas-diff-delete-rows= with =:force= must delete a refused object, keeping the reason in its outcome.
+Before any delete the object must be read at the URL the delete goes to. An assignment another object owns (a graded discussion, a classic quiz, a New Quiz) must be refused naming its owner; an assignment, or a New Quiz, with a submission turned in or a score, or that Canvas flags as submitted to, must be refused naming the counts; a rubric must be checked as [[file:rubrics.org::#rub-32][RUB-32]] says; an object of any other type must be refused for what a delete at point names ([[file:course-lifecycle.org::#life-27][LIFE-27]]: a graded quiz's submissions, a discussion's replies, an assignment group's assignments, a group category's groups); an empty reply must be refused, since there is nothing to snapshot. =org-canvas-diff-delete-rows= with =:force= must delete a refused object, keeping the reason in its outcome.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment with a submission or a score, naming why"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment Canvas flags as submitted to even when the list shows none"
@@ -678,6 +684,8 @@ Before any delete the object must be read at the URL the delete goes to. An assi
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an object Canvas returned nothing for, with nothing to snapshot"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a refused object under :force, keeping the reason"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows on an owned assignment (issue #366)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "deleting an EXTRA row of a type without a guard of its own (H-L1)" › "is refused in batch, naming what the students would lose"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "deleting an EXTRA row of a type without a guard of its own (H-L1)" › "is named in the question k asks, with the course"
 - Source: hard rule 7; #345, #366; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
 
 *** DIFF-53 A delete writes a snapshot first, and a guarded course writes none

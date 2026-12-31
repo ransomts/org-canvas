@@ -679,6 +679,25 @@ NAMES are the columns the row names as differing."
         (expect asked :to-match "Replace the body of 'Lab 1'")
         (expect (test-drift--text file) :to-match "Canvas wrote this."))))
 
+  (it "names the fields it writes whatever the answer, and holds a declined body as declined (F-F10)"
+    (test-drift--with-file
+      (let ((asked nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (setq asked q) nil))
+                  ((symbol-function 'org-canvas--publish-heading-clean-p)
+                   (lambda (_spec) t)))
+          (with-current-buffer (test-drift--report-buffer
+                                `((:name "Assignments"
+                                   :divergences (,(test-drift--entry
+                                                   '("POINTS" "10" "12")
+                                                   '("DESCRIPTION" "Description…" "Canvas…"))))))
+            (test-drift--goto-row 'modified)
+            (let ((noninteractive nil))
+              (org-canvas-diff-adopt-drift))
+            (expect (thing-at-point 'line t)
+                    :to-match "PARTIAL   Lab 1 (POINTS written; DESCRIPTION held: you said no")))
+        (expect asked :to-match "\\`Writing POINTS of 'Lab 1' from Canvas\\.  Replace the body too")
+        (expect (test-drift--prop file "Lab 1" "POINTS") :to-equal "12"))))
+
   (it "appends an EXTRA override row from the report"
     (test-drift--with-file
       (test-drift--with-override-cells

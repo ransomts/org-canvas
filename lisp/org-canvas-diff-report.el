@@ -30,6 +30,7 @@
 (declare-function org-canvas-diff-stamp-move "org-canvas-diff-verbs" ())
 (declare-function org-canvas-diff-stamp-moves "org-canvas-diff-verbs" ())
 (declare-function org-canvas-diff-adopt-stamp "org-canvas-diff-verbs" ())
+(declare-function org-canvas-adopt-at-point "org-canvas-adopt" ())
 
 ;;;; Report
 
@@ -136,6 +137,8 @@ A row Canvas dates later than the last sync gives the date; the heading
 may have been edited as well."
   (cond ((plist-get entry :remote-newer)
          (format " (Canvas updated %s)" (plist-get entry :updated)))
+        ((plist-get entry :canvas-changed)
+         " (changed on Canvas since your last sync)")
         ((plist-get entry :canvas-unchanged)
          " (your edit, not pushed: Canvas has not changed since your last sync; a sync sends it)")
         ((plist-get entry :fields) org-canvas--diff-whose-unknown)
@@ -454,8 +457,9 @@ opens the Canvas object of an EXTRA row in a browser;
 \\[org-canvas-diff-browse] opens the Canvas page of any row whose object
 Canvas still holds, and \\[org-canvas-diff-browse-edit] its edit page;
 \\[org-canvas-diff-acknowledge] acknowledges the EXTRA at point (or drops a
-STALE-ACK), or on a CHANGED row with no compared property differing
-adopts the Canvas timestamp as the heading's baseline
+STALE-ACK), adopts an UNCLAIMED row's item, or on a CHANGED row with no
+compared property differing adopts the Canvas timestamp as the
+heading's baseline
 \(`org-canvas-diff-adopt-stamp'); \\[org-canvas-diff-delete] deletes the
 remote object of an EXTRA, UNCLAIMED or MOVED row, after confirming;
 \\[org-canvas-diff-pull] pulls a CHANGED row's item over the heading, or
@@ -474,7 +478,7 @@ between rows."
 
 (defconst org-canvas--diff-key-legend
   (concat
-   "RET visit   b/B browse/edit on Canvas   a acknowledge/adopt   k delete   s/S stamp moved   = show in full   g refresh   TAB next row\n"
+   "RET visit   b/B browse/edit on Canvas   a hide an EXTRA, adopt an UNCLAIMED or a stamp   k delete   s/S stamp moved   = show in full   g refresh   TAB next row\n"
    "Canvas over Org:  p PULL the whole heading   A adopt drift, the listed values only\n"
    "Org over Canvas:  no key here; sync the heading (p means push only at a sync's conflict prompt)\n")
   "The report's keys, shown in the interactive buffer only.
@@ -685,13 +689,34 @@ are, and no note is asked for (issue #694)."
                (plist-get entry :title) id)))
     (message "Dry run: %s %s left as it is; nothing written." feature id)))
 
+(defun org-canvas--diff-adopt-unclaimed (name entry)
+  "Adopt UNCLAIMED ENTRY of feature NAME at its heading, and mark the row.
+The row says to adopt, so the key must not hide it.  A module item or
+a New Quiz item is adopted by the next sync itself, so it is refused.
+A dry run only marks the row."
+  (when (or (plist-get entry :module-id) (plist-get entry :quiz-id))
+    (user-error "The next sync adopts this item by itself; nothing to do here"))
+  (let ((title (plist-get entry :title))
+        (id (plist-get entry :id)))
+    (if org-canvas--dry-run
+        (org-canvas--diff-rewrite-row
+         (format "  DRY-RUN   %s (would adopt id %s)" title id))
+      (save-current-buffer
+        (org-canvas--diff-goto-heading
+         (org-canvas--diff-row-feature (list :feature name)) entry)
+        (org-canvas-adopt-at-point))
+      (org-canvas--diff-rewrite-row
+       (format "  ADOPTED   %s (id %s; nothing sent)" title id)))))
+
 (defun org-canvas-diff-acknowledge ()
-  "Acknowledge the EXTRA, UNCLAIMED or MOVED row at point as deliberate.
+  "Acknowledge the EXTRA or MOVED row at point as deliberate.
 Adds it to `org-canvas-diff-known-extras', with a note if you give one,
 and persists the list through `org-canvas-diff-acknowledge-function'.
-On a STALE-ACK row, drops the acknowledgment instead.  On a CHANGED
-row with no compared property differing, adopts the Canvas timestamp
-as the heading's baseline (`org-canvas-diff-adopt-stamp', issue #257).
+On a STALE-ACK row, drops the acknowledgment instead.  On an UNCLAIMED
+row, adopts the item for the heading of its title
+\(`org-canvas-adopt-at-point').  On a CHANGED row with no compared
+property differing, adopts the Canvas timestamp as the heading's
+baseline (`org-canvas-diff-adopt-stamp', issue #257).
 Under a dry run (`org-canvas--dry-run') nothing is written; the row
 says what would be (issue #694)."
   (interactive)
@@ -700,7 +725,8 @@ says what would be (issue #694)."
          (feature (plist-get row :feature))
          (id (plist-get entry :id)))
     (pcase (plist-get entry :kind)
-      ((and (or 'stale-ack 'extra 'unclaimed 'moved)
+      ('unclaimed (org-canvas--diff-adopt-unclaimed feature entry))
+      ((and (or 'stale-ack 'extra 'moved)
             (guard org-canvas--dry-run))
        (org-canvas--diff-acknowledge-dry-run feature entry))
       ('stale-ack
@@ -714,7 +740,7 @@ says what would be (issue #694)."
        (org-canvas--diff-rewrite-row
         (format "  DROPPED   acknowledgment of id %s (%s)" id feature))
        (message "Dropped the acknowledgment of %s %s." feature id))
-      ((or 'extra 'unclaimed 'moved)
+      ((or 'extra 'moved)
        (let* ((note (read-string (format "Note for %s '%s' (optional): "
                                          feature (plist-get entry :title))))
               (note (and (not (string-empty-p note)) note)))

@@ -126,7 +126,7 @@ compared at all."
       (org-canvas--announcement-verify-row
        (downcase prop)
        (if local
-           (org-canvas--diff-values-equal-p type local remote)
+           (org-canvas--diff-values-equal-p type local remote prop)
          (null (org-canvas--diff-normalize-remote remote)))
        (cond (written written)
              (local (format "(unset: %s)" local))

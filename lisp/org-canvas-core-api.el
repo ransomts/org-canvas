@@ -16,6 +16,8 @@
 (require 'url-util)
 (require 'auth-source)
 (require 'org-canvas-core-config)
+(declare-function org-canvas--bad-value "org-canvas-core-org" (value property expected))
+(defvar org-canvas--strict-values)
 
 ;;;; 3. API Layer
 ;;
@@ -299,7 +301,7 @@ Spelled once here for the preflight message and the setup wizard."
             "<course-id>")))
 
 (defconst org-canvas--api-load-course-hint
-  "If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init."
+  "If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init."
   "How to get a course loaded, for the messages of a session without one.")
 
 (defun org-canvas--ensure-credentials ()
@@ -448,6 +450,43 @@ that can fail (issue #178)."
 
 (defconst org-canvas--api-transient-http-statuses '(502 503 504)
   "HTTP status codes treated as transient (gateway/service errors).")
+
+;; A request that adds something, sent twice, adds it twice: one new
+;; assignment became four on a slow Canvas.  Only a failure that proves
+;; the request never reached Canvas is safe to repeat then.
+
+(defconst org-canvas--api-unreached-errors '(7 503)
+  "Curl codes and HTTP statuses after which Canvas did not act.
+Curl 7 never connected; 503 is refused at the door.")
+
+(defvar org-canvas--request-repeatable 'by-method
+  "Whether the transport may send the current request a second time.
+`by-method' means every method but POST.  Bind it to nil around a PUT
+that adds something, such as a submission comment, and to t around a
+POST that only reads, such as a GraphQL query.")
+
+(defun org-canvas--api-repeat-safe-p (plz-method plz-err)
+  "Return non-nil when a PLZ-METHOD request that met PLZ-ERR may be repeated."
+  (let ((curl-err (and (plz-error-p plz-err) (plz-error-curl-error plz-err)))
+        (response (and (plz-error-p plz-err) (plz-error-response plz-err))))
+    (or (if (eq org-canvas--request-repeatable 'by-method)
+            (not (eq plz-method 'post))
+          org-canvas--request-repeatable)
+        (memq (or (car curl-err) (and response (plz-response-status response)))
+              org-canvas--api-unreached-errors))))
+
+(defun org-canvas--api-signal-unanswered (err)
+  "Signal that the request behind ERR got no answer and was not repeated.
+The message keeps the word \"timeout\": `org-canvas--timeout-error-p'
+keys off it, and the push then looks for what the request made."
+  (let* ((parts (org-canvas--api-plz-response-parts err))
+         (status (nth 2 parts))
+         (curl-err (nth 4 parts)))
+    (org-canvas--signal 'org-canvas-api-error
+      "No answer from Canvas (timeout: %s).  It may have carried the request out, so it was not sent again"
+      (cond (curl-err (cdr curl-err))
+            (status (format "HTTP %s" status))
+            (t "unknown error")))))
 
 (defun org-canvas--api-transient-error-p (plz-err)
   "Return non-nil when PLZ-ERR represents a transient failure."
@@ -826,6 +865,14 @@ once the delay list is exhausted."
                                     (status (format "HTTP %s" status))
                                     (t "unknown error")))))))))
 
+(defun org-canvas--api-read-json ()
+  "Return the JSON after point, or nil when only blanks follow.
+Canvas answers some writes with 204 and no body, the reorder of a
+quiz's questions among them.  `json-read' signals there, inside plz's
+process sentinel, and the caller then waits for its timeout."
+  (skip-chars-forward " \t\r\n")
+  (unless (eobp) (json-read)))
+
 (defun org-canvas--api-execute-request (plz-method full-url json-payload actual-timeout
                                                    &optional as)
   "Send one PLZ-METHOD request to FULL-URL and return the parsed JSON.
@@ -846,13 +893,15 @@ and never shows plz's own, whose arguments hold the header."
         (plz plz-method full-url
           :headers (org-canvas--api-request-headers)
           :body json-payload
-          :as (if (eq as 'response) 'response #'json-read)
+          :as (if (eq as 'response) 'response #'org-canvas--api-read-json)
           :timeout actual-timeout)
       (error (signal (car err) (cdr err))))))
 
 (defun org-canvas--api-execute-with-retry (plz-method full-url json-payload actual-timeout
                                                       &optional as)
   "Execute PLZ-METHOD request to FULL-URL with retry on rate-limit or transient.
+A request that must not be sent twice (`org-canvas--api-repeat-safe-p')
+fails at once when its answer is lost.
 JSON-PAYLOAD and ACTUAL-TIMEOUT configure the request; AS is passed to
 `org-canvas--api-execute-request'.  The headers are not an argument by
 design: this frame is on the backtrace of every error that escapes,
@@ -875,6 +924,9 @@ and the token must not be (issue #178)."
             (setq rate-retry-count
                   (org-canvas--api-handle-rate-retry err rate-retry-count)))
            (:retry-transient
+            (unless (org-canvas--api-repeat-safe-p
+                     plz-method (org-canvas--api-error-datum err))
+              (org-canvas--api-signal-unanswered err))
             (setq transient-retry-index
                   (org-canvas--api-handle-transient-retry err transient-retry-index)))))))
     result))
@@ -930,8 +982,21 @@ WHAT names the operation refused, for the message."
     "This credentials file may write only what org-canvas-write-allowlist names, so %s was refused: %s is not in it.  Pull, status and diff still work; add %s to org-canvas-write-allowlist in org-canvas-credentials.el to allow writing it"
     (or what "this write") name name))
 
+(defun org-canvas--check-file-course (file &optional what)
+  "Refuse to write FILE when it belongs to another course than the loaded one.
+The ids in it are the other course's, and some Canvas addresses carry
+no course: a copied calendar, group category, outcome or file would be
+changed, or deleted, in the course it came from.  A file that names no
+course passes.  WHAT names the operation for the message."
+  (when-let* ((other (org-canvas--file-of-other-course file)))
+    (org-canvas--signal 'org-canvas-config-error
+      "%s was refused: %s belongs to course %s (its #+CANVAS_COURSE line), and the loaded course is %s.  For a new semester or section, run M-x org-canvas-new-semester in the copied directory, which clears the old course's ids; if the file does belong to %s, delete that line"
+      (or what "This write") (file-name-nondirectory file) other
+      org-canvas-course-id org-canvas-course-id)))
+
 (defun org-canvas--check-write-scope (file &optional what)
   "Refuse to write FILE when `org-canvas-write-allowlist' does not name it.
+A file of another course is refused too (`org-canvas--check-file-course').
 WHAT names the operation for the message (\"a sync\").  The file is
 matched by its basename, the way the allowlist names it.  Nothing is
 checked when the allowlist is empty or absent: every write is allowed
@@ -950,12 +1015,14 @@ grading push writes through assignment endpoints (issue #550)."
         "%s was refused: this buffer visits no file, so no org-canvas-write-allowlist entry can name it.  Save the buffer into the course directory first"
         (or what "This write"))))
    ((org-canvas--write-scope-refused-p (file-name-nondirectory file))
-    (org-canvas--write-scope-signal (file-name-nondirectory file) what))))
+    (org-canvas--write-scope-signal (file-name-nondirectory file) what))
+   (t (org-canvas--check-file-course file what))))
 
 (defun org-canvas--check-write-feature (feature &optional what)
   "Refuse to write FEATURE when `org-canvas-write-allowlist' does not name it.
 FEATURE is a feature word, as a string or a symbol: \"submissions\" for
-grading, \"posting\" for releasing grades and final grade overrides.
+grading, \"posting\" for releasing grades and final grade overrides,
+\"messages\" for sending conversations.
 WHAT names the operation for the message.  Nothing is checked when
 the allowlist is empty or absent (issue #550)."
   (let ((name (if (symbolp feature) (symbol-name feature) feature)))
@@ -1017,7 +1084,7 @@ silently corrupts unrecognized methods into bodyless GETs."
       (with-temp-buffer
         (insert body)
         (goto-char (point-min))
-        (json-read)))))
+        (org-canvas--api-read-json)))))
 
 (defun org-canvas--api-next-page-url (response)
   "Return the URL RESPONSE's Link header names as `next', or nil.
@@ -1190,7 +1257,8 @@ before anything is sent.  Mutations go through
   (when (org-canvas--graphql-mutation-p document)
     (org-canvas--signal 'org-canvas-api-error
       "org-canvas--graphql-query was handed a mutation; use org-canvas--graphql-mutate"))
-  (let ((org-canvas-read-only nil))
+  (let ((org-canvas-read-only nil)
+        (org-canvas--request-repeatable t))
     (org-canvas--graphql-send document variables)))
 
 (defun org-canvas--alist-get-non-null (key alist)
@@ -1252,9 +1320,14 @@ a GraphQL read degrades to a warning, it never aborts the command)."
 Unlike `org-canvas--validate-property', an unrecognised value falls
 back to nothing rather than to the first allowed value: a typo must not
 quietly flip a gradebook to manual or automatic posting.  PROPERTY-NAME
-is for the warning."
+is for the warning.  A push holds the heading back instead, as for any
+value it cannot read (`org-canvas--bad-value')."
   (cond ((null raw) nil)
         ((member raw org-canvas--valid-post-policies) raw)
+        (org-canvas--strict-values
+         (org-canvas--bad-value
+          raw property-name
+          (format "one of: %s" (string-join org-canvas--valid-post-policies ", "))))
         (t (org-canvas--log-warning org-canvas--logger
              "[Validate] %s: '%s' is not valid (expected: %s); the policy is left as it is"
              property-name raw (string-join org-canvas--valid-post-policies ", "))
@@ -1283,15 +1356,17 @@ command starts and when the settings push changes the policy."
 
 (defun org-canvas--associate-rubric (item-id rubric-id association-type &optional flags)
   "Associate RUBRIC-ID with ITEM-ID on Canvas.
-ASSOCIATION-TYPE is \"Assignment\" or \"Discussion\".  FLAGS is a plist
-whose :use-for-grading and :hide-score-total, when non-nil, travel as
-the association's `use_for_grading' and `hide_score_total' (t or
-`:json-false'); a nil flag is not sent, so Canvas keeps its value.
-Canvas updates the existing association for the pair, so sending the
-flags on every push keeps Org the source of truth (issue #118).
-Returns t when the association was written, nil when it failed —
-the caller reports the write so the item's baseline can be re-read
-from Canvas afterwards (issue #124)."
+ASSOCIATION-TYPE is \"Assignment\"; a graded discussion is named by its
+assignment, since Canvas answers \"Discussion\" with a server error.
+FLAGS is a plist whose :use-for-grading and :hide-score-total, when
+non-nil, travel as the association's `use_for_grading' and
+`hide_score_total' (t or `:json-false'); a nil flag is not sent, so
+Canvas keeps its value.  Canvas updates the existing association for
+the pair, so sending the flags on every push keeps Org the source of
+truth (issue #118).  Returns t, so the caller can report the write and
+have the item's baseline re-read (issue #124).  A failure signals
+`org-canvas-api-error': the heading then fails and is pushed again,
+where it used to be stamped as synced without its rubric."
   (org-canvas--log-info org-canvas--logger "[Rubric] Associating rubric %s with %s %s"
              rubric-id (downcase association-type) item-id)
   (let* ((endpoint (org-canvas-api-course-endpoint "rubric_associations"))
@@ -1314,10 +1389,9 @@ from Canvas afterwards (issue #124)."
           (org-canvas--log-info org-canvas--logger "[Rubric] Association created")
           t)
       (error
-       (org-canvas--log-warning org-canvas--logger "[Rubric] Association failed: %s" (error-message-string err))
-       (org-canvas--user-message "WARNING: Rubric association failed for %s: %s"
-         item-id (error-message-string err))
-       nil))))
+       (org-canvas--signal 'org-canvas-api-error
+         "rubric %s could not be attached: %s"
+         rubric-id (error-message-string err))))))
 
 ;;;; 3c. File Upload Infrastructure
 ;;

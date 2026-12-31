@@ -38,11 +38,7 @@ One course is active at a time, and every command works on that one.  Switch wit
 
 ** Emacs says "API token not configured", but it worked yesterday
 
-A new Emacs session has no course loaded.  Run =M-x org-canvas-activate-course= and choose yours.  If it is not offered, it was never registered: load its =org-canvas-credentials.el= with =M-x load-file=, and add it to =org-canvas-courses= in your init file so the command offers it next time:
-
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+A new Emacs session has no course loaded.  Run =M-x org-canvas-activate-course= and choose yours.  If it is not offered, it was never registered: choose "[a directory not registered]", or, when no course is registered yet, answer with the directory straight away, and give the course a name so the command offers it next time.  A =(setq org-canvas-courses ...)= line in your init file hides courses registered this way; delete it once its courses are registered.
 
 ** My own course says it is read-only
 
@@ -60,7 +56,7 @@ Push one heading at a time first, with point on it (=M-x org-canvas-sync-page-at
 
 ** Does org-canvas modify my Org files?
 
-Only to add/update sync properties -- =CANVAS_ID= (=CANVAS_URL= for pages), =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= on the heading, and the file-level =#+LAST_SYNCED= header.  It never modifies your content, headings, or body text (except during a pull, which you explicitly invoke).  Files synced by older versions may still carry a per-entry =LAST_SYNCED=; it is no longer written.
+Only to add/update sync properties -- =CANVAS_ID= (=CANVAS_URL= for pages), =CANVAS_UPDATED_AT=, =CANVAS_HASH= and =PAYLOAD_HASH= on the heading, and the file-level =#+LAST_SYNCED= header.  It never modifies your content, headings, or body text (except during a pull, which you explicitly invoke).  Files synced by older versions may still carry a per-entry =LAST_SYNCED=; it is no longer written.
 
 ** Is there a way to preview changes before syncing?
 
@@ -168,11 +164,13 @@ In =quizzes.org=, add a sub-heading under the quiz:
 :TIME_LIMIT: 30
 :END:
 
-,** What is 2 + 2?
+,** Addition
 :PROPERTIES:
 :TYPE: multiple_choice_question
 :POINTS: 5
 :END:
+
+What is 2 + 2?
 
 - [X] 4
 - [ ] 3
@@ -180,7 +178,7 @@ In =quizzes.org=, add a sub-heading under the quiz:
 - [ ] 22
 #+end_src
 
-Use =[X]= to mark the correct answer.
+Use =[X]= to mark the correct answer.  Write the question under the heading: students see that text, not the heading.
 
 ** How do I create other question types?
 
@@ -346,6 +344,10 @@ This creates =Course Materials/Slides/= and =Course Materials/Labs/= as nested f
 
 Any file type that Canvas accepts.  The MIME type is detected automatically from the file extension.
 
+** Students get an old or broken copy of a file.  How do I replace it?
+
+Put point on the file's heading in =files.org= and run =M-x org-canvas-force-reupload-file-at-point=.  An ordinary sync says "Skipping" for that file, because your copy has not changed since the last upload; the command uploads it all the same and replaces the copy on Canvas, one changed there since included.  Links to the file keep working.  =M-x org-canvas-files-force-reupload= does it for every file in =files.org=.
+
 * Discussions and Announcements
 
 ** How do I schedule an announcement for later?
@@ -448,17 +450,16 @@ Add an =OUTCOME= property to the rubric criterion linking to =outcomes.org=:
 M-x org-canvas-pull-submissions
 #+end_src
 
-Select an assignment.  The submissions are written to a grading file, one heading per student, saved under =submissions/= in the course directory.  Edit each student's =:SCORE:=, then use the file's keys.  They work with point at the start of a heading line; anywhere else they insert their letter:
+Select an assignment.  The submissions are written to a grading file, one heading per student, saved under =submissions/= in the course directory.  Edit each student's =:SCORE:=, then use the file's keys.  =C-c C-s= and =C-c C-v= work anywhere in it; the single letters work with point at the start of a heading line and insert their letter anywhere else:
 
-| Key | Action                                          |
-|-----+-------------------------------------------------|
-| =v=   | Toggle the grading file and a summary table     |
-| =c=   | Send a comment now                              |
-| =d=   | Download the attachments of the student at point |
-| =D=   | Download every student's attachments            |
-| =S=   | Push changed grades to Canvas                   |
-| =P=   | Post grades to students (asks first)            |
-| =g=   | Refresh from Canvas                             |
+| Key         | Action                                           |
+|-------------+--------------------------------------------------|
+| =v=         | Toggle the grading file and a summary table      |
+| =C-c C-v c= | Send a comment now                               |
+| =d=         | Download the attachments of the student at point |
+| =D=         | Download every student's attachments             |
+| =C-c C-s=   | Push changed grades to Canvas                    |
+| =g=         | Refresh from Canvas                              |
 
 See the [[file:workflows.org::*Grading Workflow][grading workflow]] for the rest, and [[file:manual.org::*Grading Submissions][Grading Submissions]] in the manual for every property.
 
@@ -468,15 +469,15 @@ See the [[file:workflows.org::*Grading Workflow][grading workflow]] for the rest
 
 ** How do I download all submissions for an assignment?
 
-Press =D= in the grading file.  Every student's attachments are saved under =files/<assignment>/<student>/= beside it.
+Press =D= in the grading file.  Every student's attachments are saved under =files/<assignment>/<student>-<USER_ID>/= beside it.
 
 ** How do I leave feedback?
 
-Write it under the student's =Comment to post= heading and press =S= at the start of a heading; it goes out with the grades.  For a comment right away, press =c= on the student's heading.  Comments you reuse can live in the file's =* Comment Bank= section, which =S= saves to your SpeedGrader comment library.
+Write it under the student's =Comment to post= heading and press =C-c C-s=; it goes out with the grades.  For a comment right away, press =C-c C-v c= under the student.  Comments you reuse can live in the file's =* Comment Bank= section, which =C-c C-s= saves to your SpeedGrader comment library.
 
 ** How do I mark a submission late, missing or excused?
 
-Set =:LATE_STATUS:= on the student's heading to =late=, =missing=, =extended= or =none=, or =:SCORE: EX= to excuse, and press =S=.
+Set =:LATE_STATUS:= on the student's heading to =late=, =missing=, =extended= or =none=, or =:SCORE: EX= to excuse, and press =C-c C-s=.
 
 ** Can Canvas post the grades at a set time?
 
@@ -498,7 +499,7 @@ A conflict is detected when:
 
 1. The item has a =CANVAS_ID= (it's been synced before).
 2. There is a baseline to compare against: the heading's =CANVAS_UPDATED_AT= (recorded at its last push or pull), or failing that the file-level =#+LAST_SYNCED= header.
-3. The remote =updated_at= timestamp is newer than that baseline.
+3. The remote =updated_at= timestamp is newer than that baseline.  Announcements, discussions and classic quizzes have no such timestamp: there, something the heading owns holds another value on Canvas than after the last sync (=CANVAS_HASH=).
 
 The conflict line in the log names which baseline it compared, so you can tell the two cases apart.
 
@@ -524,7 +525,7 @@ This makes every sync a blind push.  Use with caution.
 
 ** What happens if the API times out?
 
-org-canvas asks Canvas whether the write arrived.  If it did, the heading counts as sent; if not, it is reported as failed and your next sync sends it again.  Nothing is created twice.
+org-canvas asks Canvas whether the write arrived.  If it did, the heading counts as sent; if not, it is reported as failed and your next sync sends it again, after looking for an item of that title.  A create is never repeated without looking first.
 
 ** What does the rate limit countdown mean?
 
@@ -551,7 +552,7 @@ A heading synced by an older version of org-canvas has lost its =CANVAS_ID=.  Th
 
 ** My sync seems stuck
 
-Check the echo area for progress messages ("Assignments [3/10]...") and the rate-limit countdown.  If truly stuck, check =M-x org-canvas-set-log-level= (set to =debug=) and review the =*canvas-log*= buffer.
+Check the echo area for progress messages ("Assignments [3/10]...") and the rate-limit countdown.  If truly stuck, review the =*canvas-log*= buffer: its last line names the request being waited for.
 
 ** Pandoc conversion looks wrong
 
@@ -560,8 +561,9 @@ HTML-to-Org conversion isn't perfect for complex formatting.  Review pulled cont
 ** How do I see what API calls are being made?
 
 #+begin_src elisp
-(setq org-canvas-log-level 'debug)
 (setq org-canvas-log-request-bodies t)
 #+end_src
+
+The log already lists every request; this adds what was sent and received.
 
 The log includes curl commands you can copy/paste to a terminal for debugging.

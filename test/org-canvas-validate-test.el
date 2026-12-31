@@ -33,7 +33,7 @@
   (it "reports errors in compilation-compatible format"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (org-canvas-validate)
       (with-current-buffer "*canvas-validate*"
@@ -192,7 +192,7 @@
   (it "reports settings errors in full validation run"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "settings.org" dir)
-        (insert "* My Course\n:PROPERTIES:\n:IS_PUBLIC: yes\n:LICENSE: gpl\n:END:\n"))
+        (insert "* My Course\n:PROPERTIES:\n:IS_PUBLIC: maybe\n:LICENSE: gpl\n:END:\n"))
       (test-validate-create-empty-files dir '("settings.org"))
       (org-canvas-validate)
       (with-current-buffer "*canvas-validate*"
@@ -498,7 +498,7 @@ history and not a finding at all.")
   (it "keeps findings that describe the course, read-only or not"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (cl-letf (((symbol-function 'princ) #'ignore))
         (let ((org-canvas-read-only t))
@@ -568,7 +568,7 @@ history and not a finding at all.")
   (it "prints the whole report, not only the tally"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (let ((printed ""))
         (cl-letf (((symbol-function 'princ)
@@ -580,7 +580,7 @@ history and not a finding at all.")
   (it "returns the error count so a caller can act on it"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (cl-letf (((symbol-function 'princ) #'ignore))
         (expect (org-canvas-validate) :to-equal 1))))
@@ -660,6 +660,7 @@ the batch exit are kept off the terminal."
   `(("assignments.org"
      . ,(concat
          "* Past HW\n:PROPERTIES:\n:DUE_AT: <2001-01-05 Fri>\n:END:\n"
+         "* Slip HW\n:PROPERTIES:\n:CANVAS_ID: 9\n:PUBLISH: false\n:WEEK: 3\n:END:\n"
          "* Owned HW\n:PROPERTIES:\n:DOCUMENT_PROCESSOR: turnitin\n:END:\n"
          "* Grouped HW\n:PROPERTIES:\n:CANVAS_ID: 10\n"
          ":GROUP: [[file:assignment-groups.org::*Homework][Homework]]\n:END:\n"
@@ -740,6 +741,8 @@ Each finding it lists as push-only, and each it says never is one.")
 (defconst test-725-rv--push-only-findings
   '(;; Push-only, as VAL-15 lists them.
     ("assignments.org" "DUE_AT: timestamp <2001-01-05 Fri> is in the past" t)
+    ("assignments.org" "Property PUBLISH is not read by anything; did you mean PUBLISHED?" t)
+    ("assignments.org" "Property WEEK is not one org-canvas or Org reads" t)
     ("assignments.org" "GROUP: link target has no CANVAS_ID" t)
     ("rubrics.org" "'Thinking' outcome link has no CANVAS_ID" t)
     ("modules.org" "Module item target 'Critical thinking' has no CANVAS_ID" t)
@@ -890,11 +893,14 @@ Each finding it lists as push-only, and each it says never is one.")
           (expect content :to-match "RUBRIC_LINK: link target has no CANVAS_ID")
           (expect content :not :to-match "pending first sync); C-u"))))
 
-    (it "still counts pending warnings in the totals"
+    (it "counts pending warnings apart from the warnings"
+      (spy-on 'message)
       (org-canvas-validate)
+      (expect 'message :to-have-been-called-with
+              "%s" "Validation: 1 error(s), 0 warning(s), 2 link(s) pending first sync (course 99999)")
       (with-current-buffer "*canvas-validate*"
         (expect (buffer-string)
-                :to-match "1 error(s), 2 warning(s)")))))
+                :to-match "1 error(s), 0 warning(s) across .* file(s) (2 pending first sync)")))))
 
 (describe "org-canvas-validate front-page rule integration"
   (it "reports the unpublished front page through the full validate run"

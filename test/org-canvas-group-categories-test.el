@@ -425,7 +425,8 @@ twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
                   ;; Check CANVAS_ID was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_ID") :to-equal "42"))))))
         (delete-directory temp-dir t))))
 
@@ -474,7 +475,7 @@ twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request-all-pages)
                            (lambda (_method _url &optional _params)
                              '(((id . 42) (name . "Groups")))))
@@ -490,7 +491,7 @@ twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
               (let ((org-canvas-base-url "https://test.canvas.example.com/"))
                 (setq deleted-urls nil)
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request-all-pages)
                              (lambda (_method _url &optional _params)
                                '(((id . 42) (name . "Groups")))))
@@ -520,7 +521,7 @@ twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request-all-pages)
                            (lambda (_method _url &optional _params)
                              '(((id . 55) (name . "Failing Groups")))))

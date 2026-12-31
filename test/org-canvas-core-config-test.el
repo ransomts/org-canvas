@@ -1198,7 +1198,7 @@ collects each (DIRECTORY . ARGS) git was run with."
     (expect org-canvas--student-data-files
             :to-equal '("people.org" "groups.org" "gradebook.org"
                         "gradebook-scores.eld" "discussion-replies.org"
-                        "submissions/"))))
+                        "submissions/" "org-canvas.log"))))
 
 (describe "org-canvas--student-data-ignore"
   (it "adds the file to the .gitignore beside it, creating the file"
@@ -1240,6 +1240,13 @@ collects each (DIRECTORY . ARGS) git was run with."
                (lambda (&rest _) (signal 'file-missing '("Searching for program" "git")))))
       (expect (org-canvas--student-data-ignore "/tmp/nowhere/people.org")
               :to-be nil))))
+
+(describe "org-canvas--course-label"
+  (it "gives the active course's name with its id, or the id alone"
+    (let ((org-canvas-course-id "42") (org-canvas--active-course-name "Ethics"))
+      (expect (org-canvas--course-label) :to-equal "Ethics (course 42)")
+      (setq org-canvas--active-course-name nil)
+      (expect (org-canvas--course-label) :to-equal "course 42"))))
 
 (provide 'org-canvas-core-config-test)
 ;;; org-canvas-core-config-test.el ends here

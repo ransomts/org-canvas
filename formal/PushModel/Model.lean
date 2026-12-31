@@ -214,15 +214,26 @@ def sendTwinPut (e : Env) (w : World) (cv : Canvas) (twin : Item)
   | .timeoutLanded => ⟨{ w with canvas := cv' }, reqs, .failed⟩
   | .timeoutLost => ⟨{ w with canvas := cv }, reqs, .failed⟩
 
-/-- `org-canvas--handle-404-retry`. -/
-def after404 (c : Config) (e : Env) (w : World) (cv : Canvas)
+/-- `org-canvas--recovery-holders`: who else carries the title, by the
+run's list and by the search.  Item `id` is the one that is gone. -/
+def holders (e : Env) (w : World) (id : Nat) (cv : Canvas) : List Item :=
+  (held e w).filter (fun it => it.id != id) ++
+    match search e cv w.heading.title with
+    | some it => if it.id ∈ known e w then [] else [it]
+    | none => []
+
+/-- `org-canvas--handle-404-retry`: an item under the title is updated
+only when adopting it was chosen, as for a heading without an id. -/
+def after404 (c : Config) (e : Env) (w : World) (id : Nat) (cv : Canvas)
     (reqs : List Request) : Result :=
   if c.onDuplicate = .create then sendPost e w cv reqs
   else
     let reqs := reqs ++ [.search w.heading.title]
-    match search e cv w.heading.title with
-    | some twin => sendTwinPut e w cv twin reqs
-    | none => sendPost e w cv reqs
+    match holders e w id cv with
+    | [] => sendPost e w cv reqs
+    | twin :: rest =>
+      if rest = [] ∧ c.onDuplicate = .adopt then sendTwinPut e w cv twin reqs
+      else ⟨{ w with canvas := cv }, reqs, .duplicate⟩
 
 /-- The time the item showed before the PUT: the conflict check's
 reading of it, else the snapshot's, else nothing. -/
@@ -252,7 +263,7 @@ def sendPut (c : Config) (e : Env) (w : World) (id : Nat)
   let cv := e.between.apply id w.canvas
   let reqs := reqs ++ [.put id]
   match cv.byId id with
-  | none => after404 c e w cv reqs
+  | none => after404 c e w id cv reqs
   | some _ =>
     let cv' := cv.set id h.title h.body
     match e.fault with
@@ -318,10 +329,19 @@ def backfill (c : Config) (e : Env) (w : World) (id : Nat) : World :=
 
 def Heading.unchanged (h : Heading) : Bool := h.hash == some (h.title, h.body)
 
-/-- `org-canvas--sync-dry-run-entry`. -/
+/-- `org-canvas--sync-item-lost-p`: what the list lacks is read once. -/
+def unlisted (e : Env) (w : World) (id : Nat) : Bool :=
+  readable e && (w.canvas.byId id).isNone
+
+/-- `org-canvas--sync-dry-run-entry`.  An item that is gone would be
+created again, unless another one holds the title. -/
 def preview (c : Config) (e : Env) (w : World) : Outcome :=
   match w.heading.stamp with
-  | some id => if drifted c e w id then .dryRunConflict else .dryRun
+  | some id =>
+    if drifted c e w id then .dryRunConflict
+    else if unlisted e w id && !e.checkFails && !(held e w).isEmpty then
+      .dryRunConflict
+    else .dryRun
   | none =>
     if heldBack c e then .dryRunConflict
     else if held e w = [] then .dryRun else .dryRunConflict
@@ -329,7 +349,7 @@ def preview (c : Config) (e : Env) (w : World) : Outcome :=
 /-- `org-canvas--sync-skip-unchanged`: an item the snapshot does not
 show is read once, to be sure. -/
 def skip (c : Config) (e : Env) (w : World) (id : Nat) : Result :=
-  if readable e && (w.canvas.byId id).isNone then
+  if unlisted e w id then
     ⟨w, [.list, .read id], if e.checkFails then .skipped else .gone⟩
   else ⟨backfill c e w id, [.list], .skipped⟩
 
@@ -339,7 +359,8 @@ def push (c : Config) (e : Env) (w : World) : Result :=
   match w.heading.stamp with
   | some id =>
     if w.heading.unchanged && !drifted c e w id then skip c e w id
-    else if c.dryRun then ⟨w, reqs, preview c e w⟩
+    else if c.dryRun then
+      ⟨w, if unlisted e w id then reqs ++ [.read id] else reqs, preview c e w⟩
     else update c e w id reqs
   | none =>
     if c.dryRun then ⟨w, reqs, preview c e w⟩

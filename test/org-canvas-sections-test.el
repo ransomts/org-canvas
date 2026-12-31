@@ -1033,7 +1033,7 @@ set the run's mode; LIST-FAILS refuses the course-wide read.  Return
       (expect (length (nth 0 run)) :to-equal 1)
       (let ((prompt (car (nth 0 run))))
         (expect prompt :to-match "Canvas holds 2 override(s) the tables lack")
-        (expect prompt :to-match "'Essay 1': Students: Adams, Alice due 2026-02-20")
+        (expect prompt :to-match "'Essay 1': Students: Adams, Alice due <2026-02-20 Fri")
         (expect prompt :to-match "'Lab 2': Students: #5002"))
       (expect (nth 1 run) :to-equal nil)
       (expect (nth 2 run) :to-match "0 deleted, 2 kept that the tables lack")))
@@ -1257,7 +1257,7 @@ set the run's mode; LIST-FAILS refuses the course-wide read.  Return
         (expect (org-canvas--override-sync-for-assignment "42" nil)
                 :to-equal '(:created 0 :updated 0 :deleted 0 :kept 0)))))
 
-  (it "does not count a create whose request failed"
+  (it "counts a create whose request failed as failed, and as nothing else"
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
                  (lambda (&rest _) nil))
@@ -1266,7 +1266,8 @@ set the run's mode; LIST-FAILS refuses the course-wide read.  Return
                    (org-canvas--signal 'org-canvas-api-error "rejected"))))
         (expect (org-canvas--override-sync-for-assignment
                  "42" '((:section-id "1" :due-at "2026-10-19T23:59:00Z")))
-                :to-equal '(:created 0 :updated 0 :deleted 0 :kept 0))))))
+                :to-equal '(:created 0 :updated 0 :deleted 0 :kept 0
+                            :failed ("section 1 (Canvas API request failed: \"rejected\")")))))))
 
 (describe "org-canvas-pull-sections reported counts"
   ;; created/updated are only visible in the closing message, which no
@@ -1430,12 +1431,21 @@ Returns the final message string."
             :to-be-truthy))
 
   (it "treats a nil date on the row as no difference"
-    ;; nil means "the override says nothing about this date", which is
+    ;; No key means "the override says nothing about this date", which is
     ;; not the same as "differs from the parent".
     (expect (org-canvas--override-row-redundant-p
-             '((due_at . "2026-02-15T23:59:00Z") (unlock_at . nil))
+             '((due_at . "2026-02-15T23:59:00Z"))
              "2026-02-15T23:59:00Z" "2026-01-01T00:00:00Z" nil)
-            :to-be-truthy)))
+            :to-be-truthy))
+
+  (it "is a difference when the override takes the parent's date away"
+    (let ((ov '((due_at . "2026-02-15T23:59:00Z") (lock_at . nil))))
+      (expect (org-canvas--override-row-redundant-p
+               ov "2026-02-15T23:59:00Z" nil "2026-02-18T23:59:00Z")
+              :to-be nil)
+      (expect (org-canvas--override-row-redundant-p
+               ov "2026-02-15T23:59:00Z" nil nil)
+              :to-be-truthy))))
 
 (describe "org-canvas--override-emit-table empty input"
   ;; `(> (length overrides) 0)' survived mutation to `>=': no test passed
@@ -2246,7 +2256,14 @@ step returned, the prompt it asked or nil, and the API calls made."
                   ((symbol-function 'org-canvas--log-warning) #'ignore))
           (list (org-canvas--override-delete-removed
                  "https://test.canvas.example.com/api/v1/courses/1/assignments/456/overrides"
-                 test-ovr411-existing '(10) confirm)
+                 test-ovr411-existing '(10)
+                 (and confirm
+                      (list :only (org-canvas--override-consent
+                                   (list (org-canvas--override-at-stake
+                                          '("456" "Essay"
+                                            ((:section-id "777"
+                                              :due-at "2026-09-28T18:15:00Z")))
+                                          test-ovr411-existing))))))
                 asked
                 test-org-canvas-api-calls))))))
 
@@ -2262,7 +2279,7 @@ step returned, the prompt it asked or nil, and the API calls made."
     (let ((run (test-ovr411-delete t t)))
       (expect (nth 0 run) :to-equal '(1 . 0))
       (expect (nth 1 run) :to-match "1 override(s)")
-      (expect (nth 1 run) :to-match "Students: #279871 due 2026-09-29T18:00:00Z")
+      (expect (nth 1 run) :to-match "Students: #279871 due <2026-09-29 Tue 1[0-9]:00>")
       (expect (cl-find-if (lambda (c) (eq (car c) 'DELETE)) (nth 2 run))
               :to-be-truthy)))
 
@@ -2306,15 +2323,11 @@ step returned, the prompt it asked or nil, and the API calls made."
       (expect (nth 2 run) :to-equal nil)))
 
   (it "asks nothing when every override is claimed"
-    (with-test-api
-      (let ((noninteractive nil) (asked nil))
-        (cl-letf (((symbol-function 'y-or-n-p)
-                   (lambda (prompt) (setq asked prompt) nil)))
-          (expect (org-canvas--override-delete-removed
-                   "https://test.canvas.example.com/api/v1/courses/1/assignments/456/overrides"
-                   test-ovr411-existing '(10 11) t)
-                  :to-equal '(0 . 0))
-          (expect asked :to-be nil)))))
+    (expect (org-canvas--override-at-stake
+             '("456" "Essay" ((:section-id "777" :due-at "2026-09-28T18:15:00Z")
+                              (:student-ids ("279871") :due-at "2026-09-29T18:00:00Z")))
+             test-ovr411-existing)
+            :to-be nil))
 
   (it "reports the kept count as the reconcile's fourth number"
     (with-test-api
@@ -2418,9 +2431,10 @@ step returned, the prompt it asked or nil, and the API calls made."
         (expect result :to-equal
                 '((((( id . 1)) . "why")) . (("Gone" "old reason"))))))))
 
-(describe "org-canvas--override-confirm-deletes with nothing to delete (issue #575)"
-  (it "agrees without asking"
-    (expect (org-canvas--override-confirm-deletes nil) :to-be t)))
+(describe "org-canvas--override-consent with nothing at stake (issue #575)"
+  (it "allows nothing and asks nothing"
+    (let ((noninteractive nil))
+      (expect (org-canvas--override-consent (list nil)) :to-be nil))))
 
 (describe "org-canvas--override-sync-heading on an unexplained drift (issue #575)"
   (it "leaves the stamp alone and logs that it did"

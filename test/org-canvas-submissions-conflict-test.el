@@ -188,7 +188,7 @@
                    (lambda (_id) '((5001 . ("93" 1 nil)))))
                   ((symbol-function 'y-or-n-p) (lambda (_) t)))
           (org-canvas-submissions-push-grades))
-        (expect (test-org-canvas-api-call-count) :to-equal 0)
+        (expect (test-org-canvas-write-calls) :to-be nil)
         (goto-char (point-min))
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "CONFLICT") :to-equal "score: Canvas has 93")
@@ -201,7 +201,7 @@
                    (lambda (_id) '((5001 . ("92" 2 nil)))))
                   ((symbol-function 'y-or-n-p) (lambda (_) t)))
           (org-canvas-submissions-push-grades))
-        (expect (test-org-canvas-api-call-count) :to-equal 0)
+        (expect (test-org-canvas-write-calls) :to-be nil)
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "CONFLICT") :to-equal "attempt: Canvas has 2"))))
   (it "holds back a heading already marked CONFLICT and pushes the clean ones (issue #440)"
@@ -213,7 +213,7 @@
                   ((symbol-function 'y-or-n-p) (lambda (_) t)))
           (org-canvas-submissions-push-grades))
         (expect-api-called 'PUT "assignments/1001/submissions/5002")
-        (expect (test-org-canvas-api-call-count) :to-equal 1)
+        (expect (length (test-org-canvas-write-calls)) :to-equal 1)
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "CONFLICT") :to-equal "stale")
         (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "92")
@@ -442,7 +442,7 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
                      (lambda (p) (setq prompt p) nil)))
             (org-canvas-submissions-push-grades))
           (expect prompt :to-match "skipping 1 conflict")
-          (expect (test-org-canvas-api-call-count) :to-equal 0)
+          (expect (test-org-canvas-write-calls) :to-be nil)
           ;; A declined push changes nothing, the conflict's mark included
           ;; (issue #690).
           (org-canvas--submissions-goto-user 5002)
@@ -478,7 +478,7 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
                      (lambda (fmt &rest args) (push (apply #'format fmt args) messages) nil)))
             (org-canvas-submissions-push-grades))
           (expect (car messages)
-                  :to-equal "Nothing to push; 1 conflict(s) not sent (Adams, Alice): resolve each with t (take Canvas's) or k (keep mine)"))))))
+                  :to-equal "Nothing to push; 1 conflict(s) not sent (Adams, Alice): on each heading, C-c C-v t takes Canvas's and C-c C-v k keeps mine"))))))
 
 (describe "pushing rubric assessments with S"
   (it "sends the rows with the derived grade in one PUT and records the baselines"
@@ -533,7 +533,7 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
                    (lambda (_id) '((5001 . ("2" 1 "canvas-digest")))))
                   ((symbol-function 'y-or-n-p) (lambda (_) t)))
           (org-canvas-submissions-push-grades))
-        (expect (test-org-canvas-api-call-count) :to-equal 0)
+        (expect (test-org-canvas-write-calls) :to-be nil)
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "CONFLICT") :to-equal "rubric: assessed on Canvas since the pull"))))
   (it "does not hold a score-only change against a rubric that moved"
@@ -604,7 +604,7 @@ Return a plist: :result, :calls (every request), :before and :after
     (let* ((r (test-dry-push--run
                (lambda () (org-canvas-push-submission-grades "1001" t))))
            (result (plist-get r :result)))
-      (expect (plist-get r :calls) :to-be nil)
+      (expect (seq-remove (lambda (call) (eq (car call) 'GET)) (plist-get r :calls)) :to-be nil)
       (expect (plist-get r :modified) :to-be nil)
       (expect (plist-get r :after) :to-equal (plist-get r :before))
       (expect (plist-get result :state) :to-be 'dry-run)
@@ -700,8 +700,8 @@ Return the requests made, as (METHOD URL)."
               (expect (plist-get result :conflicts) :to-equal 2)
               (expect (plist-get result :conflict-names) :to-equal '("Adams, Alice" "Beta, Bob"))))
           (expect said :to-equal
-                  "Nothing to push; 2 conflict(s) not sent (Adams, Alice; Beta, Bob): resolve each with t (take Canvas's) or k (keep mine)")
-          (expect (test-org-canvas-api-call-count) :to-equal 0)
+                  "Nothing to push; 2 conflict(s) not sent (Adams, Alice; Beta, Bob): on each heading, C-c C-v t takes Canvas's and C-c C-v k keeps mine")
+          (expect (test-org-canvas-write-calls) :to-be nil)
           (org-canvas--submissions-goto-user 5002)
           (expect (org-entry-get (point) "CONFLICT") :to-equal "score: Canvas has 77")))))
 
@@ -787,10 +787,10 @@ Return the requests made, as (METHOD URL)."
     (with-temp-buffer
       (expect (org-canvas-submissions-take-canvas) :to-throw 'user-error)))
 
-  (it "binds t and k in the grading mode"
-    (expect (test-org-canvas-grading-key "t")
+  (it "binds t and k after C-c C-v in the grading mode"
+    (expect (test-org-canvas-grading-key "C-c C-v t")
             :to-be #'org-canvas-submissions-take-canvas)
-    (expect (test-org-canvas-grading-key "k")
+    (expect (test-org-canvas-grading-key "C-c C-v k")
             :to-be #'org-canvas-submissions-keep-mine)))
 
 ;;;; Pushing Some Rows (issue #441)
@@ -933,8 +933,8 @@ closing message), :asked (the question) and :saved (the file after)."
         (cl-letf (((symbol-function 'org-canvas--submissions-ensure-context) #'ignore))
           (expect (org-canvas-submissions-push-at-point) :to-throw 'user-error)))))
 
-  (it "binds s in the grading mode"
-    (expect (test-org-canvas-grading-key "s")
+  (it "binds s after C-c C-v in the grading mode"
+    (expect (test-org-canvas-grading-key "C-c C-v s")
             :to-be #'org-canvas-submissions-push-at-point)))
 
 ;;;; An Unconfirmed Push (issue #496)
@@ -1024,7 +1024,7 @@ SHOWN is the text of the window open while the question was asked."
 (describe "the grade push's question"
   (it "says whether students see the result at once, by the column's post policy"
     (expect (car (test-seen--question "manual"))
-            :to-equal "Push 2 grade change(s) and 1 comment(s) (1 of 2 already posted and visible at once, the rest hidden until posted)? ")
+            :to-equal "Push 2 grade change(s) and 1 comment(s) (1 of 2 already posted and visible at once, the rest hidden until posted, as of the last pull)? ")
     (expect (car (test-seen--question "automatic"))
             :to-match "(visible to students at once)\\? \\'")
     (expect (car (test-seen--question nil))
@@ -1032,9 +1032,12 @@ SHOWN is the text of the window open while the question was asked."
 
   (it "words one manual policy by whether the rows are posted"
     (with-grading-file (test-seen--file "manual")
-      (expect (org-canvas--submissions-visibility 2 0) :to-equal "hidden until posted")
+      (expect (org-canvas--submissions-visibility 2 0)
+              :to-equal "hidden until posted, as of the last pull")
+      (let ((org-canvas--submissions-live '(:assignment ((post_manually . t)))))
+        (expect (org-canvas--submissions-visibility 2 0) :to-equal "hidden until posted"))
       (expect (org-canvas--submissions-visibility 1 1)
-              :to-equal "already posted, so visible to students at once")))
+              :to-equal "already posted, so visible to students at once, as of the last pull")))
 
   (it "keeps the list of changes in a window while it is open, and closes it after"
     (let ((shown (cdr (test-seen--question "manual"))))
@@ -1067,10 +1070,460 @@ SHOWN is the text of the window open while the question was asked."
     (with-grading-file (test-seen--file "manual")
       (let ((rows '((:user-id 5002))))
         (expect (org-canvas--submissions-visibility-note '(:state completed) rows)
-                :to-equal "; hidden until posted")
+                :to-equal "; hidden until posted, as of the last pull")
         (expect (org-canvas--submissions-visibility-note '(:state failed) rows)
                 :to-equal "")
         (expect (org-canvas--submissions-visibility-note nil nil) :to-equal "")))))
+
+;;;; What a Push May Not Do Twice, or to the Wrong Student (hazards.org, H-G)
+
+(defvar test-hg--canvas nil
+  "What `test-hg--with-canvas' holds: a plist of :comments, :score and more.")
+
+(defun test-hg--timeout ()
+  "Signal what the transport does when Canvas does not answer."
+  (signal 'org-canvas-api-error (list "Timeout" "request timed out")))
+
+(defun test-hg--submission ()
+  "Return Adams's submission as `test-hg--canvas' has it."
+  (test-org-canvas-make-submission
+   `((score . ,(plist-get test-hg--canvas :score))
+     (attempt . ,(plist-get test-hg--canvas :attempt))
+     (late_policy_status . ,(plist-get test-hg--canvas :late))
+     (posted_at . ,(plist-get test-hg--canvas :posted))
+     (submission_comments . ,(vconcat (plist-get test-hg--canvas :comments))))))
+
+(defun test-hg--comment-at (text &optional seconds)
+  "Return a comment TEXT made SECONDS from now, now by default."
+  `((id . 9) (comment . ,text)
+    (created_at . ,(format-time-string "%Y-%m-%dT%H:%M:%SZ"
+                                       (time-add nil (or seconds 0)) t))))
+
+(defmacro test-hg--with-canvas (canvas put &rest body)
+  "Run BODY with Canvas holding CANVAS and answering a PUT with function PUT.
+PUT takes the request's data.  `sent' collects them; `said' the messages."
+  (declare (indent 2))
+  `(let ((test-hg--canvas ,canvas) (sent nil) (said nil)
+         (noninteractive t) (org-canvas-submissions-check-conflicts t))
+     (ignore sent said)
+     (with-org-canvas-test-config
+       (cl-letf (((symbol-function 'org-canvas-api-request)
+                  (lambda (method url &rest args)
+                    (cond ((eq method 'PUT)
+                           (push (plist-get args :data) sent)
+                           (funcall ,put (plist-get args :data)))
+                          ((string-match-p "/submissions/5001\\'" url) (test-hg--submission))
+                          (t (list (cons 'id 1001)
+                                   (cons 'post_manually (plist-get test-hg--canvas :manual)))))))
+                 ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                  (lambda (_id) (list (test-hg--submission))))
+                 ((symbol-function 'org-canvas--log-warning) #'ignore)
+                 ((symbol-function 'org-canvas--log-error) #'ignore)
+                 ((symbol-function 'message)
+                  (lambda (fmt &rest args)
+                    (when fmt (push (apply #'format fmt args) said)) nil)))
+         ,@body))))
+
+(defun test-hg--file (props &optional draft)
+  "Return a grading file with Adams under PROPS and DRAFT."
+  (concat test-grading-file-header
+          "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SUBMISSION_ID: 50001\n:STATUS: submitted\n"
+          props ":END:\n\n** Comment to post\n" (or draft "") "\n"))
+
+(defun test-hg--prop (name)
+  "Return property NAME of Adams's heading."
+  (org-canvas--submissions-goto-user 5001)
+  (org-entry-get (point) name))
+
+(defun test-hg--drafted-p ()
+  "Return the text of Adams's draft, or nil."
+  (org-canvas--submissions-goto-user 5001)
+  (org-canvas--submissions-comment-draft))
+
+(describe "a drafted comment goes out once (findings H-G2, H-G14)"
+  (it "is not repeated by the transport, and is recorded when a read finds it after no answer"
+    (with-grading-file (test-hg--file ":ATTEMPT: 1\n" "See me.")
+      (let ((repeatable 'unset))
+        (test-hg--with-canvas (list :attempt 1)
+            (lambda (_data)
+              (setq repeatable org-canvas--request-repeatable)
+              (setq test-hg--canvas
+                    (plist-put test-hg--canvas :comments (list (test-hg--comment-at "See  me."))))
+              (test-hg--timeout))
+          (org-canvas--submissions-push-current nil)
+          (expect repeatable :to-be nil)
+          (expect (length sent) :to-equal 1)
+          (expect (test-hg--drafted-p) :to-be nil)
+          (expect (test-hg--prop "COMMENT_SENDING") :to-be nil)
+          (expect (buffer-string) :to-match "^\\*\\* Comments\n.*See me\\.")
+          (org-canvas--submissions-push-current nil)
+          (expect (length sent) :to-equal 1)))))
+
+  (it "stays drafted and marked when no read finds it, and is not sent again while it may arrive"
+    (with-grading-file (test-hg--file ":ATTEMPT: 1\n" "See me.")
+      (test-hg--with-canvas (list :attempt 1) (lambda (_) (test-hg--timeout))
+        (org-canvas--submissions-push-current nil)
+        (expect (test-hg--drafted-p) :to-equal "See me.")
+        (expect (test-hg--prop "COMMENT_SENDING") :to-match "\\`20..-..-..T..:..:..Z\\'")
+        (expect (buffer-modified-p) :to-be nil)
+        (org-canvas--submissions-push-current nil)
+        (expect (length sent) :to-equal 1)
+        ;; It arrived late: the next push records it, and sends nothing.
+        (setq test-hg--canvas (list :attempt 1 :comments (list (test-hg--comment-at "See me."))))
+        (org-canvas--submissions-push-current nil)
+        (expect (length sent) :to-equal 1)
+        (expect (test-hg--drafted-p) :to-be nil))))
+
+  (it "is sent again once the wait is over and Canvas still lacks it"
+    (with-grading-file (test-hg--file ":ATTEMPT: 1\n:COMMENT_SENDING: 2026-01-01T10:00:00Z\n" "See me.")
+      (test-hg--with-canvas
+          (list :attempt 1 :comments (list '((id . 1) (comment . "See me.")
+                                             (created_at . "2025-12-01T10:00:00Z"))))
+          #'ignore
+        (org-canvas--submissions-push-current nil)
+        (expect (length sent) :to-equal 1)
+        (expect (test-hg--drafted-p) :to-be nil)
+        (expect (test-hg--prop "COMMENT_SENDING") :to-be nil))))
+
+  (it "loses its mark when Canvas refuses it, so the next push sends it"
+    (with-grading-file (test-hg--file ":ATTEMPT: 1\n" "See me.")
+      (test-hg--with-canvas (list :attempt 1)
+          (lambda (_) (signal 'org-canvas-api-error (list "422")))
+        (org-canvas--submissions-push-current nil)
+        (expect (test-hg--prop "COMMENT_SENDING") :to-be nil)
+        (expect (test-hg--drafted-p) :to-equal "See me."))))
+
+  (it "is saved as sent before the next comment goes out"
+    (with-grading-file (concat (test-hg--file ":ATTEMPT: 1\n" "See me.")
+                               "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:END:\n\n"
+                               "** Comment to post\nBob's note.\n")
+      (let ((on-disk nil))
+        (test-hg--with-canvas (list :attempt 1)
+            (lambda (_)
+              (push (with-temp-buffer (insert-file-contents file) (buffer-string)) on-disk)
+              nil)
+          (org-canvas--submissions-push-current nil)
+          (expect (length sent) :to-equal 2)
+          ;; What was on disk while Bob's went out: Adams's is no draft.
+          (expect (car on-disk) :to-match "^\\*\\* Comments\n.*See me\\.")
+          (expect (car on-disk) :to-match "COMMENT_SENDING: .*\n:END:\n\n\\*\\* Comment to post\nBob")))))
+
+  (it "tells an attachment without text by its file, and a failed read counts as not there"
+    (let ((test-hg--canvas nil) (files '((:path "/x/hw.pdf" :name "hw.pdf" :size 3)))
+          (since (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))
+      (with-org-canvas-test-config
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _)
+                     (if (eq test-hg--canvas 'down) (error "Down")
+                       `((submission_comments
+                          . [((comment . "") (created_at . ,since)
+                              (attachments . [((display_name . "hw.pdf"))]))])))))
+                  ((symbol-function 'org-canvas--log-warning) #'ignore))
+          (expect (org-canvas--submissions-comment-arrived-p "1001" 5001 nil files since)
+                  :to-be-truthy)
+          (expect (org-canvas--submissions-comment-arrived-p "1001" 5001 "Other" nil since)
+                  :to-be nil)
+          (setq test-hg--canvas 'down)
+          (expect (org-canvas--submissions-comment-arrived-p "1001" 5001 nil files since)
+                  :to-be nil))))))
+
+(describe "a comment sent at once (finding H-G2)"
+  (it "is recorded when it arrived without an answer, and kept for the grader when it did not"
+    (with-grading-file (test-hg--file ":ATTEMPT: 1\n")
+      (setq org-canvas-submissions--current-view 'detail
+            org-canvas-submissions--assignment-id "1001")
+      (test-hg--with-canvas (list :attempt 1) (lambda (_) (test-hg--timeout))
+        (expect (org-canvas--submissions-send-comment-now 5001 "Adams, Alice" "Hello")
+                :to-throw 'user-error)
+        (expect (current-kill 0) :to-equal "Hello")
+        (setq test-hg--canvas (list :comments (list (test-hg--comment-at "Hello"))))
+        (org-canvas--submissions-send-comment-now 5001 "Adams, Alice" "Hello")
+        (expect (length sent) :to-equal 2))
+      (test-hg--with-canvas nil (lambda (_) (signal 'org-canvas-api-error (list "403")))
+        (expect (org-canvas--submissions-send-comment-now 5001 "Adams, Alice" "Hello")
+                :to-throw 'org-canvas-api-error)))))
+
+(describe "a grade that fails after its late status (finding H-G13)"
+  (it "leaves the late status recorded, names the row, and goes through on the next push"
+    (with-grading-file (test-hg--file ":SCORE: 8\n:CANVAS_SCORE: 5\n:LATE_STATUS: late\n:ATTEMPT: 1\n")
+      (let ((fail t))
+        (test-hg--with-canvas (list :score 5 :attempt 1)
+            (lambda (_) (when fail (signal 'org-canvas-api-error (list "500"))))
+          (cl-letf (((symbol-function 'org-canvas--submissions-push-late-status)
+                     (lambda (&rest _)
+                       (setq test-hg--canvas (plist-put test-hg--canvas :late "late"))
+                       '(:status "late"))))
+            (let ((result (org-canvas--submissions-push-current nil)))
+              (expect (plist-get result :state) :to-be 'failed)
+              (expect (plist-get result :line) :to-match "Adams, Alice"))
+            (expect (test-hg--prop "CANVAS_LATE_STATUS") :to-equal "late")
+            (expect (test-hg--prop "CANVAS_SCORE") :to-equal "5")
+            (setq fail nil)
+            (let ((result (org-canvas--submissions-push-current nil)))
+              (expect (plist-get result :conflicts) :to-equal 0)
+              (expect (plist-get result :pushed) :to-equal 1))
+            (expect (test-hg--prop "CANVAS_SCORE") :to-equal "8"))))))
+
+  (it "is unconfirmed when Canvas did not answer"
+    (cl-letf (((symbol-function 'org-canvas--submissions-push-single-grade)
+               (lambda (&rest _) (test-hg--timeout)))
+              ((symbol-function 'org-canvas--log-error) #'ignore))
+      (expect (plist-get (org-canvas--submissions-send-batch
+                          "1001" '((:name "Adams, Alice")) "grade(s)" #'ignore)
+                         :state)
+              :to-be 'unconfirmed)))
+
+  (it "records the score a missing status gave an ungraded row before the grade goes"
+    (with-grading-file (test-hg--file ":SCORE: 3\n:LATE_STATUS: missing\n")
+      (test-hg--with-canvas (list)
+          (lambda (_) (signal 'org-canvas-api-error (list "500")))
+        (cl-letf (((symbol-function 'org-canvas--submissions-push-late-status)
+                   (lambda (&rest _)
+                     (setq test-hg--canvas (list :late "missing" :score 0))
+                     '(:status "missing"))))
+          (org-canvas--submissions-push-current nil))
+        (expect (test-hg--prop "CANVAS_SCORE") :to-equal "0")
+        (expect (test-hg--prop "SCORE") :to-equal "3"))))
+
+  (it "goes on without that score when it cannot be read"
+    (with-grading-file (test-hg--file ":SCORE: 3\n:LATE_STATUS: missing\n")
+      (let ((warned nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-fetch-student)
+                   (lambda (&rest _) (error "Down")))
+                  ((symbol-function 'org-canvas--log-warning)
+                   (lambda (_ fmt &rest args) (push (apply #'format fmt args) warned))))
+          (org-canvas--submissions-note-late-status
+           "1001" '(:user-id 5001 :name "Adams, Alice" :late-status "missing" :new-score "3") nil))
+        (expect (car warned) :to-match "Score of Adams, Alice not read")
+        (expect (test-hg--prop "CANVAS_LATE_STATUS") :to-equal "missing")))))
+
+(describe "a push stopped between the late status and the grade"
+  (it "does not take its own late status, or the score it brought, for a foreign change"
+    (let ((change '(:user-id 5001 :old-score nil :new-score "3" :attempt 0
+                    :late-status "missing" :old-late-status nil)))
+      (expect (org-canvas--submissions-conflict-p change '("0" nil nil "missing")) :to-be nil)
+      (expect (org-canvas--submissions-conflict-p change '("0" nil nil nil))
+              :to-equal "score: Canvas has 0")
+      (expect (org-canvas--submissions-conflict-p change '(nil nil nil "late"))
+              :to-match "\\`late status: "))))
+
+(describe "a grade typed for work not handed in (finding H-G7)"
+  (it "is held back when the first attempt came since, by the push"
+    (with-grading-file (test-hg--file ":SCORE: 0\n")
+      (test-hg--with-canvas (list :attempt 1) #'ignore
+        (org-canvas--submissions-push-current nil)
+        (expect sent :to-be nil)
+        (expect (test-hg--prop "CONFLICT")
+                :to-equal "attempt: 1 submitted since you typed this"))))
+
+  (it "is marked by a refresh too, and an untyped row is not"
+    (with-org-canvas-test-config
+      (with-grading-file (concat (test-hg--file ":SCORE: 0\n")
+                                 (test-refresh--student "Beta, Bob" 5002 ":STATUS: missing\n"))
+        (test-refresh--run (list (test-org-canvas-make-submission '((score) (attempt . 1)))
+                                 (test-refresh--bob '((score) (attempt . 1)))))
+        (expect (test-hg--prop "SCORE") :to-equal "0")
+        (expect (test-hg--prop "CONFLICT")
+                :to-equal "attempt: 1 submitted since you typed this")
+        (org-canvas--submissions-goto-user 5002)
+        (expect (org-entry-get (point) "CONFLICT") :to-be nil)
+        ;; The line is the last thing said, after the save (finding G-F3).
+        (expect (car test-refresh--messages) :to-match "\\`Refreshed .*CONFLICT on 1")))))
+
+;;;; Group Work, Scores Above the Maximum, Another Student's File
+
+(defun test-hg--group-file (alice bob)
+  "Return a file graded by group where ALICE and BOB of Team 1 have scores."
+  (concat test-grading-file-header
+          "#+PROPERTY: GRADED_BY_GROUP true\n#+PROPERTY: POINTS_POSSIBLE 10\n"
+          (test-refresh--student "Adams, Alice" 5001 ":GROUP: Team 1\n:SCORE: " alice "\n")
+          (test-refresh--student "Beta, Bob" 5002 ":GROUP: Team 1\n:SCORE: " bob "\n")
+          (test-refresh--student "Cole, Cy" 5003 ":SCORE: 9\n")))
+
+(defun test-hg--changes ()
+  "Return this buffer's grade changes, split by group."
+  (setq org-canvas-submissions--current-view 'detail)
+  (org-canvas--submissions-split-mixed-groups (org-canvas--submissions-collect-grade-changes)))
+
+(describe "a column graded by group (finding H-G6)"
+  (it "refuses members given different grades, naming them, and sends the others"
+    (with-grading-file (test-hg--group-file "9" "7")
+      (let ((split (test-hg--changes)))
+        (expect (mapcar (lambda (c) (plist-get c :user-id)) (car split)) :to-equal '(5003))
+        (expect (mapcar (lambda (c) (plist-get c :user-id)) (cdr split)) :to-equal '(5001 5002))
+        (expect (plist-get (cadr split) :refused) :to-match "Adams, Alice 9; Beta, Bob 7"))))
+
+  (it "refuses one score reached by different rubric rows, not a row set beside none"
+    (let ((alice '(:new-score "9" :new-rubric "a" :triples (("_1" "5" nil))))
+          (bob '(:new-score "9" :new-rubric "b" :triples (("_1" "4" nil)))))
+      (expect (org-canvas--submissions-group-differs-p (list alice bob)) :to-be-truthy)
+      (expect (org-canvas--submissions-group-differs-p (list alice '(:new-score "9")))
+              :to-be nil)))
+
+  (it "sends one grade for all, and says whom it reaches"
+    (with-grading-file (test-hg--group-file "9" "9")
+      (let ((split (test-hg--changes)))
+        (expect (length (car split)) :to-equal 3)
+        (expect (cdr split) :to-be nil)
+        (expect (org-canvas--submissions-describe-group (caar split))
+                :to-equal " -- applies to the whole group Team 1, also Beta, Bob")
+        (expect (org-canvas--submissions-describe-group (nth 2 (car split)))
+                :to-equal " -- applies to the student's whole group, if there is one"))))
+
+  (it "is told by the header and the headings the pull writes"
+    (with-temp-buffer
+      (org-mode)
+      (org-canvas--submissions-render-detail
+       "HW" "1001" (list (test-org-canvas-make-submission '((group . ((id . 3) (name . "Team 1"))))))
+       '((id . 1001) (group_category_id . 4) (grade_group_students_individually . :json-false)))
+      (expect (buffer-string) :to-match "^#\\+PROPERTY: GRADED_BY_GROUP true$")
+      (expect (buffer-string) :to-match "^:GROUP: Team 1$"))
+    (expect (org-canvas--submissions-group-graded-p
+             '((group_category_id . 4) (grade_group_students_individually . t)))
+            :to-be nil)
+    (expect (org-canvas--submissions-group-graded-p '((group_category_id . :null))) :to-be nil)))
+
+(describe "a score above the maximum (finding H-G20)"
+  (it "is marked in the list and counted in the question"
+    (with-grading-file (test-hg--group-file "90" "90")
+      (let* ((changes (car (test-hg--changes)))
+             (text (org-canvas--submissions-push-list changes nil nil nil nil)))
+        (expect text :to-match "Adams, Alice: .* → 90 -- ABOVE THE MAXIMUM of 10")
+        (expect text :not :to-match "Cole.*MAXIMUM")
+        (expect (org-canvas--submissions-over-maximum-note changes)
+                :to-equal ", 2 ABOVE THE MAXIMUM")))))
+
+(describe "a drafted file from another student's folder (finding H-G20)"
+  (it "is named in the question, and refused where nobody is asked"
+    (with-grading-file (test-hg--file "" "[[file:files/HW/Beta__Bob-5002/hw.pdf]]")
+      (make-directory (expand-file-name "files/HW/Beta__Bob-5002" dir) t)
+      (with-temp-file (expand-file-name "files/HW/Beta__Bob-5002/hw.pdf" dir) (insert "x"))
+      (let ((noninteractive nil) (org-canvas-assume-yes nil))
+        (let ((drafts (org-canvas--submissions-collect-comment-drafts)))
+          (expect (org-canvas--submissions-foreign-files-note drafts)
+                  :to-equal ", 1 WITH A FILE FROM ANOTHER STUDENT'S FOLDER")
+          (expect (org-canvas--submissions-describe-draft (car drafts))
+                  :to-match "FROM ANOTHER STUDENT'S FOLDER, Beta__Bob-5002")))
+      (expect (plist-get (car (org-canvas--submissions-collect-comment-drafts)) :refused)
+              :to-match "in the folder of another student")))
+
+  (it "is not the student's own folder, in either form"
+    (with-grading-file (test-hg--file "" "[[file:files/HW/Adams__Alice/hw.pdf]]\n[[file:files/HW/Adams__Alice-5001/hw.pdf]]")
+      (dolist (folder '("Adams__Alice" "Adams__Alice-5001"))
+        (make-directory (expand-file-name (concat "files/HW/" folder) dir) t)
+        (with-temp-file (expand-file-name (format "files/HW/%s/hw.pdf" folder) dir) (insert "x")))
+      (let ((draft (car (org-canvas--submissions-collect-comment-drafts))))
+        (expect (plist-get draft :refused) :to-be nil)
+        (expect (length (plist-get draft :files)) :to-equal 2)))))
+
+;;;; Bold Text in a Draft (finding H-G3)
+
+(describe "a drafted comment with a line in bold (finding H-G3)"
+  (it "is read whole, and kept whole by a refresh"
+    (with-org-canvas-test-config
+      (with-grading-file (test-hg--file "" "Good start.\n*Question 3*: no proof.\nThe rest is fine.")
+        (expect (test-hg--drafted-p)
+                :to-equal "Good start.\n*Question 3*: no proof.\nThe rest is fine.")
+        (test-refresh--from-canvas nil)
+        (expect (test-hg--drafted-p)
+                :to-equal "Good start.\n*Question 3*: no proof.\nThe rest is fine."))))
+
+  (it "is refused when a heading cuts it short, and a refresh keeps every line"
+    (with-org-canvas-test-config
+      (with-grading-file (test-hg--file "" "Good start.\n** Question 3\nNo proof.")
+        (expect (plist-get (car (org-canvas--submissions-collect-comment-drafts)) :refused)
+                :to-match "\"Question 3\" starts with stars and a space")
+        (test-refresh--from-canvas nil)
+        (expect (buffer-string) :to-match "Good start\\.\n\\*\\* Question 3\nNo proof\\.")))))
+
+;;;; Posting: What the Question Knows
+
+(describe "who sees a pushed grade (finding H-G5)"
+  (it "is told from what Canvas holds now, not from the last pull"
+    (with-grading-file (concat "#+PROPERTY: POST_POLICY manual\n"
+                               (test-hg--file ":SCORE: 8\n:CANVAS_SCORE: 5\n:ATTEMPT: 1\n"))
+      (test-hg--with-canvas
+          (list :score 5 :attempt 1 :manual t :posted "2026-12-01T10:00:00Z") #'ignore
+        (let ((line (plist-get (org-canvas--submissions-push-current nil) :line)))
+          (expect line :to-match "already posted, so visible to students at once")
+          (expect line :not :to-match "last pull")))))
+
+  (it "follows a policy changed on Canvas"
+    (with-grading-file (concat "#+PROPERTY: POST_POLICY manual\n"
+                               (test-hg--file ":SCORE: 8\n:CANVAS_SCORE: 5\n:ATTEMPT: 1\n"))
+      (test-hg--with-canvas (list :score 5 :attempt 1 :manual :json-false) #'ignore
+        (expect (plist-get (org-canvas--submissions-push-current nil) :line)
+                :to-match "; visible to students at once"))))
+
+  (it "falls back to the file, saying so, when the assignment cannot be read"
+    (with-grading-file (concat "#+PROPERTY: POST_POLICY manual\n" (test-hg--file ""))
+      (let ((org-canvas--submissions-live nil) (warned nil)
+            (org-canvas-submissions-check-conflicts t))
+        (cl-letf (((symbol-function 'org-canvas--submissions-live-baselines) #'ignore)
+                  ((symbol-function 'org-canvas-api-request) (lambda (&rest _) (error "Down")))
+                  ((symbol-function 'org-canvas--log-warning)
+                   (lambda (_ fmt &rest args) (push (apply #'format fmt args) warned))))
+          (org-canvas--submissions-read-live "1001"))
+        (expect (car warned) :to-match "Could not read assignment 1001")
+        (expect (org-canvas--submissions-visibility 1 0)
+                :to-equal "hidden until posted, as of the last pull")))))
+
+(describe "posting a column (findings G-F1, G-F4, G-F9)"
+  (it "writes POSTED_AT back into the column's file"
+    (with-grading-file (test-hg--file ":SCORE: 5\n:CANVAS_SCORE: 5\n")
+      (test-hg--with-canvas (list :score 5 :posted "2026-12-01T10:00:00Z") #'ignore
+        (org-canvas--submissions-stamp-posted "1001")
+        (expect (test-hg--prop "POSTED_AT") :to-match "\\`<2026-12-01")
+        (expect (buffer-modified-p) :to-be nil)
+        ;; From outside the file too, and a failed read is a warning.
+        (org-entry-delete (point) "POSTED_AT")
+        (save-buffer)
+        (with-temp-buffer (org-canvas--submissions-stamp-posted "1001"))
+        (expect (test-hg--prop "POSTED_AT") :to-match "\\`<2026-12-01")
+        (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                   (lambda (_) (error "Down"))))
+          (expect (org-canvas--submissions-stamp-posted "1001") :not :to-throw)))))
+
+  (it "says how many students have typed work that was not sent"
+    (with-grading-file (test-hg--file ":SCORE: 8\n:CANVAS_SCORE: 5\n" "See me.")
+      (test-hg--with-canvas (list :score 5) #'ignore
+        (expect (org-canvas--submissions-post-question "1001" "HW")
+                :to-match "so 1 student(s) newly see a grade\\?  1 student(s) have typed changes that were NOT SENT")
+        (with-temp-buffer
+          (expect (org-canvas--submissions-post-question "1001" "HW") :to-match "NOT SENT")
+          (expect (org-canvas--submissions-post-question "2002" "HW") :not :to-match "NOT SENT")))))
+
+  (it "asks nothing when there is nothing to post, and posts nothing"
+    (test-hg--with-canvas (list :score 5 :posted "2026-12-01T10:00:00Z") #'ignore
+      (let ((noninteractive nil) (asked nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-typed-yes-p)
+                   (lambda (_) (setq asked t))))
+          (expect (org-canvas--submissions-confirm-post "1001" "HW" "Pushed 1") :to-be nil))
+        (expect asked :to-be nil)
+        (expect (car said) :to-match "\\`Pushed 1; Nothing to post: HW"))))
+
+  (it "takes a typed yes alone, after dropping the keys already waiting"
+    (let ((order nil) (use-short-answers t))
+      (cl-letf (((symbol-function 'discard-input) (lambda () (push 'discard order)))
+                ((symbol-function 'yes-or-no-p)
+                 (lambda (_) (push (list 'ask use-short-answers) order) t)))
+        (expect (org-canvas--submissions-typed-yes-p "Post? ") :to-be t))
+      (expect (nreverse order) :to-equal '(discard (ask nil)))))
+
+  (it "keeps the push's own closing line in a window while it asks"
+    (test-hg--with-canvas (list :score 5) #'ignore
+      (let ((noninteractive nil) (org-canvas-assume-yes t) (shown nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-typed-yes-p)
+                   (lambda (_)
+                     (setq shown (with-current-buffer
+                                     org-canvas--submissions-changes-buffer-name
+                                   (buffer-string)))
+                     nil)))
+          (expect (org-canvas--submissions-confirm-post
+                   "1001" "HW" "Pushed 1; 2 conflict(s) not sent (Beta, Bob)")
+                  :to-be nil))
+        (expect shown :to-match "2 conflict(s) not sent (Beta, Bob)")
+        (expect (car said) :to-equal "Grades of HW not posted")))))
 
 (provide 'org-canvas-submissions-conflict-test)
 ;;; org-canvas-submissions-conflict-test.el ends here

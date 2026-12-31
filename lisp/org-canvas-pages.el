@@ -64,7 +64,9 @@
  :web-pages '((:level 1 :id-property "CANVAS_URL" :path "pages/%s"
                :edit "pages/%s/edit"))
  :skip-fn (lambda (item) (eq (alist-get 'front_page item) t))
- :skip-reason "front page")
+ :skip-reason "front page"
+ ;; A PUT to a page that is gone makes a new one (PUSH-60).
+ :deleted-when 'unread)
 (org-canvas-register-properties "pages"
   :duplicate-titles t
   ;; The push sends the heading as the title, so the drift report

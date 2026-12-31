@@ -1551,7 +1551,8 @@ Quiz description.
             ;; Check CANVAS_ID was saved
             (with-current-buffer (find-file-noselect org-file)
               (goto-char (point-min))
-              (org-back-to-heading)
+              (re-search-forward "^\\*+ ")
+              (org-back-to-heading t)
               (expect (org-entry-get (point) "CANVAS_ID") :to-equal "100")))))))
 
   (it "skips an unchanged quiz but re-syncs after a question edit"
@@ -1594,7 +1595,9 @@ Quiz description.
                          (if (funcall publish-only-p (plist-get args :data))
                              (setq publish-writes (1+ publish-writes))
                            (setq quiz-writes (1+ quiz-writes)))
-                         '((id . 100) (title . "Test Quiz")))
+                         (if (eq method 'PUT)
+                             '((id . 100) (title . "Test Quiz") (published . t))
+                           '((id . 100) (title . "Test Quiz"))))
                         ((and (memq method '(POST PUT))
                               (string-match "questions\\(/200\\)?$" url))
                          (setq question-writes (1+ question-writes))
@@ -1618,7 +1621,8 @@ Quiz description.
             (setq question-writes 0)
             (org-canvas-sync-quizzes)
             (expect quiz-writes :to-equal 2)
-            (expect publish-writes :to-equal 2)
+            ;; Canvas already holds it published
+            (expect publish-writes :to-equal 1)
             (expect question-writes :to-equal 1))))))
 
   (it "continues after quiz failure"
@@ -1709,8 +1713,8 @@ Intro text.
               (expect quiz :to-be-truthy)
               (expect (alist-get 'title quiz) :to-equal "Quiz 1")
               (expect (alist-get 'quiz_type quiz) :to-equal "practice_quiz")
-              ;; Boolean defaults are emitted as JSON booleans.
-              (expect (alist-get 'show_correct_answers quiz) :to-be t)
+              ;; A setting the heading leaves out is Canvas's (#692).
+              (expect (assq 'show_correct_answers quiz) :to-be nil)
               ;; ...but not `published': the quiz is created
               ;; unpublished and published once its questions exist
               ;; (issue #59).
@@ -1821,7 +1825,7 @@ first, as (METHOD URL)."
 (describe "org-canvas-delete-all-quizzes (mocked)"
   (it "aborts when user declines"
     (let ((delete-called nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) nil)))
         (expect (org-canvas-delete-all-quizzes) :to-throw 'user-error))))
 
   (it "deletes all quizzes when confirmed"
@@ -1836,7 +1840,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_method _url &rest _args)
                        [((id . 111) (title . "Quiz 1"))
@@ -1869,7 +1873,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method url &rest _args)
                        (cond
@@ -1891,7 +1895,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_method _url &rest _args)
                        [((id . 1) (title . "Q1"))
@@ -2115,9 +2119,9 @@ Content.
   (it "uses canvas-id from data when response has no id"
     (let ((sync-questions-quiz-id nil))
       (cl-letf (((symbol-function 'org-canvas--sync-quiz-groups)
-                 (lambda (_marker _quiz-id) (cons 0 0)))
+                 (lambda (_marker _quiz-id &optional _seen) (cons 0 0)))
                 ((symbol-function 'org-canvas--sync-quiz-questions)
-                 (lambda (_marker quiz-id)
+                 (lambda (_marker quiz-id &optional _seen)
                    (setq sync-questions-quiz-id quiz-id)
                    (cons 0 0))))
         (with-temp-org-buffer
@@ -2138,9 +2142,9 @@ Quiz description.
   (it "prefers response id over data canvas-id"
     (let ((sync-questions-quiz-id nil))
       (cl-letf (((symbol-function 'org-canvas--sync-quiz-groups)
-                 (lambda (_marker _quiz-id) (cons 0 0)))
+                 (lambda (_marker _quiz-id &optional _seen) (cons 0 0)))
                 ((symbol-function 'org-canvas--sync-quiz-questions)
-                 (lambda (_marker quiz-id)
+                 (lambda (_marker quiz-id &optional _seen)
                    (setq sync-questions-quiz-id quiz-id)
                    (cons 0 0))))
         (with-temp-org-buffer
@@ -2615,7 +2619,7 @@ Content.
      (let ((data (org-canvas--quiz-parse-entry)))
        (expect (plist-get data :access_code) :to-equal "exam2026"))))
 
-  (it "defaults SHOW_CORRECT_ANSWERS to true"
+  (it "reads no SHOW_CORRECT_ANSWERS as no opinion"
     (with-temp-org-buffer
      "* Quiz
 :PROPERTIES:
@@ -2625,7 +2629,7 @@ Content.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--quiz-parse-entry)))
-       (expect (plist-get data :show_correct_answers) :to-be t))))
+       (expect (plist-get data :show_correct_answers) :to-be nil))))
 
   (it "parses SHOW_CORRECT_ANSWERS false"
     (with-temp-org-buffer
@@ -2638,7 +2642,7 @@ Content.
 "
      (org-back-to-heading)
      (let ((data (org-canvas--quiz-parse-entry)))
-       (expect (plist-get data :show_correct_answers) :to-be nil))))
+       (expect (plist-get data :show_correct_answers) :to-be :json-false))))
 
   (it "parses SHOW_CORRECT_ANSWERS_AT timestamp"
     (with-temp-org-buffer
@@ -2765,11 +2769,15 @@ Content.
              (payload (org-canvas--quiz-build-payload data)))
         (expect (alist-get 'show_correct_answers (alist-get 'quiz payload)) :to-be t)))
 
-    (it "includes show_correct_answers json-false when nil"
-      (let* ((data '(:title "Test" :quiz_type "assignment" :show_correct_answers nil))
-             (payload (org-canvas--quiz-build-payload data)))
-        (expect (alist-get 'show_correct_answers (alist-get 'quiz payload))
-                :to-equal :json-false)))
+    (it "sends show_correct_answers as the heading writes it, and not at all without"
+      (dolist (value '(t :json-false nil))
+        (let ((payload (org-canvas--quiz-build-payload
+                        (list :title "Test" :quiz_type "assignment"
+                              :show_correct_answers value))))
+          (expect (alist-get 'show_correct_answers (alist-get 'quiz payload))
+                  :to-be value)
+          (expect (and (assq 'show_correct_answers (alist-get 'quiz payload)) t)
+                  :to-be (and value t)))))
 
     (it "includes one_question_at_a_time when true"
       (let* ((data '(:title "Test" :quiz_type "assignment" :one_question_at_a_time t))
@@ -3657,7 +3665,7 @@ Write an essay.
             (org-canvas-sync-quizzes)
             ;; Pipeline reports standard summary with success/skipped/failed
             (expect final-message :to-match "success")
-            (expect final-message :to-match "Quizzes sync")))))))
+            (expect final-message :to-match "Quizzes (course [0-9]+) sync")))))))
 
 ;;;; ** Description Wrapper Tests (Task 10)
 

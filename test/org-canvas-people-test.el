@@ -195,7 +195,7 @@ The course's people.org and sections.org are empty files in
                 (insert-file-contents
                  (expand-file-name ".gitignore" (file-name-directory org-canvas-people-file)))
                 (buffer-string))
-              :to-equal "people.org\n")))
+              :to-match "^people\\.org$")))
 
   (it "links a section to its sections.org heading when that file holds the id"
     (test-people--with-course

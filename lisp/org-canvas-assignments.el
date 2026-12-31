@@ -459,9 +459,9 @@ Pure function — no buffer access."
                          org-canvas--valid-grading-types
                          "GRADING_TYPE" "points")
           :published (org-canvas--interpret-boolean (plist-get raw :published-raw) t)
-          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw))
+          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw) "DUE_AT")
           :unlock_at (org-canvas-org-parse-timestamp (plist-get raw :unlock-at-raw))
-          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw))
+          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw) "LOCK_AT")
           :submission_types (org-canvas--assignment-parse-submission-types
                              (plist-get raw :submission-raw))
           :allowed_extensions (org-canvas--assignment-parse-extensions
@@ -479,7 +479,8 @@ Pure function — no buffer access."
           :peer_review_count (when peer-count
                                (org-canvas--safe-string-to-number peer-count "PEER_REVIEW_COUNT"))
           :peer_reviews_due_at (org-canvas-org-parse-timestamp
-                                (plist-get raw :peer-review-due-at-raw))
+                                (plist-get raw :peer-review-due-at-raw)
+                                "PEER_REVIEW_DUE_AT")
           :automatic_peer_reviews (org-canvas--assignment-tristate
                                    (plist-get raw :automatic-peer-reviews-raw))
           :omit_from_final_grade (org-canvas--assignment-tristate
@@ -1108,6 +1109,29 @@ which also puts the heading's points back"
         (org-canvas--log-warning org-canvas--logger "[Rubric] %s" text)
         (org-canvas--user-message "Assignment %s" text)))))
 
+(defun org-canvas--assignment-warn-kept-dates (data response)
+  "Report the dates left on DATA's assignment that the heading lacks.
+RESPONSE is the reply to the push.  With overrides its dates may be
+those of one student, so the class's own are read first."
+  (let ((dates (lambda (item)
+                 (list (list 'due (alist-get 'due_at item) (plist-get data :due_at))
+                       (list 'unlock (alist-get 'unlock_at item) (plist-get data :unlock_at))
+                       (list 'lock (alist-get 'lock_at item) (plist-get data :lock_at)))))
+        (item response))
+    (when (and (eq (alist-get 'has_overrides response) t)
+               (cl-some (lambda (date) (and (stringp (nth 1 date)) (not (nth 2 date))))
+                        (funcall dates response)))
+      (setq item (condition-case err
+                     (org-canvas-api-request 'GET
+                       (org-canvas-api-course-endpoint
+                        "assignments/%s" (alist-get 'id response))
+                       :params org-canvas--assignment-read-params)
+                   (org-canvas-api-error
+                    (ignore (org-canvas--log-warning org-canvas--logger
+                              "[Verify] Could not read the dates of '%s' (%s)"
+                              (plist-get data :title) (error-message-string err)))))))
+    (org-canvas--warn-kept-dates (plist-get data :title) (funcall dates item))))
+
 (defun org-canvas--assignment-post-finalize (data response &optional ctx)
   "Verify assignment properties and associate rubric.
 DATA is the parsed assignment plist, RESPONSE is the Canvas API response,
@@ -1120,21 +1144,23 @@ CTX the run context a remote write is declared on."
       (org-canvas--log-warning org-canvas--logger
         "[Verify] '%s': assignment_group_id mismatch! Expected %s, got %s"
         (plist-get data :title) expected-group actual-group)))
-  ;; Associate rubric, carrying the grading flags so a push keeps them.
-  ;; Canvas touches the assignment for the association, so the write is
-  ;; reported and finalize re-reads updated_at from it (issue #124).
+  (org-canvas--assignment-warn-kept-dates data response)
+  (org-canvas--assignment-warn-kept-rubric data response)
   (let ((rubric-id (plist-get data :rubric-id))
         (assignment-id (alist-get 'id response)))
+    ;; A post policy is GraphQL, not part of the PUT; it touches the
+    ;; assignment too, so it is declared the same way (issue #202).
+    (when (org-canvas--assignment-push-post-policy data assignment-id)
+      (org-canvas--finalize-note-remote-write ctx))
+    ;; Associate rubric, carrying the grading flags so a push keeps them.
+    ;; Canvas touches the assignment for the association, so the write is
+    ;; reported and finalize re-reads updated_at from it (issue #124).
+    ;; Last, since one that Canvas refuses fails the heading.
     (when (and rubric-id
                (org-canvas--assignment-associate-rubric
                 assignment-id rubric-id
                 (list :use-for-grading (plist-get data :rubric-use-for-grading)
                       :hide-score-total (plist-get data :rubric-hide-score-total))))
-      (org-canvas--finalize-note-remote-write ctx))
-    (org-canvas--assignment-warn-kept-rubric data response)
-    ;; A post policy is GraphQL, not part of the PUT; it touches the
-    ;; assignment too, so it is declared the same way (issue #202).
-    (when (org-canvas--assignment-push-post-policy data assignment-id)
       (org-canvas--finalize-note-remote-write ctx))))
 
 ;;;; Main Sync Function
@@ -1167,14 +1193,19 @@ none of them, so other headings keep their hash."
 (defun org-canvas--assignment-overrides-note (counts)
   "Describe the override reconcile COUNTS plist (:created :updated :deleted :kept).
 KEPT, the overrides Canvas holds that the table lacks and the push
-left alone (issue #411), is named only when there are any."
-  (format "overrides %d created, %d updated, %d deleted%s%s"
+left alone (issue #411), is named only when there are any, and so is
+:kept-dates, those left with a later date than the table's."
+  (format "overrides %d created, %d updated, %d deleted%s%s%s"
           (plist-get counts :created)
           (plist-get counts :updated)
           (plist-get counts :deleted)
           (let ((kept (or (plist-get counts :kept) 0)))
             (if (> kept 0)
                 (format ", %d kept that the table lacks" kept)
+              ""))
+          (let ((later (or (plist-get counts :kept-dates) 0)))
+            (if (> later 0)
+                (format ", %d left with Canvas's later date" later)
               ""))
           (if org-canvas--dry-run " (dry run)" "")))
 
@@ -1203,7 +1234,8 @@ than only by `org-canvas-sync-overrides' over the whole file (issue
 #380).  CTX's :heading-payload, when the runtime set it, lets the
 reconcile tell an override-only drift from a web-UI edit and restamp
 the former (issue #410); an override Canvas holds that the table
-lacks is deleted only after asking (issue #411).  Return nil when the
+lacks, or would end earlier, is touched only after asking (issue
+#411).  Return nil when the
 heading has no table or no CANVAS_ID, else a plist (:overrides COUNTS
 :note TEXT) for the by-heading result, COUNTS the symbol `failed'
 when the reconcile signalled: the assignment itself is pushed by

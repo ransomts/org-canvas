@@ -1224,11 +1224,11 @@ push signalled."
               :to-equal '(GET POST UPLOAD))
       (expect (member :error requests) :to-be nil)))
 
-  (it "deletes first when the read shows another folder"
+  (it "deletes the old copy last when the read shows another folder"
     (let ((requests (test-files-upload--replace-requests
                      (lambda () '((id . 42) (folder_id . 9))))))
       (expect (test-files-upload--methods requests)
-              :to-equal '(GET DELETE POST UPLOAD))
+              :to-equal '(GET POST UPLOAD DELETE))
       (expect (member :error requests) :to-be nil))))
 
 (describe "org-canvas-sync-files with an unreadable file folder"
@@ -1284,6 +1284,7 @@ push signalled."
               (with-current-buffer (org-canvas--find-file-noselect org-file)
                 (revert-buffer t t)
                 (goto-char (point-min))
+                (re-search-forward "^\\* ")
                 (expect (org-entry-get (point) "CANVAS_ID") :to-equal "999")
                 (kill-buffer))))
         (delete-directory dir t))))
@@ -1356,49 +1357,89 @@ push signalled."
                (lambda (&rest _) (error "HTTP 403 Forbidden"))))
       (expect (org-canvas--file-replacement-route "42" 7) :to-throw 'error))))
 
-(describe "org-canvas--file-clear-way-for-upload"
+(describe "replacing a file whose heading may have moved"
   (before-each (test-org-canvas-reset-file-caches))
 
-  (it "does not delete a file that is being overwritten where it stands"
-    ;; The whole point of #77: the delete is what took module item
-    ;; 5832544 down with it.
-    (let ((deleted nil)
-          (ctx (org-canvas--sync-make-ctx)))
-      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
-                 (lambda (&rest _) 'overwrite))
-                ((symbol-function 'org-canvas-api-request)
-                 (lambda (method _url &rest _)
-                   (when (eq method 'DELETE) (setq deleted t)))))
-        (org-canvas--file-clear-way-for-upload
-         '(:display-name "syllabus.pdf") "42" 7 ctx)
-        (expect deleted :to-be nil)
-        (expect (plist-get ctx :file-recreated-ids) :to-be nil))))
+  (let ((replace (lambda (route &optional upload delete)
+                   (let ((calls nil) (warnings nil)
+                         (ctx (org-canvas--sync-make-ctx)))
+                     (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
+                                (lambda (&rest _) route))
+                               ((symbol-function 'org-canvas--file-target-folder-id)
+                                (lambda (_) 7))
+                               ((symbol-function 'org-canvas--file-run-upload)
+                                (lambda (&rest _)
+                                  (push 'upload calls)
+                                  (if upload (funcall upload) '((id . 43)))))
+                               ((symbol-function 'org-canvas-api-request)
+                                (lambda (method &rest _)
+                                  (push method calls)
+                                  (when delete (funcall delete))))
+                               ((symbol-function 'org-canvas--log-warning)
+                                (lambda (_l fmt &rest args)
+                                  (push (apply #'format fmt args) warnings))))
+                       (condition-case nil
+                           (org-canvas--file-push-to-api
+                            '(:display-name "syllabus.pdf" :canvas-id "42" :folder-path "")
+                            ctx)
+                         (org-canvas-api-error (push 'failed calls))))
+                     (list (nreverse calls) (plist-get ctx :file-recreated-ids)
+                           (car warnings))))))
+    (it "does not delete a file that is being overwritten where it stands, or is gone"
+      ;; The whole point of #77: the delete is what took module item
+      ;; 5832544 down with it.
+      (expect (funcall replace 'overwrite) :to-equal '((upload) nil nil))
+      (expect (funcall replace 'gone) :to-equal '((upload) nil nil)))
 
-  (it "still deletes a file that moved folders"
-    (let ((deleted nil)
-          (ctx (org-canvas--sync-make-ctx)))
-      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
-                 (lambda (&rest _) 'moved))
-                ((symbol-function 'org-canvas-api-request)
-                 (lambda (method _url &rest _)
-                   (when (eq method 'DELETE) (setq deleted t)))))
-        (org-canvas--file-clear-way-for-upload
-         '(:display-name "syllabus.pdf") "42" 9 ctx)
-        (expect deleted :to-be t)
-        (expect (plist-get ctx :file-recreated-ids) :to-equal '("syllabus.pdf")))))
+    (it "deletes a file that moved folders once its replacement is up"
+      (expect (funcall replace 'moved)
+              :to-equal '((upload DELETE) ("syllabus.pdf") nil)))
 
-  (it "carries on when the delete fails"
-    (let ((warnings nil))
-      (cl-letf (((symbol-function 'org-canvas--file-replacement-route)
-                 (lambda (&rest _) 'moved))
-                ((symbol-function 'org-canvas-api-request)
-                 (lambda (&rest _) (error "Delete failed")))
-                ((symbol-function 'org-canvas--log-warning)
-                 (lambda (_l fmt &rest args)
-                   (push (apply #'format fmt args) warnings))))
-        (org-canvas--file-clear-way-for-upload
-         '(:display-name "syllabus.pdf") "42" 9)
-        (expect (car warnings) :to-match "Could not delete old file")))))
+    (it "deletes nothing when the upload is refused"
+      (expect (funcall replace 'moved
+                       (lambda () (signal 'org-canvas-api-error '("quota"))))
+              :to-equal '((upload failed) nil nil)))
+
+    (it "deletes nothing when Canvas answered with the old id"
+      (expect (funcall replace 'moved (lambda () '((id . 42))))
+              :to-equal '((upload) nil nil)))
+
+    (it "names both copies when the delete fails, and claims no recreation"
+      (let ((result (funcall replace 'moved nil (lambda () (error "Delete failed")))))
+        (expect (nth 1 result) :to-be nil)
+        (expect (nth 2 result)
+                :to-match "Could not delete old file: .*twice now; delete id 42")))))
+
+(describe "hiding a file just uploaded (H-A17)"
+  (let ((settle (lambda (data failures)
+                  (let ((calls 0) (ctx (org-canvas--sync-make-ctx)))
+                    (cl-letf (((symbol-function 'org-canvas-api-request)
+                               (lambda (&rest _)
+                                 (setq calls (1+ calls))
+                                 (if (<= calls failures)
+                                     (signal 'org-canvas-api-error '("timeout"))
+                                   '((id . 9)))))
+                              ((symbol-function 'org-canvas--log-warning) #'ignore))
+                      (let ((result (condition-case err
+                                        (org-canvas--file-settle-visibility
+                                         9 (append '(:display-name "solutions.pdf") data) ctx)
+                                      (error (error-message-string err)))))
+                        (list calls result (plist-get ctx :file-exposed))))))))
+    (it "tries once more at once"
+      (expect (funcall settle '(:published nil) 1) :to-equal '(2 ((id . 9)) nil)))
+
+    (it "says students may see it when that fails too"
+      (dolist (data '((:published nil) (:published t :hidden t)
+                      (:published t :unlock-at "2027-01-01T00:00:00Z")))
+        (let ((result (funcall settle data 2)))
+          (expect (nth 1 result) :to-match "'solutions.pdf' is on Canvas and may be visible to students")
+          (expect (nth 2 result) :to-equal '("solutions.pdf")))))
+
+    (it "fails plainly for a file students may see anyway"
+      (let ((result (funcall settle '(:published t) 2)))
+        (expect (car result) :to-equal 1)
+        (expect (nth 1 result) :not :to-match "visible")
+        (expect (nth 2 result) :to-be nil)))))
 
 ;;;; Upload timeout recovery (issue #34)
 ;;
@@ -1759,5 +1800,55 @@ push signalled."
       (expect (org-entry-get (point) "CANVAS_UPDATED_AT")
               :to-equal "2026-08-31T18:34:37Z"))))
 
-(provide 'org-canvas-files-upload-test)
 ;;; org-canvas-files-upload-test.el ends here
+
+(describe "the last message of a files sync"
+  (before-each (test-org-canvas-reset-file-caches)
+               (spy-on 'org-canvas--file-folder-twins :and-return-value nil))
+
+  (let ((last-message
+         (lambda (record)
+           (let ((said nil))
+             (with-test-course (dir :files '(("a.pdf" . "x")
+                                             ("files.org" . "* Week 1\n** [[file:a.pdf][Lecture 1]]\n")))
+               (with-org-canvas-test-config
+                 (with-sync-test-env
+                   (cl-letf (((symbol-function 'org-canvas-api-request) #'ignore)
+                             ((symbol-function 'org-canvas--file-ensure-folders-exist) #'ignore)
+                             ((symbol-function 'org-canvas--log-warning) #'ignore)
+                             ((symbol-function 'org-canvas--file-sync-parsed-entry)
+                              (lambda (_data &optional ctx) (funcall record ctx)))
+                             ((symbol-function 'message)
+                              (lambda (fmt &rest args)
+                                (when (stringp fmt) (setq said (apply #'format fmt args))))))
+                     (org-canvas-sync-files)))))
+             said))))
+    (it "names the files whose module links went and what restores them"
+      (expect (funcall last-message
+                       (lambda (ctx)
+                         (org-canvas--ctx-push ctx :file-recreated-ids "Lecture 1")
+                         :success))
+              :to-match "1 success, 0 failed\\.  'Lecture 1' moved to another folder, .*run M-x org-canvas-sync-modules"))
+
+    (it "names the files students may see though their headings hide them"
+      (expect (funcall last-message
+                       (lambda (ctx)
+                         (org-canvas--ctx-push ctx :file-exposed "Lecture 1")
+                         (error "HTTP 500")))
+              :to-match "1 failed\\.  'Lecture 1' may be visible to students"))
+
+    (it "does not count the folder heading as a skipped file"
+      (expect (funcall last-message (lambda (_) :success))
+              :to-match "1 success, 0 skipped, 0 failed"))))
+
+(describe "a file's dates Canvas keeps (H-A7)"
+  (it "are named after the settings of an upload land"
+    (let ((warned nil))
+      (cl-letf (((symbol-function 'org-canvas--log-warning)
+                 (lambda (_logger fmt &rest args) (push (apply #'format fmt args) warned))))
+        (org-canvas--file-dates-kept
+         '(:display-name "a.pdf" :unlock-at nil :lock-at "2027-05-01T00:00:00Z")
+         '((unlock_at . "2099-01-10T12:00:00Z") (lock_at . "2027-05-01T00:00:00Z"))))
+      (expect (length warned) :to-equal 1)
+      (expect (car warned) :to-match "'a.pdf': Canvas still opens it on 2099-01-10")
+      (expect (car warned) :not :to-match "locks"))))

@@ -304,6 +304,7 @@ Old text.
     (test-recovery--with test-recovery--news #'ignore
       (let ((counters (test-recovery--resync nil #'test-recovery--404)))
         (expect (plist-get counters :skip) :to-equal 1)
+        (expect (plist-get counters :gone) :to-equal 1)
         (expect (car (plist-get counters :skipped-titles))
                 :to-match "News (no longer on Canvas"))
       (expect (test-recovery--writes) :to-be nil)
@@ -460,7 +461,7 @@ DETECT nil turns conflict detection off."
               (test-recovery--news-item 9)))
         (expect (plist-get (test-recovery--counters
                             #'org-canvas-sync-announcements)
-                           :skip)
+                           :duplicate)
                 :to-equal 1)
         (expect (test-recovery--writes) :to-be nil)))))
 
@@ -526,18 +527,31 @@ Week 8.
   (it "names conflicts, pulls and what was created again"
     (let ((line (test-recovery--closing :success 1 :conflict 2 :pulled 3
                                         :recreated 1)))
-      (expect line :to-match "\\`WARNING: Sync complete: 1 synced")
+      (expect line :to-match "\\`WARNING: Sync complete (course 99999): 1 synced")
       (expect line :to-match "2 not pushed: changed on Canvas too")
       (expect line :to-match "3 pulled from Canvas")
       (expect line :to-match "1 created again")))
 
+  (it "says what to do about an item no longer on Canvas (HW-F16)"
+    (expect (test-recovery--closing :skip 3 :gone 1)
+            :to-match "3 skipped, 0 failed\\. 1 no longer on Canvas: delete the heading, or remove its id"))
+
+  (it "counts the warnings of the log, and the titles already taken"
+    (let ((org-canvas--log-warning-count 0))
+      (org-canvas--log-warning org-canvas--logger "one")
+      (org-canvas--log-warning org-canvas--logger "two")
+      (expect (test-recovery--closing :success 1 :duplicate 2)
+              :to-match "\\`WARNING: .*2 not pushed: Canvas already holds the title.*2 warnings in \\*canvas-log\\*"))
+    (let ((org-canvas--log-warning-count 1))
+      (expect (test-recovery--closing :success 1) :to-match " 1 warning in ")))
+
   (it "stays short when nothing is outstanding"
     (expect (test-recovery--closing :success 4)
-            :to-equal "Sync complete: 4 synced, 0 skipped, 0 failed."))
+            :to-equal "Sync complete (course 99999): 4 synced, 0 skipped, 0 failed."))
 
   (it "calls a dry run one, though all it met was a conflict"
     (expect (test-recovery--closing :dry-run-conflict 1)
-            :to-match "\\`Dry-run complete: 0 would sync, 0 skipped, 1 would stop at a conflict")))
+            :to-match "\\`Dry-run complete (course 99999): 0 would sync, 0 skipped, 1 would stop at a conflict")))
 
 (describe "the log lines of a generated parse and payload"
   (it "name the item instead of printing their placeholders"

@@ -198,9 +198,9 @@ a reason has spaces in it; so each drawer line is read as one value."
 ;; Each returns nil (valid) or an issue plist.
 
 (defun org-canvas--validate-check-boolean (value property loc)
-  "Check that VALUE is \"true\", \"false\", or absent.
+  "Check that VALUE means true or false, or is absent.
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
-  (when (and value (not (member (downcase value) '("true" "false"))))
+  (when (and value (org-canvas--boolean-unread-p value))
     (org-canvas--validate-make-issue
      'error loc property
      (format "%s: '%s' is not a valid boolean (expected true/false)" property value))))
@@ -209,7 +209,7 @@ PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   "Check that VALUE is a valid number.
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   (when (and value (not (string-empty-p value))
-            (not (string-match-p "\\`-?[0-9]*\\.?[0-9]+\\'" value)))
+            (not (org-canvas--number-string-p value)))
     (org-canvas--validate-make-issue
      'error loc property
      (format "%s: '%s' is not a valid number" property value))))
@@ -297,9 +297,8 @@ and by default only on a heading no push has created (issue #208).
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   (when value
     (condition-case nil
-        (let* ((parsed (org-parse-time-string value))
-               (encoded (encode-time parsed))
-               (iso (format-time-string "%Y-%m-%dT%H:%M:%SZ" encoded t))
+        (let* ((iso (let ((org-canvas--strict-values t))
+                      (org-canvas-org-parse-timestamp value property)))
                (now (format-time-string "%Y-%m-%dT%H:%M:%SZ" (current-time) t)))
           (when (and (string< iso now)
                      (org-canvas--validate-past-timestamp-matters-p pull-only))
@@ -384,10 +383,11 @@ LOC is a (:file :line :heading) plist."
 
 ;;;; 4. Date Ordering Check
 
-(defun org-canvas--validate-safe-parse-timestamp (value)
-  "Parse VALUE as an Org timestamp, returning ISO string or nil on error."
+(defun org-canvas--validate-safe-parse-timestamp (value &optional property)
+  "Parse VALUE, written in PROPERTY, as an Org timestamp.
+Returns an ISO string, or nil when it cannot be read."
   (and value (condition-case nil
-                 (org-canvas-org-parse-timestamp value)
+                 (org-canvas-org-parse-timestamp value property)
                (error nil))))
 
 (defun org-canvas--validate-date-sequence (dates loc &optional prefix)
@@ -430,7 +430,7 @@ Returns a list of warning issues."
               (mapcar (lambda (prop)
                         (let ((value (org-entry-get (point) prop)))
                           (list prop value
-                                (org-canvas--validate-safe-parse-timestamp value))))
+                                (org-canvas--validate-safe-parse-timestamp value prop))))
                       triple)
               loc))
            date-triples)
@@ -601,6 +601,41 @@ list of issues."
         (org-canvas--validate-apply-accepts
          issues accepts loc (cons org-canvas--validate-accept-property ""))
       issues)))
+
+;;;; 8. Property Names
+
+(defun org-canvas--validate-property-names (file)
+  "Return a finding for each property in FILE unknown to everyone.
+Nobody is no registry entry, stamp or part of Org.  One that looks like
+a name FILE's headings do read is a warning with that name; any other
+may be the course's own and is a note.  Push-only: what such a line
+costs is what a push leaves out."
+  (with-current-buffer (org-canvas--find-file-noselect file)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((names (org-canvas--file-property-names file)))
+       (apply #'append
+              (org-map-entries
+               (lambda ()
+                 (let ((loc (list :file file :line (line-number-at-pos)
+                                  :heading (org-get-heading t t t t))))
+                   (mapcar (lambda (unknown)
+                             (org-canvas--validate-name-issue
+                              (car unknown) (cdr unknown) loc))
+                           (org-canvas--unknown-properties names))))
+               nil 'file))))))
+
+(defun org-canvas--validate-name-issue (name nearest loc)
+  "Return the finding for the unread property NAME at LOC.
+NEAREST is the name it looks like, or nil."
+  (org-canvas--validate-push-only
+   (org-canvas--validate-make-issue
+    (if nearest 'warning 'note) loc name
+    (if nearest
+        (format "Property %s is not read by anything; did you mean %s?"
+                name nearest)
+      (format "Property %s is not one org-canvas or Org reads; nothing is sent for it"
+              name)))))
 
 (provide 'org-canvas-validate-issue)
 ;;; org-canvas-validate-issue.el ends here

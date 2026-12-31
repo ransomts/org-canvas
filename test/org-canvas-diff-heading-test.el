@@ -82,6 +82,11 @@ As (TEXT . COUNT), the report printed as under batch."
       (cons (with-output-to-string (setq count (org-canvas-diff-at-point)))
             count))))
 
+(defun test-diff-heading--error (fn)
+  "Call FN and return its error message, or nil when it does not signal."
+  (condition-case err (progn (funcall fn) nil)
+    (error (error-message-string err))))
+
 (defun test-diff-heading--kill-report ()
   "Kill the report buffer a spec left, so the next starts without one."
   (when-let* ((buffer (get-buffer org-canvas--diff-heading-buffer-name)))
@@ -175,6 +180,57 @@ As (TEXT . COUNT), the report printed as under batch."
         (let ((result (test-diff-heading--at org-canvas-quizzes-file "Question one")))
           (expect (car result) :to-match "Quizzes 'Quiz 1' (id 70): no drift")
           (expect test-diff-heading--read :to-equal '("70"))))))
+
+  (it "never calls an outcome MISSING, nor marks it deleted: its id is no group's (HW-F1)"
+    (with-test-course (dir :files '(("outcomes.org" . "* Programming
+:PROPERTIES:
+:CANVAS_ID: 9
+:END:
+** Control Flow
+:PROPERTIES:
+:CANVAS_ID: 909
+:END:
+Loops.
+")))
+      (cl-letf (((symbol-function 'org-canvas--preflight-check) #'ignore)
+                ((symbol-function 'org-canvas--pull-preflight) #'ignore)
+                ((symbol-function 'org-canvas--confirm) (lambda (&rest _) t))
+                ((symbol-function 'org-canvas--pull-item-read)
+                 (test-diff-heading--items '(("909" . gone) ("9" . gone)))))
+        (with-mock-api
+          (let ((before (test-diff-heading--disk org-canvas-outcomes-file)))
+            (let ((err (test-diff-heading--error
+                        (lambda () (test-diff-heading--at org-canvas-outcomes-file
+                                                          "Control Flow")))))
+              (expect err :to-match "Control Flow. cannot be read on its own"))
+            (with-current-buffer (org-canvas--find-file-noselect org-canvas-outcomes-file)
+              (goto-char (point-min))
+              (re-search-forward "Control Flow")
+              (expect (org-canvas-show-at-point) :to-throw 'user-error)
+              (re-search-forward "Loops")
+              (expect (org-canvas-pull-at-point) :to-throw 'user-error))
+            (expect test-diff-heading--read :to-be nil)
+            (expect (test-diff-heading--disk org-canvas-outcomes-file) :to-equal before)
+            ;; The group's own heading is still read.
+            (expect (car (test-diff-heading--at org-canvas-outcomes-file "Programming"))
+                    :to-match "MISSING"))))))
+
+  (it "names both courses when the file is another course's, as every at-point command does (E-F16)"
+    (test-diff-heading--with-course
+      (let ((other (make-temp-file "other-course-" t)))
+        (unwind-protect
+            (let ((path (expand-file-name "pages.org" other)))
+              (write-region "* Week 1\n:PROPERTIES:\n:CANVAS_URL: week-1\n:END:\n" nil path)
+              (with-current-buffer (org-canvas--find-file-noselect path)
+                (goto-char (point-min))
+                (dolist (command '(org-canvas-diff-at-point org-canvas-show-at-point
+                                   org-canvas-pull-at-point org-canvas-adopt-at-point
+                                   org-canvas-browse-at-point org-canvas-browse-edit-at-point))
+                  (expect (test-diff-heading--error command)
+                          :to-match "active course.s Canvas files.*org-canvas-activate-course"))
+                (kill-buffer)))
+          (delete-directory other t)))
+      (expect (test-org-canvas-api-call-count) :to-equal 0)))
 
   (it "refuses a buffer that is not a course file"
     (with-temp-buffer

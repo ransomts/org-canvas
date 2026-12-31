@@ -177,8 +177,8 @@ MEETS answers `off-day' when the section does not meet on AT's day."
 Return (VERDICT . WINDOW): `inside' with the window it fell in,
 `outside' with the student's first window (nil when none of their
 sections meets that day), or `no-window' when none of the sections
-has a window at all.  CONTEXT is as in `org-canvas--submissions-window-section',
-plus :grace in minutes."
+has a window at all.  CONTEXT is as in
+`org-canvas--submissions-window-section', plus :grace in minutes."
   (let (windows ruled)
     (dolist (key keys)
       (let ((found (org-canvas--submissions-window-section key at context)))
@@ -444,7 +444,7 @@ the file is saved.  Nothing is sent: push with S.  GRACE nil is
           (message "Section windows: %s; %s"
                    (org-canvas--submissions-window-summary rows context)
                    (if written
-                       (format "%d written, press S to push" written)
+                       (format "%d written, press C-c C-s to push" written)
                      "nothing written")))))
     buf))
 

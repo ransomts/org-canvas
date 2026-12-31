@@ -522,7 +522,7 @@
             (setq org-canvas-modules-file temp-file)
             (with-org-canvas-test-config
               (let ((deleted-ids nil))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method _url &rest _args)
                              [((id . 1) (name . "Module 1"))
@@ -539,7 +539,7 @@
           (delete-file temp-file)))))
 
   (it "aborts when user cancels"
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
       (expect (org-canvas-delete-all-modules) :to-throw 'user-error))))
 
 ;;;; Delete Module at Point Tests
@@ -654,7 +654,8 @@
                 (expect module-post-count :to-equal 1)
                 (with-current-buffer (find-file-noselect modules-file)
                   (goto-char (point-min))
-                  (org-back-to-heading)
+                  (re-search-forward "^\\*+ ")
+                  (org-back-to-heading t)
                   (expect (org-entry-get (point) "CANVAS_ID") :to-equal "500")))))
         (delete-directory temp-dir t))))
 
@@ -767,7 +768,7 @@
                   (delete-attempts 0))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (_method _url &rest _args)
                                [((id . 1) (name . "M1")) ((id . 2) (name . "M2"))]))
@@ -794,7 +795,7 @@
             (let ((org-canvas-modules-file temp-file))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (method _url &rest _args)
                                (cond
@@ -935,7 +936,7 @@
     (let* ((clean (car (test-modules-403--pull nil 1)))
            (grown (replace-regexp-in-string
                    ":END:\n\\*\\*" ":END:\n\n\n\n**"
-                   (replace-regexp-in-string "\n\\* " "\n\n\n* " clean)))
+                   (replace-regexp-in-string ":END:\n\\* " ":END:\n\n\n* " clean)))
            (repulled (car (test-modules-403--pull (concat grown "\n\n") 1))))
       (expect grown :not :to-equal clean)
       (expect repulled :to-equal clean)))
@@ -1307,7 +1308,7 @@
      (expect (org-canvas--module-due-for-release-p (point)) :to-be nil))))
 
 (describe "org-canvas--module-publish-at-time"
-  (it "returns nil for an unparsable timestamp rather than signalling"
+  (it "is never, not now, for an unparsable timestamp"
     (with-temp-org-buffer
      "* Week 03
 :PROPERTIES:
@@ -1315,7 +1316,8 @@
 :END:
 "
      (org-back-to-heading)
-     (expect (org-canvas--module-publish-at-time (point)) :to-be nil))))
+     (expect (org-canvas--module-publish-at-time (point))
+             :to-equal org-canvas--module-never))))
 
 (describe "org-canvas--module-item-held-p"
   (it "holds an item whose own release date is still ahead"
@@ -1671,6 +1673,7 @@ and a new item, then a module not on Canvas yet.")
               (search-forward "** Second")
               (org-canvas-sync-module-at-point)
               (goto-char (point-min))
+              (re-search-forward "^\\* ")
               (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be-truthy)))))
       (let ((puts (mapcar #'cdr (cl-remove-if-not (lambda (r) (eq (car r) 'PUT))
                                                   (car requests)))))
@@ -1745,6 +1748,7 @@ My draft notes.
       (expect text :to-match ":CANVAS_ID: +11\n:END:\n\\*\\* Quiz Day\n"))))
 
 (describe "a module Canvas creates unpublished (issue #751)"
+  (test-org-canvas-specs-in-org-buffer)
   (defun test-modules-751--requests (published answer)
     "Return the steps finalizing a module takes.
 PUBLISHED is the heading's state and ANSWER what Canvas replied."
@@ -1843,7 +1847,7 @@ PUBLISHED is the heading's state and ANSWER what Canvas replied."
       (expect (test-modules-b-f7--published
                org-canvas-modules-file #'org-canvas--module-parse-entry
                "Week 13" "Past" "Forced" "Draft" "Blank" "Unreadable")
-              :to-equal '(nil t t nil nil t))))
+              :to-equal '(nil t t nil nil nil))))
 
   (it "sends the content the module links unpublished, of every type"
     (test-modules-b-f7--with-course

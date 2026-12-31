@@ -25,11 +25,13 @@
 (require 'org-canvas-core-macros)
 (require 'org-canvas-core-conflict)
 (require 'org-canvas-core-delete)
+(declare-function org-canvas--warn-misspelled "org-canvas-core-push" (title))
 
 ;; The pipeline below calls the push guards and the by-heading runtimes
 ;; this module's macro generates commands over.  They live in the files
 ;; layered above this one, which require it in turn, so they are
 ;; declared here and resolved when a sync actually runs (issue #570).
+(declare-function org-canvas--ctx-feature "org-canvas-core-push" (ctx))
 (declare-function org-canvas--sync-file-baseline "org-canvas-core-push" (sync-file))
 (declare-function org-canvas--sync-fetch-remote-snapshot "org-canvas-core-push" (feature-name))
 (declare-function org-canvas--sync-write-push-header "org-canvas-core-push" (sync-file ctx))
@@ -43,6 +45,11 @@
 (declare-function org-canvas--sync-item-gone-p "org-canvas-core-push" (canvas-id title ctx))
 (declare-function org-canvas--sync-deferred-error-p "org-canvas-core-push" (err))
 (declare-function org-canvas--finalize-log-failure "org-canvas-core-push" (title err))
+(declare-function org-canvas--finalize-digest-late "org-canvas-core-push" (title ctx))
+(declare-function org-canvas--ctx-feature "org-canvas-core-push" (ctx))
+(declare-function org-canvas--sync-item-lost-p "org-canvas-core-push" (canvas-id title ctx))
+(declare-function org-canvas--shown-time "org-canvas-core-conflict" (value))
+(declare-function org-canvas--sync-digest-changes "org-canvas-core-push" (canvas-id ctx title))
 
 
 (defvar org-canvas--sync-in-progress nil
@@ -55,6 +62,12 @@ contacting Canvas.  The macro pipeline checks it once in
 `org-canvas--sync-execute-pipeline' (which skips push *and* finalize)
 and again in `org-canvas--push-to-api'; modules with custom sync loops
 \(files, overrides, settings) check it themselves.")
+
+(defvar org-canvas--force-push nil
+  "Non-nil while `org-canvas-force-push' runs: every heading is sent.
+A heading whose payload hash matches is not skipped then, since a
+matching hash says nothing about what was changed on Canvas, which is
+what a force push is to overwrite.")
 
 (defconst org-canvas--dry-run-response '((id . "dry-run"))
   "Sentinel response returned by push helpers during a dry run.
@@ -109,7 +122,8 @@ Opens the log buffer and logs a sync header."
     (user-error "A sync is already in progress.  Please wait for it to finish"))
   (unless (and sync-file (file-exists-p sync-file))
     (org-canvas--signal 'org-canvas-config-error
-      "%s file not found: %s" feature-upper sync-file))
+      "%s file not found: %s%s" feature-upper sync-file
+      (org-canvas--no-course-hint)))
   (let ((buf (org-canvas--find-file-noselect sync-file)))
     (when (buffer-modified-p buf)
       (if (org-canvas--confirm
@@ -229,6 +243,7 @@ owns the stamp (spec :hash `push').  CTX is the sync context plist."
                      (plist-get (org-canvas--ctx-get ctx :counters) :fail)
                      1)))
     (funcall finalize-fn data response ctx)
+    (org-canvas--finalize-digest-late title ctx)
     (org-canvas--sync-note-remote-time response ctx)
     (when payload-hash
       (org-canvas-org-set-property (point) org-canvas--prop-payload-hash payload-hash))
@@ -270,6 +285,39 @@ dirty the module."
   (md5 (concat (json-encode payload)
                (when hash-extra-fn (funcall hash-extra-fn data)))))
 
+;; A heading copied with its drawer carries the id of the one it came
+;; from, and pushing it rewrote that item in place of making a new one.
+
+(defun org-canvas--sync-same-id-title (id-property)
+  "Return the title of another heading holding this heading's ID-PROPERTY.
+Nil when the id at point is this heading's alone, or there is none."
+  (let ((id (org-entry-get (point) id-property))
+        (here (save-excursion (org-back-to-heading t) (point))))
+    (when (and id (not (string-blank-p id)))
+      (save-excursion
+        (goto-char (point-min))
+        (cl-loop while (re-search-forward
+                        (format "^[ \t]*:%s:[ \t]+%s[ \t]*$"
+                                (regexp-quote id-property) (regexp-quote id))
+                        nil t)
+                 for found = (save-excursion
+                               (org-back-to-heading t)
+                               (unless (= (point) here) (org-get-heading t t t t)))
+                 when found return found)))))
+
+(defun org-canvas--sync-refuse-copied (feature)
+  "Signal when the heading at point shares its Canvas id with another one.
+FEATURE is the registry entry, which says what property holds the id.
+Neither heading can be told from its copy, so any of them that changed
+is held back until one gives the id up."
+  (let* ((id-property (or (plist-get feature :id-property)
+                          "CANVAS_ID"))
+         (other (org-canvas--sync-same-id-title id-property)))
+    (when other
+      (org-canvas--signal 'org-canvas-validation-error
+        "'%s' has the same %s, so this push would overwrite one item with the other.  In the heading that is a copy, delete %s and PAYLOAD_HASH to create a new item"
+        other id-property id-property))))
+
 (defun org-canvas--sync-execute-pipeline (data payload ctx)
   "Execute the skip/dry-run/push pipeline for a single entry.
 DATA is the parsed entry, PAYLOAD is the built API payload.
@@ -295,11 +343,14 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
     (plist-put ctx :recreated nil)
     (cond
      ((and payload-hash stored-hash (string= payload-hash stored-hash) canvas-id
+           (not org-canvas--force-push)
            (not (org-canvas--sync-remote-drifted-p canvas-id ctx title)))
       (org-canvas--sync-skip-unchanged
        canvas-id title ctx (format "%s [%d/%d]" cap-feature progress total-count)))
      ((org-canvas--sync-refuse-fragment-p canvas-id title)
       (org-canvas--sync-count-fragment title ctx progress))
+     ((org-canvas--sync-refuse-copied (org-canvas--ctx-feature ctx)))
+     ((org-canvas--warn-misspelled title))
      ((and org-canvas--dry-run (not (org-canvas--ctx-get ctx :dry-run-in-push)))
       (org-canvas--sync-dry-run-entry canvas-id title ctx)
       (org-canvas--sync-dry-run-preview data ctx))
@@ -310,12 +361,14 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
 (defun org-canvas--sync-skip-unchanged (canvas-id title ctx label)
   "Count the unchanged heading at point, TITLE, as a skip in CTX.
 CANVAS-ID is its item; when Canvas no longer has it, the heading is
-named among the skipped titles and nothing is created (PUSH-15).
+named among the skipped titles, counted under :gone as well, and
+nothing is created (PUSH-15).
 LABEL starts the echo-area line."
   (let ((counters (org-canvas--ctx-get ctx :counters)))
     (plist-put counters :skip (1+ (plist-get counters :skip)))
     (if (org-canvas--sync-item-gone-p canvas-id title ctx)
         (progn
+          (plist-put counters :gone (1+ (or (plist-get counters :gone) 0)))
           (plist-put counters :skipped-titles
                      (cons (format "%s (no longer on Canvas; delete the heading, or remove its id to create it again)" title)
                            (plist-get counters :skipped-titles)))
@@ -361,13 +414,13 @@ PROGRESS is the 1-based position for the echo-area line."
   "Count RESPONSE from the push of DATA, or finalize it.
 A symbol means the push stopped short: `conflict' and `pulled' come
 from the conflict prompt, `duplicate' from the create guard (issue
-#85), which names the entry among the skipped so the summary says
-where it went, and `skip' from a push that owns its change detection
-and found nothing to send.  The dry-run sentinel comes from a push that
-previews its own writes (spec :dry-run `push'), and `dry-run-conflict'
-from one that found its dry run would stop at a conflict (files,
-issue #691).  Anything else is the
-API response, finalized with PAYLOAD-HASH (nil when the push owns the
+#85), which has a counter of its own and names the entry among the
+skipped so the summary says where it went, and `skip' from a push that
+owns its change detection and found nothing to send.  The dry-run
+sentinel comes from a push that previews its own writes (spec :dry-run
+`push'), and `dry-run-conflict' from one that found its dry run would
+stop at a conflict (files, issue #691).  Anything else is the API
+response, finalized with PAYLOAD-HASH (nil when the push owns the
 stamp).  CTX is the sync context, PROGRESS the 1-based position for
 the echo-area line."
   (let* ((counters (org-canvas--ctx-get ctx :counters))
@@ -394,9 +447,11 @@ the echo-area line."
        (message "%s [%d/%d] PULLED: '%s' (local updated)"
          cap-feature progress total-count title))
       ('duplicate
-       (plist-put counters :skip (1+ (plist-get counters :skip)))
+       (plist-put counters :duplicate
+                  (1+ (or (plist-get counters :duplicate) 0)))
        (plist-put counters :skipped-titles
-                  (cons (format "%s (already on Canvas; adopt it with org-canvas-adopt-at-point or rename)" title)
+                  (cons (format "%s (already on Canvas; %s)" title
+                                (org-canvas--sync-duplicate-advice ctx))
                         (plist-get counters :skipped-titles)))
        (message "%s [%d/%d] SKIPPED: '%s' (title already on Canvas)"
          cap-feature progress total-count title))
@@ -409,6 +464,15 @@ the echo-area line."
           ;; happened (issues #97, #757).
           (org-canvas--finalize-log-failure title err)
           (signal (car err) (cdr err))))))))
+
+(defun org-canvas--sync-duplicate-advice (ctx)
+  "Return what to do about a heading held back because its title is taken.
+An item another heading owns, as CTX's :twin-owned says, cannot be
+adopted, so that is not advised.  The flag is cleared."
+  (prog1 (if (org-canvas--ctx-get ctx :twin-owned)
+             "another heading owns it: push again and press c to post it as a new item, or rename it"
+           "adopt it with M-x org-canvas-adopt-at-point, or rename the heading")
+    (when ctx (plist-put ctx :twin-owned nil))))
 
 (defun org-canvas--dry-run-decision-note (variable)
   "Return a note on how a real sync would settle a stop, from VARIABLE.
@@ -431,10 +495,16 @@ because CTX's list was not read (PUSH-27)."
 
 (defun org-canvas--sync-dry-run-conflict-detail (remote-newer existing)
   "Return the dry-run text for a conflict, with the standing answer to it.
-REMOTE-NEWER is Canvas's time when it is later than the baseline; when
-nil, EXISTING lists the items already under the title."
+REMOTE-NEWER is Canvas's time when it is later than the baseline, or a
+list of the fields that changed where Canvas gives no time; when nil,
+EXISTING lists the items already under the title."
   (if remote-newer
-      (format " (remote updated at %s%s)" remote-newer
+      (format " (%s%s)"
+              (if (consp remote-newer)
+                  (concat "changed on Canvas since the last sync: "
+                          (mapconcat #'identity remote-newer ", "))
+                (concat "remote updated at "
+                        (org-canvas--shown-time remote-newer)))
               (org-canvas--dry-run-decision-note
                'org-canvas-conflict-strategy))
     (format " (title already on Canvas as id %s%s)"
@@ -444,6 +514,29 @@ nil, EXISTING lists the items already under the title."
                        existing ", ")
             (org-canvas--dry-run-decision-note
              'org-canvas-duplicate-title-strategy))))
+
+(defun org-canvas--sync-dry-run-verdict (canvas-id title ctx)
+  "Return (VERB . DETAIL) for what a real sync would do with the entry at point.
+CANVAS-ID, TITLE and CTX are as for `org-canvas--sync-dry-run-entry'.
+An item Canvas has no more is created again, unless its title is there
+under another id."
+  (let* ((newer (and canvas-id
+                     (or (org-canvas--sync-remote-newer-at canvas-id ctx)
+                         (org-canvas--sync-digest-changes canvas-id ctx title))))
+         (lost (and canvas-id (not newer)
+                    (org-canvas--sync-item-lost-p canvas-id title ctx)))
+         (existing (and (or lost (not canvas-id))
+                        (org-canvas--sync-remote-items-titled title ctx))))
+    (cond
+     ((org-canvas--sync-dry-run-held-back-p canvas-id ctx)
+      (cons "HOLD BACK" " (the list of what Canvas holds could not be read)"))
+     ((or newer existing)
+      (cons "CONFLICT"
+            (org-canvas--sync-dry-run-conflict-detail newer existing)))
+     (lost (cons "CREATE AGAIN" " (deleted on Canvas)"))
+     (canvas-id
+      (cons "UPDATE" (or (org-canvas--sync-dry-run-reason canvas-id ctx) "")))
+     (t (cons "CREATE" "")))))
 
 (defun org-canvas--sync-dry-run-entry (canvas-id title ctx)
   "Report what a real sync would do with the entry at point, and count it.
@@ -461,23 +554,9 @@ already hold this title (issue #85)?  Either way the entry counts as
 `:dry-run-conflict', not `:dry-run'."
   (let* ((counters (org-canvas--ctx-get ctx :counters))
          (cap-feature (capitalize (org-canvas--ctx-get ctx :feature-name)))
-         (remote-newer (and canvas-id (org-canvas--sync-remote-newer-at canvas-id ctx)))
-         (existing (and (not canvas-id)
-                        (org-canvas--sync-remote-items-titled title ctx)))
-         (unread (org-canvas--sync-dry-run-held-back-p canvas-id ctx))
-         (verb (cond (unread "HOLD BACK")
-                     ((or remote-newer existing) "CONFLICT")
-                     (canvas-id "UPDATE")
-                     (t "CREATE")))
-         (detail (cond
-                  (unread
-                   " (the list of what Canvas holds could not be read)")
-                  ((or remote-newer existing)
-                   (org-canvas--sync-dry-run-conflict-detail
-                    remote-newer existing))
-                  (canvas-id
-                   (or (org-canvas--sync-dry-run-reason canvas-id ctx) ""))
-                  (t "")))
+         (verdict (org-canvas--sync-dry-run-verdict canvas-id title ctx))
+         (verb (car verdict))
+         (detail (cdr verdict))
          (key (if (member verb '("CONFLICT" "HOLD BACK"))
                   :dry-run-conflict
                 :dry-run)))
@@ -552,12 +631,10 @@ MARKER is the position of the entry.  CTX is the run context from
 pipeline functions, :feature-name and :feature-upper for the log,
 :total-count, :counters and :synced-ids mutated in place, and
 :title-key, the plist key of the display name (default :title)."
-  (let ((parse-fn (org-canvas--ctx-get ctx :parse-fn))
+  (let ((org-canvas--strict-values t)
+        (parse-fn (org-canvas--ctx-get ctx :parse-fn))
         (build-fn (org-canvas--ctx-get ctx :build-fn))
-        (feature-upper (org-canvas--ctx-get ctx :feature-upper))
-        (feature-name (org-canvas--ctx-get ctx :feature-name))
-        (total-count (org-canvas--ctx-get ctx :total-count))
-        (counters (org-canvas--ctx-get ctx :counters)))
+        (feature-name (org-canvas--ctx-get ctx :feature-name)))
     (org-canvas--log-info org-canvas--logger "----------------------------------------")
     (with-current-buffer (marker-buffer marker)
       (save-excursion
@@ -568,39 +645,62 @@ pipeline functions, :feature-name and :feature-upper for the log,
                 (let ((data (funcall parse-fn)))
                   (if (null data)
                       ;; A heading the parser declines is not an entry: a
-                      ;; folder heading in files.org.  Counted as a skip so
-                      ;; the tally still adds up to the headings walked.
+                      ;; folder heading in files.org.  Not counted: "1
+                      ;; skipped" reads as a file that was not sent.
                       (progn
-                        (plist-put counters :skip (1+ (plist-get counters :skip)))
+                        (plist-put ctx :total-count
+                                   (1- (org-canvas--ctx-get ctx :total-count)))
                         (org-canvas--log-info org-canvas--logger
                           "[Skip] '%s' is not a %s entry" heading-title feature-name))
                     (org-canvas--sync-execute-pipeline
                      data (funcall build-fn data) ctx))))
             (error
-             (cond
-              ((org-canvas--sync-deferred-error-p err)
-               (plist-put counters :deferred
-                          (1+ (or (plist-get counters :deferred) 0)))
-               (org-canvas--log-warning org-canvas--logger
-                 "[Deferred] %s '%s': %s — will apply on a future sync"
-                 feature-upper heading-title (error-message-string err))
-               (org-canvas--user-message "%s '%s' deferred: %s"
-                 (capitalize feature-name) heading-title
-                 (error-message-string err)))
-              ((org-canvas--api-skip-error-p err)
-               (org-canvas--sync-count-refusal heading-title err ctx))
-              (t
-               (plist-put counters :fail (1+ (plist-get counters :fail)))
-               (plist-put counters :failed-titles
-                          (cons heading-title
-                                (or (plist-get counters :failed-titles) nil)))
-               (org-canvas--log-error org-canvas--logger "[FAILED] %s '%s': %s"
-                 feature-upper heading-title (error-message-string err))
-               (org-canvas--user-message "%s [%d/%d] FAILED '%s': %s"
-                 (capitalize feature-name)
-                 (+ (plist-get counters :success) (plist-get counters :skip)
-                    (plist-get counters :fail))
-                 total-count heading-title (error-message-string err)))))))))))
+             (org-canvas--sync-count-error heading-title err ctx))))))))
+
+(defun org-canvas--sync-count-error (title err ctx)
+  "Count what ended the push of TITLE with ERR in the run CTX, and say so.
+A rejection that settles itself is :deferred, a refusal is counted by
+`org-canvas--sync-count-refusal', and anything else is a failure.  One
+that would meet every other heading too sets :stopped in CTX."
+  (let ((counters (org-canvas--ctx-get ctx :counters))
+        (feature-name (org-canvas--ctx-get ctx :feature-name))
+        (feature-upper (org-canvas--ctx-get ctx :feature-upper)))
+    (cond
+     ((org-canvas--sync-deferred-error-p err)
+      (plist-put counters :deferred
+                 (1+ (or (plist-get counters :deferred) 0)))
+      (org-canvas--log-warning org-canvas--logger
+        "[Deferred] %s '%s': %s — will apply on a future sync"
+        feature-upper title (error-message-string err))
+      (org-canvas--user-message "%s '%s' deferred: %s"
+        (capitalize feature-name) title (error-message-string err)))
+     ((org-canvas--api-skip-error-p err)
+      (org-canvas--sync-count-refusal title err ctx))
+     (t
+      (plist-put counters :fail (1+ (plist-get counters :fail)))
+      (plist-put counters :failed-titles
+                 (cons title (plist-get counters :failed-titles)))
+      (org-canvas--log-error org-canvas--logger "[FAILED] %s '%s': %s"
+        feature-upper title (error-message-string err))
+      (org-canvas--user-message "%s [%d/%d] FAILED '%s': %s"
+        (capitalize feature-name)
+        (+ (plist-get counters :success) (plist-get counters :skip)
+           (plist-get counters :fail))
+        (org-canvas--ctx-get ctx :total-count) title
+        (error-message-string err))
+      (when (org-canvas--sync-stop-error-p err)
+        (plist-put ctx :stopped err))))))
+
+(defun org-canvas--sync-stop-error-p (err)
+  "Return non-nil when ERR would meet every other heading of the run too.
+That is a token Canvas no longer takes, and a course marked read-only.
+A role that may not write one type, or a file outside the write
+allowlist, stops nothing else.  ERR is a `condition-case' value."
+  (let ((conditions (get (car err) 'error-conditions)))
+    (and (or (memq 'org-canvas-credentials-error conditions)
+             (memq 'org-canvas-read-only-error conditions))
+         (not (memq 'org-canvas-permission-error conditions))
+         (not (memq 'org-canvas-write-scope-error conditions)))))
 
 (defun org-canvas--sync-count-refusal (title err ctx)
   "Count the push of TITLE that Canvas refused with ERR under :refused.
@@ -648,6 +748,7 @@ and :dry-run counts."
         (deferred-count (or (plist-get counters :deferred) 0))
         (dry-run-count (or (plist-get counters :dry-run) 0))
         (dry-run-conflicts (or (plist-get counters :dry-run-conflict) 0))
+        (duplicates (or (plist-get counters :duplicate) 0))
         (extra-counts 0))
     (with-current-buffer (org-canvas--find-file-noselect sync-file)
       (org-canvas--save-buffer))
@@ -661,8 +762,8 @@ and :dry-run counts."
         "Would sync: %d | Would conflict: %d | Skipped: %d"
         dry-run-count dry-run-conflicts skip-count)
       (message "%s dry-run: %d would sync, %d would conflict, %d skipped."
-               (capitalize feature-name) dry-run-count dry-run-conflicts
-               skip-count))
+               (org-canvas--with-course (capitalize feature-name))
+               dry-run-count dry-run-conflicts skip-count))
      (t
       (setq extra-counts (+ conflict-count pulled-count))
       (if (> extra-counts 0)
@@ -673,10 +774,16 @@ and :dry-run counts."
           success-count skip-count fail-count))
       (if (> extra-counts 0)
           (message "%s sync: %d success, %d skipped, %d failed, %d conflicts, %d pulled."
-                   (capitalize feature-name) success-count skip-count
-                   fail-count conflict-count pulled-count)
+                   (org-canvas--with-course (capitalize feature-name))
+                   success-count skip-count fail-count conflict-count pulled-count)
         (message "%s sync: %d success, %d skipped, %d failed."
-                 (capitalize feature-name) success-count skip-count fail-count))
+                 (org-canvas--with-course (capitalize feature-name))
+                 success-count skip-count fail-count))
+      (when (> duplicates 0)
+        (org-canvas--log-info org-canvas--logger
+          "Not pushed: %d (the title is already on Canvas)" duplicates)
+        (message "%s sync: %d not pushed: the title is already on Canvas."
+                 (capitalize feature-name) duplicates))
       (when (> deferred-count 0)
         (org-canvas--log-info org-canvas--logger
           "Deferred: %d (will apply on a future sync)" deferred-count))
@@ -684,7 +791,14 @@ and :dry-run counts."
         (org-canvas--log-info org-canvas--logger
           "Created again: %d (deleted on Canvas since the last push)"
           (plist-get counters :recreated)))
+      (when (> (or (plist-get counters :gone) 0) 0)
+        (org-canvas--log-info org-canvas--logger
+          "No longer on Canvas: %d (delete the heading, or remove its id to create it again)"
+          (plist-get counters :gone)))
       (org-canvas--sync-log-refused feature-name counters)
+      (when-let* ((note (plist-get counters :closing-note)))
+        (org-canvas--user-message "%s sync: %d success, %d failed.  %s"
+          (capitalize feature-name) success-count fail-count note))
       (let ((failed-titles (plist-get counters :failed-titles)))
         (when failed-titles
           (org-canvas--log-warning org-canvas--logger "Failed items: %s"
@@ -705,15 +819,19 @@ refused headings are counted where a reader looks for the failed ones
         "Refused: %d (Canvas refused the role or a disabled feature; not failed)"
         refused)
       (message "%s sync: %d refused by Canvas (a role refusal or a disabled feature)."
-               (capitalize feature-name) refused))))
+               (org-canvas--with-course (capitalize feature-name)) refused))))
 
 (defconst org-canvas--sync-stat-keys
   '(:success :skip :fail :deferred :dry-run :dry-run-conflict :conflict :pulled
-    :refused :recreated)
+    :refused :recreated :gone :duplicate :not-yours :not-yours-edited)
   "Counter keys carried from a feature's sync into the global summary.
 Every counter a run populates belongs here.  A key left out is
 silently dropped on the way to the table, which is how a dry run with
-31 pending updates came to print 0 success (issue #66).")
+31 pending updates came to print 0 success (issue #66).
+:duplicate counts headings held back because their title is already on
+Canvas, :not-yours the files of the course that
+`org-canvas-write-allowlist' does not name, and :not-yours-edited those
+of them with an edit no push has sent.")
 
 (defun org-canvas--sync-record-feature-stats (label counters)
   "Record LABEL's COUNTERS into the global sync summary.
@@ -800,9 +918,9 @@ assignment updates got taken for a clean one (issue #66).  Under the
 DRY RUN header its `Conflicts' column counts the entries a real sync
 would stop at (issue #84).
 
-Conflicts, pulls and refusals (a role refusal or a disabled feature,
-issue #686) earn a column only when the run had some, so an ordinary
-clean sync keeps the narrow table it has always printed."
+Conflicts, duplicate titles, pulls and refusals (a role refusal or a
+disabled feature, issue #686) earn a column only when the run had some,
+so an ordinary clean sync keeps the narrow table it has always printed."
   (if (org-canvas--sync-stats-dry-run-p stats)
       (append '(("Would sync" . :dry-run))
               (when (> (org-canvas--sync-stat-total stats :dry-run-conflict) 0)
@@ -812,12 +930,16 @@ clean sync keeps the narrow table it has always printed."
               ("Failed" . :fail) ("Deferred" . :deferred))
             (when (> (org-canvas--sync-stat-total stats :conflict) 0)
               '(("Conflicts" . :conflict)))
+            (when (> (org-canvas--sync-stat-total stats :duplicate) 0)
+              '(("Duplicate" . :duplicate)))
             (when (> (org-canvas--sync-stat-total stats :pulled) 0)
               '(("Pulled" . :pulled)))
             (when (> (org-canvas--sync-stat-total stats :refused) 0)
               '(("Refused" . :refused)))
             (when (> (org-canvas--sync-stat-total stats :recreated) 0)
-              '(("Recreated" . :recreated))))))
+              '(("Recreated" . :recreated)))
+            (when (> (org-canvas--sync-stat-total stats :gone) 0)
+              '(("Gone" . :gone))))))
 
 (defun org-canvas--sync-summary-render-table (stats columns)
   "Log STATS as an aligned table with COLUMNS, one row per feature."
@@ -837,7 +959,10 @@ aligned table whose columns follow what the run actually did — see
 `org-canvas--sync-summary-columns' — followed by one warning line per
 feature naming failed items and noteworthy skipped items.  No-op when
 no stats were recorded."
-  (let ((stats (reverse org-canvas--sync-global-feature-stats)))
+  (let ((stats (reverse org-canvas--sync-global-feature-stats))
+        ;; These repeat what was logged when it happened, so they do not
+        ;; count as warnings of their own.
+        (org-canvas--log-warning-count org-canvas--log-warning-count))
     (when stats
       (when (org-canvas--sync-stats-dry-run-p stats)
         (org-canvas--log-info org-canvas--logger
@@ -957,6 +1082,15 @@ otherwise vanish; this names it instead."
     (unless (plist-get spec key)
       (error "Sync spec: %s is required" key))))
 
+(defun org-canvas--sync-write-course (sync-file counters)
+  "Record the course in SYNC-FILE when COUNTERS say Canvas took something.
+Not every type's replies carry the date that writes the file's header,
+and the ids of those types are the ones addressed without a course."
+  (when (> (or (plist-get counters :success) 0) 0)
+    (with-current-buffer (org-canvas--find-file-noselect sync-file)
+      (org-canvas--write-file-course)
+      (org-canvas--save-buffer))))
+
 (defun org-canvas--sync-run-pipeline (spec)
   "Run the full sync pipeline described by SPEC.
 SPEC is a sync spec (`org-canvas--sync-spec-keys'): :feature, :file,
@@ -978,6 +1112,11 @@ checks that need remote state and so cannot live in the offline
 validator — it must not signal, since a reconciliation problem should
 never fail a sync that otherwise succeeded.
 
+An error every other heading would meet too, a token that is no longer
+valid or a course marked read-only, ends the run at the first heading
+that meets it: the summary is written, and the error is signalled again
+so that it is the last thing said (PUSH-62).
+
 Returns the run context (`org-canvas--sync-ctx-keys'), so an
 orchestrator can read what the run accumulated — the master sync
 collects the module items left pending — without a global."
@@ -987,6 +1126,8 @@ collects the module items left pending — without a global."
   ;; outside `org-canvas-write-allowlist' is refused at the start, so a
   ;; scoped identity's run never previews or pushes it (issue #550).
   (org-canvas--check-write-scope (plist-get spec :file) "a sync")
+  (unless org-canvas--dry-run
+    (org-canvas--check-writable 'PUT "a sync"))
   (org-canvas-clear-log)
   (let* ((feature-name (plist-get spec :feature))
          (sync-file (plist-get spec :file))
@@ -1010,7 +1151,7 @@ collects the module items left pending — without a global."
            (all-ids-before (plist-get entries :all-ids-before))
            (counters (list :success 0 :skip 0 :fail 0 :pulled 0 :dry-run 0
                            :dry-run-conflict 0 :conflict 0 :refused 0
-                           :recreated 0))
+                           :recreated 0 :gone 0 :duplicate 0))
            (synced-ids (list nil))
            (baseline (org-canvas--sync-file-baseline sync-file))
            ;; One list request per feature, and only when there is something
@@ -1051,19 +1192,37 @@ collects the module items left pending — without a global."
                  :dry-run-uncompared (plist-get spec :dry-run-uncompared)
                  :dry-run-preview-fn (plist-get spec :dry-run-preview)
                  :pull-item-fn pull-item-fn)))
+      (org-canvas--sync-check-snapshot ctx)
       (when prepare-fn
         (plist-put ctx :prepared (funcall prepare-fn ctx)))
       (dolist (marker targets)
-        (org-canvas--sync-process-entry marker ctx))
+        (unless (org-canvas--ctx-get ctx :stopped)
+          (org-canvas--sync-process-entry marker ctx)))
       (dolist (m targets) (set-marker m nil))
       (unless org-canvas--dry-run
-        (org-canvas--sync-write-push-header sync-file ctx))
+        (org-canvas--sync-write-push-header sync-file ctx)
+        (org-canvas--sync-write-course sync-file counters))
       (org-canvas--sync-warn-unverified-skips feature-name counters ctx)
-      (org-canvas--sync-warn-orphans all-ids-before (car synced-ids) feature-name)
-      (when after-sync-fn
-        (funcall after-sync-fn ctx))
+      (unless (org-canvas--ctx-get ctx :stopped)
+        (org-canvas--sync-warn-orphans all-ids-before (car synced-ids) feature-name)
+        (when after-sync-fn
+          (funcall after-sync-fn ctx)))
       (org-canvas--sync-log-summary feature-name sync-file counters)
+      (when-let* ((err (org-canvas--ctx-get ctx :stopped)))
+        (org-canvas--log-error org-canvas--logger
+          "[Stopped] %s: the headings after this one would fail the same way, and were not sent"
+          (error-message-string err))
+        (signal (car err) (cdr err)))
       ctx)))
+
+(defun org-canvas--sync-check-snapshot (ctx)
+  "Signal again the error CTX's list failed with, when it ends the run.
+See `org-canvas--sync-stop-error-p'; after any other failure the run
+goes on without the list."
+  (let ((titles (org-canvas--ctx-get ctx :remote-titles)))
+    (when (and (eq (car-safe titles) 'unread)
+               (org-canvas--sync-stop-error-p (cdr titles)))
+      (signal (cadr titles) (cddr titles)))))
 
 (defconst org-canvas--singular-overrides
   '(("group-categories" . "group-category")
@@ -1302,14 +1461,20 @@ when it loads rather than when its command is first typed."
     (error "org-canvas-define-sync: :finalize or :endpoint is required")))
 
 (defun org-canvas--sync-gen-registration-forms (spec)
-  "Return the forms registering SPEC's pull-item function, or nil.
+  "Return the forms registering SPEC's file and pull-item function.
 The module already names that function for conflict resolution;
 recording it on the feature entry is what gives
-`org-canvas-pull-at-point' something to dispatch on (issue #67)."
+`org-canvas-pull-at-point' something to dispatch on (issue #67).  The
+file is recorded with the stage functions, so a pull can tell which of
+its headings were edited since their push."
   (let ((pull-item-fn (plist-get spec :pull-item-fn)))
-    (when pull-item-fn
-      `((org-canvas-register-pull-item-fn ,(plist-get spec :feature-name)
-                                          ,pull-item-fn)))))
+    `((org-canvas--sync-register-file-spec
+       ,(plist-get spec :feature-name)
+       (lambda () (expand-file-name ,(plist-get spec :file-expr)))
+       ,(plist-get spec :entry-spec))
+      ,@(when pull-item-fn
+          `((org-canvas-register-pull-item-fn ,(plist-get spec :feature-name)
+                                              ,pull-item-fn))))))
 
 (defun org-canvas--sync-gen-run-form (spec)
   "Return the whole-file sync form SPEC describes.

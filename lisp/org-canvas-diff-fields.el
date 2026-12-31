@@ -48,8 +48,11 @@ dropped, not tolerated: xx:59 and xx+1:00 are different minutes in the
 file even though they are a second apart (issue #176)."
   (floor (time-convert time 'integer) 60))
 
-(defun org-canvas--diff-values-equal-p (type local remote)
+(defun org-canvas--diff-values-equal-p (type local remote &optional property)
   "Return non-nil when LOCAL (an Org string) and REMOTE agree, given TYPE.
+PROPERTY names what LOCAL was written in: a date without a time closes
+at the end of its day in some properties and opens at its start in
+others (`org-canvas--closing-date-properties').
 Timestamps agree when they fall in the same minute: a deadline set in
 the Canvas web UI carries :59 seconds, which the Org side can neither
 store nor pull, so an exact comparison was a DUE_AT row that nothing
@@ -61,7 +64,7 @@ but a push could clear (issue #176)."
                               (if (stringp remote) (string-to-number remote) remote))))
       ('timestamp
        (let ((local-time (org-canvas--parse-iso8601-time
-                          (org-canvas-org-parse-timestamp local)))
+                          (org-canvas-org-parse-timestamp local property)))
              (remote-time (org-canvas--parse-iso8601-time remote)))
          (and local-time remote-time
               (= (org-canvas--diff-time-minute local-time)
@@ -72,11 +75,15 @@ but a push could clear (issue #176)."
       (_ (equal local (and remote (format "%s" remote)))))))
 
 (defun org-canvas--diff-format-remote (type remote)
-  "Return a printable form of REMOTE for TYPE."
+  "Return a printable form of REMOTE for TYPE.
+A date is spelled as a pull writes it, in the course's time zone: beside
+an Org date, Canvas's UTC made two different days look the same."
   (let ((remote (org-canvas--diff-normalize-remote remote)))
     (pcase type
       ('boolean (if remote "true" "false"))
       ('csv-enum (mapconcat #'identity (org-canvas--diff-remote-list remote) ","))
+      ((and 'timestamp (guard (stringp remote)))
+       (or (org-canvas--iso8601-to-org-timestamp remote) remote))
       (_ (if remote (format "%s" remote) "(unset)")))))
 
 (defun org-canvas--diff-observed-spec (spec specs)
@@ -154,7 +161,8 @@ LOCAL is compared only for a `:canvas-owned' spec."
     (let ((type (plist-get spec :type))
           (remote (org-canvas--diff-remote-field spec item)))
       (unless (if local
-                  (org-canvas--diff-values-equal-p type local remote)
+                  (org-canvas--diff-values-equal-p
+                   type local remote (plist-get spec :org-prop))
                 (null (org-canvas--diff-normalize-remote remote)))
         (list (plist-get spec :org-prop) (or local "(unset)")
               (org-canvas--diff-format-remote type remote))))))

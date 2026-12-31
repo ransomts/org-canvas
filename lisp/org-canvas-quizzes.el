@@ -75,6 +75,7 @@
 (require 'cl-lib)
 
 (declare-function org-canvas--validate-quiz-point-total "org-canvas-validate-content")
+(declare-function org-canvas--validate-question-answer "org-canvas-validate-content")
 ;; Per-student accommodations (issue #230) live in their own module,
 ;; reached the way assignments reach the override table in sections.el.
 (declare-function org-canvas--accommodation-write-table "org-canvas-quiz-accommodations"
@@ -99,7 +100,19 @@
  :pull-whole-entry t
  ;; A question has no page of its own; browsing one opens its quiz.
  :web-pages '((:level 1 :id-property "CANVAS_ID" :path "quizzes/%s"
-               :edit "quizzes/%s/edit")))
+               :edit "quizzes/%s/edit"))
+ ;; Canvas reports no time of the last change (PUSH-59), and still
+ ;; answers for a quiz that was deleted (PUSH-60).
+ :digest-fields '(title description quiz_type assignment_group_id
+                  time_limit shuffle_answers hide_results
+                  show_correct_answers show_correct_answers_last_attempt
+                  show_correct_answers_at hide_correct_answers_at
+                  allowed_attempts scoring_policy one_question_at_a_time
+                  cant_go_back one_time_results access_code ip_filter
+                  due_at lock_at unlock_at published)
+ :digest-late '(published)
+ :deleted-when 'unlisted
+ :child-stamps '("CANVAS_ID"))
 (org-canvas-register-properties "quizzes"
   :duplicate-titles t
   ;; The push sends the heading as the title, so the drift report
@@ -132,7 +145,7 @@
     (:org-prop "LOCK_AT" :data-key :lock_at :type timestamp
      :doc "When the quiz closes")
     (:org-prop "SHOW_CORRECT_ANSWERS" :data-key :show_correct_answers :type boolean
-     :doc "Show correct answers after submission (default: true)")
+     :doc "Show correct answers after submission (left out: as Canvas has it, true on a new quiz)")
     (:org-prop "SHOW_CORRECT_ANSWERS_AT" :data-key :show_correct_answers_at :type timestamp
      :doc "When to start showing correct answers")
     (:org-prop "HIDE_CORRECT_ANSWERS_AT" :data-key :hide_correct_answers_at :type timestamp
@@ -167,6 +180,7 @@
   :label "Quiz Questions"
   :file-var 'org-canvas-quizzes-file
   :query "LEVEL>1"
+  :structural-fn #'org-canvas--validate-question-answer
   :properties
   `((:org-prop "TYPE" :data-key :type :type enum
      :values ,org-canvas--valid-question-types
@@ -291,6 +305,14 @@ field alone; a written false is sent as false (issue #349)."
   (when raw
     (org-canvas--to-json-boolean (org-canvas--interpret-boolean raw))))
 
+(defun org-canvas--quiz-dates-kept (data response)
+  "Warn of dates in RESPONSE that are not in DATA, a quiz's heading."
+  (org-canvas--warn-kept-dates
+   (plist-get data :title)
+   `((due ,(alist-get 'due_at response) ,(plist-get data :due_at))
+     (unlock ,(alist-get 'unlock_at response) ,(plist-get data :unlock_at))
+     (lock ,(alist-get 'lock_at response) ,(plist-get data :lock_at)))))
+
 (defun org-canvas--quiz-transform-props (props)
   "Transform raw PROPS plist into final quiz data (pure, no buffer access)."
   (let ((title (org-canvas--strip-statistics-cookie (plist-get props :title-raw)))
@@ -311,14 +333,16 @@ field alone; a written false is sent as false (issue #349)."
 	  :time_limit (when time-limit-raw
 			(org-canvas--safe-string-to-number time-limit-raw "TIME_LIMIT"))
 	  :published (org-canvas--interpret-boolean (plist-get props :published-raw) t)
+	  :published-written (and (plist-get props :published-raw) t)
 	  :shuffle_answers (org-canvas--interpret-tristate (plist-get props :shuffle-raw))
 	  :allowed_attempts (when attempts-raw
 			      (org-canvas--safe-string-to-number attempts-raw "ALLOWED_ATTEMPTS"))
-	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw))
+	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw "DUE_AT"))
 	  :unlock_at (when unlock-at-raw (org-canvas-org-parse-timestamp unlock-at-raw))
-	  :lock_at (when lock-at-raw (org-canvas-org-parse-timestamp lock-at-raw))
+	  :lock_at (when lock-at-raw (org-canvas-org-parse-timestamp lock-at-raw "LOCK_AT"))
 	  :access_code (plist-get props :access_code)
-	  :show_correct_answers (org-canvas--interpret-boolean (plist-get props :show-correct-raw) t)
+	  :show_correct_answers (org-canvas--interpret-tristate (plist-get props :show-correct-raw)
+								"SHOW_CORRECT_ANSWERS")
 	  :show_correct_answers_at (when show-correct-at-raw
 				     (org-canvas-org-parse-timestamp show-correct-at-raw))
 	  :hide_correct_answers_at (when hide-correct-at-raw
@@ -428,10 +452,9 @@ so a setting turned off in the file turns off on Canvas (issues #349,
     (when-let* ((code (plist-get data :access_code)))
       (push `(access_code . ,code) quiz-obj))
 
-    ;; Always send show_correct_answers (meaningful default of true)
-    (push `(show_correct_answers . ,(org-canvas--to-json-boolean
-				     (plist-get data :show_correct_answers)))
-	  quiz-obj)
+    ;; Like every other boolean: sent always, it turned the answers back
+    ;; on in a quiz whose instructor had turned them off on Canvas.
+    (org-canvas--quiz-push-boolean data :show_correct_answers quiz-obj)
 
     (when-let* ((show-at (plist-get data :show_correct_answers_at)))
       (push `(show_correct_answers_at . ,show-at) quiz-obj))
@@ -481,10 +504,13 @@ SCORING_POLICY Canvas replaced was otherwise reported synced."
         (plist-get data :title) expected-group actual-group)))
   (org-canvas--registry-warn-echo
    "quizzes" (plist-get data :title)
-   (alist-get 'quiz (org-canvas--quiz-build-payload data)) response))
+   (alist-get 'quiz (org-canvas--quiz-build-payload data)) response)
+  (org-canvas--quiz-dates-kept data response))
 
-(defun org-canvas--quiz-sync-children (data response)
+(defun org-canvas--quiz-sync-children (data response &optional created)
   "Sync question groups and questions for the quiz in DATA/RESPONSE.
+CREATED is non-nil when this push created the quiz: it then holds no
+question yet, and an id a question heading carries came with a copy.
 Returns a plist (:groups N :questions N :failed N :groups-failed N)
 describing what was written, which
 `org-canvas--quiz-settle-publish-state' uses to decide whether
@@ -493,12 +519,115 @@ Canvas's cached totals still reflect the quiz."
                      (plist-get data :canvas-id)))
         (marker (point-marker)))
     (when quiz-id
-      (let ((groups (org-canvas--sync-quiz-groups marker quiz-id))
-            (questions (org-canvas--sync-quiz-questions marker quiz-id)))
+      (when created
+        (org-canvas--quiz-forget-child-ids marker))
+      (let* ((seen (list nil))
+             (groups (org-canvas--sync-quiz-groups marker quiz-id seen))
+             (questions (org-canvas--sync-quiz-questions marker quiz-id seen)))
+        (when (zerop (+ (cdr groups) (cdr questions)))
+          (org-canvas--quiz-settle-order quiz-id (plist-get data :title) (car seen)))
         (list :groups (car groups)
               :questions (car questions)
               :failed (+ (cdr groups) (cdr questions))
               :groups-failed (cdr groups))))))
+
+;;;; Question Order
+;;
+;; Canvas adds a question it is sent at the end of the quiz.  One that
+;; failed and was created by a later sync therefore stayed last for
+;; good, and so did a question written between two others.
+
+(defun org-canvas--quiz-forget-child-ids (marker)
+  "Drop the ids of the groups and questions under the new quiz at MARKER."
+  (dolist (child-p '(org-canvas--quiz-group-heading-p
+                     org-canvas--quiz-question-heading-p))
+    (let ((markers (org-canvas--collect-subtree-markers marker child-p)))
+      (org-canvas--child-forget-ids markers "CANVAS_ID")
+      (dolist (m markers) (set-marker m nil)))))
+
+(defun org-canvas--quiz-note-place (seen type data response)
+  "Add to SEEN the place of DATA's heading in its quiz, from RESPONSE.
+SEEN is a one-element list holding (HEADING (TYPE . ID) . POSITION)
+entries, TYPE \"question\" or \"group\".  A question in a group has its
+place there, which nothing shows a student: the group draws at random."
+  (when (and seen (not (plist-get data :quiz_group_id)))
+    (push (cons (marker-position (plist-get data :pom))
+                (cons (cons type (alist-get 'id response))
+                      (alist-get 'position response)))
+          (car seen))))
+
+(defun org-canvas--quiz-group-place (quiz-id group-id places)
+  "Return the position of group GROUP-ID in quiz QUIZ-ID, or nil.
+PLACES may hold it, from the reply to the group's push."
+  (or (cdr (assoc (cons "group" group-id) places))
+      (org-canvas--alist-get-non-null
+       'position
+       (org-canvas-api-request
+        'GET (org-canvas-api-course-endpoint
+              "quizzes/%s/groups/%s" quiz-id group-id)))))
+
+(defun org-canvas--quiz-current-order (quiz-id places)
+  "Return the children of QUIZ-ID in Canvas's order, each as (TYPE . ID).
+PLACES are those just written, as ((TYPE . ID) . POSITION).  Canvas
+gives a question no position, but lists those outside a group in their
+order; a group is not in that list, and its position is its place among
+all children.  Return nil when a group's place cannot be read."
+  (let ((ours (mapcar #'car places)) (questions nil) (groups nil))
+    (dolist (q (append (org-canvas-api-request-all-pages
+                        'GET (org-canvas-api-course-endpoint
+                              "quizzes/%s/questions" quiz-id))
+                       nil))
+      (let ((group (org-canvas--alist-get-non-null 'quiz_group_id q)))
+        (if group
+            (cl-pushnew (cons "group" group) groups :test #'equal)
+          (push (cons "question" (alist-get 'id q)) questions))))
+    (dolist (child ours)
+      (if (equal (car child) "group")
+          (cl-pushnew child groups :test #'equal)
+        (cl-pushnew child questions :test #'equal)))
+    (let ((order (nreverse questions))
+          (placed (mapcar (lambda (g)
+                            (cons (org-canvas--quiz-group-place quiz-id (cdr g) places) g))
+                          groups)))
+      (when (cl-every #'numberp (mapcar #'car placed))
+        (pcase-dolist (`(,position . ,group) (cl-sort placed #'< :key #'car))
+          (let ((before (max 0 (1- position))))
+            (setq order (append (take before order) (list group)
+                                (nthcdr before order)))))
+        order))))
+
+(defun org-canvas--quiz-send-order (quiz-id title order)
+  "Tell Canvas that QUIZ-ID, titled TITLE, has its children in ORDER.
+ORDER lists (TYPE . ID)."
+  (org-canvas--log-info org-canvas--logger
+    "[Order] '%s': putting %d question(s) and group(s) in the order of the headings"
+    title (length order))
+  ;; The order is stated whole, so sending it twice changes nothing.
+  (let ((org-canvas--request-repeatable t))
+    (org-canvas-api-request
+     'POST (org-canvas-api-course-endpoint "quizzes/%s/reorder" quiz-id)
+     :data `((order . ,(vconcat
+                        (mapcar (lambda (child) `((type . ,(car child))
+                                                  (id . ,(cdr child))))
+                                order)))))))
+
+(defun org-canvas--quiz-settle-order (quiz-id title seen)
+  "Put the questions of QUIZ-ID, titled TITLE, in the order of their headings.
+SEEN is what `org-canvas--quiz-note-place' gathered.  Canvas's order is
+read once, and an order is sent only when it differs.  A failure is a
+warning: the questions are there."
+  (let* ((places (mapcar #'cdr (cl-sort (copy-sequence seen) #'< :key #'car)))
+         (ours (mapcar #'car places)))
+    (when (and (cdr ours) (not org-canvas--dry-run))
+      (condition-case err
+          (let* ((current (org-canvas--quiz-current-order quiz-id places))
+                 (wanted (org-canvas--child-merge-order current ours)))
+            (unless (equal current wanted)
+              (org-canvas--quiz-send-order quiz-id title wanted)))
+        (org-canvas-api-error
+         (org-canvas--log-warning org-canvas--logger
+           "[Order] The questions of '%s' may not be in the order of the headings, and Canvas did not take it (%s); drag them into place there"
+           title (error-message-string err)))))))
 
 ;;;; Publish Sequencing
 ;;
@@ -575,15 +704,28 @@ while nothing has been submitted, which `unpublishable' reports."
           title (alist-get 'question_count quiz) (alist-get 'points_possible quiz)
           (plist-get written :questions))))))
 
-(defun org-canvas--quiz-group-failed-p (title written)
-  "Return non-nil, with a warning, when a group of quiz TITLE failed.
-WRITTEN is the plist from `org-canvas--quiz-sync-children'.  A quiz
-whose question group failed lacks that group's pool, so publishing it
-would show students a quiz without it (issue #692)."
-  (when (> (or (plist-get written :groups-failed) 0) 0)
+(defun org-canvas--quiz-incomplete-p (title written)
+  "Return non-nil, with a warning, when a question or group of TITLE failed.
+WRITTEN is the plist from `org-canvas--quiz-sync-children'.  Published,
+the quiz would be open to students without that question, or without
+that group's pool (issue #692)."
+  (when (> (or (plist-get written :failed) 0) 0)
     (org-canvas--log-warning org-canvas--logger
-      "[Publish] '%s' left unpublished: %d question group(s) failed"
-      title (plist-get written :groups-failed))
+      "[Publish] '%s' left unpublished: %d question(s) or group(s) failed"
+      title (plist-get written :failed))
+    t))
+
+(defun org-canvas--quiz-keep-unpublished-p (data)
+  "Return non-nil, with a warning, when DATA does not say to publish its quiz.
+Called for a quiz Canvas already held, unpublished.  A heading silent on
+PUBLISHED publishes what it creates; on a later push its silence is no
+word against an instructor who took the quiz down on Canvas."
+  (when (and (plist-member data :published-written)
+             (not (plist-get data :published-written))
+             (plist-get data :canvas-id))
+    (org-canvas--log-warning org-canvas--logger
+      "[Publish] '%s' is unpublished on Canvas and its heading has no PUBLISHED, so it stays unpublished; write PUBLISHED: true to publish it"
+      (plist-get data :title))
     t))
 
 (defun org-canvas--quiz-settle-publish-state (data response written)
@@ -602,7 +744,8 @@ already published and may now be carrying stale totals."
     (when quiz-id
       (cond
        ((and desired (not was-published)
-             (org-canvas--quiz-group-failed-p title written))
+             (or (org-canvas--quiz-incomplete-p title written)
+                 (org-canvas--quiz-keep-unpublished-p data)))
         nil)
        ((and desired (not was-published))
         (org-canvas--quiz-set-published quiz-id t))
@@ -610,6 +753,40 @@ already published and may now be carrying stale totals."
         (org-canvas--quiz-set-published quiz-id nil))
        ((and desired was-published written (not org-canvas--dry-run))
         (org-canvas--quiz-refresh-totals quiz-id title written))))))
+
+(defun org-canvas--quiz-note-intent (data)
+  "Write PUBLISHED: true on DATA's heading until its new quiz is published.
+The push of a silent heading publishes the quiz it creates, at the very
+end.  Stopped before that, the next push would find an unpublished quiz
+and a silent heading, and leave it so.  Returns non-nil when written."
+  (when (and (plist-get data :published)
+             (plist-member data :published-written)
+             (not (plist-get data :published-written)))
+    (org-canvas-org-set-property (plist-get data :pom) "PUBLISHED" "true")
+    t))
+
+(defun org-canvas--quiz-post-push (data response ctx)
+  "Write the questions of the quiz in DATA and RESPONSE, then publish it.
+CTX is the run context.  Signals when a question or a group failed."
+  (let* ((created (or (null (plist-get data :canvas-id))
+                      (org-canvas--ctx-get ctx :recreated)))
+         (data (if created (plist-put (copy-sequence data) :canvas-id nil) data))
+         (noted (and created (org-canvas--quiz-note-intent data)))
+         (written (progn
+                    (org-canvas--quiz-verify-response data response)
+                    (org-canvas--quiz-sync-children data response created)))
+         (failed (or (plist-get written :failed) 0))
+         (published (eq (alist-get 'published response) t)))
+    (org-canvas--quiz-settle-publish-state data response written)
+    (when (> failed 0)
+      (org-canvas--signal 'org-canvas-api-error
+        "%d question(s) or group(s) of quiz '%s' did not sync; the log names each%s"
+        failed (plist-get data :title)
+        (if (or published (not (plist-get data :published)))
+            ""
+          ".  The quiz stays unpublished until they do")))
+    (when noted
+      (org-entry-delete (plist-get data :pom) "PUBLISHED"))))
 
 (defun org-canvas--quiz-finalize (data response &optional ctx)
   "Save quiz pointed to in DATA with CANVAS_ID from RESPONSE to org heading.
@@ -619,14 +796,7 @@ a group failed, so the quiz is not reported synced and is pushed again
   (org-canvas--finalize-item data response
                              (org-canvas--finalize-options
                               :ctx ctx
-                              :post-fn (lambda (data response &optional _ctx)
-                                         (org-canvas--quiz-verify-response data response)
-                                         (let ((written (org-canvas--quiz-sync-children data response)))
-                                           (org-canvas--quiz-settle-publish-state data response written)
-                                           (when (> (or (plist-get written :failed) 0) 0)
-                                             (org-canvas--signal 'org-canvas-api-error
-                                               "%d question(s) or group(s) of quiz '%s' did not sync; the log names each"
-                                               (plist-get written :failed) (plist-get data :title))))))))
+                              :post-fn #'org-canvas--quiz-post-push)))
 
 ;;;; Question Parsing (Level 2)
 
@@ -686,8 +856,10 @@ to multiple choice pushed another question than the one written."
         :quiz-canvas-id (plist-get props :quiz-canvas-id)
         :question_type (org-canvas--question-check-type
                         (plist-get props :type-raw))
-        :points_possible (org-canvas--interpret-number
-                          (plist-get props :points-raw) 1)
+        :points_possible (let ((points (plist-get props :points-raw)))
+                           (if (or (null points) (string-blank-p points))
+                               1
+                             (org-canvas--safe-string-to-number points "POINTS")))
         :quiz_group_id (and (plist-get props :group-id-raw)
                             (org-canvas--safe-string-to-number
                              (plist-get props :group-id-raw) "CANVAS_ID"))))
@@ -713,7 +885,8 @@ QUIZ-CANVAS-ID is the Canvas ID of the parent quiz."
          (raw (org-canvas--question-read-props pom quiz-canvas-id))
          (data (org-canvas--question-transform-props raw))
          (q-type (plist-get data :question_type))
-         (text-html (org-canvas--org-to-html-string (plist-get data :text)))
+         (text-html (org-canvas--org-to-html-string
+                     (org-canvas--question-prompt data)))
          (answers (org-canvas--question-build-answers q-type)))
 
     (org-canvas--log-debug org-canvas--logger "[Question Parse] '%s' type=%s"
@@ -726,6 +899,16 @@ QUIZ-CANVAS-ID is the Canvas ID of the parent quiz."
     (when (equal q-type "matching_question")
       (plist-put data :distractors (org-canvas--question-matching-distractors)))
     data))
+
+(defun org-canvas--question-prompt (data)
+  "Return the Org text students read as the question in DATA.
+Its heading when nothing is written under it but answers: a classic
+quiz never shows students the question's name, so sent without text it
+is a list of answers to no question."
+  (let ((text (plist-get data :text)))
+    (if (or (null text) (string-blank-p text))
+        (or (plist-get data :name) "")
+      text)))
 
 (defun org-canvas--question-build-checkbox-answers ()
   "Build answers from checkbox list where all items get weights."
@@ -942,9 +1125,10 @@ and is said once (hard rule 16)."
           quiz-id))
       groups)))
 
-(defun org-canvas--sync-quiz-groups (quiz-marker quiz-canvas-id)
+(defun org-canvas--sync-quiz-groups (quiz-marker quiz-canvas-id &optional seen)
   "Sync all question groups under the quiz at QUIZ-MARKER.
-QUIZ-CANVAS-ID is the Canvas ID of the quiz.  A group heading without
+QUIZ-CANVAS-ID is the Canvas ID of the quiz; SEEN gathers each group's
+place (`org-canvas--quiz-note-place').  A group heading without
 a CANVAS_ID adopts the unclaimed group of its name the quiz already
 holds instead of creating a second (hard rule 20, issue #692).
 Returns a cons (SUCCESS . FAIL) count."
@@ -956,6 +1140,8 @@ Returns a cons (SUCCESS . FAIL) count."
 	 (counts (org-canvas--sync-children
 		  markers label
 		  (lambda ()
+		    (org-canvas--child-refuse-copied
+		     "CANVAS_ID" #'org-canvas--quiz-group-heading-p)
 		    (let* ((data (org-canvas--question-group-parse-entry quiz-canvas-id))
 			   (adopted (org-canvas--adopt-child-twin
 				     data remote
@@ -965,7 +1151,8 @@ Returns a cons (SUCCESS . FAIL) count."
 			   (payload (org-canvas--question-group-build-payload data))
 			   (response (org-canvas--question-group-push-to-api data payload)))
 		      (when adopted (push adopted claimed))
-		      (org-canvas--question-group-finalize data response))))))
+		      (org-canvas--question-group-finalize data response)
+		      (org-canvas--quiz-note-place seen "group" data response))))))
     (when (> (plist-get counts :total) 0)
       (org-canvas--log-info org-canvas--logger "[Groups] %d/%d synced"
 	(plist-get counts :success) (plist-get counts :total)))
@@ -1008,9 +1195,10 @@ Canvas holds inline (issue #243)."
     (3 (org-canvas--quiz-question-in-group-p))
     (_ nil)))
 
-(defun org-canvas--sync-quiz-questions (quiz-marker quiz-canvas-id)
+(defun org-canvas--sync-quiz-questions (quiz-marker quiz-canvas-id &optional seen)
   "Sync all questions under the quiz at QUIZ-MARKER.
-QUIZ-CANVAS-ID is the Canvas ID of the quiz.  A question heading
+QUIZ-CANVAS-ID is the Canvas ID of the quiz; SEEN gathers each
+question's place (`org-canvas--quiz-note-place').  A question heading
 without a CANVAS_ID adopts the question of its name the quiz already
 holds, when one is unclaimed, instead of creating a second (issue
 #179).  Questions at level 3 under a `TYPE: group' heading are pushed
@@ -1024,6 +1212,8 @@ into that group, whose id the group sync stamped a moment earlier
 	 (counts (org-canvas--sync-children
 		  question-markers label
 		  (lambda ()
+		    (org-canvas--child-refuse-copied
+		     "CANVAS_ID" #'org-canvas--quiz-question-heading-p)
 		    (let* ((data (org-canvas--question-parse-entry quiz-canvas-id))
 			   (adopted (org-canvas--adopt-child-twin
 				     data remote
@@ -1032,7 +1222,8 @@ into that group, whose id the group sync stamped a moment earlier
 			   (payload (org-canvas--question-build-payload data))
 			   (response (org-canvas--question-push-to-api data payload)))
 		      (when adopted (push adopted claimed))
-		      (org-canvas--question-finalize data response))))))
+		      (org-canvas--question-finalize data response)
+		      (org-canvas--quiz-note-place seen "question" data response))))))
     (org-canvas--log-info org-canvas--logger "[Questions] %d/%d synced"
       (plist-get counts :success) (plist-get counts :total))
     (cons (plist-get counts :success) (plist-get counts :fail))))
@@ -1148,12 +1339,16 @@ FILE is the quizzes.org path, used for group link resolution."
         (when group-link
           (org-canvas-org-set-property pos "GROUP" group-link))))))
 
-(defun org-canvas--quiz-insert-question-body (q-text)
+(defun org-canvas--quiz-insert-question-body (q-text &optional name)
   "Insert question body text Q-TEXT (HTML) at point as Org markup.
 Canvas file URLs embedded in the question (e.g. inline images) are
-rewritten to local `[[file:...]]' links via the shared file-id cache."
+rewritten to local `[[file:...]]' links via the shared file-id cache.
+A text that only repeats NAME, the heading, is left out: the push sent
+it from there (`org-canvas--question-prompt') and will again."
   (when (and q-text (not (string-empty-p q-text)))
-    (insert "\n" (org-canvas--html-to-org-with-rewrite q-text) "\n")))
+    (let ((text (org-canvas--html-to-org-with-rewrite q-text)))
+      (unless (and name (equal (string-trim text) (string-trim name)))
+        (insert "\n" text "\n")))))
 
 (defun org-canvas--quiz-answer-text (a)
   "Return answer A's text as inline Org, file URLs rewritten to local links."
@@ -1300,7 +1495,7 @@ and the type goes to TYPE, the property the sync reads."
       (when q-points
         (org-canvas-org-set-property qpos "POINTS" (format "%s" q-points)))
       (goto-char (save-excursion (org-end-of-meta-data t) (point)))
-      (org-canvas--quiz-insert-question-body q-text)
+      (org-canvas--quiz-insert-question-body q-text q-name)
       (org-canvas--quiz-insert-answers answers q))
     (org-canvas--pull-child-close next)
     (set-marker next nil)
@@ -1615,7 +1810,8 @@ heading, stamps CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
       (let ((idless-before (org-canvas--pull-idless-entry-count "CANVAS_ID")))
-        (dolist (quiz (org-canvas--pull-sort-items remote))
+        (dolist (quiz (org-canvas--pull-to-write
+                       (org-canvas--pull-sort-items remote)))
           (let* ((id (alist-get 'id quiz))
                  (title (alist-get 'title quiz))
                  (description (org-canvas--pull-body-field 'description quiz))

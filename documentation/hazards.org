@@ -1,0 +1,963 @@
+#+TITLE: org-canvas Hazard Analysis
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+#+OPTIONS: toc:2 num:nil
+
+What org-canvas could do to a class, worked out from the harm backwards, on 2026-12-30 against the branch of #777. It starts from a harm (a student locked out, a grade shown early, work destroyed), lists every route by which the package could cause it, and asks what stands in the way and when that does not act. This is a dated record: line numbers are those of that day, and a finding that has been fixed is marked, not deleted. Each finding ends with a Status line saying what was done on 2026-12-31 (#779) and what is left.
+
+* How to Read This File
+
+- *Who did it.* Three Claude agents, one per group of harms, reading the code and driving the real commands in temporary courses.
+- *Checked.* "Run" means the behaviour was seen with the request functions stubbed, "read" that it was found in the code. Neither contacted Canvas, so what Canvas does with a request is judgement where a finding says so. What was later seen on a real course is in the next section.
+- *Severity.* High: a student or a whole class is harmed and nobody is told. Medium: the harm is smaller, rarer or noticed. Low: the rest.
+- *The scripts* named in the findings were throwaway and are not kept.
+
+* Seen on a Real Course
+
+- H-L2 and H-G2 are one fault, and it was seen on a sandbox course for a new assignment: one push under a very short timeout sent four POSTs, left four assignments and reported one success. The same transport carries comments and messages; sending those twice was seen only against a stub.
+- The open question about rubrics at the end of the first harm of the last group is answered, and it is a fault. See [[file:sandbox-runs.org][sandbox-runs.org]], "A Rubric Edit Loses Assessments".
+- H-A17 was seen: a file with =PUBLISHED: false= is visible between its upload and the request that hides it, and stays visible if the sync stops there.
+- H-G6, H-G9 and H-A25 still rest on Canvas behaviour nobody has measured. The first two need a second test student.
+
+* High Severity
+
+| Hazard | What happens |
+|--------+--------------|
+| [[#h-g5][H-G5]] | After a release, the next push still promises "hidden until posted" |
+| [[#h-g1][H-G1]] | Two students with one name: pushing the untouched overrides table swaps a final grade and clears the other |
+| [[#h-g2][H-G2]] | A slow answer sends the same message or comment up to four times |
+| [[#h-g3][H-G3]] | A line starting with bold text cuts the comment, and a refresh deletes the rest |
+| [[#h-g4][H-G4]] | Two columns whose names make one file name share one grading file, and scores move to the wrong column |
+| [[#h-g6][H-G6]] | Group work graded together: one member's score is given to all, and the file does not know |
+| [[#h-g7][H-G7]] | A 0 typed for missing work lands on work handed in since |
+| [[#h-g8][H-G8]] | A message to "Team 1" or to a common name goes to the first match, without a word |
+| [[#h-a1][H-A1]] | A sync writes an old date over an extension changed on the web |
+| [[#h-a2][H-A2]] | A sync removes a quiz accommodation given on the web, without a question |
+| [[#h-a3][H-A3]] | A misspelled column in the accommodations table takes the extra time away |
+| [[#h-a4][H-A4]] | An override date the reader cannot read is sent as "no date" |
+| [[#h-a5][H-A5]] | An extension locks the student out while the rest of the class may still submit |
+| [[#h-a6][H-A6]] | A date with no time means a different time in every place |
+| [[#h-a9][H-A9]] | "PUBLISHED: no" publishes |
+| [[#h-a10][H-A10]] | A module that was released cannot be taken down: the next sync publishes it again |
+| [[#h-a11][H-A11]] | A module edit clears the lock date and prerequisites set on the web |
+| [[#h-a14][H-A14]] | An announcement for one section goes to the whole class when the section name is wrong |
+| [[#h-a15][H-A15]] | A misspelled property name is never noticed, so a scheduled announcement is posted now |
+| [[#h-a18][H-A18]] | The first sync of a new semester releases last semester's whole course |
+| [[#h-a21][H-A21]] | A time zone name Emacs does not know moves every deadline by four or five hours |
+| [[#h-a22][H-A22]] | "11:59pm" is read as 11:59 in the morning |
+| [[#h-a23][H-A23]] | A settings file with no text under the heading blanks the syllabus |
+| [[#h-a24][H-A24]] | "yes" in the settings means no |
+| [[#h-a25][H-A25]] | A course-wide POST_POLICY undoes the "manual" of single assignments on every sync |
+| [[#h-l1][H-L1]] | The drift report deletes a taken quiz or an answered discussion without saying so |
+| [[#h-l2][H-L2]] | A create whose answer is lost is sent up to four times |
+| [[#h-l3][H-L3]] | Recovery from a deleted item overwrites another heading's item of the same title |
+| [[#h-l7][H-L7]] | A copied course whose id is changed by hand edits and deletes the old course's items |
+
+* Grades, Feedback and Student Privacy
+
+** Harm: grades or feedback are visible to students before the instructor meant
+
+Hurts the whole class at once, and a release cannot be taken back from org-canvas.
+
+| Route | What stands in the way | When it does not act |
+|---+---+---|
+| =P= in a grading file, =org-canvas-post-grades=, =org-canvas-submissions-post-queue= as commands | A question naming the column and how many newly see a grade; =org-canvas-assume-yes= does not answer it; allowlist word =posting=; read-only mark | The question does not say that ungraded students are posted too (H-G9) |
+| Shell =post NAME=, =post --queue=; Lisp calls without ASK | The caller names the column; =--dry-run= works | Never asks; two columns with one name (H-G16); =--queue= names no column beforehand |
+| Offer after =S= | Only when the file says =POST_POLICY manual=, only interactively, only once Canvas confirmed the grades | Declining is safe |
+| =S=, =s=, =push-grades= on a column already posted or now automatic | The question ends with who can see it | The words come from the last pull (H-G5) |
+| Drafted comments, =c= | Same question and wording; =c= asks for itself | As above |
+| =POST_POLICY= missing on a new assignment | A failed policy request counts the assignment as failed and the next sync sends it again | Working control, run. The policy is set after the create, so it is briefly the course default |
+| =POST_POLICY= in =settings.org=, changed by a sync | A log warning that Canvas rewrites every assignment's policy | The warning speaks of drift stamps, not of grades becoming visible (read) |
+| =quiz-regrade= | =--dry-run=; allowlist word =submissions= | Asks nothing; scores count at once (read) |
+
+*** H-G5 After a release, the next push still promises "hidden until posted"
+:PROPERTIES:
+:CUSTOM_ID: h-g5
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-submissions-push.el:1232= (=--submissions-visibility=), =:1246=; =lisp/org-canvas-submissions-conflict.el:836=
+- How it happens: pull a manual column, grade, =S=, release with =P=. Without pressing =g=, type one more score or comment and press =S=. The question reads the file's =POSTED_AT= and =POST_POLICY=, which =P= does not update, so it says "Push 1 grade change(s) (hidden until posted)?" and the closing line repeats it. The student sees the grade at once. The same happens when somebody posts, or makes the column automatic, in the web UI. This is a hole in the fix for walkthrough finding C-F5.
+- Checked: run (S5, S5b). The stub's submissions carried =posted_at=, the conflict check had just read them, and the question still said hidden. No request reads the assignment's policy.
+- Smallest fix: take =posted_at= from the column the conflict check already reads, and re-read =post_manually= with it; after =P= completes, stamp the headings or mark the file as posted. When neither is known, say "as of the last pull".
+- Multi-request?: no
+- Status: fixed on 2026-12-31, the question reads =posted_at= and the post policy from Canvas before it says who sees the grade, and posting writes =POSTED_AT= back
+
+*** H-G9 Releasing a half-graded column also releases every grade given later
+:PROPERTIES:
+:CUSTOM_ID: h-g9
+:END:
+
+- Severity: medium (rests on Canvas behaviour not measured here)
+- Where: =lisp/org-canvas-submissions-push.el:1303= (mutation), =:1275= (question)
+- How it happens: grade 40 of 100, press =P=. The mutation sends only =assignmentId=. Canvas's own dialog has Everyone and Graded; as far as I know the default is Everyone, which marks ungraded submissions posted, so the other 60 grades show one by one as they are pushed. The question counts only the 40 who newly see a grade.
+- Checked: read, and run for the payload. The contract file lists an optional =gradedOnly= on =PostAssignmentGradesInput=, and the code never sends it. The effect on Canvas needs one sandbox probe.
+- Smallest fix: count the ungraded in the question ("60 are ungraded; their grades will show as soon as they are pushed"), or send =gradedOnly: true=.
+- Multi-request?: one mutation, then waiting for a job
+- Status: fixed on 2026-12-31, posting sends =gradedOnly: true=, so only students with a grade are released (the effect on Canvas was not measured)
+
+*** H-G16 =post= by name releases the first of two columns with that name
+:PROPERTIES:
+:CUSTOM_ID: h-g16
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-submissions-entry.el:922= (=--submissions-resolve-assignment=)
+- How it happens: a copied course has two assignments called "Quiz 1". =scripts/org-canvas post "Quiz 1"= takes the first in Canvas's list and releases it. The report prints an id, after the fact. =grades "Quiz 1"= pulls the wrong column the same way.
+- Checked: run (T6): with ids 70 and 77 under one name, 70 was posted and nothing was said.
+- Smallest fix: refuse a name that matches more than one assignment and list the ids.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, a name that two columns have is refused with the ids, by =post=, pull, open and push alike
+
+** Harm: a student gets a wrong, lost or cleared grade, comment, rubric assessment, late status or final grade override
+
+Hurts one student or a few, sometimes at the registrar, and usually without the instructor hearing of it.
+
+| Route | What stands in the way | When it does not act |
+|---+---+---|
+| =S=, =s=, =push-grades= (score, rubric, late status) | List of changes, question, conflict check against live Canvas, refused rows, waiting for the bulk job, read-back of late and excused rows | Batch asks nothing; no check for a first submission (H-G7); no check in the summary table (H-G15); nothing knows about groups (H-G6) |
+| Drafted comments | List with the text, question; a failed draft stays drafted | Text cut at a line starting with =*= (H-G3); a timeout sends twice (H-G2); a stopped push sends again (H-G14) |
+| Refresh | Carries typed values against their baseline, marks CONFLICT, tells of resubmissions | Two columns in one file (H-G4); draft and notes text after =*= (H-G3) |
+| =w= completion rule, =W= section windows | Fill only empty scores; write only the file | Due dates and extensions are not looked at (H-G11) |
+| =org-canvas-sync-final-grade-overrides= | Lists every set and clear by name with old values, asks with the course id; an unknown name stops the clears | Names that repeat (H-G1); batch or =assume-yes= (H-G12) |
+| Clearing a grade | Only =none= or =-=; a deleted SCORE line does nothing; the list says "clear" | Working control (read) |
+| Editing or deleting sent comments | Own comments only, baseline compared, failed read refuses all | Working control (read) |
+| Wrong course active | The assignment id is under the course address, so the conflict check gets a 404 and nothing goes | GraphQL writes carry no course: =org-canvas-push-submission-grades FILE t= with nothing to push posts by id without a read (read, low) |
+
+*** H-G1 Two students with one name: pushing the untouched overrides table swaps a final grade and clears the other
+:PROPERTIES:
+:CUSTOM_ID: h-g1
+:END:
+
+- Severity: high (this is the grade the registrar gets)
+- Where: =lisp/org-canvas-gradebook.el:798= (writes the name), =:850= (reads it back); =lisp/org-canvas-core-org.el:851= (first match wins)
+- How it happens: two students called "Kim, Min" hold overrides 60 and 88. The pull writes both rows as "Kim, Min". Change any other row, or none, and sync: both rows resolve to the first Kim, so she is set to 88, and the second Kim has "no row" and is cleared. The guard for unknown names does not act, since the name is known. The question does list "Kim, Min: 60 → 88" and "Kim, Min: 88 → cleared"; in batch nobody reads it.
+- Checked: run (T1, P2). The table was exactly as the pull writes it; the mutations set enrollment 103 to 88 and cleared 104.
+- Smallest fix: write =#id= when a name is not unique in =people.org=, and make the resolver refuse a title that matches two headings. The resolver is shared with extensions, quiz accommodations and messages, so one fix covers them all.
+- Multi-request?: =org-canvas-sync-final-grade-overrides=: one mutation per student, all sets, then all clears
+- Status: fixed on 2026-12-31, the pull writes =#id= for a name two people have, the resolver refuses a name two headings carry and lists their ids, and extensions, accommodations and messages use the same resolver
+
+*** H-G2 A slow answer sends the same message or comment up to four times
+:PROPERTIES:
+:CUSTOM_ID: h-g2
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-core-api.el:433= to =:460= (what counts as transient), =:853= (the retry loop); =org-canvas-request-timeout= is 15 seconds
+- How it happens: =org-canvas-send-messages= to the whole class takes Canvas more than 15 seconds. curl gives up (error 28) although Canvas is still working, and the transport sends the POST again after 5, 10 and 20 seconds. Every student gets up to four copies, and the command says "1 sent". A submission comment is a PUT that adds, so it repeats too. HTTP 502 and 504 behave the same. When all four fail the draft stays drafted, or the message unstamped, and the next run sends it again. GRADE-28 promises that "a re-run never posts a draft twice".
+- Checked: run (S11, S12, S6). With =plz= stubbed to time out three times, four identical POSTs to =/conversations= and four identical comment PUTs were made. That Canvas finishes a request after the client leaves is general knowledge, not measured.
+- Smallest fix: retry after a timeout, a dropped answer, 502 or 504 only when the request can be repeated safely (GET, and PUTs that set a value). For a message or comment, say "Canvas may have it", read back the inbox or the submission's comments, and send only if it is missing. This also affects every other POST that creates something.
+- Multi-request?: yes, see the list at the end
+- Status: fixed on 2026-12-31, a request that carries a comment or a message is never repeated, and after a lost answer Canvas is read to see whether it arrived
+
+*** H-G3 A line starting with bold text cuts the comment, and a refresh deletes the rest
+:PROPERTIES:
+:CUSTOM_ID: h-g3
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-submissions-render.el:745= (the section ends at any line starting with =*=)
+- How it happens: under Comment to post, write "Good start." and then "*Question 3*: no proof, so 5 points off." Org shows bold, but the reader takes the asterisk for a heading. Only "Good start." is sent. The rest stays under a fresh template, looking like a new draft, and is never sent, because the draft now begins with that line. If =g= is pressed first, everything from that line on is deleted from the file. The same rule reads Notes. If the first line is bold, no comment is sent at all. A line starting with =#=, such as "#2 is wrong", is dropped and then lost too; the template does say so.
+- Checked: run (S9). The PUT carried only "Good start."; after a refresh the bold line and the line below it were gone from the file.
+- Smallest fix: end a section at a real heading only (=^\*+ = with a space). Refuse a draft, naming the student, when text would be left behind.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, only stars followed by a space end a draft; a draft that a heading cuts short is held back, and a refresh keeps every line
+
+*** H-G4 Two columns whose names make one file name share one grading file, and scores move to the wrong column
+:PROPERTIES:
+:CUSTOM_ID: h-g4
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-submissions.el:380= (=--submissions-locate-file=), =:325= (sanitizing)
+- How it happens: every character but letters, digits, dot, dash and underscore becomes =_=, so "Quiz 1", "Quiz?1" and a second "Quiz 1" all give =Quiz_1.org=. Pull the first and type scores and comments. Pull the second: no file claims its id, so the name's file is used, though its header names another id. The header is rewritten to the second column and the typed scores and drafts are carried over. =S= sends them to the second column. =pull-queue= does this with no one watching. The first column's file is gone.
+- Checked: run (S2). A 9 and "Feedback on quiz 77", typed for column 77, were sent to column 78; the refresh said "no changes".
+- Smallest fix: when the file named after a column carries another column's id, do not reuse it; add the id to the new file's name.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, the second column's file carries its id in its name, and each column is found by its id
+
+*** H-G6 Group work graded together: one member's score is given to all, and the file does not know
+:PROPERTIES:
+:CUSTOM_ID: h-g6
+:END:
+
+- Severity: high (rests on Canvas behaviour not measured here)
+- Where: =lisp/org-canvas-submissions-push.el:705=, =:719=; nothing in any =org-canvas-submissions*.el= mentions groups
+- How it happens: on an assignment with =GROUP_CATEGORY_ID= and without =GRADE_INDIVIDUALLY=, Canvas gives a grade or assessment sent for one student to the whole group. The file has a heading per student and does not say who is in a group. Type 9 for one member and 7 for another (a member who did no work): both go in one bulk request, the last one wins for all, and the file records 9 and 7 as what Canvas holds. =s= on one student changes the others silently. A drafted comment goes the other way: to that one student, not the group.
+- Checked: run (S10) for our side: two scores sent for one group, both recorded as Canvas's, no note. That Canvas spreads the grade is known from its documentation and source, not measured. =org-canvas-submissions-verify= would show the difference if someone runs it.
+- Smallest fix: write the group's name on each heading and a header property when the column is graded by group; refuse a push in which members of one group differ; say "applies to the whole group" in the question.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, the file says that the column is graded by group and names each group; members given different grades are held back, and the question says whom one grade reaches (what Canvas does was not measured)
+
+*** H-G7 A 0 typed for missing work lands on work handed in since
+:PROPERTIES:
+:CUSTOM_ID: h-g7
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-submissions-push.el:859= (the attempt is compared only when the file has one); =lisp/org-canvas-submissions-entry.el:317= (a first submission is "new", not a conflict)
+- How it happens: a student has nothing in, so their heading has no =ATTEMPT=. The grader or the completion rule types 0. The student submits. =S= re-reads Canvas, sees attempt 1, but has nothing to compare it with and sends the 0. Refreshing first does not help: the 0 is carried over, the line says "1 new" without a name, and no CONFLICT is set. Afterwards the row reads as graded, so the queue does not list it as work to do.
+- Checked: run (T10, T10b). Both sent the 0; after the refresh the heading had SCORE 0, ATTEMPT 1 and no CONFLICT.
+- Smallest fix: treat a missing =ATTEMPT= as 0 in the conflict check and in the refresh when a score is typed, and mark CONFLICT "submitted since you typed this".
+- Multi-request?: no
+- Status: fixed on 2026-12-31, a heading without an attempt counts as attempt 0, so work handed in since holds the typed grade back as a conflict
+
+*** H-G11 The completion rule gives 0 to students whose work is not due yet
+:PROPERTIES:
+:CUSTOM_ID: h-g11
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-submissions-entry.el:773=
+- How it happens: =w= gives 0 to status =missing= and also to =unsubmitted=, which is anyone who has not handed in work that is still not due, such as a student with an extension, and everybody in an on-paper column. The closing line calls them "missing or more than 2 day(s) late". The section-window rule also gives 0 to every student who has not submitted (=lisp/org-canvas-submissions-window.el:241=), but it lists them and asks first.
+- Checked: run (S7): a student due in 2099 was given 0 and it was pushed. The window rule was read.
+- Smallest fix: give 0 to =missing= only; count =unsubmitted= apart as "not due or no due date, left alone".
+- Multi-request?: no
+- Status: fixed on 2026-12-31, only work Canvas marks missing gets a 0; the rest stays unscored and is counted in the closing line
+
+*** H-G12 An old overrides table undoes what a colleague did since the pull
+:PROPERTIES:
+:CUSTOM_ID: h-g12
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-gradebook.el:963= and =:983=
+- How it happens: after the pull a co-instructor raises one override on the web and adds another. The next sync puts the first back to the table's value and clears the second. The table has no baseline, so there is no conflict to find. Interactively the list shows both; in batch or with =org-canvas-assume-yes= they just go.
+- Checked: run (T1): 90 went back to 70, and an 85 with no row was cleared.
+- Smallest fix: record each pulled value and skip, by name, rows Canvas changed since; never clear in batch a student who was not in the pulled table.
+- Multi-request?: as H-G1
+- Status: fixed on 2026-12-31, the pull records the overrides it saw, and one changed or added on Canvas since is held back and named
+
+*** H-G13 When the grade fails after the late status, the student keeps the penalty and the file blames Canvas
+:PROPERTIES:
+:CUSTOM_ID: h-g13
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-submissions-push.el:1191=, =:1192=; =lisp/org-canvas-submissions-conflict.el:381= (the single PUT signals)
+- How it happens: change one student's score and late status. The status goes first and Canvas applies the late or missing policy to the old grade. The PUT with the new score fails. The error leaves the push before anything is recorded, so the stored status is not written down. The next push finds a late status the file does not know and holds the row as CONFLICT, as if somebody else had set it. In a batch the row stays that way. A bulk push that fails does record its late statuses; the single PUT, which =s= always uses, does not.
+- Checked: run (S8): the second push sent nothing and named one conflict.
+- Smallest fix: turn a failed single PUT into the same =failed= outcome the bulk path gives, so late statuses are recorded and the message names the row. Also treat a live status equal to the typed one as no conflict even when the score still differs.
+- Multi-request?: yes, see the list
+- Status: fixed on 2026-12-31, each late status is recorded and saved when Canvas stored it, so a failed grade stays a change and the next push sends it
+
+*** H-G14 A push or send stopped halfway sends the same comments and messages again
+:PROPERTIES:
+:CUSTOM_ID: h-g14
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-submissions-conflict.el:646= (drafts are posted with no save); =lisp/org-canvas-messages.el:405= (one save after all sends)
+- How it happens: a batch =push-grades= with 60 comments is killed, or Emacs crashes, after 30. The file on disk still holds all 60 drafts, since it is saved only at the end. The next run posts the first 30 again. Messages are the same: no =SENT_AT= reaches the disk until every message is out. =C-g= in a live Emacs is less bad, as the buffer remembers, unless it is closed without saving.
+- Checked: run (T2, T2b): the first student's comment was sent twice; =SENT_AT= was not on disk after the first message.
+- Smallest fix: save after each comment and each message.
+- Multi-request?: yes, see the list
+- Status: fixed on 2026-12-31, each comment and message is marked before it is sent and saved as sent before the next request
+
+*** H-G15 The editable summary table gives one namesake the other's score, and overwrites newer grades
+:PROPERTIES:
+:CUSTOM_ID: h-g15
+:END:
+
+- Severity: medium (needs =org-canvas-submissions-default-view= set to =summary=)
+- Where: =lisp/org-canvas-submissions-push.el:585=, =:598= (rows found by name), =:874= (no conflict check without a file)
+- How it happens: with two students called "Kim, Min", both rows resolve to the first. Nothing needs to be typed on them: as soon as =S= is pressed the first Kim's 5 becomes the second Kim's 6. Separately, the table is not a file, so the conflict check is skipped and a grade changed in SpeedGrader since the pull is overwritten.
+- Checked: run (S4, S4b). An unedited table gave the change 5 → 6 and sent it; a score Canvas had raised to 10 was overwritten with 7 and no read was made first.
+- Smallest fix: make the table read-only and send people to the grading file, or carry the user id on each row and run the conflict check.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, the summary table is read-only, and grades are pushed from the grading file only
+
+** Harm: one student's work, grade, feedback or name reaches another student or the public
+
+Hurts the student whose work or case is shown, and may be a FERPA matter.
+
+| Route | What stands in the way | When it does not act |
+|---+---+---|
+| Submission comments | Addressed by user id from the heading; list with name and text | The text is only as right as the heading it is under |
+| Files on a comment | Must lie in the course or submissions directory; name and size listed | The folder, which names the student, is not shown (H-G20) |
+| Messages | All names must resolve; one question for all messages; no resend once stamped; read-only mark | First match wins (H-G8); a group thread is not mentioned (H-G18); allowlist ignored (H-G17); batch asks nothing |
+| =BULK= misspelled | Anything but =false= means one private message each | Working control (read) |
+| Downloaded work | Folder per student, stale-copy check at a refresh | Names that make one folder name (H-G10) |
+| Git | Pulls add =people.org=, =groups.org=, =gradebook.org=, scores and replies to =.gitignore=; =submissions/= ignores itself; tracked files warned about | The log (H-G19); =messages.org=, accommodation and extension rows (known, C-F11) |
+
+*** H-G8 A message to "Team 1" or to a common name goes to the first match, without a word
+:PROPERTIES:
+:CUSTOM_ID: h-g8
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-messages.el:185= and =:168=; =lisp/org-canvas-core-org.el:851=
+- How it happens: a course has two group sets, and each has a "Team 1", named by hand or by import (Canvas's own automatic names start with the set's name, so they do not clash). =TO: Group: Team 1= takes the one that comes first in =groups.org=. "Your project grade is..." goes to a lab team. =TO: Students: Kim, Min= likewise takes the first Kim. The question says "to group 'Team 1'" and "to 1 student", with no set, id or name.
+- Checked: run (S1): group 901 (Lab groups) was used, not 955; user 11, not 12.
+- Smallest fix: refuse a title that matches two headings, listing them with their group set and =#id=; name the set and the people in the question.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, a name that two groups or two people have is refused with the ids, by the resolver of H-G1
+
+*** H-G10 Students whose names have no Latin letters share one download folder, so one is graded on another's work
+:PROPERTIES:
+:CUSTOM_ID: h-g10
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-submissions.el:894= and =:325=; =lisp/org-canvas-submissions-entry.el:705=
+- How it happens: "王, 伟" and "李, 娜" both become =____=. Both hand in =hw.pdf=. =D= writes both to =files/HW/____/hw.pdf=, the second over the first, and both headings link to it. Two students with the very same name collide too. The grader marks one student's work twice, and comments quoting it go to the other. The stale-copy check runs only at a refresh and only catches a different size or date.
+- Checked: run (S3): both links opened the same content.
+- Smallest fix: add the user id to the folder name.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, each student's download folder ends in the user id, and an old folder that two students share is no longer linked
+
+*** H-G17 A teaching assistant limited to grading can message the whole class
+:PROPERTIES:
+:CUSTOM_ID: h-g17
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-messages.el:396= (checks read-only, not the allowlist)
+- How it happens: with =(setq org-canvas-write-allowlist '("submissions"))=, =org-canvas-send-messages= still sends to =Course=. Walkthrough finding C-F8 closed the same hole for posting and overrides, not for messages.
+- Checked: run (T17): the POST to =course_42_students= went out.
+- Smallest fix: check a =messages= word before resolving anything.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, messages need their own allowlist word, =messages=
+
+*** H-G18 Unfinished messages go out, and a thread everyone can read is not announced
+:PROPERTIES:
+:CUSTOM_ID: h-g18
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-messages.el:239= (body), =:353= (question)
+- How it happens: =org-canvas-send-messages= sends every unstamped heading. One marked =COMMENT=, Org's own way of saying "not this", is sent with the word removed, and lines starting with =#= are sent as text, though the grading file promises never to send them. With =BULK: false= all recipients see each other's names and replies; the question says only "to every student in the course" and gives no number.
+- Checked: run (S1): "# note to self: check with dean" went to the class as a group conversation.
+- Smallest fix: skip =COMMENT= headings and drop =#= lines, as the grading file does; say "one shared thread, everyone sees names and replies" and the number of people.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, a =COMMENT= heading is skipped and =# = lines are left out, and the question names the people and says when all of them share one thread
+
+*** H-G19 The log holds names, scores and comment text, and git is not told to ignore it
+:PROPERTIES:
+:CUSTOM_ID: h-g19
+:END:
+
+- Severity: medium
+- Where: =lisp/org-canvas-core-config.el:934= (the list lacks =org-canvas.log=), =:1312= (logging to a file is the default)
+- How it happens: =org-canvas.log= is in the course directory. A dry run writes each student's score and comment into it; refused rows and refreshes add names. =git add .=, or staging all in Magit, commits it. The pulls and the setup wizard do not add it to =.gitignore=, and the manual gives the default destination as the buffer, which is not so.
+- Checked: run (T3): =git status= listed the log, and it held "Would send Adams, A: {"posted_grade":"2"}; comment "This looks copied."".
+- Smallest fix: add =org-canvas.log= to =org-canvas--student-data-files= and call the ignore step when the log is first opened.
+- Multi-request?: no
+- Status: fixed on 2026-12-31, the log is on the student-data list and its first line runs the .gitignore step
+
+*** H-G20 The question does not show which student's file is attached, or a score above the maximum
+:PROPERTIES:
+:CUSTOM_ID: h-g20
+:END:
+
+- Severity: low
+- Where: =lisp/org-canvas-submissions-render.el:1001=; =lisp/org-canvas-submissions-push.el:409=
+- How it happens: a link copied from another student's heading, =[[file:files/HW/Beta__B/hw.pdf]]=, is listed as "with hw.pdf (5)", the same as the right one. A 90 typed for 9 on a 10-point column, or 900, is sent with no remark although the file has =POINTS_POSSIBLE=.
+- Checked: run (T14, S10).
+- Smallest fix: warn when an attachment lies under another student's download folder; mark scores over =POINTS_POSSIBLE= in the list and count them in the question.
+- Multi-request?: the attachment, see the list
+- Status: fixed on 2026-12-31, the list marks a score above the maximum, the question counts it, and a file from another student's folder is named there and refused in batch
+
+** Commands to stop at every step
+
+- =org-canvas-submissions-push-grades= (=S=) and =push-grades=: for each student a late status (GraphQL, or a PUT when days are ruled); one PUT or the bulk POST; reading the job until done; a second send of grades that follow point-less rubric rows, with its own job; each sent-comment PUT or DELETE; for each draft its uploads (three steps each), then the comment PUT; Comment Bank mutations; save; read-back GETs; save. Worst: late statuses in force on old grades with the file unaware (H-G13); between the two grade sends, rubric rows without points have cleared a score and the second send never puts it back; comments sent but still drafted on disk (H-G14).
+- =org-canvas-submissions-push-at-point= (=s=): the same for one student, always by single PUT. Worst: penalty applied, grade not sent, row then held as CONFLICT.
+- =org-canvas-push-submission-grades FILE t=: the above, then the post mutation and its job. Worst: posted, but the file does not say so (H-G5).
+- =org-canvas-post-grades= with several columns, =org-canvas-submissions-post-queue=: a mutation and a job per column. Worst: some columns visible, others not, and no record in any file.
+- =org-canvas-send-messages=: one POST per message, one save at the end. Worst: messages out and none stamped, so all go again.
+- =org-canvas-sync-final-grade-overrides=: one mutation per student, all sets, then all clears. Worst: half the class overridden; running it again finishes the job, unless a pull came between, which rewrites the table and loses the unsent rows.
+- =org-canvas-push-submission-comment-edits= (=C=): one PUT or DELETE per comment, one save at the end. Worst: a comment deleted on Canvas is still listed in the file; the next push refuses it as "no longer on Canvas", which is safe.
+- =org-canvas-quiz-regrade=: one PUT per attempt, then a read-back only if none failed. Worst: some students have the points and others not; running it again is safe, since it sets a value and skips those already there.
+- =org-canvas-submissions-add-comment= (=c=): one PUT, then the record and the save. Worst: sent but not recorded; the next refresh shows it.
+
+* Access, Visibility and Right Information
+
+** Harm: a student is locked out, or loses an extension or accommodation
+One student at a time, often one with a documented need, during a timed exam or at a deadline. They find out when Canvas refuses them.
+
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| =org-canvas-sync-overrides=, and =org-canvas-sync= Tier 1.75: DELETE of an override | One question naming assignment, person and date; batch and dry run keep it | Works. =--prune-overrides= answers it in advance, by design |
+| The same: PUT over a changed override | Nothing | Always: H-A1 |
+| Push at point of an assignment | Conflict check on the assignment, then the delete question | The PUT of an override is not asked about: H-A1 |
+| =org-canvas-sync-quiz-accommodations= (and in =org-canvas-sync=): zeros or lower values | A bad number or unknown student refuses the table; a failed read clears no one | A web-given accommodation, or a misspelled column: H-A2, H-A3 |
+| =org-canvas-extend-student=, shell =extend= | Refuses a non-date and a lock before the due time; a shared row is refused | Default lock, date without a time: H-A5, H-A6 |
+| A row's date cell or column that is misread | Nothing | H-A4 |
+| =LOCK_AT= removed to reopen | Nothing says it stayed | H-A7 |
+| =TIME_LIMIT=, =ALLOWED_ATTEMPTS=, =MAX_ATTEMPTS= mistyped | A warning in the log; validation error | The value is sent anyway: H-A16 |
+| =org-canvas-unpublish-at-point= on work with submissions | Read first; refused with a reason | Works |
+| Republish of a quiz to refresh its totals | Only when Canvas says =unpublishable= | Stopped between the two PUTs: see the list of commands to stop at the end of the group |
+
+*** H-A1 A sync writes an old date over an extension changed on the web
+:PROPERTIES:
+:CUSTOM_ID: h-a1
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-sections.el:888 (=org-canvas--override-reconcile-one=), called from the whole-file sync and from a push of one heading
+- How it happens: Ana's row says due October 5, lock October 7. The instructor or a TA moves her to October 20 in the web UI. The next =org-canvas-sync=, attended or not, finds the row differs and PUTs October 5 back. The question added for B-F6 covers only overrides the table lacks, so it is never asked here. The closing line is "1 updated".
+- Checked: run (t5.el). With the assignment itself stopped at a conflict in the same run ("CONFLICT: 'Essay' (remote modified)"), the override pass still sent =PUT .../overrides/7= with the old due and lock dates.
+- Smallest fix: before a PUT that moves an existing override's due or lock date earlier, or removes one, ask in the same single question ("Ana Diaz on 'Essay': Canvas has due Oct 20, the table Oct 5"); in batch keep Canvas's and count it. Cheaper first step: leave the overrides of any heading alone whose assignment stopped at a conflict in this run.
+- Multi-request?: yes, =org-canvas-sync-overrides= (see the list of commands to stop at the end of the group)
+- Status: fixed on 2026-12-31, a sync asks once before it moves a due or lock date earlier, and keeps Canvas's unattended
+
+*** H-A2 A sync removes a quiz accommodation given on the web, without a question
+:PROPERTIES:
+:CUSTOM_ID: h-a2
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-quiz-accommodations.el:331 (=org-canvas--accommodation-sync-for-quiz=); Tier 1.75 of =org-canvas-sync=
+- How it happens: the table has Ana. The disability office asks for 30 more minutes for Bo an hour before the exam and the instructor adds it in Canvas. Any =org-canvas-sync= then POSTs zeros for Bo. It also lowers a value raised on the web (Ana's extra attempt and unlock in the run). No name is shown on the screen, and batch does the same, although batch keeps overrides.
+- Checked: run (t3b.el): two POSTs to =quizzes/71/extensions=, Bo with 0/0/false; closing line "1 quizzes, 1 set, 1 cleared, 0 failed". The manual (Quiz accommodations) and QUIZ-19 document it as intended; overrides were the same until B-F6 was fixed, so the two tables now behave in opposite ways.
+- Smallest fix: the override rule: one question naming quiz, student and what goes, for every clear and every lowered value; a batch or dry run keeps them and says so.
+- Multi-request?: yes, one POST per student
+- Status: fixed on 2026-12-31, the overrides' rule: one question for every clear and lowered value, kept unattended
+
+*** H-A3 A misspelled column in the accommodations table takes the extra time away
+:PROPERTIES:
+:CUSTOM_ID: h-a3
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-quiz-accommodations.el:94 (=org-canvas--accommodation-columns=)
+- How it happens: the header reads "Extra attempts | Extra minutes". One title matches, so the other is taken as absent, and absent is read as 0. Every student's extra time is sent as 0.
+- Checked: run (t3b.el): Ana's row "1 | 45" was sent as =extra_attempts 1, extra_time 0=, and her 45 minutes on Canvas were replaced. =org-canvas-validate=: "No issues found".
+- Smallest fix: a header cell that is not one of the known titles (Student, Extra attempts, Extra time, Unlocked) refuses the table, as an unknown student does, and is a validation error.
+- Status: fixed on 2026-12-31, an unknown column title refuses the table and is a validation error
+
+*** H-A4 An override date the reader cannot read is sent as "no date"
+:PROPERTIES:
+:CUSTOM_ID: h-a4
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-sections.el:612 (=org-canvas--override-parse-timestamp-cell=) and :620 (=org-canvas--override-date-columns=)
+- How it happens: (a) the cell holds =2030-10-04 23:59= without the angle brackets, or an inactive =[...]=; (b) the header says "Due" instead of "Due At" beside a correct "Lock At". Either way the date becomes nil. The PUT leaves it out, and Canvas then drops that override date, so the section or student falls back to the class date. In a drawer the same text without brackets is read correctly, so the habit is easy to have.
+- Checked: run (t2.el): both cases sent =PUT .../overrides/7= with =lock_at= only, "1 updated", and validation said "No issues found". That a missing date is dropped is in documentation/architecture/canvas-openapi3.yaml:11019.
+- Smallest fix: a non-empty cell that does not parse, or an unknown column title, fails that heading's table and is a validation error.
+- Status: fixed on 2026-12-31, a cell or title that cannot be read holds the table back and is a validation error
+
+*** H-A5 An extension locks the student out while the rest of the class may still submit
+:PROPERTIES:
+:CUSTOM_ID: h-a5
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-sections.el:1563 (=org-canvas--extend-lock-time=)
+- How it happens: the class is due October 1 and may submit late until December 10, or there is no lock at all. =extend "Essay" "Ana Diaz" "2030-10-05 23:59"= gives Ana a lock 48 hours after her new due date. She alone is shut out on October 7. The favor leaves her worse off.
+- Checked: run (t2.el): with class =LOCK_AT= December 10 the override carried =lock_at= October 8 03:59Z; with no class lock the same. The closing message shows the lock but does not compare it. The manual documents the 48 hours, not this case.
+- Smallest fix: the default lock is the later of due + 48 h and the lock that already applies to the student; none when none applies. Say so when a typed lock is earlier than the class's.
+- Multi-request?: writes the row and saves, then POST or PUT, then a read to restamp. Stopped after the save, the row says extended and Canvas does not.
+- Status: fixed on 2026-12-31, the later of due + 48 hours and the lock that applies now, none when none does
+
+*** H-A6 A date with no time means a different time in every place
+:PROPERTIES:
+:CUSTOM_ID: h-a6
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-core-org.el:467 (=org-canvas-org-parse-timestamp=); lisp/org-canvas-sections.el:1860 (=org-canvas--extend-parse-date=)
+- How it happens: =DUE_AT: <2030-10-22 Tue>=, which is what Org's own date command writes, is sent as 00:00 at the *start* of October 22. The instructor means the end of the day; students lose the whole day. For =extend=, a date alone takes the clock time at which the command is run: run at 9 in the morning, the new deadline is 9 in the morning.
+- Checked: run (t1.el, t2.el): =<2026-10-22 Thu>= gave =2026-10-22T04:00:00Z= (midnight New York); =extend ... "2030-10-05"= run at 21:50 gave "due 2030-10-05 21:50, lock 2030-10-07 21:50". Validation of a due date without a time: nothing.
+- Smallest fix: a =DUE_AT=, =LOCK_AT= or override date without a time is a validation warning and a push warning naming the time that will be sent; =extend= refuses a DUE with no time, or uses the time of day of the class's due date.
+- Status: fixed on 2026-12-31, a due or lock date without a time means 23:59 that day, everywhere, =extend= included (PUSH-57)
+
+*** H-A7 Deleting LOCK_AT to reopen an assignment does nothing and says "Synced"
+:PROPERTIES:
+:CUSTOM_ID: h-a7
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-assignments.el:1035 (=org-canvas--assignment-build-payload=); the same for quizzes, files, discussions
+- How it happens: students may not submit any more; the instructor deletes the =LOCK_AT= line and pushes. The line is not sent, Canvas keeps the lock, and the reply that still shows the lock is not remarked on. The reverse also holds: =DUE_AT= removed keeps the old due date. On a module the opposite rule applies (H-A11).
+- Checked: run (t7.el): PUT without =lock_at=, Canvas's reply carried one, message "1 success". That absence is no opinion was decided on 2026-12-14 (ASGN-05); the silence was not.
+- Smallest fix: keep the rule; when the reply holds a due, unlock or lock date the heading does not write, print one line: "'Essay': Canvas still locks it on ...; clear it in the web UI".
+- Status: fixed on 2026-12-31, for quizzes and files: a push names the dates Canvas still holds that the heading does not write (QUIZ-09, FILE-48). Also: fixed on 2026-12-31, one line names each date Canvas keeps (assignments and discussions)
+
+*** H-A8 Editing a web-made override with an empty "Until" brings the class lock back
+:PROPERTIES:
+:CUSTOM_ID: h-a8
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-sections.el:667 (=org-canvas--override-build-payload=)
+- How it happens: in Canvas an override can say "no lock for this student". A pull writes that as an empty cell. An empty cell in a push means "use the assignment's". So moving that student's due date in the table silently gives them the class's lock, which may already have passed.
+- Checked: run in part (t2.el): a row with a later due and an empty lock cell sent =due_at= only; validation warns when the due date then falls after the class lock (VAL-57), the push does not. That Canvas's own dialog stores an explicit empty date is from memory, not measured: check on the sandbox.
+- Smallest fix: have a word for it in the cell (=none=), written by the pull when Canvas sends a null for that field and sent as null; until then run the VAL-57 comparison before the PUT and warn.
+- Status: fixed on 2026-12-31, an empty date is pulled as =none= and sent as null, and a blank cell no longer clears it
+
+Works: an unresolved student refuses the whole accommodations table; an unread override list stops that heading; a shared override row is refused by =extend=; the unlock of an extension is inherited from the section.
+
+** Harm: students see material too early, or not at all
+An exam or its solutions seen early cannot be taken back; the exam has to be rewritten. A wrong announcement is in every inbox within a minute.
+
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| Any push of a heading: =PUBLISHED= | Unset waits for the module's =PUBLISH_AT=; validation error on a bad value | A bad value is sent as published: H-A9 |
+| =org-canvas-sync= start, =org-canvas-apply-scheduled-releases= | The date must have passed | Undoes an unpublish, overrides =PUBLISHED: false=, wrong zone, unreadable date: H-A10, H-A12, H-A13 |
+| =org-canvas-publish-module=, =org-canvas-unpublish-module= | Edits files; asks before the course sync, naming the course | The sync it offers undoes the unpublish: H-A10 |
+| =org-canvas-sync-announcements=, push of an announcement | Duplicate-title guard | Section not found, misspelled property: H-A14, H-A15 |
+| Module push | None (Canvas gives modules no change time) | Lock date set on the web is cleared: H-A11 |
+| Files upload | Visibility is a second request | Between the two: H-A17 |
+| =org-canvas-new-semester= then the first sync | The report names announcements | Published states and past release dates are not named: H-A18 |
+| Quiz push: correct answers | None | H-A19 |
+| New Quizzes | None sent | =PUBLISHED= and dates ignored in silence: H-A20 |
+| Page =PUBLISH_AT= | Canvas's own schedule; the publish commands refuse such a page | Works |
+
+*** H-A9 "PUBLISHED: no" publishes
+:PROPERTIES:
+:CUSTOM_ID: h-a9
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-core-org.el:26 (=org-canvas--interpret-boolean= with DEFAULT-TRUE), used by every content type
+- How it happens: =:PUBLISHED: no=, =nil=, =draft= or a typo such as =fasle= on "Exam solutions" is anything but "false", so it is true. No warning is logged. The manual says of enum values "a typo never substitutes another value"; for this flag it does, and in the dangerous direction.
+- Checked: run (t1.el): each of =no=, =nil=, =fasle=, =draft= sent ="published": true=, with no line about the value. Only =False=/=false= held it back. Validation reports the value as an error, but the push does not run it.
+- Smallest fix: a =PUBLISHED= that is neither true nor false fails that heading before any request (or is sent as false), with one line naming it.
+- Status: fixed on 2026-12-31, a word that is neither true nor false holds its heading back, and =no= means false (PUSH-56)
+
+*** H-A10 A module that was released cannot be taken down: the next sync publishes it again
+:PROPERTIES:
+:CUSTOM_ID: h-a10
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-publish.el:117 (=org-canvas--release-due-modules=), :78 (=org-canvas--publish-offer-sync=)
+- How it happens: Week 5 carries =PUBLISH_AT= in the past and links the exam solutions by mistake. The instructor runs =org-canvas-unpublish-module=, which writes =PUBLISHED: false= on the module and everything in it and asks "Sync all of ... now?". On yes, the sync first applies releases, sees a date that has passed on a module not published, and publishes the module and all of its content again. The command's own offer undoes the command. The same holds for one item with its own =PUBLISH_AT=, unpublished with =org-canvas-unpublish-at-point=.
+- Checked: run (t5.el, whole command with yes): messages "Unpublished 'Week 5': 2 heading(s) changed", "Published 'Week 5': 2 heading(s) changed", then =PUT pages/exam-solutions= with ="published": true=, then "Sync complete: 3 synced". The item case is run in t7.el.
+- Smallest fix: a written =PUBLISHED: false= beside a =PUBLISH_AT= that has passed is not released, only named ("held: PUBLISHED: false"); the silence rule already covers modules waiting for their date. Or have unpublish remove or comment the date.
+- Multi-request?: yes, the unpublish edits several files before any request; the course sync sends pages before modules.
+- Status: fixed on 2026-12-31, a release date acts once, recorded in RELEASED_FOR, so an unpublish stays
+
+*** H-A11 A module edit clears the lock date and prerequisites set on the web
+:PROPERTIES:
+:CUSTOM_ID: h-a11
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-modules.el:252 (=org-canvas--module-build-payload=)
+- How it happens: "Exam week" gets "Lock until December 10" in the web UI. Weeks later an item is added to the module in =modules.org= and synced. The PUT always carries =unlock_at: null= and an empty prerequisite list when the heading writes neither, so the module opens at once. Canvas gives modules no =updated_at=, so the conflict check never acts.
+- Checked: run (t5.el): with a remote =unlock_at= and prerequisite 39 in the list the sync had just read, it sent ="unlock_at":null,"prerequisite_module_ids":[]=, "1 success", and validation was clean. Sending the null is intended (#688); doing it over a value the file never held is the hazard.
+- Smallest fix: the run already lists the modules. When Canvas holds an =unlock_at= or prerequisites and the heading writes none and has never written one, warn and leave the field out (or ask).
+- Multi-request?: yes, modules then items
+- Status: fixed on 2026-12-31, a setting the heading never wrote is left alone and named (CANVAS_MODULE_SETTINGS)
+
+*** H-A12 A scheduled release publishes content that says PUBLISHED: false
+:PROPERTIES:
+:CUSTOM_ID: h-a12
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-modules.el:493 (=org-canvas--module-publish-item=)
+- How it happens: a week lists the notes and the solutions, and the solutions page writes =PUBLISHED: false= to stay back. When the week's date passes, every linked object is set to true. The echo line gives a count, no titles. The manual says a heading that writes =PUBLISHED: true= decides for itself; it does not say that false does not.
+- Checked: run (t4.el): the page was rewritten to =PUBLISHED: true=, "Published 'Week 5': 2 heading(s) changed", and validation was clean beforehand.
+- Smallest fix: on a scheduled release leave a written false alone and name it; the by-hand =publish-module= may keep today's behavior if it lists the titles.
+- Status: fixed on 2026-12-31, a scheduled release leaves PUBLISHED: false alone and names it; the command by hand names what it changed
+
+*** H-A13 A release runs in the machine's time zone, and an unreadable date releases at once
+:PROPERTIES:
+:CUSTOM_ID: h-a13
+:END:
+
+- Severity: medium (high for an unattended sync on a server in UTC)
+- Where: lisp/org-canvas-modules.el:574 (=org-canvas--module-publish-at-time=)
+- How it happens: every other date is read in the course's zone, this one in the machine's. A nightly or hourly sync on a UTC machine releases a New York module 4 to 5 hours early. Separately, a =PUBLISH_AT= that does not parse ("Dec 10 2027") counts as no schedule, so the module and its content are published on the next sync.
+- Checked: run. t4.el: machine in UTC, course America/New_York, module due in three hours: released now, while =org-canvas-org-parse-timestamp= gave the right later time. t6.el: "Dec 10 2027" sent the solutions page with ="published": true= and no warning from the push; validation does call the date an error.
+- Smallest fix: read the date through =org-canvas-org-parse-timestamp=; an unreadable =PUBLISH_AT= holds the module back and warns.
+- Status: fixed on 2026-12-31, PUBLISH_AT is read in the course's zone, and an unreadable one releases nothing
+
+*** H-A14 An announcement for one section goes to the whole class when the section name is wrong
+:PROPERTIES:
+:CUSTOM_ID: h-a14
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-announcements.el:120, lisp/org-canvas-discussions.el:441, lisp/org-canvas-core-org.el:745
+- How it happens: =SPECIFIC_SECTIONS: Section 1= where the heading is "Section 001", or sections.org has not been pulled, or a section was renamed. Nothing resolves, so the field is left out, and left out means everyone. Canvas mails it. With two names of which one is wrong, the other section never gets it.
+- Checked: run (t1.el, t7.el): the POST carried no =specific_sections=; the warning scrolls by and the closing line is "1 success". Validation said nothing (the property is not registered for announcements).
+- Smallest fix: any name that does not resolve fails that heading before the request, and is a validation error. DISC-06 has to change with it.
+- Status: fixed on 2026-12-31, a section name that does not resolve holds the heading back, and is a validation error
+
+*** H-A15 A misspelled property name is never noticed, so a scheduled announcement is posted now
+:PROPERTIES:
+:CUSTOM_ID: h-a15
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-validate.el and lisp/org-canvas-validate-issue.el (no such check exists); the readers take only the names they know
+- How it happens: =:DELAYED_POST:= for =DELAYED_POST_AT=, =:SPECIFIC_SECTION:= for the plural, =:UNLOCK:=, =:PUBLISH:=. The announcement goes out at once to everyone; the assignment has no unlock date. The same slip on =ONLY_VISIBLE_TO_OVERRIDES= shows a make-up exam to the class.
+- Checked: run (t1.el): an announcement with =DELAYED_POST= (2027) and =SPECIFIC_SECTION= was posted immediately to all, no warning; validation of =DELAYED_POST= reported nothing.
+- Smallest fix: a validation warning for a drawer property that no registry, stamp or Org itself knows, with the nearest known name; and the same line from the push of an announcement.
+- Status: fixed on 2026-12-31, validation reports every property nobody reads, with the nearest name, and a push of any type warns of a likely slip (VAL-73, PUSH-81)
+
+*** H-A16 A number that is not a number is sent anyway
+:PROPERTIES:
+:CUSTOM_ID: h-a16
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-core-org.el:68 (=org-canvas--safe-string-to-number=)
+- How it happens: =TIME_LIMIT: 1:30= becomes a one-minute exam; =ALLOWED_ATTEMPTS: unlimited= and =MAX_ATTEMPTS: unlimited= become 0; =POINTS: 1,000= becomes 1; =LATE_SUBMISSION_DEDUCTION: ten= becomes 0.
+- Checked: run (t3.el): all five were sent with those values and counted as success; the warning is in the log only. Validation reports them as errors. What Canvas does with 0 attempts was not measured.
+- Smallest fix: treat it as an enum typo is treated: send nothing for the field and say so on the screen.
+- Status: fixed on 2026-12-31, a push holds back the heading whose number it cannot read; the last readers (question points, numerical answers, NEVER_DROP, CALCULATION_METHOD) follow
+
+*** H-A17 A file meant to stay hidden is open between its upload and its lock
+:PROPERTIES:
+:CUSTOM_ID: h-a17
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-files.el:652 (=org-canvas--file-record-upload=)
+- How it happens: "solutions.pdf" with =PUBLISHED: false= is uploaded, then a second request locks it. If that request times out, the token expires or Emacs is closed, the file stays open to students until someone syncs again. The line says "FAILED", not "students can see it".
+- Checked: run (t6.el): upload done, the PUT failed, heading stamped with the id, "Files sync: 0 success, 1 failed". That a fresh upload is visible is from the code comments and issue #50; what a re-upload over a locked file starts as is unknown.
+- Smallest fix: for a hidden file try the PUT again at once, then say in the closing line "may be visible to students"; or upload into a hidden folder first.
+- Multi-request?: yes, POST folder/files, upload, confirm, PUT lock, PUT usage rights
+- Status: fixed on 2026-12-31, the hiding is sent again at once, and a second failure says that students may see the file (FILE-47)
+
+*** H-A18 The first sync of a new semester releases last semester's whole course
+:PROPERTIES:
+:CUSTOM_ID: h-a18
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-new-semester.el:236 (=org-canvas--semester-carried-over-lines=)
+- How it happens: a release writes =PUBLISHED: true= into the files. By the end of term every module, solution and exam carries it, or a =PUBLISH_AT= in the past. The copied directory keeps both. The first sync publishes all of it in the new course; if students are already enrolled and the course is published they see the solutions. The rollover report warns about announcements and rosters only, and "fix the dates" does not say this.
+- Checked: run for the parts: the report on a course with a released module says only "Week 5: CANVAS_ID" (t5.el), and a module with a past date is released with its content (t4.el). Validation is silent about a =PUBLISH_AT= in the past. The two halves were not run as one journey.
+- Smallest fix: count in the report the headings with =PUBLISHED: true= written by a release and the =PUBLISH_AT= dates that have passed, and offer to remove =PUBLISHED: true= where a module's schedule rules, as is offered for announcements.
+- Status: fixed on 2026-12-31, the rollover asks, yes by default, and the shell command has a flag for each choice
+
+*** H-A19 A quiz edit turns "show correct answers" back on, and republishes a quiz pulled down on the web
+:PROPERTIES:
+:CUSTOM_ID: h-a19
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-quizzes.el:431 and :589 (=org-canvas--quiz-settle-publish-state=)
+- How it happens: the first section has taken the quiz; the instructor turns correct answers off in Canvas, or unpublishes the quiz. The heading is silent on both. Any later push of the heading sends =show_correct_answers: true= and publishes. The manual says a quiz boolean the heading leaves out is not sent (#692); these two are the exceptions, and a quiz has no change time to stop on.
+- Checked: run (t3.el) for =show_correct_answers= (sent true by a heading that never mentions it); read for the publish.
+- Smallest fix: leave =show_correct_answers= out when the heading does. For the publish, compare Canvas's =published= from the run's list when the heading writes none, and warn.
+- Status: fixed on 2026-12-31, a silent heading sends no show_correct_answers and leaves a quiz unpublished on Canvas unpublished (QUIZ-05, QUIZ-07)
+
+*** H-A20 Dates and PUBLISHED on a New Quiz are ignored without a word
+:PROPERTIES:
+:CUSTOM_ID: h-a20
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-new-quizzes.el (=org-canvas--new-quiz-read-props= reads neither)
+- How it happens: "Final" in new-quizzes.org has =DUE_AT=, =UNLOCK_AT= and =PUBLISHED: false=. None is sent. The instructor believes the final is scheduled; it has no dates and whatever publish state Canvas chose. If it is published later by hand it is open at once.
+- Checked: run (t3.el): the POST held the title and the time limit; "Synced"; validation clean. The manual says in the module scheduling section that the publish state is not sent; it does not say it for dates there.
+- Smallest fix: a validation error for these properties in new-quizzes.org that names the assignments.org heading or the web UI as the place, and one push warning.
+- Status: fixed on 2026-12-31, validation reports them as an error and a push warns, saying where to set them (VAL-75, QUIZ-61)
+
+Works: a heading with no =PUBLISHED= waits for its module's date; =skip_content_tags= keeps a module push from publishing its content; a deleted announcement whose heading is unchanged is not posted again (run, t4.el); a timed-out announcement create is looked for before it is sent again; the front page is refused by unpublish; a page with =PUBLISH_AT= is refused by the publish commands.
+
+** Harm: students act on wrong information
+The whole class works to a wrong deadline or a wrong idea of their grade. It is usually noticed by the first student who trusted it.
+
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| Every date in every push | Read in one zone; order and past-date warnings | Zone misspelled or absent, "pm": H-A21, H-A22 |
+| =org-canvas-sync-settings=, first in every =org-canvas-sync= | None: every push sends it (SET-06, decided) | Empty syllabus, "yes": H-A23, H-A24 |
+| =POST_POLICY= of the course | A log warning | Takes assignments' own policy with it: H-A25 |
+| =GROUP=, override rows that do not resolve | A log warning | H-A26 |
+| Update of an assignment, page | Conflict check with a named question | Works; recorded limits for the types without a time |
+| Grading scheme | Never updated, only compared | Works |
+| Group weights | Validation: must add to 100 | Validation is not run by a push |
+
+*** H-A21 A time zone name Emacs does not know moves every deadline by four or five hours
+:PROPERTIES:
+:CUSTOM_ID: h-a21
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-core-org.el:500 (=org-canvas--time-zone=), :467
+- How it happens: =TIME_ZONE: Eastern Time (US & Canada)= (the name Canvas's own menu shows), =Eastern=, =America/New York= with a space. The system library takes an unknown name as UTC and says nothing. =DUE_AT: <2026-10-22 Thu 23:59>= goes out as 19:59 New York time. =EST= is accepted and is wrong for half the year. Separately, with no =TIME_ZONE= anywhere, each machine uses its own: the same file pushed from a laptop and from a UTC server gives two different deadlines, and the second push changes them all.
+- Checked: run (t1.el): those three names gave =2026-10-22T23:59:00Z= instead of =2026-10-23T03:59:00Z=; =EST= gave =04:59Z=. t4.el: no zone, machine New York =03:59Z=, machine UTC =23:59Z=. Validation: clean in both cases. A round trip hides it, because the pull uses the same wrong zone.
+- Smallest fix: preflight and validation refuse a zone that is not a file under the system's zoneinfo (or that gives offset 0 while its name is not UTC-like), and warn when no zone is set. Or compare with the =time_zone= the course read in the preflight can carry.
+- Status: fixed on 2026-12-31, an unknown zone is refused before a push and in validation, a pull uses the course's own zone, and a missing one is warned about
+
+*** H-A22 "11:59pm" is read as 11:59 in the morning
+:PROPERTIES:
+:CUSTOM_ID: h-a22
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-core-org.el:467
+- How it happens: =DUE_AT: <2026-10-22 Thu 11:59pm>= typed by hand. Org reads 11:59 and drops the rest. The deadline is twelve hours early, for =LOCK_AT= too; for =PUBLISH_AT= or =UNLOCK_AT= an evening opening happens in the morning.
+- Checked: run (t1.el): =15:59Z=, that is 11:59 New York, for "11:59pm" and "11:59 PM", in drawers and in override cells. Validation of an upcoming due date written so: nothing (t5.el). Impossible dates roll over the same way: =<2026-13-45>= became February 14, 2027.
+- Smallest fix: refuse a timestamp with text between the time and the closing bracket that is not a repeater or a delay, and one whose parts do not come back unchanged after encoding; same check in validation.
+- Status: fixed on 2026-12-31, =11:59pm= is read as written, and a date that does not exist holds its heading back (PUSH-57)
+
+*** H-A23 A settings file with no text under the heading blanks the syllabus
+:PROPERTIES:
+:CUSTOM_ID: h-a23
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-settings.el:269 (=org-canvas--settings-build-payload=)
+- How it happens: the instructor keeps the syllabus in Canvas and has settings.org only for the zone and the weights. The body is empty, so ="syllabus_body": ""= is sent, first thing in every =org-canvas-sync=, with no question and no conflict check.
+- Checked: run (t5.el): =PUT /courses/99999/= with ="syllabus_body":""=, "Settings sync complete.", validation clean. That a written syllabus wins over the web was decided (SET-06); this is the case where nothing was written.
+- Smallest fix: leave =syllabus_body= out when the body is empty, as every property left out is, and log it once.
+- Status: fixed on 2026-12-31, an empty body leaves syllabus_body out and logs it
+
+*** H-A24 "yes" in the settings means no
+:PROPERTIES:
+:CUSTOM_ID: h-a24
+:END:
+
+- Severity: high
+- Where: lisp/org-canvas-settings.el:284 (=org-canvas--settings-convert-field-value=)
+- How it happens: =APPLY_WEIGHTS: yes= turns group weights *off* for the whole course, so every student's total changes. =LATE_SUBMISSION_DEDUCTION_ENABLED: yes= turns the late penalty off, =RESTRICT_STUDENT_FUTURE_VIEW: yes= opens the course early.
+- Checked: run (t3.el): sent =false= for all three, no warning, "Settings sync complete." SET-03 states it ("false for any other value written"); SET-04 says the opposite for enums. Validation reports an error.
+- Smallest fix: a boolean that is neither true nor false sends nothing and warns on the screen, here and in every =bool= reader (H-A9 is the same root).
+- Status: fixed on 2026-12-31, "yes" is read as true, and any other word, in every settings property, holds the settings back before a request
+
+*** H-A25 A course-wide POST_POLICY undoes the "manual" of single assignments on every sync
+:PROPERTIES:
+:CUSTOM_ID: h-a25
+:END:
+
+- Severity: high (belongs to the grades harm; found here because settings go first)
+- Where: lisp/org-canvas-settings.el:400 (=org-canvas--settings-push-post-policy=)
+- How it happens: settings.org says =POST_POLICY: automatic=, the exam says =manual=. Every =org-canvas-sync= sends the course mutation, which, by the project's own live check, rewrites every assignment's policy. The exam's heading has not changed, so its own policy is not sent again; the sync either skips it or stops at the conflict the mutation itself caused. From then on each exam score is visible as it is typed.
+- Checked: run (t6.el): second sync sent =setCoursePostPolicy= with =postManually false=, then "CONFLICT: 'Exam'"; no =setAssignmentPostPolicy= followed. What Canvas does with the assignments is the warning's text, not checked here.
+- Smallest fix: read the course's policy first and send the mutation only when it differs; after one is sent, send the policy of every heading that writes its own.
+- Multi-request?: yes, course mutation, then one per assignment
+- Status: fixed on 2026-12-31, the course policy is sent only when the course has another, every heading that writes its own is sent again after it, and later pushes repair one that differs
+
+*** H-A26 A link that does not resolve is dropped and the item still counts as synced
+:PROPERTIES:
+:CUSTOM_ID: h-a26
+:END:
+
+- Severity: medium
+- Where: lisp/org-canvas-assignments.el (GROUP), lisp/org-canvas-sections.el:630 (=org-canvas--override-parse-table=)
+- How it happens: =GROUP= links "Homeworks", the heading is "Homework": the assignment lands in Canvas's default group and counts with the wrong weight. An override row that does not resolve is skipped: with =ONLY_VISIBLE_TO_OVERRIDES: true= that section sees no assignment at all, or sees it with the other section's date.
+- Checked: run (t4.el): POST without =assignment_group_id=, "1 success"; overrides "0 created, 0 updated, 0 deleted", no failure counted. A row whose POST Canvas refuses is closed the same way (run, t8.el: an ERROR line, then "1 assignments, 0 created, 0 updated, 0 deleted"). The warnings are in the log only.
+- Smallest fix: a new assignment whose =GROUP= does not resolve fails; skipped override rows are counted in the closing line ("1 row not sent: 'Section 1'") and make the shell exit 1.
+- Status: fixed on 2026-12-31, a row that does not resolve, or that Canvas refuses, fails its heading and the shell command; an unresolved =GROUP= holds the assignment back
+
+** Commands to stop at every step
+In each, "stop" is a kill, a lost connection or an expired token after that request.
+
+- =org-canvas-sync=, whole course. Order: releases written into the Org files; grading schemes; course PUT, late policy, post policy, tabs; outcomes, rubrics, groups, files, pages, discussions, announcements, events; quizzes, New Quizzes, assignments; groups again; overrides; accommodations; modules; pending items. Worst: stopped after assignments and before overrides: a section with other dates is on the class dates; an assignment for a few students (=ONLY_VISIBLE_TO_OVERRIDES=) reaches none. Stopped after the post policy: exam grades visible (H-A25). Stopped after announcements: mail points at work that is not there.
+- =org-canvas-sync-overrides= and a push of one assignment. Order: assignment PUT, rubric association, post policy, then per row PUT or POST, then DELETEs, then a read for the stamp. Worst: new class dates with old overrides. A changed set of students is a POST of the new set *before* the DELETE of the old one; stopped between them, a student is in two overrides, or Canvas refuses the POST. When the POST is refused the DELETE does not run (run, t8.el), so the old override stays: nothing is lost, but the new date never lands, and the closing line shows no failure. Whether Canvas refuses it is not known: check this pair on the sandbox.
+- =org-canvas-extend-student=. Order: row written and saved, PUT or POST, read. Worst: file says extended, Canvas does not. A second run repairs it.
+- =org-canvas-sync-quiz-accommodations=. Order: one POST per changed student, then zeros. Worst: half the students done; a second run repairs it.
+- Classic quiz push. Order: quiz PUT or POST, groups, questions one by one, then publish; when totals are stale, PUT unpublished then PUT published. Worst: stopped between the last two, a live quiz disappears for the class (run, t6.el: the publish failed, the quiz stayed unpublished, "1 failed" and nothing says it is hidden). On a live quiz, students who start midway get a quiz with some of its questions.
+- New Quiz push. Order: quiz, items one by one, rubric. Worst: a published quiz with half its items.
+- Files push. Order: folder, notify, upload, confirm, lock, usage rights. Worst: solutions open to all (H-A17).
+- Modules push. Order: module PUT or POST, items one by one, moves (POST here, DELETE there), requirements, publish of a new module. Worst: an item in both modules or in none; a completion requirement missing on a moved item, so the next module opens or stays shut.
+- Settings push. Order: image upload, course PUT, late policy PATCH (POST after a 404), post policy, tabs one by one. Worst: weights changed and late policy not.
+- =org-canvas-unpublish-module= then yes. Order: files edited, releases (H-A10), pages and assignments, module last. Worst: even when fixed, the module page stays up while its content goes, which is the safe order; for publish the same order shows content before its module.
+- Checkpointed discussion. Order: REST topic, rubric, GraphQL checkpoints. Worst: a graded discussion with the summed points and no due dates.
+- =org-canvas-new-semester= then the first sync. Order: strip stamps, credentials, load. Worst: stopped after some files, half the headings still carry the old course's ids.
+
+* Content Destroyed, Org Text Lost, Wrong Course
+
+** Harm: Student work or course content on Canvas is destroyed
+Students lose submissions, replies, group membership or a copy of the item they were working in; most of it cannot be brought back, since a snapshot holds the item and not the work.
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| Delete at point, =delete= in the shell | Course file check, allowlist, read-only, question, snapshot before the DELETE | The question names lost work for assignments, discussions, announcements and assignment groups only (H-L4) |
+| =k= in the drift report, =org-canvas-diff-delete-rows= | Snapshot, read-only, allowlist, guards for assignments, New Quizzes and rubrics | No guard for classic quizzes, discussions, assignment groups, group categories (H-L1) |
+| Prune one type | Question naming course and titles, graded or answered items held back | Ungraded quizzes and surveys, group categories, rubrics count as holding nothing (H-L4) |
+| Orphan cleanup, =cleanup-orphans --yes= | Its own confirmation, held-back items, snapshot, unread type named | Same three types (H-L4) |
+| Delete-all, course-wide delete-all | Two questions naming the course and the counts, snapshots, stops at a failing type | Nothing found |
+| Create that times out | Search by title after the failure | The transport has already sent the create again up to three times (H-L2) |
+| Update of an item that is gone (404) | Twin lookup by title instead of a second copy | The twin may belong to another heading or another person (H-L3) |
+| File whose bytes changed | Overwrite in place when the folder is the same | A moved file is deleted before its replacement is up (H-L8) |
+| Rubric update | Ids kept, surplus associations put back even when the PUT fails | A killed Emacs between the two (see the stop list) |
+| Module item moved between modules | GraphQL move keeps the item, unknown list never treated as empty | A refused move falls back to recreate and delete (see the stop list) |
+
+*** H-L1 The drift report deletes a taken quiz or an answered discussion without saying so
+:PROPERTIES:
+:CUSTOM_ID: h-l1
+:END:
+
+- Severity: high
+- Where: =lisp/org-canvas-diff-verbs.el:197= (=org-canvas--diff-delete-guards= has entries for assignments, New Quizzes and rubrics only)
+- How it happens: A co-teacher makes a graded quiz or a discussion in the web UI, students answer it, and it shows as EXTRA. =k= asks only "Delete Quizzes 'Midterm' (id 2) from Canvas?". =org-canvas-diff-delete-rows= with =:all t=, which never asks and promises to refuse graded work unless forced, deletes it at once.
+- Checked: run. A discussion with 48 replies, a graded quiz whose assignment has submissions, a group category and an assignment group were all deleted without =:force=, outcome =deleted= and no reason; the quiz's assignment was never read. The =k= question was the bare sentence for all four, and it does not name the course.
+- Smallest fix: When no guard is registered, fall back to =org-canvas--delete-item-loss= (already used by prune and orphan cleanup), with its group flag for assignment groups, and add group categories as in H-L4. Name the course in the =k= question.
+- Multi-request?: no; one read, one snapshot, one DELETE per row.
+- Status: fixed on 2026-12-31, a type without its own guard gets the check a prune makes: =k= names the loss and the course, the batch delete refuses unless forced
+
+*** H-L2 A create whose answer is lost is sent up to four times
+:PROPERTIES:
+:CUSTOM_ID: h-l2
+:END:
+
+- Severity: high
+- Where: =org-canvas--api-execute-with-retry= at =lisp/org-canvas-core-api.el:853=, with =org-canvas--api-transient-curl-errors= (7, 28, 56) and statuses 502, 503, 504
+- How it happens: Canvas is slow, stores the new item, and the reply times out. The transport retries without looking at the method, so the same POST goes out again after 5, 10 and 20 seconds. The careful search by title in the push runs only after the retries are used up. Published copies stand side by side: students may submit to different ones, and each announcement copy is a notification. Messages use the same transport.
+- Checked: run. With =plz= stubbed to time out, or to answer 502, one request became four POSTs. A whole announcement sync against a fake course where every POST landed left four announcements (ids 100 to 103), stamped 103, and reported "1 success, 0 failed". That a timed-out POST lands on the real Canvas was not tested; the package's own timeout recovery (PUSH-27, PUSH-34) assumes it can.
+- Smallest fix: Do not retry a POST on curl 28 or 56, or on 502 and 504; let it fail to the caller, whose recovery searches first. Curl 7 (never connected) is safe to retry. GET, PUT of whole items and DELETE can stay as they are, but a PUT that adds something, such as a submission comment, has the same fault.
+- Multi-request?: yes, any create: list, POST, then finalize. The worst stop is after the POST and before the stamp.
+- Status: fixed on 2026-12-31, a POST is sent again only when it never reached Canvas, and a PUT that adds a comment never (PUSH-55)
+
+*** H-L3 Recovery from a deleted item overwrites another heading's item of the same title
+:PROPERTIES:
+:CUSTOM_ID: h-l3
+:END:
+
+- Severity: high
+- Where: =org-canvas--recovery-find-twin= and =org-canvas--recovery-update-twin= at =lisp/org-canvas-core-push.el:790= and =:808=; =org-canvas--outcome-update-or-create= at =lisp/org-canvas-outcomes.el:382= has the same shape
+- How it happens: Two headings are both called "Reflection". Somebody deletes the first on Canvas. You edit the first heading and push it. The PUT answers 404, the title search finds the second assignment, and it is overwritten with the first one's text, dates and points. The create guard checks whether another heading owns the twin; the recovery does not, asks nothing, and does no conflict check. A colleague's item of that title is overwritten the same way.
+- Checked: run, push at point, assignments. PUT went to assignment 62 with heading 1's text and 10 points in place of 20, though 62 had been edited on Canvas after heading 2's stamp. Both headings now carry =CANVAS_ID: 62=. The echo area said only "Assignment 'Reflection' synced."; the log has one warning. The outcomes path was read, not run.
+- Smallest fix: In the recovery, skip a twin another heading owns (the check the create guard uses) and create instead; for an unowned twin, go through the duplicate-title question, and skip in batch.
+- Multi-request?: yes: GET, PUT (404), list, PUT or POST, stamp.
+- Status: fixed on 2026-12-31, the recovery never takes an item another heading owns, and asks about any other; a batch run skips it (PUSH-33), in outcomes and New Quizzes too
+
+*** H-L4 Deleting a group set, an ungraded quiz or a rubric says nothing of the students in it
+:PROPERTIES:
+:CUSTOM_ID: h-l4
+:END:
+
+- Severity: medium
+- Where: =org-canvas--delete-named-loss= and =org-canvas--delete-item-loss= at =lisp/org-canvas-core-delete.el:442= and =:138=
+- How it happens: The students' project teams were made in the web UI, so =group-categories.org= does not list them. =cleanup-orphans --yes= deletes them along with the leftovers it was run for, and holds back only what it recognises as holding work. An ungraded survey students answered has no assignment, and a rubric's assessments are not looked at. At point, a group category is deleted on a bare question.
+- Checked: run. Cleanup with its confirmation deleted group category 6 (reported by Canvas with 12 groups), a survey and an unlisted rubric, and held back the graded quiz. Prune asked with the title but not what was in it. Delete at point asked "Delete 'Project Teams' from Canvas?". The snapshot holds the category, not who was in which group.
+- Smallest fix: Teach =org-canvas--delete-item-loss= three more cases: a group category with groups, a quiz of a survey or practice type with submissions (or simply "may hold answers"), and a rubric with assignment associations (the guard for delete at point exists). Call it for every type at point.
+- Multi-request?: orphan cleanup: list per type, snapshot, DELETE per item.
+- Status: fixed on 2026-12-31, the check knows a group category's groups, an ungraded quiz's attempts and a rubric's assignments, for every type and every delete
+
+*** H-L8 A file that moved folders is deleted before its replacement is uploaded
+:PROPERTIES:
+:CUSTOM_ID: h-l8
+:END:
+
+- Severity: medium
+- Where: =org-canvas--file-delete-moved= at =lisp/org-canvas-files-upload.el:478=
+- How it happens: You change =FOLDER_PATH= (or a colleague moves the file on Canvas) and the bytes changed too. The old file goes first. If the upload is then refused (quota, network, Emacs killed), students have no file, and its module items are gone.
+- Checked: run. With the upload answering 403, the order was GET, DELETE, POST (refused). The file is gone, the stamp stays, and the log says it was "recreated", which is false. By reading, the next files sync gets 404 and uploads it fresh, and a modules sync restores the items.
+- Smallest fix: Upload to the new folder first and delete the old object after the confirm. Until then, say "deleted and not replaced" when the upload fails.
+- Multi-request?: yes, see the stop list.
+- Status: fixed on 2026-12-31, the old copy is deleted only after the new one is on Canvas (FILE-26)
+
+*** Working controls
+- Every single delete, prune and orphan delete writes its snapshot before the DELETE (run).
+- A file whose folder cannot be read is never taken for moved (read).
+- A module item no heading claims is left in place and named by a sync (read).
+
+*** Open question for a live check, not a finding
+- A rubric update takes surplus assignment associations off and makes new ones. The live check behind RUB-15 records the rubric id and the use-for-grading flags, not assignments that had already been graded with the rubric. Whether SpeedGrader still shows the old assessments under the new association should be looked at once on the sandbox before a mid-term rubric edit is called safe. Read only.
+
+** Harm: The instructor's own Org text is lost or corrupted
+The instructor loses hours of writing; nobody is told, and without git there is no older copy.
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| Pull of a whole file, pull-all | One question, fresh-buffer check | The question does not say that unpushed edits exist; in batch it is a yes (H-L5) |
+| Files pull | Same question, a size check | The size check cannot tell newer from older (H-L6) |
+| Pull at a conflict | Diff, then a typed choice | Nothing found |
+| Drift adoption of one row | Asks when the heading holds unpushed edits, and again for the body | Nothing found |
+| Drift adoption of all rows | Question saying unpushed edits are replaced, bodies held back | In batch, no question |
+| Rollover | Question naming directory and course, warning when it is the original | Killed between stripping and retargeting (H-L10) |
+
+*** H-L5 A pull replaces unpushed writing and does not say there is any
+:PROPERTIES:
+:CUSTOM_ID: h-l5
+:END:
+
+- Severity: medium
+- Where: =org-canvas--pull-confirm-overwrite= at =lisp/org-canvas-core-pull.el:1196=
+- How it happens: You rewrite a page, do not push it, and pull pages to get a colleague's new one. The question is "pages.org already exists. Pull will overwrite headings. Continue?", the same as when nothing is at risk. In the shell, =pull pages= and =pull-all= do not ask. PULL-40 decides that the question is asked and that batch is a yes; neither statement says what is lost.
+- Checked: run, both ways. The body, whose stored hash did not match, was replaced by Canvas's older text, although Canvas had not changed since the stamp. A =:noexport:= sub-heading of private notes, which is never on Canvas, went with it. No backup file was left. The report was "Pages pull complete: 1 items."
+- Smallest fix: Count the headings whose content no longer matches =PAYLOAD_HASH= and put their number and titles in the question. In batch, leave such a heading alone and name it unless a flag says otherwise. Keep =:noexport:= sub-headings.
+- Multi-request?: pull-all: reads only, but the files are written one type at a time.
+- Status: fixed on 2026-12-31, the question names the headings edited since their push, a batch pull leaves them alone and lists them, and :noexport: sub-headings are kept (PULL-40)
+
+*** H-L6 A files pull overwrites a newer local file with Canvas's older copy
+:PROPERTIES:
+:CUSTOM_ID: h-l6
+:END:
+
+- Severity: medium
+- Where: =org-canvas--file-pull-stale-p= and =org-canvas--file-pull-download= at =lisp/org-canvas-files-pull.el:29= and =:41=
+- How it happens: You rebuild a handout, do not push it, and run a files pull or pull-all. The local size differs from Canvas's, so the file is "stale" and is downloaded over.
+- Checked: run. The local text "my newer, longer local text" became "old". Nothing was said about that file beyond "Pulling 'a.txt'...".
+- Smallest fix: When a local file exists and its bytes do not match the stored hash, or the heading has no hash, keep it and warn, or download beside it. Download to a temporary file and rename, so a broken download does not leave half a file.
+- Multi-request?: yes: list, then one download per file, after the stamps are written.
+- Status: fixed on 2026-12-31, a files pull keeps a local file changed since its last sync and names it (PULL-44)
+
+*** H-L10 A rollover stopped halfway leaves unstamped files that still point at the old course
+:PROPERTIES:
+:CUSTOM_ID: h-l10
+:END:
+
+- Severity: low
+- Where: =org-canvas--semester-apply= at =lisp/org-canvas-new-semester.el:143=
+- How it happens: The Org files are stripped first and the credentials file is rewritten after. Killed in between, the copy has no ids and the old course id. A sync then sees every heading as new in last semester's course.
+- Checked: run for the stop: both Org files were stripped and the credentials still said course 1. What a sync does next was read: the duplicate-title guard finds the old items and asks, or skips in batch, so the damage is held for types with that guard.
+- Smallest fix: Rewrite the credentials first, then strip. Stopped there, the copy points at the new, empty course.
+- Multi-request?: no requests; it is a sequence of file writes.
+- Status: fixed on 2026-12-31, the credentials go first, and a half-done rollover is refused by a push and can be run again
+
+** Harm: A command reaches the wrong course, exceeds someone's permission, or the token leaks
+The students of another section or term get the wrong content, or a helper changes what they were not given.
+| Route | What stands in the way | When it does not act |
+|-------+------------------------+----------------------|
+| Push or delete at point from another course's file | Refused, file compared with the active course | Nothing found |
+| Copied directory with the id changed by hand | Course-scoped addresses answer 404 | Files, calendar events, group categories and outcomes have addresses without a course (H-L7) |
+| Copied credentials file | None | Its directory line still names the old course's files (H-L9) |
+| Credentials file with an error in it | The error is shown | The session is left half switched (H-L9) |
+| Read-only mark | Refused at the transport for every method but GET, carried over when unsaid | Nothing found |
+| Allowlist | Checked by each command | Two commands do not check (H-L11) |
+| Token | Not an argument, masked in logs, upload confirmation only back to Canvas | Nothing found |
+
+*** H-L7 A copied course whose id is changed by hand edits and deletes the old course's items
+:PROPERTIES:
+:CUSTOM_ID: h-l7
+:END:
+
+- Severity: high
+- Where: =org-canvas--file-remote-folder-id= and =org-canvas--file-delete-moved= at =lisp/org-canvas-files-upload.el:406= and =:478=; item addresses at =lisp/org-canvas-calendar.el:60=, =lisp/org-canvas-group-categories.el:39= and =lisp/org-canvas-outcomes.el:461=
+- How it happens: You teach two sections, copy the first one's directory, and change the course id in the credentials file (or run =org-canvas-init= there, which leaves the stamps alone) instead of using =org-canvas-new-semester=. Pages and assignments answer 404 and are recreated, so all looks well. Files, calendar events, group categories and outcomes are addressed without a course id, so the first section's items answer. A changed file is worse: its folder is not the new course's, so it is taken for moved and the first section's file is deleted.
+- Checked: run with an account that can edit both courses. Under course 99999, the sync sent =PUT calendar_events/500=, =PUT group_categories/5=, =PUT outcomes/41= and =DELETE files/700=, all stamps from the old course, and each reported success. The files sync had just listed the new course's files and 700 was not among them. The calendar PUT carries the new course's context code; what Canvas does with that was not tested.
+- Smallest fix: Record the course id in each file (a =#+CANVAS_COURSE:= line written with =#+LAST_SYNCED:=) and refuse a push when it differs, naming =org-canvas-new-semester=. Smaller still for files: never DELETE an id the course's own file list does not hold.
+- Multi-request?: files as in H-L8.
+- Status: fixed on 2026-12-31, every file names its course in #+CANVAS_COURSE, and a push to another course is refused before any request
+
+*** H-L9 The credentials file decides the directory, and nobody checks it is the one asked for
+:PROPERTIES:
+:CUSTOM_ID: h-l9
+:END:
+
+- Severity: medium
+- Where: =org-canvas-activate-course= at =lisp/org-canvas-setup.el:206=, =org-canvas-batch-setup= at =lisp/org-canvas-batch.el:129=, =org-canvas--load-course-credentials= at =lisp/org-canvas-core-config.el:452=
+- How it happens: (a) The copied credentials file gets the new id but keeps =org-canvas-directory= from the old course. Activating "New", or =-C new/=, then works on the old course's Org files with the new course's id: edits in the new directory never go out, and the old files' stamps are rewritten. (b) A credentials file fails partway, so the new directory is set and the id is still the last course's.
+- Checked: run, with made-up credentials and no token. (a) Activation said "Activated course: New (ID: 2 ...)" while the directory and the pages file were Old's; the batch setup did the same. (b) After the error the session had the third course's files with course id 2 and the name "New". The syncs that would follow were not run.
+- Smallest fix: After loading, compare =org-canvas-directory= with the directory asked for and stop when they differ, naming the line. On an error, restore the directory, address and id that were set before.
+- Multi-request?: no.
+- Status: fixed on 2026-12-31, activation and the batch setup refuse a directory that is not the course's, and a failed load restores the course before
+
+*** H-L11 Two writing commands ignore the allowlist
+:PROPERTIES:
+:CUSTOM_ID: h-l11
+:END:
+
+- Severity: low
+- Where: =org-canvas-prune-module-items= at =lisp/org-canvas-module-items.el:1526=; =org-canvas--extend-student-here= at =lisp/org-canvas-sections.el:1789=
+- How it happens: A helper whose credentials file allows only =announcements.org= prunes module items, or gives a student an extension.
+- Checked: run for the prune: the modules sync was refused, and the prune then deleted item 9. Its question names no course and it writes no snapshot. The extension was read: it checks only the read-only mark. Messages are also outside the allowlist, but the decisions file says that is meant.
+- Smallest fix: Add the =org-canvas--check-write-scope= call to both, and the snapshot and course name to the prune.
+- Multi-request?: prune module items: one list per module, one DELETE per item.
+- Status: fixed on 2026-12-31, the prune checks the allowlist first, names the course and writes a snapshot. Also: fixed on 2026-12-31, extend checks the allowlist before it writes the row (its part of this finding)
+
+** Commands to stop at every step
+- =org-canvas-sync-rubrics= on a rubric several assignments use: GET rubric, DELETE each association but one, PUT rubric, POST each association back, GET each assignment to restamp. Worst: killed after the deletes, all assignments but one have lost their rubric, and nothing in the Org files says so.
+- =org-canvas-sync-files=, moved file: GET file, DELETE old, POST notify, upload, confirm, PUT visibility, stamp. Worst: file and module items gone. Second worst: killed before the visibility PUT, a file meant to be unpublished is visible.
+- =org-canvas-sync-files=, new file: the same without the DELETE. Worst: uploaded, visible, no stamp.
+- Create of an assignment: POST, rubric association, overrides, post policy, stamp. Worst: published with no stamp and no extensions; the next push must adopt it.
+- =org-canvas-sync-quizzes=: quiz, groups, questions, then publish. Worst: half the questions on a quiz that was already published.
+- =org-canvas-sync-modules=: module, items, moves by GraphQL, requirement PUT, departed items DELETE, publish. Worst: an item deleted from its old module and not yet in its new one, or moved without its completion requirement.
+- =org-canvas-detach-rubric-at-point=: DELETE association, PUT points back, stamp. Worst: the points are the rubric's total and the next push reports a conflict.
+- =org-canvas-sync-overrides=: PUT, POST and DELETE per override. Worst: a student's extension deleted and its replacement not sent.
+- Delete at point, prune, =cleanup-orphans=, =org-canvas-delete-all=: read, snapshot, DELETE each, clear stamps, save. Worst: items gone while the headings keep their stamps, and the next push recreates them.
+- =org-canvas-delete-all-rubrics=: snapshot, DELETE every association, DELETE each rubric. Worst: assignments without rubrics, rubrics still there.
+- =org-canvas-new-semester=: strip each file, rewrite credentials, load. Worst: H-L10.
+- =org-canvas-pull-files= and =org-canvas-pull-all=: write stamps and headings, then download. Worst: a heading stamped as current beside a half-written file.
+- =org-canvas-sync=: all types in order. Worst: assignments out, modules not, so students see items in no module.

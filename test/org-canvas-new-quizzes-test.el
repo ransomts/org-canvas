@@ -629,15 +629,6 @@ Quiz description.
   (it "is nil for multiple_attempts when neither is set"
     (expect (org-canvas--new-quiz-attempts-payload nil nil) :to-be nil)))
 
-(describe "org-canvas--new-quiz-setting-boolean (issue #321)"
-  (it "reads true, false and anything else"
-    (expect (org-canvas--new-quiz-setting-boolean "true") :to-be t)
-    (expect (org-canvas--new-quiz-setting-boolean "false") :to-be :json-false)
-    (expect (org-canvas--new-quiz-setting-boolean nil) :to-be nil)
-    (expect (org-canvas--new-quiz-setting-boolean "maybe") :to-be nil)))
-
-;;;; Quiz Push to API
-
 (defvar test-nq-759--canvas nil
   "The New Quiz Canvas holds, as (QUIZ . ITEMS), or `unreadable'.")
 
@@ -794,13 +785,15 @@ Read.
               :not :to-equal (org-canvas--new-quiz-item-digest (funcall item "b"))))))
 
 (describe "org-canvas--new-quiz-push-to-api"
+  (test-org-canvas-specs-in-org-buffer)
   (it "uses POST for new quizzes"
-    (with-test-api
-      (let* ((data (list :title "New Quiz" :canvas-id nil :pom (point-marker)))
-             (payload (make-hash-table :test 'equal)))
-        (puthash "title" "New Quiz" payload)
-        (org-canvas--new-quiz-push-to-api data payload)
-        (expect-api-called 'POST "quizzes"))))
+    (with-temp-org-buffer "* New Quiz\n"
+      (with-test-api
+        (let* ((data (list :title "New Quiz" :canvas-id nil :pom (point-marker)))
+               (payload (make-hash-table :test 'equal)))
+          (puthash "title" "New Quiz" payload)
+          (org-canvas--new-quiz-push-to-api data payload)
+          (expect-api-called 'POST "quizzes")))))
 
   (it "wraps payload under quiz key"
     (with-org-canvas-test-config
@@ -809,7 +802,7 @@ Read.
                    (lambda (_method _url &rest args)
                      (setq sent-data (plist-get args :data))
                      '((assignment_id . 1)))))
-          (let* ((data (list :title "Wrap Test" :canvas-id nil :pom (point-marker)))
+          (let* ((data (list :title "Wrap Test" :canvas-id nil))
                  (payload (make-hash-table :test 'equal)))
             (puthash "title" "Wrap Test" payload)
             (org-canvas--new-quiz-push-to-api data payload)
@@ -818,11 +811,12 @@ Read.
 
   (it "uses PATCH for existing quizzes"
     (with-test-api
-      (let* ((data (list :title "Existing Quiz" :canvas-id "42" :pom (point-marker)))
-             (payload (make-hash-table :test 'equal)))
-        (puthash "title" "Existing Quiz" payload)
-        (org-canvas--new-quiz-push-to-api data payload)
-        (expect-api-called 'PATCH "quizzes/42"))))
+      (with-temp-org-buffer "* Existing Quiz\n"
+        (let* ((data (list :title "Existing Quiz" :canvas-id "42" :pom (point-marker)))
+               (payload (make-hash-table :test 'equal)))
+          (puthash "title" "Existing Quiz" payload)
+          (org-canvas--new-quiz-push-to-api data payload)
+          (expect-api-called 'PATCH "quizzes/42")))))
 
   (it "returns dry-run response when dry-run active"
     (let ((org-canvas--dry-run t))
@@ -1190,7 +1184,7 @@ Put these in order.
 (defun test-org-canvas-new-quiz-item-issues (q-type)
   "Return the validation issues of a New Quiz item of Q-TYPE."
   (with-temp-org-buffer
-   (format "* Quiz\n** Item\n:PROPERTIES:\n:TYPE: %s\n:END:\n" q-type)
+   (format "* Quiz\n** Item\n:PROPERTIES:\n:TYPE: %s\n:END:\n- [X] Yes\n" q-type)
    (search-forward "Item")
    (org-back-to-heading t)
    (let ((spec (cl-find "New Quiz Items" (org-canvas--validate-specs)
@@ -2667,7 +2661,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (eq method 'DELETE)
                          (push url deleted-urls))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes)
               (expect (length deleted-urls) :to-equal 2)))))))
@@ -2682,7 +2676,7 @@ push's value or the error, and the errors and warnings logged."
                        '(((assignment_id . 300) (title . "Web-made Quiz")))))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_m _u &rest _) nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (let ((org-canvas-new-quizzes-file "/nonexistent"))
               (org-canvas-delete-all-new-quizzes)))
           (let ((files (directory-files snapshot-dir t
@@ -2693,7 +2687,7 @@ push's value or the error, and the errors and warnings logged."
 
   (it "aborts when user declines"
     (let ((org-canvas-new-quizzes-file "/tmp/test.org"))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
         (expect (org-canvas-delete-all-new-quizzes)
                 :to-throw 'user-error))))
 
@@ -2707,7 +2701,7 @@ push's value or the error, and the errors and warnings logged."
                   ((symbol-function 'org-canvas-api-request)
                    (lambda (_m _u &rest _)
                      (error "DELETE failed")))
-                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                  ((symbol-function 'yes-or-no-p) (lambda (_) t)))
           (with-sync-test-env
             ;; Should not throw
             (org-canvas-delete-all-new-quizzes))))))
@@ -2729,7 +2723,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (string-match-p "quizzes/100" url)
                          (error "DELETE failed"))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes))))
         (with-current-buffer (find-file-noselect test-file)
@@ -2757,7 +2751,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (string-match-p "quizzes/100" url)
                          (error "DELETE failed"))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes))))
         (with-current-buffer (find-file-noselect test-file)
@@ -2785,7 +2779,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (eq method 'DELETE)
                          (push url deleted-urls))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes)
               ;; Should have extracted id=50 and formed the delete URL
@@ -3772,6 +3766,7 @@ runner pushes it rather than skipping it."
 ;;;; Duplicate guard and twin adoption (issue #179)
 
 (describe "New Quiz duplicate guard (issue #179)"
+  (test-org-canvas-specs-in-org-buffer)
   (defmacro test-org-canvas-179-nq--with-remote (remote &rest body)
     "Run BODY with the course's New Quiz list answering REMOTE.
 `requests' collects (METHOD URL); a PATCH answers with the id in its
@@ -3887,7 +3882,8 @@ URL as assignment_id, a POST with 900, and any GET with REMOTE."
                       ((eq method 'GET) [((assignment_id . 66) (title . "Exam 1"))])
                       ((eq method 'PATCH) '((assignment_id . 66)))
                       (t '((assignment_id . 900)))))))
-          (let* ((data (list :title "Exam 1" :canvas-id "old" :pom (point-marker)))
+          (let* ((org-canvas-duplicate-title-strategy 'adopt)
+                 (data (list :title "Exam 1" :canvas-id "old" :pom (point-marker)))
                  (response (org-canvas--new-quiz-push-to-api data (make-hash-table :test 'equal))))
             (expect (alist-get 'assignment_id response) :to-equal 66)
             (expect (test-org-canvas-179-nq--request requests 'PATCH "quizzes/66$") :to-be-truthy)
@@ -4027,6 +4023,7 @@ URL, a POST with 900."
     (expect (org-canvas--new-quiz-item-remote-title '((id . 1))) :to-equal "")))
 
 (describe "New Quiz duplicate guard answers (issue #179)"
+  (test-org-canvas-specs-in-org-buffer)
   (it "creates anyway when the prompt says so, and says it did"
     (with-org-canvas-test-config
       (let ((noninteractive nil)
@@ -5562,3 +5559,52 @@ many reads were made and the error lines logged."
           (expect once :to-match "No\n\n\\*\\* Next\\?")
           (funcall pull)
           (expect (buffer-string) :to-equal once))))))
+
+(describe "a New Quiz whose create was cut off (PUSH-61)"
+  (defun test-nq--cut-off-run (quiz items &optional mark)
+    "Push a marked heading while Canvas holds QUIZ with ITEMS.
+MARK nil leaves the heading unmarked.  Return the methods sent."
+    (let ((sent nil))
+      (with-test-course (_ :files (list (cons "new-quizzes.org"
+                                              (concat "* Quiz\n:PROPERTIES:\n"
+                                                      (if mark ":CANVAS_CREATING: 2026-12-31T10:00:00Z\n" "")
+                                                      ":TIME_LIMIT: 20\n:END:\nBody.\n"))))
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (_m url &rest _)
+                     (if (string-suffix-p "/items" url) items (list quiz))))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _)
+                     (unless (eq method 'GET) (push method sent))
+                     quiz)))
+          (let ((inhibit-message t)) (org-canvas-sync-new-quizzes))))
+      sent))
+  (defvar test-nq--own
+    '((id . "7") (assignment_id . "7") (title . "Quiz") (instructions . "<p>Body.</p>")
+      (quiz_settings . ((has_time_limit . t) (session_time_limit_in_seconds . 1200)))))
+
+  (it "is taken by the next unattended run when it says the same"
+    (expect (test-nq--cut-off-run test-nq--own nil t) :to-contain 'PATCH))
+
+  (it "is left alone without the mark, with questions, or with other words"
+    (expect (test-nq--cut-off-run test-nq--own nil) :to-be nil)
+    (expect (test-nq--cut-off-run test-nq--own '(((id . "1"))) t) :to-be nil)
+    (expect (test-nq--cut-off-run
+             (cons '(instructions . "<p>Hers.</p>") test-nq--own) nil t)
+            :to-be nil))
+
+  (it "is left alone when it cannot be read"
+    (expect (test-nq--cut-off-run test-nq--own '(nonsense) t) :to-be nil))
+
+  (it "marks the file before the create, and not after a refusal"
+    (with-test-course (dir :files '(("new-quizzes.org" . "* Quiz\nBody.\n")))
+      (let ((file (expand-file-name "new-quizzes.org" dir)) (seen nil) (inhibit-message t))
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages) #'ignore)
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method &rest _)
+                     (when (eq method 'POST)
+                       (setq seen (with-temp-buffer (insert-file-contents file) (buffer-string)))
+                       (signal 'org-canvas-api-error '("Bad title (HTTP 400)"))))))
+          (org-canvas-sync-new-quizzes))
+        (expect seen :to-match "CANVAS_CREATING")
+        (with-current-buffer (org-canvas--find-file-noselect file)
+          (expect (buffer-string) :not :to-match "CANVAS_CREATING"))))))

@@ -35,7 +35,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: grade-01
 :END:
 
-=org-canvas-pull-submissions= must write the column's grading file under =org-canvas-submissions-directory= (=submissions/= under the course directory when unset), save it and visit it. Its header must carry =#+TITLE=, =CANVAS_ASSIGNMENT_ID=, =CANVAS_ASSIGNMENT_NAME= and =PULLED_AT= as =#+PROPERTY= lines, =POINTS_POSSIBLE= and =POST_POLICY= (the assignment's effective policy) when Canvas states them, and =CANVAS_RUBRIC_ID=, =CANVAS_RUBRIC_TITLE= and =CANVAS_RUBRIC_USE_FOR_GRADING= (from the assignment's top-level =use_rubric_for_grading=) when a rubric is attached. Each student must be one level-1 heading named by sortable name, in alphabetical order, whose drawer carries =USER_ID=, =SUBMISSION_ID=, =STATUS=, =ATTEMPT= and =SUBMITTED_AT= as Canvas has them, =SCORE= and its baseline =CANVAS_SCORE= (the entered score, or =EX=) when Canvas holds a grade, =FINAL_SCORE= only when the late policy made the recorded score differ from the entered one, =DAYS_LATE= (rounded up) with its baseline =CANVAS_DAYS_LATE=, and =DUE_AT= (the student's own due time), only on a submission that arrived late, and =POSTED_AT= when the grade is posted.
+=org-canvas-pull-submissions= must write the column's grading file under =org-canvas-submissions-directory= (=submissions/= under the course directory when unset), save it and visit it. Its header must carry =#+TITLE=, =CANVAS_ASSIGNMENT_ID=, =CANVAS_ASSIGNMENT_NAME= and =PULLED_AT= as =#+PROPERTY= lines, =POINTS_POSSIBLE= and =POST_POLICY= (the assignment's effective policy) when Canvas states them, and =CANVAS_RUBRIC_ID=, =CANVAS_RUBRIC_TITLE= and =CANVAS_RUBRIC_USE_FOR_GRADING= (from the assignment's top-level =use_rubric_for_grading=) when a rubric is attached. Each student must be one level-1 heading named by sortable name, in alphabetical order, whose drawer carries =USER_ID=, =SUBMISSION_ID=, =STATUS=, =ATTEMPT= and =SUBMITTED_AT= as Canvas has them, =SCORE= and its baseline =CANVAS_SCORE= (the entered score, or =EX=) when Canvas holds a grade and an empty =SCORE= line without a baseline when it holds none, =FINAL_SCORE= only when the late policy made the recorded score differ from the entered one, =DAYS_LATE= (rounded up) with its baseline =CANVAS_DAYS_LATE=, and =DUE_AT= (the student's own due time), only on a submission that arrived late, and =POSTED_AT= when the grade is posted.
 
 - Verified: =test/org-canvas-submissions-render-test.el= › "grading file header and baseline properties"
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "records the assignment's effective policy in the file header"
@@ -44,6 +44,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 - Verified: =test/org-canvas-submissions-late-test.el= › "DUE_AT (issue #484)"
 - Verified: =test/org-canvas-submissions-test.el= › "DAYS_LATE" › "is the lateness rounded up to whole days, only when late"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas--submissions-display as a grading file" › "writes and visits the detail view, with a .gitignore beside it"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a student without a grade (finding G-F6)"
 - Source: #202, #253, #484, #716; [[file:../architecture/decisions/pulls-and-batch.org::*Post Policies Are GraphQL (issue #202)][pull decisions, "Post Policies Are GraphQL"]]
 
 *** GRADE-02 A grading command takes its target as an argument and prompts only for nil
@@ -64,7 +65,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: grade-03
 :END:
 
-Every command that maps a column to its grading file must first take the file whose header names the column's id, whatever it is called, and only then the file named after the column. A pull that finds the column's file under an old name must rename it to the new name, move its =files/<old>/= attachment directory, rewrite the attachment links, the =#+TITLE= and =CANVAS_ASSIGNMENT_NAME=, and keep every typed value; a buffer visiting the old file must follow it. The pull must refuse with a =user-error=, writing nothing, when that buffer holds unsaved changes or a file already has the new name, and must leave an attachment directory already under the new name where it is, with a warning. No other command renames.
+Every command that maps a column to its grading file must first take the file whose header names the column's id, whatever it is called, and only then the file named after the column. A pull that finds the column's file under an old name must rename it to the new name, move its =files/<old file name>/= attachment directory, rewrite the attachment links, the =#+TITLE= and =CANVAS_ASSIGNMENT_NAME=, and keep every typed value; a buffer visiting the old file must follow it. The pull must refuse with a =user-error=, writing nothing, when that buffer holds unsaved changes or a file already has the new name, and must leave an attachment directory already under the new name where it is, with a warning. No other command renames.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "A column's grading file is found by its id (issue #431)"
 - Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas--submissions-status-pulled-at" › "finds a renamed column's file by its id and leaves it where it is (issue #431)"
@@ -146,11 +147,12 @@ A pull and a refresh must write each student's document processor reports on the
 :CUSTOM_ID: grade-10
 :END:
 
-The summary view of a pull must be an ephemeral buffer and never a file; the summary of a grading file (=v=) must be a read-only table built from the file's student headings, unpushed scores included, needing no request. Its Pushed column must say whether Canvas holds the score shown and its Posted column whether the grade is posted, both blank on a row they do not apply to; the ephemeral summary must have the Posted column.
+The summary view of a pull must be a read-only ephemeral buffer and never a file, and a push from any summary must be refused with a =user-error= that names the grading file; the summary of a grading file (=v=) must be a read-only table built from the file's student headings, unpushed scores included, needing no request. Its Pushed column must say whether Canvas holds the score shown and its Posted column whether the grade is posted, both blank on a row they do not apply to; the ephemeral summary must have the Posted column.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas--submissions-display as a grading file" › "keeps the summary view ephemeral"
 - Verified: =test/org-canvas-submissions-render-test.el= › "summary of a grading file" › "opens a read-only table built from the headings and returns with v"
 - Verified: =test/org-canvas-submissions-render-test.el= › "the summary table's Pushed and Posted columns"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "the summary table (finding H-G15)"
 - Source: #381
 
 ** Re-Pulls and Refresh
@@ -189,14 +191,14 @@ When the freshly pulled baseline is no longer the one a carried score, late stat
 - Verified: =test/org-canvas-submissions-entry-test.el= › "rubric rows carry over a re-pull" › "keeps typed rows, and marks the heading when Canvas assessed it meanwhile"
 - Source: #264, #281
 
-*** GRADE-13 Only the summary table asks before a refresh, and never in batch
+*** GRADE-13 A refresh never asks, and the summary table holds nothing to lose
 :PROPERTIES:
 :CUSTOM_ID: grade-13
 :END:
 
-A refresh of the summary view holding score edits never pushed must ask before discarding them interactively and stop on no; under =noninteractive= it must not ask, must name the edits lost in a message, and must go ahead.
+No refresh may ask before it goes ahead: a grading file keeps its typed work (GRADE-11), and the summary table is read-only, so no score can be typed in it.
 
-- Verified: =test/org-canvas-submissions-entry-test.el= › "the summary table still guards unpushed edits"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "the summary table (finding H-G15)" › "is read-only, in both views of its buffer, and refreshes without a question"
 - Source: #281
 
 *** GRADE-14 A refresh says what changed, and marks a regraded attempt
@@ -204,11 +206,12 @@ A refresh of the summary view holding score edits never pushed must ask before d
 :CUSTOM_ID: grade-14
 :END:
 
-A refresh must compare the file's recorded state with the fetched submissions and report, in one echo-area line, the counts of students with new work, resubmitted after grading, scored on Canvas since the pull, posted and left; one log line per student; and, when nothing changed, that it found nothing, naming the previous =PULLED_AT=. A first pull must report nothing. A new attempt on a row that carried a grade must mark the heading =CONFLICT= (=attempt: N submitted after grading=) and write =GRADED_ATTEMPT=, the attempt the score was given on, read from the attempt history; a failed history read must be one warning, and the resubmission still reported.
+A refresh must compare the file's recorded state with the fetched submissions and report, in one echo-area line, the counts of students with new work, resubmitted after grading, scored on Canvas since the pull, posted and left; one log line per student; and, when nothing changed, that it found nothing, naming the previous =PULLED_AT=. A first pull must report nothing. A new attempt on a row that carried a grade must mark the heading =CONFLICT= (=attempt: N submitted after grading=) and write =GRADED_ATTEMPT=, the attempt the score was given on, read from the attempt history; a failed history read must be one warning, and the resubmission still reported. The echo-area line must be shown after the file is saved, so the save's own message does not replace it.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)"
 - Verified: =test/org-canvas-submissions-render-test.el= › "a refresh names the attempt a resubmitted row was graded on"
 - Verified: manual, live course: on a sandbox (2026-12-22) a second attempt after grading marked the heading =CONFLICT= and wrote =GRADED_ATTEMPT: 1=.
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a refresh says what changed (issue #282)" › "says what changed after the save, whose own message would hide it (finding G-F3)"
 - Source: #282, #352; [[file:../architecture/decisions/grading-and-submissions.org::*A Refresh Says What Changed (issue #282)][grading decisions, "A Refresh Says What Changed"]], [[file:../architecture/decisions/grading-and-submissions.org::*A Resubmission Names the Attempt Its Score Was Given On (issue #352)][grading decisions, "A Resubmission Names the Attempt Its Score Was Given On"]]
 
 *** GRADE-15 A student who left is kept only for the work under them, and never pushed
@@ -231,7 +234,7 @@ A student no longer in the pull must be reported as leaving once. Their heading 
 :CUSTOM_ID: grade-16
 :END:
 
-A typed =SCORE= must be read as: absent or blank, no change; a number, or =N/M= (its numerator), that score; =EX= or =excused= in any case, an excusal, sent as =excuse= true with no =posted_grade= through both the single PUT and =update_grades= (a number or a clear on a row whose baseline is =EX= must send =excuse= false beside its =posted_grade=); =none= or =-= in any case, a request to take away the grade Canvas holds. Any other value must be a =user-error= naming the student and the value before anything is sent for anyone. The summary table's Score cells must be read the same way.
+A typed =SCORE= must be read as: absent or blank, no change; a number, or =N/M= (its numerator), that score; =EX= or =excused= in any case, an excusal, sent as =excuse= true with no =posted_grade= through both the single PUT and =update_grades= (a number or a clear on a row whose baseline is =EX= must send =excuse= false beside its =posted_grade=); =none= or =-= in any case, a request to take away the grade Canvas holds. Any other value must be a =user-error= naming the student and the value before anything is sent for anyone.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "reads a typed SCORE: blank keeps the baseline, a clear word is no grade"
 - Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "refuses a SCORE it cannot read before anything is sent"
@@ -240,7 +243,6 @@ A typed =SCORE= must be read as: absent or blank, no change; a number, or =N/M= 
 - Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "sends EX as submission[excuse] through the single PUT"
 - Verified: =test/org-canvas-submissions-push-test.el= › "excusing a student through the push (issue #714)" › "lifts an excusal with excuse false beside the grade or the clear"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-parse-score" › "extracts numerator from score/points format"
-- Verified: =test/org-canvas-submissions-push-test.el= › "clearing a grade (issue #417)" › "reads a clear word and a blank cell in the summary table"
 - Source: #417, #714; [[file:../architecture/decisions/grading-and-submissions.org::*A Grade Is Cleared Only by a Typed none (issue #417)][grading decisions, "A Grade Is Cleared Only by a Typed none"]]; [[file:../architecture/decisions/grading-and-submissions.org::*An Excusal Is Sent as excuse, and Read Back (issue #714)][grading decisions, "An Excusal Is Sent as excuse, and Read Back"]]
 
 *** GRADE-17 A grade change is a SCORE that differs from its baseline
@@ -316,7 +318,7 @@ A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when 
 :CUSTOM_ID: grade-22
 :END:
 
-=org-canvas-submissions-push-grades= (=S=) must list the grade changes, the comments to be sent, the sent-comment changes and, apart from those, every row held back with its reason, and ask once whether to push them with the Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. Interactively the list must be in a window for as long as the question is open and gone after it. When the push carries a grade or a drafted comment, the question and the closing message must say what students see of it: hidden until posted (=POST_POLICY= =manual=, no row posted), visible at once (=automatic=, or every row posted), how many rows are already posted when only some are, and a conditional wording when the file names no policy. A no must send nothing and change nothing in the file, no =CONFLICT= written (GRADE-33). =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
+=org-canvas-submissions-push-grades= (=C-c C-s=) must list the grade changes, the comments to be sent, the sent-comment changes and, apart from those, every row held back with its reason, and ask once whether to push them with the Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. Interactively the list must be in a window for as long as the question is open and gone after it. When the push carries a grade or a drafted comment, the question and the closing message must say what students see of it: hidden until posted (policy =manual=, no row posted), visible at once (=automatic=, or every row posted), how many rows are already posted when only some are, and a conditional wording when no policy is known. Both facts must be what Canvas holds now (GRADE-70). A no must send nothing and change nothing in the file, no =CONFLICT= written (GRADE-33). =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "respects confirmation prompt denial"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "names the skipped conflicts in the confirmation prompt"
@@ -349,7 +351,7 @@ A push must send its parts in this order: each changed late status (one GraphQL 
 :CUSTOM_ID: grade-24
 :END:
 
-A bulk grade send must read its Progress every =org-canvas-submissions-progress-interval= seconds (one second when that is not a positive number) until it is =completed= or =failed= or =org-canvas-submissions-progress-timeout= seconds have passed, each read addressed under =org-canvas-base-url=, never the reply's =url=. Only a completed job (or a single PUT that returned) may record score and rubric baselines or offer posting. A failed job, a wait that ran out, an unreadable progress and a reply that is no Progress must record no score or rubric baseline and offer no posting, and the closing message must open with what happened (=Canvas did not apply N grade(s) (...)=, or =sent but not confirmed=, =pull to check=). Late statuses Canvas stored must still be recorded.
+A bulk grade send must read its Progress every =org-canvas-submissions-progress-interval= seconds (one second when that is not a positive number) until it is =completed= or =failed= or =org-canvas-submissions-progress-timeout= seconds have passed, each read addressed under =org-canvas-base-url=, never the reply's =url=. A single PUT that Canvas refused is a failed send, and one it never answered is sent but not confirmed (GRADE-66). Only a completed job (or a single PUT that returned) may record score and rubric baselines or offer posting. A failed job, a wait that ran out, an unreadable progress and a reply that is no Progress must record no score or rubric baseline and offer no posting, and the closing message must open with what happened (=Canvas did not apply N grade(s) (...)=, or =sent but not confirmed=, =pull to check=). Late statuses Canvas stored must still be recorded.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-await-progress (issue #382)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-progress-url" › "addresses the progress under the configured instance, trailing slash trimmed"
@@ -400,7 +402,7 @@ After a push, every row whose late status Canvas stored must be read again from 
 :CUSTOM_ID: grade-28
 :END:
 
-A draft is the text under a student's =** Comment to post= heading, its =#= template lines dropped and its interior paragraph breaks kept; a section holding only the template is no draft. Each draft must be posted as a comment on the student's submission, then recorded under =** Comments= (created when missing) as =- *You* <time> :: text= after the last item, with no id, and the section reset to its template, each draft as its own post lands. A draft whose post fails must be one warning naming the student and stay drafted, and must stop nothing: the other drafts are posted, the baselines recorded and the file saved as usual (GRADE-25), so a re-run never posts a draft twice; the closing message must name it. =org-canvas-submissions-add-comment= must post a typed comment at once after its own confirmation and record it the same way; under a dry run it must post nothing and write nothing, only naming the comment it would post (hard rule 1).
+A draft is the text under a student's =** Comment to post= heading, its =#= template lines dropped and its interior paragraph breaks kept; a section holding only the template is no draft. Each draft must be posted as a comment on the student's submission, then recorded under =** Comments= (created when missing) as =- *You* <time> :: text= after the last item, with no id, and the section reset to its template, each draft as its own post lands. A draft that a heading cuts short is GRADE-74's. A draft whose post fails must be one warning naming the student and stay drafted, and must stop nothing: the other drafts are posted, the baselines recorded and the file saved as usual (GRADE-25), so a re-run never posts a draft twice; the closing message must name it. =org-canvas-submissions-add-comment= must post a typed comment at once after its own confirmation and record it the same way; under a dry run it must post nothing and write nothing, only naming the comment it would post (hard rule 1).
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing drafted comments" › "posts each draft by user id, records it under Comments, and resets the draft"
 - Verified: =test/org-canvas-submissions-render-test.el= › "org-canvas--submissions-comment-draft"
@@ -443,7 +445,7 @@ With =org-canvas-write-allowlist= set and not naming =submissions=, the grade pu
 :CUSTOM_ID: grade-31
 :END:
 
-=org-canvas-push-submission-grades= must visit the file its target names (GRADE-02) as the grading file it is, with no mode or view set by the caller, push everything =S= would send without a question, save the file (except under a dry run) and return a plist carrying =:pushed= (the grades Canvas stored), =:state= (=completed=, =failed=, =unconfirmed=, =dry-run=, or nil when no grade was sent), =:message=, =:late=, =:comments=, =:conflicts= and =:conflict-names=, the sent-comment counts and =:posted=. A list of columns must push each in turn and return one plist per column.
+=org-canvas-push-submission-grades= must visit the file its target names (GRADE-02) as the grading file it is, with no mode or view set by the caller, push everything =C-c C-s= would send without a question, save the file (except under a dry run) and return a plist carrying =:pushed= (the grades Canvas stored), =:state= (=completed=, =failed=, =unconfirmed=, =dry-run=, or nil when no grade was sent), =:message=, =:late=, =:comments=, =:conflicts= and =:conflict-names=, the sent-comment counts and =:posted=. A list of columns must push each in turn and return one plist per column.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "pushes a grading file named by id, with no prompt, mode or view set by hand"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "pushes a list of columns and returns one plist per column (issue #450)"
@@ -455,7 +457,7 @@ With =org-canvas-write-allowlist= set and not naming =submissions=, the grade pu
 :CUSTOM_ID: grade-32
 :END:
 
-With ONLY, a list of user ids (integers or strings of digits; anything else a =user-error= before the file is read), =org-canvas-push-submission-grades= must send those students' scores, Rubric rows, late statuses, drafts and sent-comment edits, through the same checks and baselines as a full push, and no Comment Bank item. It must return under =:missing= the ids with no heading and under =:unchanged= those with nothing to send, and name both in the closing message. POST with ONLY must be a =user-error=. =org-canvas-submissions-push-at-point= (=s=) must push the student whose subtree holds point in the same way, after the question, never offering to post.
+With ONLY, a list of user ids (integers or strings of digits; anything else a =user-error= before the file is read), =org-canvas-push-submission-grades= must send those students' scores, Rubric rows, late statuses, drafts and sent-comment edits, through the same checks and baselines as a full push, and no Comment Bank item. It must return under =:missing= the ids with no heading and under =:unchanged= those with nothing to send, and name both in the closing message. POST with ONLY must be a =user-error=. =org-canvas-submissions-push-at-point= (=C-c C-v s=) must push the student whose subtree holds point in the same way, after the question, never offering to post.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing some rows of a grading file (issue #441)"
 - Source: #441; [[file:../architecture/decisions/grading-and-submissions.org::*A Push Takes Some Rows of a Grading File (issue #441)][grading decisions, "A Push Takes Some Rows of a Grading File"]]
@@ -467,7 +469,7 @@ With ONLY, a list of user ids (integers or strings of digits; anything else a =u
 :CUSTOM_ID: grade-33
 :END:
 
-When =org-canvas-submissions-check-conflicts= is non-nil and the buffer visits a saved grading file, a push must re-read the column before its question and skip each change whose student Canvas moved since the baseline, marking it =CONFLICT= only once the push goes ahead (a yes, no question asked, or nothing else to send), never on a no: a score other than =CANVAS_SCORE=, a later attempt than =ATTEMPT=, a rubric assessment other than =CANVAS_RUBRIC= (compared only when the change sends rows), or a late status other than =CANVAS_LATE_STATUS= (compared only when the change sets one). A score-only change must not be held against a moved rubric. The skipped students must be counted in the question and named in the closing message with how to resolve them (=t= or =k=). A buffer that visits no file, or a push with the option off, must check nothing.
+When =org-canvas-submissions-check-conflicts= is non-nil and the buffer visits a saved grading file, a push must re-read the column before its question and skip each change whose student Canvas moved since the baseline, marking it =CONFLICT= only once the push goes ahead (a yes, no question asked, or nothing else to send), never on a no: a score other than =CANVAS_SCORE=, a later attempt than =ATTEMPT=, a rubric assessment other than =CANVAS_RUBRIC= (compared only when the change sends rows), or a late status other than =CANVAS_LATE_STATUS= (compared only when the change sets one). A score-only change must not be held against a moved rubric. A heading whose =STATUS= a pull wrote and that has no =ATTEMPT= was typed on attempt 0 (GRADE-67). A late status Canvas already holds as this change sets it is the push's own, and neither it nor the score it brought is a foreign change (GRADE-66). The skipped students must be counted in the question and named in the closing message with how to resolve them (=C-c C-v t= or =C-c C-v k=). A buffer that visits no file, or a push with the option off, must check nothing.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "conflict handling on push"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "names the skipped conflicts in the confirmation prompt"
@@ -504,7 +506,7 @@ A student heading carrying =CONFLICT=, however it got it, must send no score, Ru
 :CUSTOM_ID: grade-36
 :END:
 
-=org-canvas-submissions-take-canvas= (=t=) and =org-canvas-submissions-keep-mine= (=k=), from anywhere in a student's subtree, must read that student's submission from Canvas first. Take must set =SCORE=, =LATE_STATUS= and the Rubric rows to Canvas's (removing what Canvas does not hold), make Canvas's values the baselines, keep what was typed as one line under Notes, and leave a draft drafted. Keep must make Canvas's values the baselines and leave the typed values, so the next push sends them. Both must clear =CONFLICT= and save the file, and must refuse a heading without =CONFLICT=, the summary view and other buffers. =org-canvas-submissions-resolve-conflicts= must do the same for named user ids in a grading file, returning those resolved, those with no heading (=:missing=) and those not marked (=:unmarked=).
+=org-canvas-submissions-take-canvas= (=C-c C-v t=) and =org-canvas-submissions-keep-mine= (=C-c C-v k=), from anywhere in a student's subtree, must read that student's submission from Canvas first. Take must set =SCORE=, =LATE_STATUS= and the Rubric rows to Canvas's (removing what Canvas does not hold), make Canvas's values the baselines, keep what was typed as one line under Notes, and leave a draft drafted. Keep must make Canvas's values the baselines and leave the typed values, so the next push sends them. Both must clear =CONFLICT= and save the file, and must refuse a heading without =CONFLICT=, the summary view and other buffers. =org-canvas-submissions-resolve-conflicts= must do the same for named user ids in a grading file, returning those resolved, those with no heading (=:missing=) and those not marked (=:unmarked=).
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "a heading marked CONFLICT (issue #440)" › "takes Canvas's grade with t, keeping what was typed under Notes"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "a heading marked CONFLICT (issue #440)" › "takes Canvas's absence of a grade too, from anywhere in the heading"
@@ -520,7 +522,7 @@ A student heading carrying =CONFLICT=, however it got it, must send no score, Ru
 :CUSTOM_ID: grade-37
 :END:
 
-A grade push must never post grades by itself. After =S= stored at least one grade and Canvas confirmed it, and only when the file's =POST_POLICY= is =manual=, an interactive session must be asked whether to post; a batch Emacs must not be asked, must not post, and must say how to post, and =org-canvas-assume-yes= must not answer that question. =org-canvas-submissions-post-grades=, =org-canvas-post-grades= and =org-canvas-submissions-post-queue=, run as commands, must ask about each column in the same way before posting it, naming it and how many students will newly see a grade, and a no must post nothing there. An allowlist that does not name =posting= (GRADE-30) must get no offer. =org-canvas-push-submission-grades= must post only with POST non-nil, and then only when the grade send completed or sent no grade; a failed, unconfirmed or dry-run send must never post. =s= and a push with ONLY must never post.
+A grade push must never post grades by itself. After =C-c C-s= stored at least one grade and Canvas confirmed it, and only when the file's =POST_POLICY= is =manual=, an interactive session must be asked whether to post; a batch Emacs must not be asked, must not post, and must say how to post, and =org-canvas-assume-yes= must not answer that question. =org-canvas-submissions-post-grades=, =org-canvas-post-grades= and =org-canvas-submissions-post-queue=, run as commands, must ask about each column in the same way before posting it (GRADE-71), naming it and how many students will newly see a grade, and a no must post nothing there. An allowlist that does not name =posting= (GRADE-30) must get no offer. =org-canvas-push-submission-grades= must post only with POST non-nil, and then only when the grade send completed or sent no grade; a failed, unconfirmed or dry-run send must never post. =C-c C-v s= and a push with ONLY must never post.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "offers to post after a push only under a manual policy, and posts on yes"
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "never posts from a batch Emacs, even with every prompt assumed yes (issue #381)"
@@ -538,7 +540,7 @@ A grade push must never post grades by itself. After =S= stored at least one gra
 :CUSTOM_ID: grade-38
 :END:
 
-=org-canvas-submissions-post-grades= (=P=), the POST argument and =org-canvas-post-grades= must post a column with the =postAssignmentGrades= mutation and nothing else; under a dry run nothing must be sent. =org-canvas-post-grades= must take an id, an exact name or a list of them, need no grading file, and return one plist per column with =:state= =posted=, =dry-run=, =declined=, =unconfirmed= or =failed= (with a redacted =:message=); Canvas posts in a background job, so a column must be called posted only once that job completed, a job still running at the timeout is =unconfirmed=, and the message must name the column; one failed column must not stop the others. =org-canvas-submissions-post-queue= must post exactly the grading queue's columns whose Next is =post=, and nothing when none is.
+=org-canvas-submissions-post-grades= (no key in the file: the menu and =M-x=), the POST argument and =org-canvas-post-grades= must post a column with the =postAssignmentGrades= mutation, its =gradedOnly= true so that a grade given later stays hidden, and nothing else but a read of the column to write =POSTED_AT= back (GRADE-71); under a dry run nothing must be sent. =org-canvas-post-grades= must take an id, an exact name or a list of them, need no grading file, and return one plist per column with =:state= =posted=, =dry-run=, =declined=, =unconfirmed= or =failed= (with a redacted =:message=); Canvas posts in a background job, so a column must be called posted only once that job completed, a job still running at the timeout is =unconfirmed=, and the message must name the column; one failed column must not stop the others. =org-canvas-submissions-post-queue= must post exactly the grading queue's columns whose Next is =post=, and nothing when none is.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "posts the assignment's grades through the mutation"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-post-assignment" › "sends nothing under a dry run and says so"
@@ -602,7 +604,7 @@ A refresh must write each unsent edit and =DELETE= mark back over the fresh item
 :CUSTOM_ID: grade-43
 :END:
 
-=org-canvas-push-submission-comment-edits= (=C=) must send only rewritten and =DELETE=-marked sent comments, after the checks of GRADE-41 and one question that batch answers yes: no score, Rubric row, late status, draft or Comment Bank item, and never a post. It must save the new baselines, take its target as =org-canvas-push-submission-grades= does, and return the counts =:edited=, =:deleted=, =:refused=, =:failed=, =:errored= and =:dry-run=; a no must send nothing.
+=org-canvas-push-submission-comment-edits= (=C-c C-v C=) must send only rewritten and =DELETE=-marked sent comments, after the checks of GRADE-41 and one question that batch answers yes: no score, Rubric row, late status, draft or Comment Bank item, and never a post. It must save the new baselines, take its target as =org-canvas-push-submission-grades= does, and return the counts =:edited=, =:deleted=, =:refused=, =:failed=, =:errored= and =:dry-run=; a no must send nothing.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing only the sent comments (issue #425)"
 - Source: #425
@@ -614,7 +616,7 @@ A refresh must write each unsent edit and =DELETE= mark back over the fresh item
 :CUSTOM_ID: grade-44
 :END:
 
-A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comment-bank-template= (nothing when it is nil) and never read the bank; =org-canvas-submissions-pull-comment-bank= (=B=) must add what the grader's bank holds and the section lacks, labelled =- ID :: text=, give an unedited labelled item Canvas's text, and keep an item edited here. A push with pending items must read the bank before sending any item to it, and then: label an unlabelled item whose text the bank already holds instead of creating it; create any other and label it with Canvas's id; rewrite an edited labelled item only when Canvas's text is still the baseline in =CANVAS_COMMENT_BANK=, leaving it with a warning otherwise or when its id is gone. When the bank cannot be read, nothing must be sent to it and the closing message must say so. Removing an item must send nothing; =org-canvas-submissions-delete-comment-bank-item= (=x=) must delete a labelled item, the one at point or the one chosen (GRADE-59), only after a question, and drop its line only once Canvas answers without errors.
+A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comment-bank-template= (nothing when it is nil) and never read the bank; =org-canvas-submissions-pull-comment-bank= (=B=) must add what the grader's bank holds and the section lacks, labelled =- ID :: text=, give an unedited labelled item Canvas's text, and keep an item edited here. A push with pending items must read the bank before sending any item to it, and then: label an unlabelled item whose text the bank already holds instead of creating it; create any other and label it with Canvas's id; rewrite an edited labelled item only when Canvas's text is still the baseline in =CANVAS_COMMENT_BANK=, leaving it with a warning otherwise or when its id is gone. When the bank cannot be read, nothing must be sent to it and the closing message must say so. Removing an item must send nothing; =org-canvas-submissions-delete-comment-bank-item= (=C-c C-v x=) must delete a labelled item, the one at point or the one chosen (GRADE-59), only after a question, and drop its line only once Canvas answers without errors.
 
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "pushing the comment bank with S"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "org-canvas-submissions-pull-comment-bank"
@@ -628,7 +630,7 @@ A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comm
 :CUSTOM_ID: grade-45
 :END:
 
-=org-canvas-submissions-download-attachments= (=d=) and =org-canvas-submissions-download-all-attachments= (=D=) must save each listed attachment under =files/<assignment>/<student>/= in the submissions directory, rewrite its entry to link the local copy first with the Canvas link beside it, and skip an entry already linked locally. An Attachments line that does not parse must be named, with its student, as not downloaded. The token must be sent only to a URL on =org-canvas-base-url= (same scheme, host and port) and to the redirect Canvas issues from it: an entry whose URL is on another scheme, host or port, or has no scheme or host, must never be fetched, must be named in the closing message with its student and its URL as not downloaded, and must not stop the download of the other entries. A failed download must signal with the token removed from its data.
+=org-canvas-submissions-download-attachments= (=d=) and =org-canvas-submissions-download-all-attachments= (=D=) must save each listed attachment under =files/<grading file name>/<student>-<USER_ID>/= in the submissions directory (GRADE-73), rewrite its entry to link the local copy first with the Canvas link beside it, and skip an entry already linked locally. An Attachments line that does not parse must be named, with its student, as not downloaded. The token must be sent only to a URL on =org-canvas-base-url= (same scheme, host and port) and to the redirect Canvas issues from it: an entry whose URL is on another scheme, host or port, or has no scheme or host, must never be fetched, must be named in the closing message with its student and its URL as not downloaded, and must not stop the download of the other entries. A failed download must signal with the token removed from its data.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "download rewrites attachment entries" › "links the local copy after downloading and skips it next time"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-submissions-download-all-attachments"
@@ -669,11 +671,12 @@ A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comm
 :CUSTOM_ID: grade-47
 :END:
 
-The completion rule must score only headings with an empty =SCORE= and never an excused one, unless OVERWRITE; excusing must keep back a student with a =SCORE=, or a =CANVAS_SCORE= behind an empty one, unless OVERWRITE, by default excuse only students with no =SUBMITTED_AT=, and always keep back a student who left; the section-window rule must replace its own note and typed scores only with OVERWRITE. Each must name the students it kept back.
+The completion rule must score only headings with an empty =SCORE= and never an excused one, unless OVERWRITE, and give 0 for nothing handed in only to a student Canvas marks missing, leaving the others unscored and counting them in its closing line; excusing must keep back a student with a =SCORE=, or a =CANVAS_SCORE= behind an empty one, unless OVERWRITE, by default excuse only students with no =SUBMITTED_AT=, and always keep back a student who left; the section-window rule must replace its own note and typed scores only with OVERWRITE. Each must name the students it kept back.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas-submissions-apply-completion-rule" › "overwrites hand grades only with the prefix argument"
 - Verified: =test/org-canvas-submissions-grades-test.el= › "org-canvas-submissions-excuse (issue #501)" › "excuses every student with no submission, leaving the graded and the left"
 - Verified: =test/org-canvas-submissions-window-test.el= › "org-canvas-submissions-score-by-window" › "replaces its own note and typed scores only when asked to overwrite"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "the completion rule on work not handed in (finding H-G11)"
 - Source: #383, #501
 
 *** GRADE-48 An import is keyed, all or nothing per student, and holds posted students back
@@ -741,13 +744,12 @@ The comment and grade imports must find a row by (user id, criterion id), a draf
 :CUSTOM_ID: grade-52
 :END:
 
-A student row whose =SCORE=, Rubric cells, =LATE_STATUS= or =DAYS_LATE= cannot be sent as typed (GRADE-18, GRADE-19, GRADE-21, GRADE-53, or a =SCORE= or summary Score cell that is no score) must send nothing for that student, its drafted comment included, and must not stop the rest of the column: every other row must still be read and sent. Each refused row must be logged as a warning, listed under =Not sent:= with its reason in the confirmation, counted in the question (=skipping N refused row(s)=) and named with its reason in the closing message, =Nothing to push= included. =org-canvas-push-submission-grades= must report them as =:rows-refused= and =:rows-refused-why=, and the batch =push-grades= must exit 1 when any row was refused. The summary table's pending count must count a refused row.
+A student row whose =SCORE=, Rubric cells, =LATE_STATUS= or =DAYS_LATE= cannot be sent as typed (GRADE-18, GRADE-19, GRADE-21, GRADE-53, or a =SCORE= that is no score) must send nothing for that student, its drafted comment included, and must not stop the rest of the column: every other row must still be read and sent. Each refused row must be logged as a warning, listed under =Not sent:= with its reason in the confirmation, counted in the question (=skipping N refused row(s)=) and named with its reason in the closing message, =Nothing to push= included. =org-canvas-push-submission-grades= must report them as =:rows-refused= and =:rows-refused-why=, and the batch =push-grades= must exit 1 when any row was refused.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "collects the other rows beside a refused one"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "drops a refused student's drafted comment from the push"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "pushes the rest of the column and names the refused row"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a refused row holds back only itself (issue #706)" › "says so when the only row with a change is refused"
-- Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-collect-summary-changes" › "refuses a cell that is no score for its row alone (issue #706)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing a late status with S" › "sends nothing for a value Canvas does not take"
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "pushes a grading file's named rows, printing what a dry run would send (#441)"
 - Source: #706
@@ -838,14 +840,16 @@ A read-only gradebook history command must read one submission's grade change hi
 
 ** Keys and Narrowing
 
-*** GRADE-59 A grading file's letter keys act only at the start of a heading line
+*** GRADE-59 No bare letter sends or settles anything, and the letter keys act only at the start of a heading line
 :PROPERTIES:
 :CUSTOM_ID: grade-59
 :END:
 
-Every key of =org-canvas-submissions-mode-map=, whichever file binds it, must run its command in a grading file only with point at the start of a heading line, and insert its letter everywhere else. In the read-only summary the keys must run anywhere; in the editable summary table, only at the start of a line. After a pull, an open or a refresh point must be on a student's heading, and after a refresh on the student it was in. =org-canvas-submissions-delete-comment-bank-item= pressed where no saved comment is at point must offer the ones that have an id.
+Every command that sends to Canvas or settles a conflict must be on a key no typing makes, which works anywhere in a grading file: =C-c C-s= the push (with a prefix argument, the student at point) and =C-c C-v= followed by a letter the others. Posting grades must be on no key there. Every single letter of =org-canvas-submissions-mode-map=, whichever file binds it, must run its command in a grading file only with point at the start of a heading line, and insert its letter everywhere else. In the read-only summary the letters must run anywhere. After a pull, an open or a refresh point must be on a student's heading, and after a refresh on the student it was in. =org-canvas-submissions-delete-comment-bank-item= pressed where no saved comment is at point must offer the ones that have an id.
 
 - Verified: =test/org-canvas-submissions-test.el= › "the grading file's speed keys"
+- Verified: =test/org-canvas-submissions-test.el= › "org-canvas-submissions-mode" › "gives no bare letter to anything that sends or settles (finding G-F1)"
+- Verified: =test/org-canvas-submissions-test.el= › "org-canvas-submissions-mode" › "pushes from inside a comment being written, where no letter does (finding G-F2)"
 - Verified: =test/org-canvas-submissions-entry-test.el= › "a grading file narrowed to one student" › "keeps every other student's typed work across a refresh, and widens"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "org-canvas-submissions-delete-comment-bank-item" › "asks which comment when point is on none, as where x is pressed on a heading"
 - Source: [[file:../cognitive-walkthroughs.org::#c-f2][walkthrough finding C-F2]]
@@ -874,6 +878,167 @@ Every command that reads or writes a grading file must work on the whole file ho
 - Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears nobody for want of a row while a name in the table matches nobody"
 - Source: #556; [[file:../cognitive-walkthroughs.org::#c-f4][walkthrough finding C-F4]]
 
+** Names
+
+*** GRADE-62 A name two people or two groups share is refused, with their ids
+:PROPERTIES:
+:CUSTOM_ID: grade-62
+:END:
+
+A person or group named in =messages.org=, an overrides table, a =Students:= or =Group:= row or an accommodations table must be looked up among every heading of =people.org= or =groups.org=. When the title belongs to two different ids it must resolve to nobody: nothing may be sent for that row or message, and a warning must list each =#id= with the heading above it (a group's set, a person's role). Validation must say the same. One person listed twice with one id is not ambiguous, and a literal =#id= is always its own answer. A table the package writes must name a person or group by title only when that title reads back as the same id, and by =#id= otherwise.
+
+- Verified: =test/org-canvas-core-org-test.el= › "a title two headings share"
+- Verified: =test/org-canvas-messages-test.el= › "a message to a name two headings share"
+- Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a name two people or two groups share, listing the ids"
+- Verified: =test/org-canvas-validate-content-test.el= › "the accommodations table under a quiz (issue #230)" › "warns about a name two students share, listing the ids"
+- Source: [[file:../hazards.org::#h-g1][H-G1]], [[file:../hazards.org::#h-g8][H-G8]]
+
+** Messages
+
+*** GRADE-63 A message is sent once, however the send ends
+:PROPERTIES:
+:CUSTOM_ID: grade-63
+:END:
+
+=org-canvas-send-messages= and =org-canvas-send-message-at-point= must write =SEND_STARTED= on the heading and save =messages.org= before each request, and replace it with =SENT_AT= and save again after the answer, before the next message goes out. A refusal must remove =SEND_STARTED=. When no answer came, or a run finds =SEND_STARTED= on a heading without =SENT_AT=, the token owner's sent conversations of the course must be read, and a conversation with the same subject and text, newer than =SEND_STARTED= and named by no other heading, must stamp the heading as sent. When none is found the message must not be sent again unless a person at the keyboard says so; batch and =org-canvas-assume-yes= must leave it, and say how to go on.
+
+- Verified: =test/org-canvas-messages-test.el= › "a send that stops or gets no answer"
+- Source: [[file:../hazards.org::#h-g2][H-G2]], [[file:../hazards.org::#h-g14][H-G14]]; transport half: [[file:push-pipeline.org::#push-55][PUSH-55]]
+
+*** GRADE-64 The question before a send names who will read the message, and an unfinished one stays home
+:PROPERTIES:
+:CUSTOM_ID: grade-64
+:END:
+
+Before the first request the question must name each message with its target, the people the pulled files list for it (a group with its group set, a long list shortened, with the count) and, when =BULK= is false, that everyone shares one thread and sees all names and replies. A heading marked =COMMENT= must never be sent, and Org comment lines (=# =) must be left out of the text. With =org-canvas-write-allowlist= set and not naming =messages=, both commands must be refused before anything is resolved.
+
+- Verified: =test/org-canvas-messages-test.el= › "the question before a send"
+- Verified: =test/org-canvas-messages-test.el= › "an unfinished message"
+- Verified: =test/org-canvas-messages-test.el= › "the messages word of the write allowlist"
+- Source: #232; [[file:../hazards.org::#h-g8][H-G8]], [[file:../hazards.org::#h-g17][H-G17]], [[file:../hazards.org::#h-g18][H-G18]]
+
+** Sending and Releasing Safely
+
+*** GRADE-65 A comment is sent once, however the push ends
+:PROPERTIES:
+:CUSTOM_ID: grade-65
+:END:
+
+A PUT that carries a comment must never be repeated by the transport. Before a drafted comment is sent its heading must carry =COMMENT_SENDING= (when, and a digest of the text), saved; when it lands, it must be moved under Comments and the file saved before the next request. When no answer comes, the submission's comments must be read: one of the grader's with this text, written since the send began, is the draft, recorded as sent. When none is found the draft must stay with its mark, be named as not confirmed, and not be sent again by a push within five minutes; a later push must look again before it sends. A refusal must take the mark away. A comment sent at once by =org-canvas-submissions-add-comment= must be looked for in the same way, and when it did not arrive its text must be kept under Comment to post.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a drafted comment goes out once (findings H-G2, H-G14)"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a comment sent at once (finding H-G2)"
+- Source: [[file:../hazards.org::#h-g2][finding H-G2]], [[file:../hazards.org::#h-g14][finding H-G14]]
+
+*** GRADE-66 A push that stops after a late status goes on from there
+:PROPERTIES:
+:CUSTOM_ID: grade-66
+:END:
+
+Each late status Canvas stored must be recorded and saved before the next request, so a grade that then fails leaves =CANVAS_LATE_STATUS= as Canvas has it, the grade a change, and the row named in the closing message. The next push must send the grade: a late status equal to the one the heading sets, and the score a =missing= status gave the row, must not be taken for somebody else's change.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a grade that fails after its late status (finding H-G13)"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a push stopped between the late status and the grade"
+- Source: [[file:../hazards.org::#h-g13][finding H-G13]]
+
+*** GRADE-67 A grade typed for work not handed in is held once work arrives
+:PROPERTIES:
+:CUSTOM_ID: grade-67
+:END:
+
+A heading a pull wrote (it has =STATUS=) without =ATTEMPT= must count as attempt 0. When Canvas holds an attempt since, a push must hold the typed grade as a conflict (=attempt: N submitted since you typed this=) and a refresh must mark the same heading, while a heading with nothing typed is only reported as new work.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a grade typed for work not handed in (finding H-G7)"
+- Source: [[file:../hazards.org::#h-g7][finding H-G7]]
+
+*** GRADE-68 A column graded by group says so, and takes one grade per group
+:PROPERTIES:
+:CUSTOM_ID: grade-68
+:END:
+
+When the assignment is a group assignment not graded individually, the pull must write =GRADED_BY_GROUP true= in the header and each member's =GROUP=. A push whose changes give members of one group different scores or assessments must refuse those rows, naming the group and who was given what, and send the others. The question must say that a member's grade reaches the whole group, naming the group and the members it reaches.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a column graded by group (finding H-G6)"
+- Source: [[file:../hazards.org::#h-g6][finding H-G6]]
+
+*** GRADE-69 A score above the maximum and another student's file are named before a push
+:PROPERTIES:
+:CUSTOM_ID: grade-69
+:END:
+
+A score above =POINTS_POSSIBLE= must be marked in the list and counted in the question; it is sent on a yes, since extra credit is legitimate. A drafted comment's file that lies in another student's download folder must be named in the question with both students, and where nobody is asked the draft must be refused.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a score above the maximum (finding H-G20)"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a drafted file from another student's folder (finding H-G20)"
+- Source: [[file:../hazards.org::#h-g20][finding H-G20]]
+
+*** GRADE-70 What students see is told from what Canvas holds now
+:PROPERTIES:
+:CUSTOM_ID: grade-70
+:END:
+
+What the question and the closing message say of a pushed grade's visibility must come from the =posted_at= of the column just read and the assignment's current post policy, not from the file's =POSTED_AT= and =POST_POLICY=. When Canvas cannot be read, or the check is off, the file's must be used and the message must say =as of the last pull=.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "who sees a pushed grade (finding H-G5)"
+- Source: [[file:../hazards.org::#h-g5][finding H-G5]]
+
+*** GRADE-71 Posting takes a typed yes, and says what was not sent
+:PROPERTIES:
+:CUSTOM_ID: grade-71
+:END:
+
+Every question before posting must drop the input already waiting, take the whole word =yes= whatever =use-short-answers= says, and name the column, how many students will newly see a grade and, when a grading file holds unsent changes, how many students they are for. The push's closing line must be on show while its offer to post is open, and be repeated after it. When no student would newly see a grade, nothing must be asked and nothing posted. Once the job completed, =POSTED_AT= must be read from Canvas and written on the headings of the column's grading file, when there is one.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "posting a column (findings G-F1, G-F4, G-F9)"
+- Source: [[file:../cognitive-walkthroughs-2.org::#g-f1][walkthrough finding G-F1]], [[file:../cognitive-walkthroughs-2.org::#g-f4][walkthrough finding G-F4]], [[file:../cognitive-walkthroughs-2.org::#g-f9][walkthrough finding G-F9]], [[file:../hazards.org::#h-g9][finding H-G9]]
+
+*** GRADE-72 Two columns never share a grading file, and a name both carry picks neither
+:PROPERTIES:
+:CUSTOM_ID: grade-72
+:END:
+
+When a column's file name is taken by another column's file, its own must carry the column's id (=NAME-ID.org=), and each must be found by its id. A command that takes a column by name must refuse, with a =user-error= that lists the ids, a name two assignments or two grading files have.
+
+- Verified: =test/org-canvas-submissions-entry-test.el= › "two columns whose names make one file name (finding H-G4)"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "an assignment name two columns have (finding H-G16)"
+- Source: [[file:../hazards.org::#h-g4][finding H-G4]], [[file:../hazards.org::#h-g16][finding H-G16]]
+
+*** GRADE-73 Each student's downloads are in a folder of their own
+:PROPERTIES:
+:CUSTOM_ID: grade-73
+:END:
+
+A student's download folder must end in their =USER_ID=. A folder made before that must still be found and linked, unless two students' names make its name.
+
+- Verified: =test/org-canvas-submissions-entry-test.el= › "students whose names make one folder name (finding H-G10)"
+- Source: [[file:../hazards.org::#h-g10][finding H-G10]]
+
+*** GRADE-74 A drafted comment is read whole, or not sent
+:PROPERTIES:
+:CUSTOM_ID: grade-74
+:END:
+
+Only a line of stars followed by a space ends a draft; a line that starts with bold text is part of it. When a heading the package does not write follows the draft inside the student's subtree, the row must be refused, naming that heading, and a refresh must bring back the draft with every line after it.
+
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "a drafted comment with a line in bold (finding H-G3)"
+- Source: [[file:../hazards.org::#h-g3][finding H-G3]]
+
+** Overrides Changed Since the Pull
+
+*** GRADE-75 The overrides table knows what the pull saw, and undoes nobody's change since
+:PROPERTIES:
+:CUSTOM_ID: grade-75
+:END:
+
+The gradebook pull must always write the =final-grade-overrides= table, empty when Canvas holds none, a =#id= in place of a name two people have, and =PULLED_OVERRIDES= on its heading: what Canvas held. The sync must hold back, and name as not sent, each student whose override on Canvas is not the one recorded there, and move the record along with each override it sends. Without the record, a run nobody is asked in must clear nobody for want of a row. An override may be typed with a percent sign.
+
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "leaves an override alone that somebody changed or added on Canvas since the pull"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears nobody for want of a row where nobody is asked and no pull recorded the overrides"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears everybody the last pull listed when the table was emptied"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "takes a percentage with its sign, typed in the empty table a pull wrote"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "tells two students of one name apart: the pull writes their ids"
+- Source: [[file:../hazards.org::#h-g1][finding H-G1]], [[file:../hazards.org::#h-g12][finding H-G12]], [[file:../cognitive-walkthroughs-2.org::#g-f5][walkthrough finding G-F5]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
@@ -896,6 +1061,10 @@ OQ-3 (a download sends the token to any host) was built in #690 on 2026-12-02; G
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
+
+- GRADE-38, GRADE-71: that =gradedOnly= leaves a student without a grade unposted, so that a grade given later stays hidden, is the schema's wording and was not seen on Canvas.
+- GRADE-66: the score a =missing= status gives an ungraded row is read back because the late policy may set one; not seen on Canvas.
+- GRADE-68: that Canvas gives a grade and a comment sent to one member of a group to all of them is from its API documentation, not seen on Canvas.
 
 - GRADE-24: the bulk job was seen to complete on a live course (Attendance 01, 2026-09-28) and three times on a sandbox, in 18 to 42 seconds (2026-12-22, one student, the bulk path forced). A job that fails or outlasts the timeout has not been seen live.
 - GRADE-37: whether Canvas's =postAssignmentGrades= posts every grade of the column is from the schema and the live course where #495 ran, not from a test.

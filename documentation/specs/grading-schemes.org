@@ -195,6 +195,16 @@ When Canvas lists no scheme and the file holds no heading, the pull must write t
 
 - Verified: =test/org-canvas-grading-schemes-test.el= › "org-canvas-sync-grading-schemes" › "has a push at point and a delete at point"
 
+*** SCHEME-15 A create says how to use the scheme
+:PROPERTIES:
+:CUSTOM_ID: scheme-15
+:END:
+
+After creating a scheme the push must log a warning with its new id that says to write it as =GRADING_STANDARD_ID=, since the scheme grades nothing until then.
+
+- Verified: =test/org-canvas-settings-safety-test.el= › "a grading scheme nothing names (G-F13)" › "is told its new id by the push that creates it"
+- Source: [[file:../cognitive-walkthroughs-2.org::#g-f13][cognitive walkthroughs 2, G-F13]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

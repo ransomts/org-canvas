@@ -230,7 +230,7 @@
          '(:changed ((:user-id "1" :name "A" :score "0")) :unmatched ("2")
            :skipped (("3" . "left the course")) :dry-run nil)))
       (expect (car lines)
-              :to-equal "Ruling: 1 student(s) changed, 1 matched nothing, 1 kept back; press S to push")
+              :to-equal "Ruling: 1 student(s) changed, 1 matched nothing, 1 kept back; press C-c C-s to push")
       (expect lines :to-contain "Ruling: user 2 matched no student")
       (expect lines :to-contain "Ruling: kept back user 3: left the course")))
 

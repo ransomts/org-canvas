@@ -142,9 +142,10 @@ A feature's per-heading follow-up (an assignment's overrides table is the one to
 :CUSTOM_ID: push-10
 :END:
 
-With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). Deletes hold to it too: a delete at point, a delete-all, a prune, the course-wide delete and the orphan scan send no DELETE and write no file or snapshot under a dry run ([[file:course-lifecycle.org::#life-31][LIFE-31]], [[file:course-lifecycle.org::#life-41][LIFE-41]], [[file:course-lifecycle.org::#life-43][LIFE-43]]).
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). A course sync's own pulls, of the sections and the grading periods, are left out of its dry run and named in the log. Deletes hold to it too: a delete at point, a delete-all, a prune, the course-wide delete and the orphan scan send no DELETE and write no file or snapshot under a dry run ([[file:course-lifecycle.org::#life-31][LIFE-31]], [[file:course-lifecycle.org::#life-41][LIFE-41]], [[file:course-lifecycle.org::#life-43][LIFE-43]]).
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
+- Verified: =test/org-canvas-course-sync-test.el= › "a dry run of a course sync" › "writes no Org file"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
 - Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing at point, and says dry-run"
 - Verified: =test/org-canvas-dry-run-test.el= › "deletes under a dry run (issue #695)" › "covers every bulk-delete command but the module items prune (MOD-28)"
@@ -166,11 +167,12 @@ An entry a dry run would push must be counted as =:dry-run=, never =:success=, a
 :CUSTOM_ID: push-12
 :END:
 
-When the run's snapshot shows that a real push would meet a conflict (Canvas newer than the baseline) or a duplicate title, a dry run must count that entry as =:dry-run-conflict=, not as a would-sync, and its line must name the reason and what a real run would do (the standing strategy, "skip" under batch, or "ask"). Files follow it too, reading the content time from =modified_at= (FILE-20, FILE-23).
+When the run's snapshot shows that a real push would meet a conflict (Canvas newer than the baseline) or a duplicate title, a dry run must count that entry as =:dry-run-conflict=, not as a would-sync, and its line must name the reason and what a real run would do (the standing strategy, "skip" under batch, or "ask"). The line of a heading whose item is gone from Canvas (PUSH-60) must say that it would be created again. Files follow it too, reading the content time from =modified_at= (FILE-20, FILE-23).
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a remotely newer entry as a conflict, not a push"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-dry-run-entry (issue #84)" › "counts a create whose title Canvas already holds as a conflict (issue #85)"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--dry-run-decision-note (issue #84)" › "says a batch sync would skip"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is named by a dry run"
 - Source: #84; [[file:../architecture/api-interaction.org::*Dry Run Reports Conflicts (issue #84)][api-interaction.org, "Dry Run Reports Conflicts"]]
 
 *** PUSH-13 A dry run says why each update would be sent
@@ -201,7 +203,7 @@ A dry run must never prompt; where a real push would ask, the dry run must take 
 :CUSTOM_ID: push-15
 :END:
 
-In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04). The same body must always give the same hash, so the random ids ox-html gives sub-headings are numbered in order instead. An unchanged heading whose item the snapshot does not show must be checked with one read of that item: when Canvas answers 404 or a deleted item, the heading must be named among the skipped as no longer on Canvas, with a warning, and nothing must be created; when the read finds the item or fails otherwise, it is an ordinary skip. A push of one heading must say the same. A feature whose list does not hold its headings' items (outcomes) is not asked.
+In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04). The same body must always give the same hash, so the random ids ox-html gives sub-headings are numbered in order instead. An unchanged heading whose item the snapshot does not show must be checked with one read of that item: when Canvas answers 404 or a deleted item, the heading must be named among the skipped as no longer on Canvas and counted under =:gone= as well, with a warning, and nothing must be created; when the read finds the item or fails otherwise, it is an ordinary skip. A push of one heading must say the same. A feature whose list does not hold its headings' items (outcomes) is not asked.
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "skips an unchanged entry Canvas has not touched"
 - Verified: =test/org-canvas-core-heading-test.el= › "an unchanged heading pushed at point reads Canvas (issue #686)" › "stays unchanged, sending nothing, when Canvas has not touched it"
@@ -242,7 +244,7 @@ When a run skips headings by hash without being able to check them against Canva
 :CUSTOM_ID: push-18
 :END:
 
-When a skip was verified against the snapshot and the heading has no =CANVAS_UPDATED_AT=, the run must stamp it with the =updated_at= the snapshot showed, and send nothing. A dry run must not stamp it.
+When a skip was verified against the snapshot and the heading has no =CANVAS_UPDATED_AT=, the run must stamp it with the =updated_at= the snapshot showed, and send nothing. A feature whose items carry no such time gets its digest instead (PUSH-59). A dry run must not stamp it.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-backfill-baseline (issue #104)" › "stamps a legacy entry with the remote updated_at the skip verified"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--sync-backfill-baseline (issue #104)" › "writes nothing during a dry run"
@@ -255,7 +257,7 @@ When a skip was verified against the snapshot and the heading has no =CANVAS_UPD
 :CUSTOM_ID: push-19
 :END:
 
-The time a heading was last known to match Canvas must be its =CANVAS_UPDATED_AT=, or, when it has none, its file's =#+LAST_SYNCED= header. With neither, there is no baseline, and a heading without a baseline must never be reported as a conflict.
+The time a heading was last known to match Canvas must be its =CANVAS_UPDATED_AT=, or, when it has none, its file's =#+LAST_SYNCED= header. For a feature whose items carry no time of their last change, it is the digest of what Canvas held (PUSH-59). With none of these, there is no baseline, and a heading without a baseline must never be reported as a conflict.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-baseline" › "prefers the entry's own CANVAS_UPDATED_AT"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-baseline" › "falls back to the file header when the entry has no stamp"
@@ -267,7 +269,7 @@ The time a heading was last known to match Canvas must be its =CANVAS_UPDATED_AT
 :CUSTOM_ID: push-20
 :END:
 
-With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must read the item and treat it as a conflict when its =updated_at= (or the feature's declared modified field) is later than the baseline. A POST must not be checked. If that read fails, it must warn and go on with the push. The read and the PUT are two requests, and Canvas is not asked to compare anything when it takes the PUT, so an edit made in Canvas between them is overwritten and nothing says so.
+With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must read the item and treat it as a conflict when its =updated_at= (or the feature's declared modified field) is later than the baseline, or, for a feature that declares =:digest-fields=, when what it holds is not what the digest on the heading says (PUSH-59). A POST must not be checked. If that read fails, it must warn and go on with the push. The read and the PUT are two requests, and Canvas is not asked to compare anything when it takes the PUT, so an edit made in Canvas between them is overwritten and nothing says so.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns conflict cons when remote is newer"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--conflict-check" › "returns nil when local is newer"
@@ -282,7 +284,7 @@ With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must r
 :CUSTOM_ID: push-21
 :END:
 
-With =org-canvas-detect-conflicts= nil, or inside =org-canvas-force-push=, no conflict read must be made and every changed heading must be pushed. A file or course sync must still read the list once, for the duplicate-title guard only (PUSH-27). =org-canvas-force-push= must first ask once, naming the course and saying edits made on Canvas are overwritten, and on a no send nothing; batch and =org-canvas-assume-yes= answer yes, and a dry run asks nothing.
+With =org-canvas-detect-conflicts= nil, or inside =org-canvas-force-push=, no conflict read must be made and every changed heading must be pushed. =org-canvas-force-push= must also send the unchanged ones (PUSH-63). A file or course sync must still read the list once, for the duplicate-title guard only (PUSH-27). =org-canvas-force-push= must first ask once, naming the course and saying edits made on Canvas are overwritten, and on a no send nothing; batch and =org-canvas-assume-yes= answer yes, and a dry run asks nothing.
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "still skips when detection is off"
 - Verified: =test/org-canvas-push-recovery-test.el= › "a new heading when Canvas's list cannot be read (PUSH-27)" › "is still looked up with conflict detection off"
@@ -306,7 +308,7 @@ For a feature that declares its scheduled dates (assignments today), a Canvas ch
 :CUSTOM_ID: push-23
 :END:
 
-At a conflict the user must be shown what differs, properties such as the due date and points as well as the title and body, and be asked to push, pull or skip that heading; a comparison that fails must not stop the question. The capital answers must apply to every later conflict of the same content type in the run and must be forgotten when the run ends.
+At a conflict the user must be shown what differs, properties such as the due date and points as well as the title and body, with Canvas's times in the course's time zone and the two bodies compared as words before they are compared as markup, and be asked to push, pull or skip that heading; a comparison that fails must not stop the question. The capital answers must apply to every later conflict of the same content type in the run and must be forgotten when the run ends.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "proceeds with PUT when user chooses push"
 - Verified: =test/org-canvas-core-conflict-test.el= › "conflict batch flow" › "auto-pushes second conflict after user chooses Push All on first"
@@ -314,6 +316,7 @@ At a conflict the user must be shown what differs, properties such as the due da
 - Verified: =test/org-canvas-push-recovery-test.el= › "the conflict screen" › "lists a due date changed on Canvas, and says the text is the same"
 - Verified: =test/org-canvas-push-recovery-test.el= › "the conflict screen" › "shows the local text of a page and of an announcement"
 - Verified: =test/org-canvas-push-recovery-test.el= › "the conflict screen" › "still opens when the comparison fails"
+- Verified: =test/org-canvas-content-conflict-test.el= › "the conflict screen's comparison of two texts" › "compares the words, and the markup only when they agree"
 - Source: #141; [[file:../architecture/api-interaction.org::*Resolution][api-interaction.org, "Resolution"]]
 
 *** PUSH-24 An unattended run never blocks at a conflict
@@ -335,7 +338,7 @@ When =org-canvas-conflict-strategy= is set, its answer must be taken without ask
 :CUSTOM_ID: push-25
 :END:
 
-Pull must be offered only for a feature that can pull one item. Choosing it must rewrite the heading's title, properties and body from Canvas's copy, set =CANVAS_UPDATED_AT= from it, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED=, save the file, count the heading as =:pulled=, and send no write for it. Without a pull for the feature, the choice must fall back to a conflict. Files follow it too, reading the content time from =modified_at= (FILE-20, FILE-23).
+Pull must be offered only for a feature that can pull one item. Choosing it must rewrite the heading's title, properties and body from Canvas's copy, set =CANVAS_UPDATED_AT= and any digest (PUSH-59) from it, remove =PAYLOAD_HASH= and any =CANVAS_DELETED=, refresh the file's =#+LAST_SYNCED=, save the file, count the heading as =:pulled=, and send no write for it. Without a pull for the feature, the choice must fall back to a conflict. Files follow it too, reading the content time from =modified_at= (FILE-20, FILE-23).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "returns pulled when user chooses pull"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api conflict resolution" › "falls back to conflict when pull chosen but no pull-fn"
@@ -349,10 +352,11 @@ Pull must be offered only for a feature that can pull one item. Choosing it must
 :CUSTOM_ID: push-26
 :END:
 
-When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused. A failed re-read must only warn.
+When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused, also when a later request of the same push fails. A digest (PUSH-59) must end at what Canvas holds after the last write in the same way. A failed re-read must only warn.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item restamps after a post-fn write (issue #124)"
 - Verified: =test/org-canvas-assignments-test.el= › "an override-only push restamps a drifted heading (issue #410)" › "restamps CANVAS_UPDATED_AT when the skipped assignment agrees with Canvas"
+- Verified: =test/org-canvas-web-changes-test.el= › "a push whose later request fails"
 - Source: #124, #410; [[file:../architecture/decisions/push-and-publish.org::*An Override-Only Push Restamps a Drifted Heading (issue #410)][push decisions, "An Override-Only Push Restamps a Drifted Heading"]]
 
 ** Duplicate Titles
@@ -362,7 +366,7 @@ When a push writes to Canvas again after the heading's own request (a rubric ass
 :CUSTOM_ID: push-27
 :END:
 
-Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
+Before any POST, unless the heading is bare (PUSH-67), the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. The item an earlier, cut-off create of the same heading made is adopted without a question (PUSH-61). A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
@@ -391,21 +395,23 @@ For a top-level heading, when several items on Canvas carry the title, the headi
 :CUSTOM_ID: push-29
 :END:
 
-A heading skipped as a duplicate must be counted as a skip and named among the skipped titles, and a push at point must report =duplicate=. Under =noninteractive= with no strategy set, the answer must be skip. The capital answers last one run, as at a conflict (PUSH-23).
+A heading skipped as a duplicate must be counted as =:duplicate=, apart from the skips, and named among the titles not pushed, and a push at point must report =duplicate=. Under =noninteractive= with no strategy set, the answer must be skip. The capital answers last one run, as at a conflict (PUSH-23).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api duplicate guard (issue #85)" › "returns duplicate instead of POSTing when the heading is skipped"
 - Verified: =test/org-canvas-core-conflict-test.el= › "org-canvas--duplicate-unattended-action" › "takes skip under batch, as the conflict machinery does"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a title another heading of the file owns" › "is held back with advice that fits, and counted as a duplicate"
 
 *** PUSH-30 Every create path adopts its twin, and twins are never deleted
 :PROPERTIES:
 :CUSTOM_ID: push-30
 :END:
 
-Every path that creates an item (child items such as module items, quiz questions and question groups, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs. A twin that is not adopted must be named, and must never be deleted. A new file heading adopts its folder's twin (FILE-22).
+Every path that creates an item (child items such as module items, quiz questions and question groups, New Quizzes, outcomes, and the 404 recovery in PUSH-33) must adopt an unclaimed item with the same title before it POSTs; in the 404 recovery, only under the answer PUSH-33 asks for. An item another heading of the file is stamped with must never be adopted. A twin that is not adopted must be named, and must never be deleted. A new file heading adopts its folder's twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "adopts the first twin, names the rest, and deletes nothing"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-child-twin (issue #179)" › "leaves alone a twin a sibling claims"
 - Verified: =test/org-canvas-module-items-test.el= › "the retry pass adopts a twin before it POSTs (issue #308)" › "PUTs the item the module already holds when the target gains its id this run"
+- Verified: =test/org-canvas-outcomes-test.el= › "outcome twin adoption (issue #179)" › "never takes the group another heading owns, stamped or not"
 - Source: hard rule 20; #179, #308; [[file:../architecture/decisions/push-and-publish.org::*Every Create Path Adopts a Twin Before It POSTs (issue #179, follow-up)][push decisions, "Every Create Path Adopts a Twin Before It POSTs"]]
 
 *** PUSH-31 A list that could not be read is unknown, never empty
@@ -426,7 +432,7 @@ When the list of a parent's children cannot be read, nothing must be adopted and
 :CUSTOM_ID: push-32
 :END:
 
-The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item and sends no write. No command may recover a lost stamp by creating the item again.
+The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item, fills it when it is bare ([[file:course-lifecycle.org::#life-16][LIFE-16]]) and sends no write. No command may recover a lost stamp by creating the item again.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "writes nothing for an item with no id"
 - Source: hard rule 20; #101
@@ -438,12 +444,14 @@ The way to reconnect a heading whose id was lost to the item Canvas still holds 
 :CUSTOM_ID: push-33
 :END:
 
-When a PUT returns 404, the pipeline must look for an item with the heading's title and update it if one is found; only when none is found may it POST, logging that it is retrying as a create because the id was stale. A heading created again must be counted as =:recreated= beside its success, and the run and its closing line must say so. A 404 on a POST is not retried.
+When a PUT returns 404, or the item is found to be gone (PUSH-60), the pipeline must look for an item with the heading's title. One that another heading of the file is stamped with must be left alone, and the heading created again. Any other must go through the question of PUSH-27: adopt updates it, skip sends nothing and counts the heading as =:duplicate=, and an unattended run skips. When no item is found it must POST, logging that it is retrying as a create because the id was stale. Outcomes and New Quizzes, which recover on their own path, must do the same. A heading created again must be counted as =:recreated= beside its success, and the run and its closing line must say so. A 404 on a POST is not retried.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "retries as POST on 404"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--handle-404-retry adopts the title's twin (issue #179)" › "updates the item Canvas holds under the title instead of POSTing"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--404-on-put-p" › "is nil for a 404 on a non-PUT method"
 - Verified: =test/org-canvas-push-recovery-test.el= › "a heading whose item was deleted and that has changes (PUSH-33)" › "is created again, and the run says so"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item whose title a stranger's item has" › "is not replaced by it unasked"
+- Verified: =test/org-canvas-outcomes-test.el= › "outcome twin adoption (issue #179)" › "leaves a lost outcome alone when nobody can say whose the twin is"
 - Source: #179; [[file:../architecture/api-interaction.org::*404-on-PUT Recovery (Stale ID)][api-interaction.org, "404-on-PUT Recovery (Stale ID)"]]
 
 *** PUSH-34 A timed-out write is looked for before it fails
@@ -451,7 +459,7 @@ When a PUT returns 404, the pipeline must look for an item with the heading's ti
 :CUSTOM_ID: push-34
 :END:
 
-When a create times out and the feature can search by title, Canvas must be searched; an item found that did not carry the title before the push must count as a success and the heading be stamped from it. When an update times out, the item must be read by its own id, and the push must count as a success only when its =updated_at= is later than the one the conflict check, or else the run's snapshot, showed before the update. In every other case the timeout must fail the heading, so the next sync sends it again. An edit made in Canvas at the moment an update is lost is taken for the update.
+When a create times out and the feature can search by title, Canvas must be searched; an item found that did not carry the title before the push must count as a success and the heading be stamped from it. When an update times out, the item must be read by its own id, and the push must count as a success only when its =updated_at= is later than the one the conflict check, or else the run's snapshot, showed before the update, or, for an item without such a time, when it now holds what was sent and did not before (PUSH-59). In every other case the timeout must fail the heading, so the next sync sends it again. An edit made in Canvas at the moment an update is lost is taken for the update.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "recovers from timeout with find-fn"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-to-api (mocked)" › "signals error when timeout recovery fails"
@@ -461,6 +469,7 @@ When a create times out and the feature can search by title, Canvas must be sear
 - Verified: =test/org-canvas-push-recovery-test.el= › "a create at point that times out" › "does not take the item that was there before for the new one"
 - Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: a request that fails" › "leaves an update that never landed failed, and sends it again"
 - Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: known limits" › "a web edit in the middle of a lost update is taken for the update"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: items without an update time" › "recognises an update that landed late"
 - Source: [[file:../architecture/api-interaction.org::*Timeout Recovery][api-interaction.org, "Timeout Recovery"]]
 
 *** PUSH-35 A rate limit is waited out a bounded number of times
@@ -492,7 +501,7 @@ When =org-canvas-request-min-interval= is above zero, no request must start soon
 :CUSTOM_ID: push-37
 :END:
 
-A 401 must signal a credentials error (not a per-item API error) whose message says the token is expired or invalid and how to replace it.
+A 401 must signal a credentials error (not a per-item API error) whose message says the token is expired or invalid and how to replace it. It must end the run at once (PUSH-62).
 
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 401 handling" › "provides actionable error message for 401"
 - Source: [[file:../architecture/api-interaction.org::*Error Handling Conventions][api-interaction.org, "Error Handling Conventions"]]
@@ -504,7 +513,7 @@ A 401 must signal a credentials error (not a per-item API error) whose message s
 :CUSTOM_ID: push-38
 :END:
 
-When one heading's push signals an error other than a refusal (PUSH-40) or a deferral (PUSH-39), the run must count it as =:fail=, name it among the failed titles, write exactly one error-level log line for it (=[FAILED]= and the error), and go on to the next heading. One content type's failure must not stop the next type in a course sync.
+When one heading's push signals an error other than a refusal (PUSH-40) or a deferral (PUSH-39), the run must count it as =:fail=, name it among the failed titles, write exactly one error-level log line for it (=[FAILED]= and the error), and go on to the next heading, unless the error would meet every heading (PUSH-62). One content type's failure must not stop the next type in a course sync, and is counted as [[#push-70][PUSH-70]] says.
 
 - Verified: =test/org-canvas-test.el= › "cascading failure resilience in org-canvas-sync" › "continues after multiple features error in different tiers"
 - Verified: =test/org-canvas-test.el= › "org-canvas--safe-sync" › "does not throw on any error"
@@ -556,10 +565,10 @@ With =org-canvas-read-only= set, every request other than GET must be refused wi
 :CUSTOM_ID: push-42
 :END:
 
-With =org-canvas-write-allowlist= set, a push of a file or feature it does not name must be refused before any request, naming what to add and where. Inside =org-canvas-sync=, a refused file must be a skip with a warning, not a failure, and the run must go on. A buffer visiting no file must be refused while the list is set.
+With =org-canvas-write-allowlist= set, a push of a file or feature it does not name must be refused before any request, naming what to add and where. Inside =org-canvas-sync=, a refused file must get a warning, not count as a failure or as a skip, and the run must go on and name it at the end ([[#push-73][PUSH-73]]). A buffer visiting no file must be refused while the list is set.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--sync-run-pipeline write scope" › "refuses a file outside the allowlist before anything is read"
-- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--safe-sync write scope" › "skips a refused file with a warning and a skip, not a failure"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--safe-sync write scope" › "skips a refused file with a warning, not a failure"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-scope" › "refuses a buffer that visits no file, and only when scoped"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-feature" › "names the feature and where to grant it"
 - Source: #550; [[file:../architecture/api-interaction.org::*The Write Allowlist (issue #550)][api-interaction.org, "The Write Allowlist"]]
@@ -582,7 +591,7 @@ An object's published state must be sent from its own heading, as declared there
 :CUSTOM_ID: push-44
 :END:
 
-=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
+=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing, and a date is applied once ([[file:modules.org::#mod-36][MOD-36]]). A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "publishes a module whose PUBLISH_AT has passed and no other"
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "is idempotent once the release has been applied"
@@ -679,7 +688,7 @@ Starting a sync while another is running must signal a =user-error= and send not
 :CUSTOM_ID: push-52
 :END:
 
-Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=) must appear in the run's summary; the closing line of a full sync must name the conflicts, pulls and re-creations it had; the Conflicts, Pulled, Refused and Recreated columns appear only when the run had some.
+Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=, =:duplicate=, =:gone=, =:not-yours=, =:not-yours-edited=) must appear in the run's summary; the closing line of a full sync must name the conflicts, titles already taken, pulls and re-creations it had, and the items no longer on Canvas with what to do about them, and the number of warnings in the log; the Conflicts, Pulled, Refused, Recreated and Gone columns appear only when the run had some.
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Conflicts column only when the run hit conflicts"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Pulled column only when something was pulled"
@@ -690,6 +699,8 @@ Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-r
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter the pipeline records"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter PUSH-52 names"
 - Verified: =test/org-canvas-push-recovery-test.el= › "the closing line of a full sync" › "names conflicts, pulls and what was created again"
+- Verified: =test/org-canvas-push-recovery-test.el= › "the closing line of a full sync" › "says what to do about an item no longer on Canvas (HW-F16)"
+- Verified: =test/org-canvas-push-recovery-test.el= › "the closing line of a full sync" › "counts the warnings of the log, and the titles already taken"
 - Source: hard rule 15; #66; [[file:../architecture/design.org::*Global Sync Summary][design.org, "Global Sync Summary"]]
 
 ** The Log
@@ -737,7 +748,268 @@ Each needs the user's decision. Until then the statement it names says what the 
 
 OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) was settled as intended on 2026-12-02; PUSH-28 now says so. OQ-1 (a refusal on a push is counted as refused), OQ-3 (every push runs the preflight check) and OQ-4 (a push at point whose hash matches reads Canvas) were decided on 2026-12-02 and built in #686; PUSH-40, PUSH-50, PUSH-15 and PUSH-16 now say so.
 
+*** PUSH-55 A request that adds something is sent once
+:PROPERTIES:
+:CUSTOM_ID: push-55
+:END:
+
+When the answer to a POST is lost (a timeout, a dropped connection, HTTP 502 or 504), the transport must not send it again; it must fail with a message that the push takes for a timeout, so that PUSH-34 looks for what the request made. A caller of a PUT that adds something, such as a comment, must be able to ask for the same. A request that never reached Canvas (no connection, HTTP 503), and one that only reads or sets, may be repeated.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is not sent again when it creates something"
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is sent again when it never reached Canvas"
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is sent once when its caller says that it adds something"
+
+*** PUSH-56 A value that cannot be read holds its heading back
+:PROPERTIES:
+:CUSTOM_ID: push-56
+:END:
+
+When a property of a heading holds a value of the wrong kind (a boolean that is neither true nor false in any known spelling, a number that is no number, a date or time that does not exist, a word outside its list), the push must send nothing for that heading, count it as failed and name the property and the value. The other headings must still be pushed. The words yes, no, on and off, and times on a twelve-hour clock, must be read for what they say.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "holds the heading back before any write"
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "sends the other spellings of true and false for what they say"
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "names the property, the value and what was expected"
+- Verified: =test/org-canvas-held-back-test.el= › "a date a push reads" › "may use a twelve-hour clock"
+
+*** PUSH-57 A date without a time closes at the end of its day
+:PROPERTIES:
+:CUSTOM_ID: push-57
+:END:
+
+A due or lock date written without a time must be sent as 23:59 of that day in the course's time zone, and any other date as its start.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a date a push reads" › "without a time closes at the end of its day and opens at its start"
+
+*** PUSH-58 Two headings with one Canvas id are both held back
+:PROPERTIES:
+:CUSTOM_ID: push-58
+:END:
+
+When a heading that changed shares its Canvas id with another heading of its file, as a heading copied with its drawer does, the push must send nothing for it, count it as failed, name the other heading and say which properties to delete from the copy.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is not pushed by a sync, nor is the heading it came from"
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is refused at point, with the way out"
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is found by a page's address too"
+
+*** PUSH-59 An item without an update time is compared by its content
+:PROPERTIES:
+:CUSTOM_ID: push-59
+:END:
+
+For a feature whose items carry no time of their last change (announcements, discussions and classic quizzes, by =:digest-fields= in the registry), every push, pull, adoption and drift adoption must record on the heading, as =CANVAS_HASH=, a digest of what Canvas holds in the fields the type owns. When Canvas later holds something else in one of them, that must be a conflict exactly where a newer =updated_at= is one: before the PUT of an edited heading, at an unchanged heading, at point, when publishing and in a dry run; the log must name the fields. What Canvas rewrites by itself (signed link parameters, its own style sheets and scripts, a null for a false) must not count, nor must a field a reply leaves out. A difference seen only in the list, which can lag, must be confirmed by one read of the item. A heading without a digest must never be reported as a conflict; at an unchanged one the digest must be filled in when Canvas agrees with everything the drift report compares, and otherwise the differences must be logged and nothing written. The drift report must say of a differing row whether Canvas changed since the last sync. An item that says all its heading says (title, text, every property, no date the heading lacks) must not be a conflict, whoever wrote it: an update that reached Canvas before Emacs ended looks like this.
+
+- Verified: =test/org-canvas-content-conflict-test.el= › "an item changed to what the heading says (PUSH-59)"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: items without an update time" › "keeps a web edit from the next push of an edited heading"
+- Verified: =test/org-canvas-push-simulation-test.el= › "push simulation: items without an update time" › "notices a web edit at an unchanged heading"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a digest of Canvas's copy (PUSH-59)" › "leaves out what Canvas adds to a text by itself"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a digest of Canvas's copy (PUSH-59)" › "names the fields that changed, and leaves out those a reply lacks"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a heading last synced before digests were kept (PUSH-59)" › "gets one when Canvas holds what the heading says"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a heading last synced before digests were kept (PUSH-59)" › "gets none, and a warning, when the two differ"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a change without a date that cannot be read (PUSH-59)" › "is logged, and the unchanged heading is skipped"
+- Verified: =test/org-canvas-content-conflict-test.el= › "publishing a heading whose type has no dates (PUSH-59)" › "leaves no conflict behind, and reports a change made on Canvas"
+- Verified: =test/org-canvas-content-conflict-test.el= › "the drift report and content without a date (PUSH-59)" › "says whose change a difference is"
+
+*** PUSH-60 A deleted item that still answers is noticed
+:PROPERTIES:
+:CUSTOM_ID: push-60
+:END:
+
+Before an update, a classic quiz that the course's list no longer holds, and a page whose own address answers 404, must be taken for deleted and recovered as PUSH-33 says, since Canvas accepts a PUT to either without an error. An item missing from the list must be looked for a second time after =org-canvas--list-lag= seconds before it is believed gone, because the list can lag behind a create. A list that is empty or cannot be read, and a page read that fails in another way, must prove nothing, and the update must go on. The ids of a quiz's questions must go with the quiz's.
+
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is seen by the list for a classic quiz, and created again"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is not believed when a second look at the list finds the quiz"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is not believed on a list that is empty or cannot be read"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is seen by a push of the one quiz at point"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is seen by a read of the page before the PUT"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "is not believed of a page that cannot be read"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a deleted item that still takes a PUT (PUSH-60)" › "takes the ids of the questions away with the quiz's"
+
+*** PUSH-61 A create that was cut off is recognised by the next run
+:PROPERTIES:
+:CUSTOM_ID: push-61
+:END:
+
+Before a POST whose title was looked up and not found, the heading must be marked in the saved file with =CANVAS_CREATING= and the time, and the mark must go once the id is stamped or Canvas refused the create (HTTP 4xx). When a marked heading finds its title on Canvas, exactly one item carrying it, and that item agrees with everything the heading would send, the item must be adopted without a question, also in an unattended run. An item that differs in anything but its publish state and links not made yet, that has a date the heading does not, that already has parts of its own or that cannot be read must be treated as any other title already on Canvas (PUSH-27): it may be a colleague's. New Quizzes, whose create is their own, must do the same.
+
+- Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz whose create was cut off (PUSH-61)"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "leaves a mark in the file, and the next run nobody attends takes the item"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "does not take an item that says something else"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "does not take one that has a date the heading lacks, or cannot be read"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "leaves no mark where the title was on Canvas before"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "takes the mark back when Canvas refused the create"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a create that was cut off (PUSH-61)" › "keeps the mark after an error that says nothing of the item"
+- Verified: =test/org-canvas-content-conflict-test.el= › "what of an item counts as a cut-off create's own (PUSH-61)" › "leaves aside the publish state and a link not made yet, and nothing else"
+
+*** PUSH-62 An error every heading would meet stops the run once
+:PROPERTIES:
+:CUSTOM_ID: push-62
+:END:
+
+When a request fails because the token is no longer valid or the course is marked read-only, the type's sync must stop there and signal the error, and =org-canvas-sync= must stop with it, saying after which type, with its summary and closing line. A sync of a read-only course must be refused before its first request. A refusal that belongs to one type (PUSH-40) or one file (PUSH-42) must stop nothing.
+
+- Verified: =test/org-canvas-content-conflict-test.el= › "an error that every heading would meet (PUSH-62)" › "stops the type at the first one, and says it once"
+- Verified: =test/org-canvas-content-conflict-test.el= › "an error that every heading would meet (PUSH-62)" › "stops before the first heading when the list already met it"
+- Verified: =test/org-canvas-content-conflict-test.el= › "an error that every heading would meet (PUSH-62)" › "ends the course sync, with its table and closing line"
+- Verified: =test/org-canvas-content-conflict-test.el= › "an error that every heading would meet (PUSH-62)" › "refuses a course sync of a read-only course before it starts"
+- Verified: =test/org-canvas-content-conflict-test.el= › "an error that every heading would meet (PUSH-62)" › "goes on after a refusal that is one type's own"
+
+*** PUSH-63 A forced push sends every heading
+:PROPERTIES:
+:CUSTOM_ID: push-63
+:END:
+
+=org-canvas-force-push= must send every heading, also one whose payload hash matches, so that what was changed on Canvas alone is overwritten too. A file must still be uploaded only when it changed.
+
+- Verified: =test/org-canvas-content-conflict-test.el= › "a forced push (PUSH-63)" › "sends a heading that only Canvas changed"
+- Verified: =test/org-canvas-content-conflict-test.el= › "a forced push (PUSH-63)" › "sends the heading at point too"
+
+*** PUSH-67 Adopting at the duplicate question fills a bare heading instead of pushing it
+:PROPERTIES:
+:CUSTOM_ID: push-67
+:END:
+
+When the heading being created has nothing under its drawer that a push would send and its title's one item is adopted, by the answer =a= or by the strategy =adopt=, the push must send nothing: it must fill the heading from Canvas as [[file:course-lifecycle.org::#life-16][LIFE-16]] says and report =pulled=. When the item cannot be read, the heading must count as failed and stay unstamped. New Quizzes do the same.
+
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare heading instead of pushing it"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "leaves a bare heading unstamped when its item cannot be read"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "still updates the item from a heading with text"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare New Quiz too"
+
+*** PUSH-70 A content type that fails as a whole is a failure of the run
+:PROPERTIES:
+:CUSTOM_ID: push-70
+:END:
+
+When a content type of a course sync stops on an error before or between its headings, the run must count one failure for it, name it among the failed titles as "whole type:" with the error, and show it in the table, the last line and the exit status. Only its own Org file being absent is a skip (PUSH-49).
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a content type that fails as a whole" › "is a failure of the run, named in the table and the last line"
+- Verified: =test/org-canvas-course-sync-test.el= › "a content type that fails as a whole" › "is a failure too when what is missing is not its own file"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f1][cognitive walkthroughs 2, E-F1]]
+
+*** PUSH-71 A course sync asks what it must before its first request
+:PROPERTIES:
+:CUSTOM_ID: push-71
+:END:
+
+=org-canvas-sync= must ask about course files with unsaved changes in one question that names them all, before any request; a no must stop the run with nothing sent. It must not ask whether its own pulls, of the sections and the grading periods, may overwrite headings: they match by id and keep the titles in the file.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "nothing about the files its own pulls rewrite"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "once about every unsaved course file, before the first request"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "and sends nothing on a no"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f2][cognitive walkthroughs 2, E-F2]], F-F4, G-F11, HW-F6
+
+*** PUSH-72 A sync says which course it was for
+:PROPERTIES:
+:CUSTOM_ID: push-72
+:END:
+
+The closing line of a one-type sync and of a course sync must name the active course. Started from a buffer whose file lies in another course (the nearest directory above it with a credentials file is not the active one), either must be refused before any request, naming both courses. Batch runs are not checked, since they name their course directory.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "the closing line of a course sync" › "names the course, as a one-type sync's does"
+- Verified: =test/org-canvas-course-sync-test.el= › "a sync started from another course's file" › "is refused before any request, naming both courses"
+- Verified: =test/org-canvas-course-sync-test.el= › "a sync started from another course's file" › "runs from a file of the active course, wherever its credentials stand"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f7][cognitive walkthroughs 2, E-F7]]
+
+*** PUSH-73 An edit that stayed at home is in the last line
+:PROPERTIES:
+:CUSTOM_ID: push-73
+:END:
+
+The last line of a course sync must start with WARNING when anything failed, stopped at a conflict, was held back because Canvas already holds its title, or lies in a file the write allowlist refuses that has edits its last push did not send. It must name the existing files the allowlist refused, each once, apart from the skipped headings; a file that does not exist is not named. Whether a refused file has edits is told by a heading with no Canvas id or with a payload hash that no longer matches; a heading as a pull wrote it carries no hash and counts as unedited.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync under a write allowlist" › "names the files that are not the user's to push, and only those that exist"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync under a write allowlist" › "warns when such a file holds an edit Canvas does not have"
+- Verified: =test/org-canvas-course-sync-test.el= › "the closing line of a course sync" › "counts a heading held back as a duplicate, and warns"
+- Source: [[file:../cognitive-walkthroughs-2.org::#hw-f8][cognitive walkthroughs 2, HW-F8]], HW-F11
+
+*** PUSH-74 A file is pushed only to the course it belongs to
+:PROPERTIES:
+:CUSTOM_ID: push-74
+:END:
+
+A pull, and a push Canvas took something from, must write the loaded course's id in the file as =#+CANVAS_COURSE:=, below its title and =#+LAST_SYNCED:=. A dry run must not, and a line naming another course must never be changed. Every sync, push at point, delete and prune of a file whose line names another course than the loaded one must be refused before any request, dry run or not, naming both ids and =org-canvas-new-semester=; =org-canvas-sync= must look at every course file first and send nothing when one differs. A file without the line, or with this course's id, is pushed as before. The line is needed because calendar events, group categories, outcomes and files are addressed on Canvas without a course: under a changed course id their stamps still reach the old course.
+
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is written by a sync that Canvas took something from, below the header"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is not written by a dry run"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is written by a pull, with the header and in an empty file"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is never changed from one course to another"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "refuses a sync, a push at point and a delete of another course's file"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "stops a course sync before its first request, whichever file it is"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "lets a file through that names this course, or none"
+- Source: [[file:../hazards.org::#h-l7][hazards, H-L7]]
+
+*** PUSH-75 Dates are read only in a time zone Emacs knows
+:PROPERTIES:
+:CUSTOM_ID: push-75
+:END:
+
+A push must be refused before its first request when the zone in effect (=org-canvas-time-zone=, else =TIME_ZONE= in =settings.org=) is a name Emacs does not know, since the system reads such a name as UTC, or one of =EST=, =MST= and =HST=, which have no daylight time. The message must name the zone and the setting. Known are a name with a time zone file on the system, the UTC names, and a written-out rule. A pull in the same position must write its dates in the zone Canvas gives for the course and log a warning, or be refused when it has none; the settings pull must write its own dates in the zone it is about to record. With no zone written anywhere, the preflight must warn when this computer's clock and the course's zone differ.
+
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "is told from one it knows"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "refuses a one-type sync and a course sync before any request"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "says what is wrong with EST, and names the option that pins it"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "makes a pull write dates in the course's own zone"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "refuses the pull when Canvas gave no zone to use instead"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "is replaced by the settings pull, whose own dates are in the new zone"
+- Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "warns when this computer's clock is not the course's"
+- Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "is quiet when they agree, or the zone is written"
+- Source: [[file:../hazards.org::#h-a21][hazards, H-A21]]
+
+*** PUSH-76 A link property that leads nowhere holds its heading back
+:PROPERTIES:
+:CUSTOM_ID: push-76
+:END:
+
+While a push reads a heading, a link property (=GROUP=, =RUBRIC_LINK=, a =GROUP_CATEGORY= written as a link, a criterion's =OUTCOME= link) whose file or heading does not exist, whose target has no Canvas id, or which is no link to a heading must hold the heading back as an unreadable value does ([[#push-56][PUSH-56]]), naming the property and which of these it is. Sent without the link, an assignment would land in Canvas's default group and count as synced. In a dry run a target that only waits for its own first push is warned about instead, since the dry run cannot give it an id.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a link that leads nowhere"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment whose GROUP link does not resolve"
+- Source: [[file:../hazards.org::#h-a26][hazards, H-A26]]
+
+*** PUSH-77 A date Canvas keeps although the heading has none is named
+:PROPERTIES:
+:CUSTOM_ID: push-77
+:END:
+
+A push sends no date the drawer does not write, so Canvas keeps the one it has ([[file:assignments.org::#asgn-05][ASGN-05]]). When the reply to the push of an assignment or a discussion carries a due, unlock or lock date and the heading writes none, the push must show and log one line naming the heading, each such date in course time, and that it is cleared on the Canvas website. An unlock date in the past is not named. When the reply says the assignment has overrides, the class's own dates must be read first (=override_assignment_dates=false=), so one student's extension is never named as the class's.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a date Canvas keeps although the heading has none"
+- Source: [[file:../hazards.org::#h-a7][hazards, H-A7]]
+
+*** PUSH-80 A child heading copied with its Canvas id is not pushed over another
+:PROPERTIES:
+:CUSTOM_ID: push-80
+:END:
+
+A quiz question, a question group or a New Quiz item that shares its Canvas id with another child of the same quiz must be sent by neither heading: both must fail, naming each other. Under a quiz that this push creates, the ids its children carry belong to another quiz: they must be forgotten and the children created. A New Quiz whose =CANVAS_ASSIGNMENT_ID= another heading carries is held back as PUSH-58 says.
+
+- Verified: =test/org-canvas-quiz-safety-test.el= › "a question heading copied with its id"
+- Verified: =test/org-canvas-quiz-safety-test.el= › "a New Quiz heading copied with its id"
+
+*** PUSH-81 A misspelled property name is warned about at the push
+:PROPERTIES:
+:CUSTOM_ID: push-81
+:END:
+
+When a heading about to be sent carries a property that nothing reads ([[file:validation.org::#val-73][VAL-73]]) and whose name is close to one its file's headings do read, the push must warn once, in the log and the echo area, naming both, and go on. An unchanged heading is not looked at.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "pushing a heading with a property name nobody reads (H-A15)"
+
+*** PUSH-82 A body carries no table of contents and no section numbers unless its file asks
+:PROPERTIES:
+:CUSTOM_ID: push-82
+:END:
+
+A body with sub-headings must reach Canvas without a table of contents and without numbers on its headings. When the =#+OPTIONS:= lines above the first heading of the file set =toc= or =num=, those settings must be followed.
+
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--export-subtree-body-to-html" › "exports the children, without contents or numbers, when not asked to drop them"
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--export-subtree-body-to-html" › "gives a body contents and numbers when the file's options line asks"
+
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.
 
+- PUSH-59: modules, assignment groups and group categories carry no =updated_at= either and keep no digest, so an edit made to one of them in the web UI is still no conflict. The digest of a classic quiz does not cover its questions. Canvas's replies were measured on a sandbox on 2026-12-30; which of its rewrites of a text the digest does not know yet can only show on a real course, as a conflict that names a field nobody changed.
+- PUSH-60: when a course's only classic quiz is deleted, the list is empty, which is taken for unknown, and the push goes to the deleted quiz.
+- PUSH-61: New Quizzes, outcomes and the child items (module items, quiz questions) keep no mark; they adopt a twin under their own parent (PUSH-30) or ask.
+- PUSH-20: an edit made in the web UI between the conflict read and the PUT is overwritten. Canvas takes no condition with a PUT.

@@ -744,8 +744,8 @@ Content.
                    (setq called-args (list item-id rubric-id assoc-type)))))
         (org-canvas--discussion-post-finalize
          '(:title "Test" :rubric-id "99")
-         '((id . 42)))
-        (expect called-args :to-equal '(42 "99" "Discussion")))))
+         '((id . 42) (assignment_id . 7)))
+        (expect called-args :to-equal '(7 "99" "Assignment")))))
 
   (it "does not call associate-rubric when no rubric-id"
     (let ((called nil))
@@ -761,7 +761,7 @@ Content.
                (lambda (&rest _) t)))
       (let ((ctx (org-canvas--sync-make-ctx)))
         (org-canvas--discussion-post-finalize
-         '(:title "Test" :rubric-id "99") '((id . 42)) ctx)
+         '(:title "Test" :rubric-id "99") '((id . 42) (assignment_id . 7)) ctx)
         (expect (plist-get ctx :remote-touched) :to-be t))))
 
   (it "reports nothing when the association failed"
@@ -769,7 +769,7 @@ Content.
                (lambda (&rest _) nil)))
       (let ((ctx (org-canvas--sync-make-ctx)))
         (org-canvas--discussion-post-finalize
-         '(:title "Test" :rubric-id "99") '((id . 42)) ctx)
+         '(:title "Test" :rubric-id "99") '((id . 42) (assignment_id . 7)) ctx)
         (expect (plist-get ctx :remote-touched) :to-be nil)))))
 
 ;;;; Delete at Point
@@ -1224,7 +1224,7 @@ Take a side.
 
   (it "is wired as the discussions registry's structural check"
     (expect (plist-get (gethash "discussions" org-canvas--registry) :structural-fn)
-            :to-be #'org-canvas--validate-discussion-checkpoints)))
+            :to-be #'org-canvas--validate-discussion-structure)))
 
 ;;;; Direct tests for the spec's gaps (issue #725)
 
@@ -1238,9 +1238,9 @@ A POST or PUT answers as topic 900; anything else as an empty list."
           (t []))))
 
 (defun test-725-apd--sent-topic (run)
-  "Return the topic payload RUN's one POST to discussion_topics sent."
+  "Return the topic payload RUN's POST to discussion_topics sent, or nil."
   (let ((posts (test-725-apd--calls run 'POST "/discussion_topics\\'")))
-    (expect (length posts) :to-equal 1)
+    (expect (length posts) :not :to-be-greater-than 1)
     (nth 2 (car posts))))
 
 (describe "discussions direct gap tests (issue #725)"
@@ -1260,7 +1260,7 @@ A POST or PUT answers as topic 900; anything else as an empty list."
       (expect (length deletes) :to-equal 1)
       (expect (car deletes) :to-match "/discussion_topics/1\\'")))
 
-  (it "sends neither DUE_AT nor GROUP on an ungraded discussion"
+  (it "sends no discussion with DUE_AT and GROUP but no POINTS"
     (let* ((run (test-725-apd--run
                  '(("discussions.org"
                     . "* Chat\n:PROPERTIES:\n:DUE_AT: <2027-03-01 Mon 23:59>\n:GROUP: [[file:assignment-groups.org::*Labs]]\n:GRADING_TYPE: pass_fail\n:END:\n\nTalk.\n")
@@ -1268,10 +1268,7 @@ A POST or PUT answers as topic 900; anything else as an empty list."
                  (test-725-apd--disc-handler [])
                  #'org-canvas-sync-discussions))
            (topic (test-725-apd--sent-topic run)))
-      (expect (assq 'assignment topic) :to-be nil)
-      (expect (assq 'due_at topic) :to-be nil)
-      (expect (assq 'assignment_group_id topic) :to-be nil)
-      (expect (assq 'grading_type topic) :to-be nil)))
+      (expect topic :to-be nil)))
 
   (it "warns when a graded discussion's DUE_AT is after its LOCK_AT"
     (let* ((run (test-725-apd--run
@@ -1294,7 +1291,7 @@ A POST or PUT answers as topic 900; anything else as an empty list."
                           (plist-get run :warnings))
               :to-be-truthy)))
 
-  (it "warns about a section name that does not resolve and sends the rest"
+  (it "sends no discussion when one section name does not resolve"
     (let* ((run (test-725-apd--run
                  '(("discussions.org"
                     . "* Sectioned\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Section A, Nowhere\n:END:\n\nHi.\n")
@@ -1302,19 +1299,19 @@ A POST or PUT answers as topic 900; anything else as an empty list."
                  (test-725-apd--disc-handler [])
                  #'org-canvas-sync-discussions))
            (topic (test-725-apd--sent-topic run)))
-      (expect (alist-get 'specific_sections topic) :to-equal "100")
+      (expect topic :to-be nil)
       (expect (seq-filter (lambda (w) (string-match-p "Nowhere" w))
                           (plist-get run :warnings))
               :to-be-truthy)))
 
-  (it "sends no specific_sections when no section name resolves"
+  (it "sends no discussion when no section name resolves"
     (let* ((run (test-725-apd--run
                  '(("discussions.org"
                     . "* Sectioned\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Nowhere\n:END:\n\nHi.\n")
                    ("sections.org" . "* Section A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"))
                  (test-725-apd--disc-handler [])
                  #'org-canvas-sync-discussions)))
-      (expect (assq 'specific_sections (test-725-apd--sent-topic run)) :to-be nil)))
+      (expect (test-725-apd--sent-topic run) :to-be nil)))
 
   (it "never writes SPECIFIC_SECTIONS on a pull of a section-specific topic"
     (let* ((run (test-725-apd--run
@@ -1348,3 +1345,36 @@ A POST or PUT answers as topic 900; anything else as an empty list."
               :to-match ":CANVAS_ID: +42"))))
 
 ;;; org-canvas-discussions-test.el ends here
+
+(describe "a graded discussion against Canvas's reply"
+  ;; Seen on the sandbox: the reply holds points, due date, group and
+  ;; rubric in the assignment inside the topic, and nowhere else.
+  (defun test-disc--drift (item)
+    "Return the fields that differ between a graded heading and ITEM."
+    (with-temp-org-buffer "* Talk\n:PROPERTIES:\n:POINTS: 10\n:GRADING_TYPE: points\n:DUE_AT: <2027-03-01 Mon 23:59>\n:END:\n"
+      (let ((org-canvas-time-zone "UTC"))
+        (mapcar #'car (org-canvas--diff-compare-fields
+                       (plist-get (org-canvas--diff-find-properties "Discussions")
+                                  :properties)
+                       (point-min-marker) item)))))
+
+  (it "shows no difference when the assignment agrees"
+    (expect (test-disc--drift
+             '((id . 1) (published . t)
+               (assignment . ((points_possible . 10.0) (grading_type . "points")
+                              (due_at . "2027-03-01T23:59:00Z")))))
+            :to-be nil))
+
+  (it "shows the points when the assignment has others"
+    (expect (test-disc--drift
+             '((id . 1) (published . t)
+               (assignment . ((points_possible . 8.0) (grading_type . "points")
+                              (due_at . "2027-03-01T23:59:00Z")))))
+            :to-equal '("POINTS")))
+
+  (it "reads the group and the rubric there too"
+    (let ((item '((assignment . ((assignment_group_id . 7)
+                                 (rubric_settings . ((id . 9))))))))
+      (expect (org-canvas--discussion-remote-group item) :to-equal 7)
+      (expect (org-canvas--discussion-remote-rubric-id item) :to-equal 9))
+    (expect (org-canvas--discussion-remote-rubric-id '((id . 1))) :to-be nil)))

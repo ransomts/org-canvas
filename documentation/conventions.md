@@ -41,7 +41,7 @@ Each rule is the sentence a contributor needs before writing code; the pointer n
 - An optional dependency loads through `org-canvas--require-optional`, never `(require 'x nil t)`: NOERROR covers a missing file only (#157)
 
 ## Conflict Resolution
-- Baseline is `org-canvas--conflict-baseline`: the entry's `CANVAS_UPDATED_AT`, falling back to the file's `#+LAST_SYNCED` header, which pushes advance forward-only (#48, #104)
+- Baseline is `org-canvas--conflict-baseline`: the entry's `CANVAS_UPDATED_AT`, falling back to the file's `#+LAST_SYNCED` header, which pushes advance forward-only (#48, #104). A feature whose items carry no update time declares `:digest-fields`, and its baseline is `CANVAS_HASH`, a digest of what Canvas held (`org-canvas--digest`; specs/push-pipeline.org, PUSH-59)
 - The payload-hash skip is drift-aware: a matching hash proves only the local side unchanged, so a remotely-modified entry leaves the skip path (`org-canvas--sync-remote-drifted-p`)
 - `org-canvas--conflict-check` returns `(cons 'conflict REMOTE-RESPONSE)`; `org-canvas--resolve-conflict` prompts push/pull/skip (capitals apply to all, remembered in the run context); push returns `'pulled` when the user pulls
 - `org-canvas-conflict-strategy` is the caller's seam and is never rebound by the pipeline; under `noninteractive` the fallback is `skip` (#72). Tests that exercise the prompt must bind `noninteractive` to nil

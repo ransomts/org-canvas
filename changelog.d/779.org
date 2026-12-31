@@ -1,0 +1,52 @@
+* Added
+- #779 =scripts/sandbox-compare.el= runs the push simulation beside a real sandbox course, and =scripts/stop-every-step.el= stops every sync at each of its writes and checks what the next run repairs. Their results, a hazard analysis and a second round of walkthroughs are in =documentation/=.
+- #779 The push warns about a property name that looks misspelled, and validation reports property names nothing reads, questions with no right answer, dates on New Quizzes, top-level assignment groups, wrong outcome ratings, an unknown time zone, and a heading copied with its Canvas id.
+- #779 Quiz questions that ended up out of order are put back in the order of the file, in classic quizzes and New Quizzes.
+- #779 A push names the dates Canvas keeps although the heading has none.
+- #779 Announcements, discussions and classic quizzes have conflict detection: Canvas gives no time of change for them, so =CANVAS_HASH= records what the last sync left there.
+- #779 =org-canvas-pull-overwrite-unpushed= says whether a pull may replace a heading with edits that were never pushed.
+- #779 A sync's closing line counts warnings, titles already on Canvas, and files outside the write allowlist, and names the course.
+- #779 =org-canvas-force-sync-rubric-at-point= updates a rubric although assessments will be lost.
+- #779 Overrides tables accept =none= as a date, dates without brackets, short titles, a bare section id, and Note or Reason columns; accommodations tables accept Note. =extend= takes =none= as its lock date.
+- #779 =new-semester= in the shell, with a flag for each choice the rollover asks about.
+- #779 =#+CANVAS_COURSE= in a course file names its course, and a push into another course is refused.
+- #779 In a grading file =C-c C-s= pushes grades from anywhere, and group-graded columns say so. =messages= is a word of the write allowlist.
+* Changed
+- #779 A property value that cannot be read (a boolean that is neither true nor false, a number that is no number, a date that does not exist, a word outside its list) now holds its heading back: nothing is sent for it and it counts as failed. Before, a guess was sent, or the field was left out.
+- #779 A due or lock date written without a time now means 23:59 of that day. It was sent as 00:00, so the work closed a day early. Such headings move once on their next push.
+- #779 Releasing grades has no key any more and asks for a typed yes, naming the course and the number of students. It releases only students who have a grade. The sending keys are under =C-c C-v=.
+- #779 A rubric edit that would lose assessments is refused; an unattended sync always refuses it.
+- #779 A sync asks once before it takes away or shortens an extension that Canvas holds and the file does not; unattended, it keeps Canvas's.
+- #779 An overrides table with a title, row or date that cannot be read holds its assignment back whole.
+- #779 A rollover asks whether to unpublish everything, yes by default. In batch it needs =org-canvas-new-semester-publish=.
+- #779 Deleting all of one type wants a typed yes, and a prune holds back items with student work or whose heading has lost its id.
+- #779 An unattended pull leaves headings with unpushed edits alone. A force push sends unchanged headings too.
+- #779 An expired token or a read-only course stops a sync at once. Recovery asks before it takes over an item with the same title.
+- #779 A sync or push in the shell exits 1 when any edit did not reach Canvas.
+- #779 A part that was refused (a module item, a rubric link, an override, a question) makes its heading fail, so the next sync sends it again.
+- #779 Bodies carry no table of contents and no section numbers unless =#+OPTIONS:= asks for them. Some items are pushed once more for this.
+- #779 A quiz unpublished on Canvas stays so unless its heading says =PUBLISHED: true=, and =SHOW_CORRECT_ANSWERS= is sent only when written.
+- #779 The completion rule gives 0 only for missing work. Download folders carry the student's id. The grading summary is read-only.
+- #779 The drift report gives dates in the course's time zone, in JSON too, and =a= on an UNCLAIMED row adopts it.
+- #779 Links still waiting for their target are not counted as warnings (=--json= has =pending=), and folder headings not as skipped.
+- #779 An empty outcome description is not sent.
+* Fixed
+- #779 =PUBLISHED: no= no longer publishes, and =11:59pm= is no longer read as 11:59 in the morning.
+- #779 A heading copied with its =CANVAS_ID= no longer overwrites the item of the heading it was copied from; both are held back until the copy gives the id up.
+- #779 A create or message whose answer is lost is no longer sent again by the transport; one new assignment on a slow Canvas had become four.
+- #779 A create saves its id before the requests that follow it, so an Emacs that ends among them leaves a file that knows the item.
+- #779 Adopting a bare heading fills it from Canvas; the next sync used to blank the item.
+- #779 A sync cut off by the end of Emacs is finished by the next one, an unattended one too: a create is marked in the file (=CANVAS_CREATING=) and known again, and a rubric edit leaves =CANVAS_RUBRIC_OFF= until the assignments have their rubric back.
+- #779 A web edit to an announcement, discussion or classic quiz is no longer overwritten in silence.
+- #779 Comments and messages are no longer sent twice, students with one name are not swapped, two columns no longer share one grading file, and drafts are not cut at bold text.
+- #779 A grade override no longer undoes a colleague's change, and a grade is no longer held back after its own late status.
+- #779 A quiz is not published while one of its questions is missing, and a question whose text is its heading is no longer blank.
+- #779 A replaced file is no longer deleted before its upload, a pull no longer overwrites a file edited here, and a file left visible is reported.
+- #779 A settings push no longer blanks the syllabus or resets post policies, and a dry run writes no file.
+- #779 Dated releases keep to the course's time zone, happen once, and do not show content held back.
+- #779 A rubric attaches to a graded discussion, and the drift report no longer calls every graded discussion changed.
+- #779 A row for Section 1 no longer matches Section 10, and an override with no lock date keeps it that way.
+- #779 A module's lock date and prerequisites set on the website are kept and named.
+- #779 A classic quiz or a page deleted on Canvas is noticed.
+- #779 A quiz reorder no longer hangs on Canvas's empty answer.
+- #779 The log file is in the =.gitignore= a new course gets.

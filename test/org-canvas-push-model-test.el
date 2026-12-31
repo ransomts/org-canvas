@@ -245,27 +245,30 @@
 
 ;;;; Running a Scenario
 
+(defconst push-model--outcomes
+  '((((:duplicate . 1)) . duplicate)
+    ;; An item created again counts as a success too.
+    (((:success . 1) (:recreated . 1)) . synced)
+    (((:success . 1)) . synced)
+    (((:conflict . 1)) . conflict)
+    (((:pulled . 1)) . pulled)
+    (((:fail . 1)) . failed)
+    (((:dry-run . 1)) . dry-run)
+    (((:dry-run-conflict . 1)) . dry-run-conflict))
+  "What the counters of a run over one heading say happened to it.")
+
 (defun push-model--outcome (ctx)
   "Name the outcome the counters of the finished run CTX show."
   (let* ((counters (org-canvas--ctx-get ctx :counters))
          (nonzero (cl-loop for (key n) on counters by #'cddr
                            when (and (numberp n) (> n 0))
                            collect (cons key n))))
-    (pcase nonzero
-      ('((:skip . 1))
-       (let ((why (car (plist-get counters :skipped-titles))))
-         (cond ((null why) 'skipped)
-               ((string-match-p "no longer on Canvas" why) 'gone)
-               (t 'duplicate))))
-      ;; An item created again counts as a success too.
-      ('((:success . 1) (:recreated . 1)) 'synced)
-      ('((:success . 1)) 'synced)
-      ('((:conflict . 1)) 'conflict)
-      ('((:pulled . 1)) 'pulled)
-      ('((:fail . 1)) 'failed)
-      ('((:dry-run . 1)) 'dry-run)
-      ('((:dry-run-conflict . 1)) 'dry-run-conflict)
-      (_ nonzero))))
+    (if (member nonzero '(((:skip . 1)) ((:skip . 1) (:gone . 1))))
+        (let ((why (car (plist-get counters :skipped-titles))))
+          (cond ((null why) 'skipped)
+                ((string-match-p "no longer on Canvas" why) 'gone)
+                (t nonzero)))
+      (alist-get nonzero push-model--outcomes nonzero nil #'equal))))
 
 (defun push-model--run (scenario)
   "Run the real sync on SCENARIO and return what the model would predict."

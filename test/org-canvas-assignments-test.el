@@ -953,13 +953,13 @@ Content.
         (expect (gethash "use_for_grading" assoc 'absent) :to-equal 'absent)
         (expect (gethash "hide_score_total" assoc 'absent) :to-equal 'absent))))
 
-  (it "handles association error gracefully"
+  (it "signals when Canvas refuses the association"
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request)
                  (lambda (&rest _)
                    (signal 'error '("Association failed")))))
-        ;; Should not throw, just log warning
-        (org-canvas--assignment-associate-rubric 123 "456")))))
+        (expect (org-canvas--assignment-associate-rubric 123 "456")
+                :to-throw 'org-canvas-api-error)))))
 
 ;;;; Post Finalize Tests
 
@@ -1005,7 +1005,9 @@ Content.
                  (lambda (&rest _) (signal 'error '("HTTP 400"))))
                 ((symbol-function 'message) #'ignore))
         (let ((ctx (org-canvas--sync-make-ctx)))
-          (org-canvas--assignment-post-finalize '(:rubric-id "789") '((id . 123)) ctx)
+          (expect (org-canvas--assignment-post-finalize
+                   '(:rubric-id "789") '((id . 123)) ctx)
+                  :to-throw 'org-canvas-api-error)
           (expect (plist-get ctx :remote-touched) :to-be nil))))))
 
 ;;;; A Removed RUBRIC_LINK Leaves the Rubric On, and Says So (issue #683)
@@ -3175,7 +3177,7 @@ overrides fail (issue #704)."
                         '(("assignments/456/overrides/10" . ((id . 10)))
                           ("assignments/456/overrides" .
                            [((id . 10) (course_section_id . 777)
-                             (due_at . "2026-09-28T18:15:00Z"))])
+                             (due_at . "2026-09-28T14:15:00Z"))])
                           ("assignments/456" .
                            ((id . 456) (name . "Attendance 02")
                             (updated_at . "2026-09-28T17:00:00Z")))))
@@ -3292,7 +3294,8 @@ TEXT is the file afterwards, CALLS the API calls made."
                         `(("assignments/456/overrides/11" . ((id . 11)))
                           ("assignments/456/overrides" .
                            [((id . 11) (student_ids . [279871])
-                             (due_at . "2026-09-29T18:00:00Z"))])
+                             (due_at . "2026-09-29T14:00:00Z")
+                             (lock_at . "2026-09-30T14:00:00Z"))])
                           ("assignments/456" .
                            ((id . 456) (name . "Attendance 02")
                             (points_possible . ,canvas-points)
@@ -3693,7 +3696,7 @@ Return a plist: :calls, the requests recorded oldest first, and
       (expect (gethash "submission_types" assignment)
               :to-equal '("online_upload" "carrier_pigeon"))))
 
-  (it "sends no assignment_group_id when the GROUP link does not resolve"
+  (it "sends no assignment whose GROUP link does not resolve"
     (let* ((run (test-725-apd--asgn-sync
                  (concat "* Essay\n:PROPERTIES:\n"
                          ":GROUP: [[file:assignment-groups.org::*Missing]]\n"
@@ -3705,10 +3708,8 @@ Return a plist: :calls, the requests recorded oldest first, and
            (posts (seq-filter (lambda (c) (and (eq (car c) 'POST)
                                                (string-match-p "/assignments\\'" (nth 1 c))))
                               (plist-get run :calls))))
-      (expect (length posts) :to-equal 2)
-      (dolist (post posts)
-        (expect (gethash "assignment_group_id" (gethash "assignment" (nth 2 post)) 'absent)
-                :to-be 'absent))))
+      (expect posts :to-be nil)
+      (expect (plist-get (plist-get run :entry) :fail) :to-equal 2)))
 
   (it "counts a quiz-backed create as a failure of the heading, and sends nothing"
     (let* ((run (test-725-apd--asgn-sync

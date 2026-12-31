@@ -552,7 +552,8 @@ Page content.
                   ;; Check CANVAS_URL was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_URL") :to-equal "test-page-url"))))))
         (delete-directory temp-dir t))))
 
@@ -596,7 +597,7 @@ Page content.
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request-all-pages)
                            (lambda (_method _url &optional _params)
                              '(((url . "home") (title . "Home") (front_page . t))

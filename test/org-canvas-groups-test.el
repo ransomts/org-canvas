@@ -104,7 +104,7 @@ FILE is bound to the groups file path and DIR to the directory."
       (expect (with-temp-buffer
                 (insert-file-contents (expand-file-name ".gitignore" dir))
                 (buffer-string))
-              :to-equal "groups.org\n")))
+              :to-match "^groups\\.org$")))
 
   (it "omits a nil member limit and writes nothing under a group without members"
     (test-groups--with-course

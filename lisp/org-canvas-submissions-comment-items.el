@@ -552,12 +552,10 @@ a batch Emacs, where there is nobody to ask."
 ;;;###autoload
 (defun org-canvas-submissions-delete-comment-bank-item ()
   "Delete a saved comment from the comment bank, after asking.
-It is the item at point or, with point on none, as where `x' is
-pressed on a heading, one chosen from the list.  The item must carry
-the id of a comment on Canvas; it is removed from
-the Comment Bank section once Canvas has deleted it.  The only way
-org-canvas deletes a saved comment: removing an item from the section
-never does."
+It is the item at point or, with point on none, one chosen from the list.
+The item must carry the id of a comment on Canvas; it is removed from the
+Comment Bank section once Canvas has deleted it.  The only way org-canvas
+deletes a saved comment: removing an item from the section never does."
   (interactive)
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))

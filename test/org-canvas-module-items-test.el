@@ -1226,26 +1226,24 @@
            (test-org-canvas-module-item-payload "SubHeader" :json-false)))
         (expect (length calls) :to-equal 1))))
 
-  (it "keeps the created item and warns once when the follow-up PUT fails"
+  (it "keeps the created item and notes the flag that did not land"
     (with-org-canvas-test-config
-      (let ((calls nil) (warnings nil) result)
+      (let ((calls nil) result
+            (data (list :title "Objectives" :type "SubHeader" :canvas-id nil)))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest args)
                      (push (list method url (plist-get args :data)) calls)
                      (pcase method
                        ('POST '((id . 4) (title . "Objectives") (published . :json-false)))
-                       ('PUT (signal 'error '("Internal Server Error"))))))
-                  ((symbol-function 'org-canvas--log-warning)
-                   (lambda (_logger fmt &rest args)
-                     (push (apply #'format fmt args) warnings))))
+                       ('PUT (signal 'error '("Internal Server Error")))))))
           (setq result (org-canvas--module-item-push-to-api
-                        7 '(:title "Objectives" :type "SubHeader" :canvas-id nil)
+                        7 data
                         (test-org-canvas-module-item-payload "SubHeader" t))))
         (expect (length calls) :to-equal 2)
         (expect (alist-get 'id result) :to-equal 4)
         (expect (alist-get 'published result) :to-be :json-false)
-        (expect (length warnings) :to-equal 1)
-        (expect (car warnings) :to-match "Objectives.*published flag could not be set.*Internal Server Error"))))
+        (expect (plist-get data :flag-error)
+                :to-match "Objectives.*published flag could not be set.*Internal Server Error"))))
 
   (it "also fixes the flag of a header recreated after a 404"
     (with-org-canvas-test-config
@@ -2944,16 +2942,19 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
        (let ((requests nil)
              (answer t))
          (with-test-api
+          (with-delete-snapshot-dir
            (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
                       (lambda (&rest _)
                         (if (eq ,remote 'fail) (error "listing failed") ,remote)))
                      ((symbol-function 'org-canvas-api-request)
+                      ;; The question reads the course to name it.
                       (lambda (method url &rest _)
-                        (push (list method url) requests) nil))
+                        (unless (eq method 'GET) (push (list method url) requests))
+                        nil))
                      ((symbol-function 'y-or-n-p) (lambda (&rest _) answer))
                      ((symbol-function 'display-buffer) (lambda (&rest _) nil))
                      ((symbol-function 'message) (lambda (&rest _) nil)))
-             ,@body)))))
+             ,@body))))))
 
   (defconst test-org-canvas-177--files
     '(("modules.org"
@@ -3008,12 +3009,31 @@ REMOTE is a vector form, or the symbol `fail'.  `requests' collects
         [((id . 5864661) (title . "R3: Stakeholders"))
          ((id . 5864662) (title . "R3: Stakeholders"))]
       (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method url &rest _)
-                   (push (list 'DELETE url) requests)
+                 (lambda (method url &rest _)
+                   (when (eq method 'DELETE) (push (list 'DELETE url) requests))
                    (when (string-match-p "5864661$" url) (error "HTTP 500"))
                    nil)))
         (expect (org-canvas-prune-module-items) :to-equal 1))
       (expect (length requests) :to-equal 2)))
+
+  (it "names the course and snapshots the items first (H-L11)"
+    (test-org-canvas-177--with-course
+        [((id . 5864661) (title . "R3: Stakeholders"))]
+      (let ((asked nil) (snapshots nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (setq asked p) t))
+                  ((symbol-function 'org-canvas--module-delete-unclaimed-items)
+                   (lambda (_) (setq snapshots (directory-files snapshot-dir nil "\\.json\\'")) 1)))
+          (org-canvas-prune-module-items))
+        (expect asked :to-match "from Canvas course 99999")
+        (expect (length snapshots) :to-equal 1)
+        (expect (car snapshots) :to-match "module-items-orphans\\.json\\'"))))
+
+  (it "is refused when the allowlist does not name modules.org (H-L11)"
+    (test-org-canvas-177--with-course
+        [((id . 5864661) (title . "R3: Stakeholders"))]
+      (let ((org-canvas-write-allowlist '("announcements.org")))
+        (expect (org-canvas-prune-module-items) :to-throw 'org-canvas-write-scope-error))
+      (expect requests :to-be nil)))
 
   (it "refuses to run without modules.org"
     (let ((org-canvas-modules-file "/nonexistent/modules.org"))

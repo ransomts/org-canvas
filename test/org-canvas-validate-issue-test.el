@@ -32,7 +32,7 @@
             :to-be nil))
 
   (it "returns error for invalid value"
-    (let ((issue (org-canvas--validate-check-boolean "yes" "PUBLISHED" (list :file "/f" :line 1 :heading "H"))))
+    (let ((issue (org-canvas--validate-check-boolean "maybe" "PUBLISHED" (list :file "/f" :line 1 :heading "H"))))
       (expect (plist-get issue :severity) :to-equal 'error)
       (expect (plist-get issue :message) :to-match "not a valid boolean"))))
 
@@ -646,7 +646,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:OMIT_FROM_GRADES: yes
+:OMIT_FROM_GRADES: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -663,7 +663,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:ANONYMOUS_GRADING: 1
+:ANONYMOUS_GRADING: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -680,7 +680,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:NOTIFY_OF_UPDATE: yes
+:NOTIFY_OF_UPDATE: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -697,7 +697,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:AUTOMATIC_PEER_REVIEWS: on
+:AUTOMATIC_PEER_REVIEWS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -714,7 +714,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:GRADE_INDIVIDUALLY: yes
+:GRADE_INDIVIDUALLY: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -731,7 +731,7 @@
     (with-temp-org-buffer
      "* Test Assignment
 :PROPERTIES:
-:ONLY_VISIBLE_TO_OVERRIDES: yes
+:ONLY_VISIBLE_TO_OVERRIDES: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -840,7 +840,7 @@
     (with-temp-org-buffer
      "* Test Page
 :PROPERTIES:
-:NOTIFY_OF_UPDATE: yes
+:NOTIFY_OF_UPDATE: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -874,7 +874,7 @@
     (with-temp-org-buffer
      "* Test Quiz
 :PROPERTIES:
-:SHOW_CORRECT_ANSWERS_LAST_ATTEMPT: yes
+:SHOW_CORRECT_ANSWERS_LAST_ATTEMPT: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -891,7 +891,7 @@
     (with-temp-org-buffer
      "* Test Quiz
 :PROPERTIES:
-:ONE_TIME_RESULTS: 1
+:ONE_TIME_RESULTS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -945,7 +945,7 @@
      "* Module 1
 ** Item 1
 :PROPERTIES:
-:NEW_TAB: yes
+:NEW_TAB: maybe
 :END:
 "
      (search-forward "** Item 1")
@@ -982,7 +982,7 @@
     (with-temp-org-buffer
      "* Test Discussion
 :PROPERTIES:
-:ALLOW_RATING: yes
+:ALLOW_RATING: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -999,7 +999,7 @@
     (with-temp-org-buffer
      "* Test Discussion
 :PROPERTIES:
-:ONLY_GRADERS_CAN_RATE: 1
+:ONLY_GRADERS_CAN_RATE: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1016,7 +1016,7 @@
     (with-temp-org-buffer
      "* Test Discussion
 :PROPERTIES:
-:SORT_BY_RATING: on
+:SORT_BY_RATING: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1104,7 +1104,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:APPLY_WEIGHTS: yes
+:APPLY_WEIGHTS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1121,7 +1121,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:HIDE_FINAL_GRADES: 1
+:HIDE_FINAL_GRADES: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1138,7 +1138,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:PUBLIC_SYLLABUS: on
+:PUBLIC_SYLLABUS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1155,7 +1155,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:IS_PUBLIC: 0
+:IS_PUBLIC: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1257,7 +1257,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:ALLOW_STUDENT_DISCUSSION_TOPICS: yes
+:ALLOW_STUDENT_DISCUSSION_TOPICS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1274,7 +1274,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:LOCK_ALL_ANNOUNCEMENTS: 1
+:LOCK_ALL_ANNOUNCEMENTS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1291,7 +1291,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:HIDE_DISTRIBUTION_GRAPHS: on
+:HIDE_DISTRIBUTION_GRAPHS: maybe
 :END:
 "
      (org-back-to-heading t)
@@ -1340,7 +1340,7 @@
     (with-temp-org-buffer
      "* My Course
 :PROPERTIES:
-:APPLY_WEIGHTS: yes
+:APPLY_WEIGHTS: maybe
 :DEFAULT_VIEW: dashboard
 :HOME_PAGE_ANNOUNCEMENT_LIMIT: lots
 :END:
@@ -1391,7 +1391,7 @@
   (it "validates MISSING_SUBMISSION_DEDUCTION_ENABLED as boolean"
     (let ((loc (list :file "/f" :line 1 :heading "H")))
       (expect (org-canvas--validate-check-boolean "true" "MISSING_SUBMISSION_DEDUCTION_ENABLED" loc) :to-be nil)
-      (expect (org-canvas--validate-check-boolean "yes" "MISSING_SUBMISSION_DEDUCTION_ENABLED" loc) :to-be-truthy))))
+      (expect (org-canvas--validate-check-boolean "maybe" "MISSING_SUBMISSION_DEDUCTION_ENABLED" loc) :to-be-truthy))))
 
 (describe "GRADER_COUNT validation"
   (it "detects invalid GRADER_COUNT"

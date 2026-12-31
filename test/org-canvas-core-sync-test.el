@@ -119,7 +119,8 @@ Content two.
                   ;; Verify CANVAS_URL was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_URL") :to-equal "test-url"))))))
         (delete-directory temp-dir t))))
 
@@ -1594,7 +1595,9 @@ Returns (COUNTERS . LOG-LINES)."
         (expect (plist-get (car run) :dry-run-conflict) :to-equal 1)
         (expect (plist-get (car run) :dry-run) :to-equal 0)
         (expect (car (cdr run))
-                :to-equal "[DRY-RUN] Would CONFLICT 'Lab 1' (remote updated at 2026-08-25T00:00:00Z; a real sync would ask)"))))
+                :to-equal
+                (format "[DRY-RUN] Would CONFLICT 'Lab 1' (remote updated at %s; a real sync would ask)"
+                        (org-canvas--iso8601-to-org-timestamp "2026-08-25T00:00:00Z"))))))
 
   (it "names the standing conflict strategy"
     (let ((map (make-hash-table :test 'equal))
@@ -1680,12 +1683,12 @@ Returns (COUNTERS . LOG-LINES)."
                 '(:success 0 :skip 39 :fail 0 :dry-run 27 :dry-run-conflict 10))))
       (expect (car run) :to-contain "Would sync: 27 | Would conflict: 10 | Skipped: 39")
       (expect (cdr run)
-              :to-equal '("Assignments dry-run: 27 would sync, 10 would conflict, 39 skipped."))))
+              :to-equal '("Assignments (course 99999) dry-run: 27 would sync, 10 would conflict, 39 skipped."))))
 
   (it "stays in dry-run form when every pending entry would conflict"
     (let ((run (test-summary-84--run
                 '(:success 0 :skip 5 :fail 0 :dry-run 0 :dry-run-conflict 3))))
-      (expect (car (cdr run)) :to-equal "Assignments dry-run: 0 would sync, 3 would conflict, 5 skipped."))))
+      (expect (car (cdr run)) :to-equal "Assignments (course 99999) dry-run: 0 would sync, 3 would conflict, 5 skipped."))))
 
 (describe "org-canvas--sync-summary-columns dry-run conflicts (issue #84)"
   (it "adds a Conflicts column to the dry-run table when some entries would"
@@ -1725,7 +1728,7 @@ Returns (COUNTERS . LOG-LINES)."
         (expect (nth 2 lines) :to-match "Assignments +27 +10 +39")))))
 
 (describe "org-canvas--sync-execute-pipeline duplicate outcome (issue #85)"
-  (it "counts a duplicate-title skip among the skipped and names it"
+  (it "counts a duplicate title apart from the skipped and names it"
     (with-temp-org-buffer "* R11\n"
       (org-back-to-heading)
       (let* ((counters (list :success 0 :skip 0 :fail 0 :conflict 0))
@@ -1737,10 +1740,11 @@ Returns (COUNTERS . LOG-LINES)."
                    (lambda (fmt &rest args) (push (apply #'format fmt args) msgs))))
           (org-canvas--sync-execute-pipeline
            (list :title "R11" :canvas-id nil) '((name . "R11")) ctx))
-        (expect (plist-get counters :skip) :to-equal 1)
+        (expect (plist-get counters :duplicate) :to-equal 1)
+        (expect (plist-get counters :skip) :to-equal 0)
         (expect (plist-get counters :success) :to-equal 0)
         (expect (car (plist-get counters :skipped-titles))
-                :to-equal "R11 (already on Canvas; adopt it with org-canvas-adopt-at-point or rename)")
+                :to-equal "R11 (already on Canvas; adopt it with M-x org-canvas-adopt-at-point, or rename the heading)")
         (expect (car msgs) :to-equal "Assignments [1/1] SKIPPED: 'R11' (title already on Canvas)")))))
 
 (describe "org-canvas--sync-run-pipeline title index (issue #85)"
@@ -1958,6 +1962,7 @@ Returns the :remote-titles of the run context the push received."
         (expect pushed :to-equal 1)
         (with-current-buffer (find-file-noselect file)
           (goto-char (point-min))
+          (re-search-forward "^\\*+ ")
           (org-back-to-heading t)
           (expect (org-entry-get (point) "PAYLOAD_HASH") :to-equal "mine")))))
 
@@ -1993,7 +1998,7 @@ Returns the :remote-titles of the run context the push received."
         (expect called :to-be nil)
         (expect (plist-get (plist-get ctx :counters) :dry-run) :to-equal 1))))
 
-  (it "counts a heading the parser declines as a skip, not a failure"
+  (it "leaves a heading the parser declines out of every count"
     (test-sync-hash--with-file "* Folder\n* File\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"
       (let* ((pushed nil)
              (spec (test-sync-hash--spec file :push (lambda (data &rest _)
@@ -2006,7 +2011,8 @@ Returns the :remote-titles of the run context the push received."
                                                   :canvas-id "1" :pom (point-marker)))))
                     (org-canvas--sync-run-pipeline spec))))
         (expect pushed :to-equal '("File"))
-        (expect (plist-get (plist-get ctx :counters) :skip) :to-equal 1)
+        (expect (plist-get (plist-get ctx :counters) :skip) :to-equal 0)
+        (expect (plist-get ctx :total-count) :to-equal 1)
         (expect (plist-get (plist-get ctx :counters) :fail) :to-equal 0)
         (expect (plist-get (plist-get ctx :counters) :success) :to-equal 1))))
 
@@ -2251,6 +2257,10 @@ LOG is a list of (LEVEL . LINE), the lines the run logged."
                            '((:success 8 :refused 3))))
             :to-equal '("Success" "Skipped" "Failed" "Deferred" "Refused")))
 
+  (it "adds a Gone column only when an item was no longer on Canvas (HW-F16)"
+    (expect (mapcar #'car (org-canvas--sync-summary-columns '((:skip 3 :gone 1))))
+            :to-equal '("Success" "Skipped" "Failed" "Deferred" "Gone")))
+
   (it "names the refused count in the type's own summary"
     (let ((temp-file (make-temp-file "sync-summary-" nil ".org"))
           (logged nil) (said nil))
@@ -2347,7 +2357,7 @@ lists (which are names, not counts) left out."
 
   (it "holds every counter PUSH-52 names"
     (dolist (key '(:success :skip :fail :deferred :dry-run :dry-run-conflict
-                   :conflict :pulled :refused))
+                   :conflict :pulled :refused :recreated :gone))
       (expect (cons key (and (memq key org-canvas--sync-stat-keys) t))
               :to-equal (cons key t)))))
 

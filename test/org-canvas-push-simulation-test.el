@@ -70,6 +70,16 @@
 (defvar sim--conflict nil "`org-canvas-conflict-strategy' of the running step.")
 (defvar sim--consented nil
   "Item ids the running step may overwrite though Canvas changed them.")
+(defvar sim--timeless nil
+  "Non-nil to leave `updated_at' out of every reply.
+Measured on a sandbox course on 2026-12-30 (scripts/sandbox-compare.el):
+Canvas sends one for assignments and pages, and none for announcements,
+discussions, classic quizzes, modules, assignment groups or group
+categories.  The histories run on announcements only because they are the
+simplest feature; with the time in the reply they stand for the first
+two, and without it for the types whose content is compared (PUSH-59).")
+(defvar sim--dressed nil
+  "Non-nil to dress each reply as Canvas does, never twice the same way.")
 (defvar sim--snapshot-read nil "Non-nil once the running step listed the items.")
 
 (defun sim--violate (format-string &rest args)
@@ -97,14 +107,22 @@
   (cl-remove-if-not (lambda (item) (equal (plist-get item :title) title))
                     sim--items))
 
+(defun sim--dress (html)
+  "Return HTML with what Canvas adds to it, when `sim--dressed' says so."
+  (if (not sim--dressed)
+      html
+    (format "<link rel=\"stylesheet\" href=\"/s%d.css\">\n%s<script src=\"/s.js\"></script>"
+            (cl-incf sim--next-text) html)))
+
 (defun sim--reply (item)
   "Return ITEM as Canvas answers it."
-  (list (cons 'id (string-to-number (plist-get item :id)))
-        (cons 'title (plist-get item :title))
-        (cons 'message (plist-get item :message))
-        (cons 'published t)
-        (cons 'locked t)
-        (cons 'updated_at (plist-get item :updated))))
+  (append (list (cons 'id (string-to-number (plist-get item :id)))
+                (cons 'title (plist-get item :title))
+                (cons 'message (sim--dress (plist-get item :message)))
+                (cons 'published t)
+                (cons 'locked t))
+          (unless sim--timeless
+            (list (cons 'updated_at (plist-get item :updated))))))
 
 (defun sim--web-edit (item)
   "Change ITEM as someone in the Canvas web UI would."
@@ -278,16 +296,17 @@ it stands."
   "Drop everything a push stamped on heading N, as a git checkout may."
   (sim--at n (lambda ()
                (dolist (property '("CANVAS_ID" "CANVAS_UPDATED_AT"
-                                   "PAYLOAD_HASH" "LAST_SYNCED"))
+                                   "PAYLOAD_HASH" "LAST_SYNCED"
+                                   "CANVAS_HASH" "CANVAS_CREATING"))
                  (org-entry-delete (point) property)))))
 
 (defun sim--consent (duplicate)
   "Return the ids a step may overwrite, given the DUPLICATE strategy.
-Adopting an item is choosing to overwrite it.  So is, by PUSH-33, a
-push of a heading whose own item is gone: it updates the title's twin."
+Adopting an item is choosing to overwrite it, for a heading without an
+item and for one whose own item is gone (PUSH-33)."
   (let (ids)
     (pcase-dolist (`(,title ,id . ,_) (sim--headings))
-      (when (if id (not (sim--item id)) (eq duplicate 'adopt))
+      (when (and (eq duplicate 'adopt) (not (and id (sim--item id))))
         (dolist (item (sim--titled title))
           (push (plist-get item :id) ids))))
     ids))
@@ -348,7 +367,7 @@ push of a heading whose own item is gone: it updates the title's twin."
       (org-canvas-sync-announcements))
     (mapcar (lambda (key) (or (plist-get seen key) 0))
             '(:success :skip :fail :conflict :pulled :deferred :refused
-              :dry-run :dry-run-conflict))))
+              :dry-run :dry-run-conflict :duplicate))))
 
 (defun sim--step-push (n conflict duplicate)
   "Push heading N at point under CONFLICT and DUPLICATE."
@@ -370,8 +389,9 @@ push of a heading whose own item is gone: it updates the title's twin."
         (sim--violate "a dry run sent %S" sim--writes))
       (unless (equal file (sim--file-text))
         (sim--violate "a dry run changed the file"))
-      (unless (equal (mapcar #'sim--reply items)
-                     (mapcar #'sim--reply sim--items))
+      (unless (let ((sim--dressed nil))
+                (equal (mapcar #'sim--reply items)
+                       (mapcar #'sim--reply sim--items)))
         (sim--violate "a dry run changed Canvas")))))
 
 (defun sim--run-step (step)
@@ -418,7 +438,7 @@ Canvas has since deleted (PUSH-15)."
   (sim--step-sync 'push 'adopt nil)
   (pcase-dolist (`(,title ,id ,text ,claimed) (sim--headings))
     (let ((item (and id (sim--item id))))
-      (unless (or (and (null id) (cdr (sim--titled title)))
+      (unless (or (and (null item) (cdr (sim--titled title)))
                   (and id claimed (null item))
                   (and item (equal text (sim--body-text
                                          (plist-get item :message)))))
@@ -489,6 +509,14 @@ FINALLY is as in `sim--run'."
       (when report
         (buttercup-fail "Seed %d: %S" seed report))))
 
+  (it "keeps them for items without an update time, too"
+    (let* ((sim--timeless t)
+           (sim--dressed t)
+           (seed (sim--env-number "SIM_SEED" 20261231))
+           (report (sim--search (sim--env-number "SIM_RUNS" 25) seed)))
+      (when report
+        (buttercup-fail "Seed %d: %S" seed report))))
+
   (it "sees a web edit overwritten, so a silent run means something"
     (cl-letf (((symbol-function 'org-canvas--push-conflict-stop) #'ignore))
       (expect (sim--run '((add "Alpha") (sync nil nil nil) (web-edit 0)
@@ -524,6 +552,42 @@ FINALLY is as in `sim--run'."
                   (setq sim--fault 'race-lost
                         counters (sim--sync-counters))))
       (expect (seq-take counters 3) :to-equal '(1 0 0)))))
+
+;; The same promises for a feature whose items carry no `updated_at':
+;; known limits until the content was compared (PUSH-59).
+(describe "push simulation: items without an update time"
+  (it "keeps a web edit from the next push of an edited heading"
+    (let ((sim--timeless t) counters)
+      (expect (sim--run '((add "Alpha") (sync nil nil nil) (web-edit 0)
+                          (edit 0))
+                        (lambda () (setq counters (sim--sync-counters))))
+              :to-be nil)
+      (expect (seq-take counters 4) :to-equal '(0 0 0 1))))
+
+  (it "notices a web edit at an unchanged heading"
+    (let ((sim--timeless t) counters)
+      (sim--run '((add "Alpha") (sync nil nil nil) (web-edit 0))
+                (lambda () (setq counters (sim--sync-counters))))
+      (expect (seq-take counters 4) :to-equal '(0 0 0 1))))
+
+  (it "recognises an update that landed late"
+    (let ((sim--timeless t) first second)
+      (sim--run '((add "Alpha") (sync nil nil nil) (edit 0))
+                (lambda ()
+                  (setq sim--fault 'late-write
+                        first (sim--sync-counters)
+                        second (sim--sync-counters))))
+      (expect (seq-take first 3) :to-equal '(1 0 0))
+      (expect (seq-take second 3) :to-equal '(0 1 0))))
+
+  (it "sends a create again whose answer was lost only when it made nothing"
+    (let ((sim--timeless t) second items)
+      (sim--run '((add "Alpha") (sync nil nil lost-write))
+                (lambda ()
+                  (setq second (sim--sync-counters)
+                        items (sim--titled "Alpha"))))
+      (expect (seq-take second 3) :to-equal '(1 0 0))
+      (expect (length items) :to-equal 1))))
 
 ;; Known limits until OQ-5, OQ-6 and OQ-7 were decided.
 (describe "push simulation: a request that fails"

@@ -351,6 +351,10 @@ Use to assert request body structure, not merely that a call happened."
   "Return the number of API calls made."
   (length test-org-canvas-api-calls))
 
+(defun test-org-canvas-write-calls ()
+  "Return the API calls made that are not reads."
+  (seq-remove (lambda (call) (eq (car call) 'GET)) test-org-canvas-api-calls))
+
 (defun test-org-canvas-last-api-call ()
   "Return the most recent API call."
   (car test-org-canvas-api-calls))
@@ -782,6 +786,7 @@ directory.  Return a plist: :calls, the requests oldest first;
                 (with-mock-api
                   (setq test-org-canvas-api-handler handler)
                   (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                            ((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'message)
                              (lambda (fmt &rest args)
                                (when fmt (push (apply #'format fmt args) warnings))))
@@ -1623,6 +1628,20 @@ heading is checked as the assignment spec checks it."
 ;; spec file sees them after `org-canvas' has filled
 ;; `org-canvas--file-var-registry' (issue #574).
 (require 'test-fixtures)
+
+(defun test-org-canvas-specs-in-org-buffer ()
+  "Run each spec of the surrounding `describe' at a heading in an Org buffer.
+For specs that hand a push a bare position: the push reads properties
+there, and Org errors, or hangs under coverage, in any other buffer."
+  (let (buffer)
+    (before-each
+      (setq buffer (generate-new-buffer " *org-canvas-spec*"))
+      (set-buffer buffer)
+      (insert "* Heading\nText.\n")
+      (delay-mode-hooks (org-mode))
+      (goto-char (point-min)))
+    (after-each
+      (kill-buffer buffer))))
 
 (provide 'test-helper)
 ;;; test-helper.el ends here

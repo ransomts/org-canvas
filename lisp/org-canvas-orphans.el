@@ -139,7 +139,7 @@ TITLES are the feature's unlinked headings'."
     (if (and title (member (string-trim (format "%s" title)) titles))
         "unlinked, not deleted: a heading of this title has no Canvas id; M-x org-canvas-adopt-at-point on it links the two"
       (org-canvas--delete-item-loss
-       item (equal (plist-get feature :endpoint) "assignment_groups")))))
+       item (org-canvas--delete-loss-kind (plist-get feature :name))))))
 
 (defun org-canvas--orphan-holds (all-orphans)
   "Return an alist of (ITEM . REASON) for the items of ALL-ORPHANS held back.

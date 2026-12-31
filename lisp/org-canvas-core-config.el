@@ -11,6 +11,7 @@
 (require 'json)
 (require 'seq)
 (require 'org-canvas-core-log)
+(declare-function org-canvas--nonempty-string-p "org-canvas-core-api" (value))
 
 ;;;; 1. Configuration Layer
 
@@ -315,7 +316,8 @@ rows, late statuses, comments, the Comment Bank — which is separated
 from the content of the same assignments.org by being its own
 commands, so a grader needs no content file to grade (issue #550).
 \"posting\" is releasing: posting a column's grades to its students and
-setting final grade overrides.  It is not part of \"submissions\", so
+setting final grade overrides.  \"messages\" is sending conversations
+from messages.org to students.  Posting is not part of \"submissions\", so
 somebody who grades and posts needs both words.  A grade pushed to a
 column whose post policy is automatic shows at once, whichever words
 are listed.  A symbol entry reads as its name.
@@ -449,7 +451,80 @@ on without the rest of it.  Return the file loaded, or nil."
                                    file (error-message-string err))
          nil)))))
 
+(defun org-canvas--session-course-id ()
+  "Return the loaded course's id as a string, or nil when there is none."
+  (let ((id (and org-canvas-course-id (format "%s" org-canvas-course-id))))
+    (and id (not (string-empty-p id)) id)))
+
+(defun org-canvas--buffer-course-id ()
+  "Return the course id on the buffer's #+CANVAS_COURSE line, or nil."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t))
+        (when (re-search-forward
+               "^#\\+CANVAS_COURSE:[ \t]*\\([^ \t\n]+\\)" nil t)
+          (match-string-no-properties 1))))))
+
+(defun org-canvas--file-course-id (file)
+  "Return the course id FILE's #+CANVAS_COURSE line names, or nil.
+Read from the buffer visiting FILE when there is one, without visiting
+it otherwise."
+  (let ((buffer (find-buffer-visiting file)))
+    (cond
+     (buffer (with-current-buffer buffer (org-canvas--buffer-course-id)))
+     ((file-readable-p file)
+      (with-temp-buffer
+        (insert-file-contents file)
+        (org-canvas--buffer-course-id))))))
+
+(defun org-canvas--file-of-other-course (file)
+  "Return the id of the course FILE belongs to, when it is another one.
+Nil when the file names the loaded course, or none."
+  (let ((course (org-canvas--session-course-id))
+        (written (org-canvas--file-course-id file)))
+    (and course written (not (equal course written)) written)))
+
+(defconst org-canvas--course-variables
+  '(org-canvas-directory org-canvas-base-url org-canvas-course-id
+    org-canvas-api-token org-canvas-read-only org-canvas-write-allowlist
+    org-canvas--file-api-token)
+  "The variables that together say which course is loaded, and how.")
+
+(defun org-canvas--check-course-directory (directory file)
+  "Refuse when credentials FILE named a course directory outside DIRECTORY.
+A copied credentials file still names the directory it came from, and
+every command would then work on that course's Org files with this
+course's id.  A directory below DIRECTORY is fine."
+  (unless (and (org-canvas--nonempty-string-p org-canvas-directory)
+               (let ((named (file-name-as-directory
+                             (expand-file-name org-canvas-directory))))
+                 (or (string-prefix-p (file-name-as-directory directory) named)
+                     (file-in-directory-p named directory))))
+    (user-error "%s sets org-canvas-directory to %s, but it is the credentials file of %s; correct the (setq org-canvas-directory ...) line in it, or for a new semester run M-x org-canvas-new-semester there"
+                file org-canvas-directory (directory-file-name directory))))
+
 (defun org-canvas--load-course-credentials (file)
+  "Load credentials FILE and leave the session on its course.
+See `org-canvas--read-course-credentials', which this returns the
+value of.  When FILE cannot be loaded, or names another directory, the
+course loaded before stays loaded whole: a new directory with the last
+course's id is worse than either."
+  (let ((before (mapcar #'symbol-value org-canvas--course-variables))
+        (directory (file-name-directory (expand-file-name file))))
+    (condition-case err
+        (progn
+          ;; What FILE does not say must not come from the last course.
+          (setq org-canvas-directory directory
+                org-canvas-course-id "")
+          (prog1 (org-canvas--read-course-credentials file)
+            (org-canvas--check-course-directory directory file)))
+      (error
+       (cl-mapc #'set org-canvas--course-variables before)
+       (signal (car err) (cdr err))))))
+
+(defun org-canvas--read-course-credentials (file)
   "Load credentials FILE as the only source of this session's course.
 What an earlier course left behind is cleared first: the write
 allowlist, which would refuse this course's files (issue #550), and the
@@ -496,22 +571,80 @@ Each DIRECTORY must contain an org-canvas-credentials.el file."
 (defvar org-canvas--active-course-name nil
   "Name of the currently active course, or nil for single-course mode.")
 
+(defun org-canvas--course-label ()
+  "Return how a question names the active course: its name and id, or its id."
+  (if org-canvas--active-course-name
+      (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
+    (format "course %s" org-canvas-course-id)))
+
+(defun org-canvas--with-course (text)
+  "Return TEXT followed by the active course's name, or its id, in brackets.
+For a closing line, so that a push of another course than the one on
+the screen does not read as a push of this one."
+  (format "%s (%s)" text
+          (or org-canvas--active-course-name
+              (format "course %s" org-canvas-course-id))))
+
+(defun org-canvas--no-course-hint ()
+  "Return the sentence to end a message with when no course is loaded, or \"\".
+A command run before any course is loaded looks in the default Org
+directory, and \"file not found\" there says nothing of the cause."
+  (if (org-canvas--nonempty-string-p org-canvas-directory)
+      ""
+    "  No course is loaded: M-x org-canvas-activate-course loads one"))
+
+(defun org-canvas--check-buffer-course (what)
+  "Refuse WHAT when this buffer's file belongs to another course.
+A command that works on whole files works on the active course's,
+whatever is on the screen, so with another course's file there the
+user means that course.  A file belongs to the nearest directory above
+it that holds a credentials file.  Nothing is refused in batch, nor in
+a buffer that visits no file."
+  (when-let* ((file (and (not noninteractive)
+                         (buffer-file-name (buffer-base-buffer))))
+              (dir (locate-dominating-file file "org-canvas-credentials.el")))
+    (unless (and (org-canvas--nonempty-string-p org-canvas-directory)
+                 (file-in-directory-p org-canvas-directory dir))
+      (user-error "%s belongs to the course in %s, but %s, so %s was refused.  Load that course with M-x org-canvas-activate-course, or run the command from another buffer"
+                  (file-name-nondirectory file) (abbreviate-file-name dir)
+                  (if (org-canvas--nonempty-string-p org-canvas-directory)
+                      (format "the active course is %s" (org-canvas--course-label))
+                    "no course is loaded")
+                  what))))
+
 (defun org-canvas--registered-course-name (directory)
   "Return the name `org-canvas-courses' gives DIRECTORY, or nil."
   (car (seq-find (lambda (entry) (file-equal-p (cdr entry) directory))
                  org-canvas-courses)))
 
+(defun org-canvas--courses-set-elsewhere-p ()
+  "Return non-nil when `org-canvas-courses' was set outside Customize.
+A `setq' in an init file wins over the saved list or loses to it,
+depending on which comes last, so a course registered here is gone
+after a restart, or a later edit of the `setq' does nothing."
+  (and org-canvas-courses
+       (not (equal org-canvas-courses
+                   (ignore-errors
+                     (eval (car (get 'org-canvas-courses 'saved-value)) t))))
+       (not (get 'org-canvas-courses 'customized-value))))
+
 (defun org-canvas--offer-register-course (directory)
   "Ask for a name to save DIRECTORY under in `org-canvas-courses'.
 A name given replaces an entry of the same name and becomes the active
-course; an empty answer registers nothing."
-  (let ((name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
+course; an empty answer registers nothing.  Warns when the init file
+sets the list itself, which would hide the course after a restart."
+  (let ((elsewhere (org-canvas--courses-set-elsewhere-p))
+        (name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
     (unless (string-empty-p name)
       (customize-save-variable
        'org-canvas-courses
        (cons (cons name directory)
              (assoc-delete-all name (copy-sequence org-canvas-courses))))
-      (setq org-canvas--active-course-name name))))
+      (setq org-canvas--active-course-name name)
+      (when elsewhere
+        (display-warning
+         'org-canvas
+         "Your init file sets org-canvas-courses itself, and may hide the list just saved through Customize.  Remove that line: its courses are saved in the list too.")))))
 
 (defvar org-canvas--file-var-registry nil
   "Alist of (VARIABLE-SYMBOL . FILENAME) for feature file paths.
@@ -710,6 +843,22 @@ from the remote item alone, so a bare stub is enough to pull into.
 subtree, the drift report's pull verb takes an EXTRA row into a new
 heading, and `org-canvas-adopt-at-point' fills a stub it adopts.
 Classic quizzes declare it (issue #295).
+
+`:digest-fields' lists what Canvas's copy is compared by where Canvas
+reports no time of the last change: announcements, discussions and
+classic quizzes.  Each is a key of the item, a path of keys, or
+\(:unless DATE FIELD): FIELD is left out while the item carries DATE,
+since Canvas changes it by itself then.  The list may only grow at its
+end: a stamp made before holds one part per field, in this order.
+`:digest-late' names those of the fields that a finalize writes by
+itself, after the reply to the push.  See `org-canvas--digest'.
+
+`:deleted-when' says how a deleted item shows where Canvas still
+answers for it or takes a PUT to it: `unlisted', only the list lacks it
+\(classic quizzes), or `unread', a read of it answers 404 while a PUT
+makes a new item (pages).  `:child-stamps' lists the properties that
+hold ids of the item's own parts on the headings under it, which end
+with the item: they are removed when it is created again.
 
 The entry this creates is one per feature: its `:name' yields the id
 `org-canvas--feature-id' answers, and a later
@@ -932,15 +1081,16 @@ pinned to whatever fallback `org-canvas--path' picked at load time
 
 (defconst org-canvas--student-data-files
   '("people.org" "groups.org" "gradebook.org" "gradebook-scores.eld"
-    "discussion-replies.org" "submissions/")
+    "discussion-replies.org" "submissions/" "org-canvas.log")
   "The .gitignore lines that keep student data out of a course repository.
 The names are the files a pull fills with student data by default:
 the roster (people.org), the group members (groups.org), the gradebook
-and its scores file, and the discussion replies; the last line is the
+and its scores file, and the discussion replies; then the
 submissions directory, which holds the grading files, the quiz
 attempts and the peer reviews and writes its own .gitignore when
 created (`org-canvas-submissions-write-gitignore'), the line here
-covering the default location when that option is off.  The setup
+covering the default location when that option is off; and the log,
+which holds the names, scores and comments a push sends.  The setup
 wizard offers these lines beside the credentials file, and
 `org-canvas--student-data-ignore' is what a pull runs on the file it
 writes.  coverage.org's covered table is the list's source of truth:
@@ -1226,10 +1376,10 @@ the sync had already written (issue #97)."
     :pull-item-fn :conflict-apply-all :duplicate-apply-all :remote-touched
     :module-items-moved :module-items-pending :module-items-adopted
     :module-items-relocated
-    :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
+    :file-changed-ids :file-recreated-ids :file-exposed :prepared :hash-fn :dry-run-in-push
     :dry-run-uncompared :dry-run-preview-fn
     :outcome :heading-report :heading-payload :file-links-unsynced
-    :registry-name :recreated :gone)
+    :registry-name :recreated :gone :relisted :twin-owned :stopped)
   "Every key a sync run context may carry, present from creation.
 Static: :feature-name, :feature-upper, :title-key, the pipeline
 functions, :total-count, :hash-extra-fn.  Snapshot: :baseline (the
@@ -1246,7 +1396,8 @@ by a finalize post-fn that wrote to Canvas again, issue #124),
 :module-items-moved, :module-items-pending and :module-items-adopted
 \(modules), :module-items-relocated (modules: (ITEM-ID . MODULE-ID)
 string pairs moved by GraphQL this run, issue #352), :file-changed-ids
-and :file-recreated-ids (files), :prepared (what the spec's :prepare
+and :file-recreated-ids (files), :file-exposed (files a push could not
+hide), :prepared (what the spec's :prepare
 function returned before the first entry; the root outcome group id
 for outcomes), :hash-fn and :dry-run-in-push (the spec's :hash and
 whether its :dry-run is `push'), :dry-run-uncompared (the parts of the
@@ -1268,7 +1419,11 @@ files tier, issue #477).
 :feature-name is not (a push at point runs under the singular; see
 `org-canvas--ctx-feature').  :recreated is set while a push whose item
 Canvas had lost creates it again, and :gone when a push at point finds
-the item of an unchanged heading gone.
+the item of an unchanged heading gone.  :relisted is the list read a
+second time for an item the first one left out (id to item, or
+`unknown'), and :twin-owned is set when the item a duplicate stopped at
+belongs to another heading of the file.  :stopped is the error that ends
+the run before its other headings (`org-canvas--sync-stop-error-p').
 Every key is present so `plist-put' always mutates the context in
 place and the functions sharing it see one another's writes.")
 
@@ -1344,6 +1499,16 @@ DESTINATION should be one of: buffer, file, both."
   "Return the effective log file path."
   (or org-canvas-log-file
       (org-canvas--path "org-canvas.log")))
+
+(defun org-canvas--log-ignore-new-file (file)
+  "Keep the log FILE just begun out of git, when it is the course's own.
+A log under `org-canvas-log-file' is where the user put it, and is
+left alone."
+  (when (and (null org-canvas-log-file)
+             (org-canvas--nonempty-string-p org-canvas-directory))
+    (org-canvas--student-data-ignore file)))
+
+(setq org-canvas--log-new-file-function #'org-canvas--log-ignore-new-file)
 
 (defvar org-canvas--logger
   (org-canvas--logger-make
@@ -1549,8 +1714,15 @@ DESTINATION should be one of: buffer, file, both."
 
 (defconst org-canvas--prop-remote-hash "CANVAS_HASH"
   "Property with the digest of Canvas's copy as the last sync left it.
-Stamped on a New Quiz and its questions, whose replies carry no time
-that moves with an edit (issue #759).")
+Stamped where Canvas reports no time that moves with an edit: on a New
+Quiz and its questions (issue #759), and on the features that declare
+`:digest-fields' (`org-canvas--digest').")
+
+(defconst org-canvas--prop-creating "CANVAS_CREATING"
+  "Property with the time a create of the heading was sent to Canvas.
+Written before the request and removed once the answer is in, so one
+that stays says that the last run ended in between, and an item of
+this title may be this heading's own (PUSH-61).")
 
 (defconst org-canvas--prop-canvas-deleted "CANVAS_DELETED"
   "Org property marking a heading whose Canvas item was deleted.

@@ -177,6 +177,39 @@ per file, like the cross-course scan."
         (push entry seen)))
     (nreverse issues)))
 
+;; A heading copied with its drawer keeps the id of the original, and
+;; its push rewrites that item (PUSH-58 and PUSH-80 hold both back).
+
+(defconst org-canvas--validate-id-properties
+  '("CANVAS_ID" "CANVAS_URL" "CANVAS_ITEM_ID" "CANVAS_ASSIGNMENT_ID")
+  "Properties that name one item on Canvas.")
+
+(defun org-canvas--validate-copied-ids (file markers)
+  "Report the headings at MARKERS in FILE that repeat an earlier one's id.
+MARKERS are the headings of one type.  Of those only a quiz's children
+are of two kinds, questions and groups, whose ids may meet by chance."
+  (let ((seen nil) (issues nil))
+    (dolist (marker markers)
+      (goto-char marker)
+      (cl-loop
+       for property in org-canvas--validate-id-properties
+       for id = (org-entry-get (point) property)
+       for key = (list property id (and (org-entry-get (point) "PICK_COUNT") t))
+       for first = (and id (assoc key seen))
+       when first
+       do (push (org-canvas--validate-make-issue
+                 'error
+                 (list :file file :line (line-number-at-pos)
+                       :heading (org-get-heading t t t t))
+                 property
+                 (format "%s %s is also on '%s' (line %d), so a push of either is held back; in the copy, delete %s and PAYLOAD_HASH to create a new item"
+                         property id (nth 1 first) (nth 2 first) property))
+                issues)
+       and return nil
+       when id
+       do (push (list key (org-get-heading t t t t) (line-number-at-pos)) seen)))
+    (nreverse issues)))
+
 ;;;; 2. Cross-Course Links (issue #172)
 
 (defun org-canvas--validate-canvas-host ()
@@ -679,7 +712,7 @@ prerequisites is a note, since its release is no date.  The findings
 are check `module-reach' and describe the course, so never push-only
 \(issue #675).  No request is made."
   (when-let* ((due (org-entry-get (point) "DUE_AT"))
-              (due-iso (org-canvas--validate-safe-parse-timestamp due))
+              (due-iso (org-canvas--validate-safe-parse-timestamp due "DUE_AT"))
               ((string< (org-canvas-current-iso8601-timestamp) due-iso))
               ((org-canvas--interpret-boolean
                 (org-entry-get (point) "PUBLISHED") t))
@@ -724,6 +757,8 @@ headings the query selected (issue #164)."
               (setq issues (nconc issues
                                   (org-canvas--validate-entry-at-marker
                                    props date-order structural-fn file))))
+            (setq issues (nconc issues
+                                (org-canvas--validate-copied-ids file markers)))
             (dolist (m markers) (set-marker m nil)))
           (when duplicate-titles
             (goto-char (point-min))
@@ -768,8 +803,8 @@ The cross-course link scan runs once per distinct file rather than
 once per spec: two features can register the same file (modules and
 module items both name modules.org), and the scan reads the whole file
 either way, so a per-spec call would report every foreign link twice
-\(issue #172).  So do the body-fragment, local-file-link and
-duplicate-level-id scans.
+\(issue #172).  So do the body-fragment, local-file-link,
+duplicate-level-id and property-name scans.
 The module check reads the modules file against the content files
 once, after the specs (issue #413), and the assignments' reach check
 reads it once for the run (issue #675).
@@ -794,7 +829,8 @@ distinct files, not content types (issue #693)."
                              (org-canvas--validate-cross-course-links file)
                              (org-canvas--validate-body-fragments file)
                              (org-canvas--validate-local-file-links file)
-                             (org-canvas--validate-duplicate-level-ids file)))))
+                             (org-canvas--validate-duplicate-level-ids file)
+                             (org-canvas--validate-property-names file)))))
           (cl-pushnew file missing :test #'equal))))
     (setq all-issues (nconc all-issues (org-canvas--validate-module-coverage)))
     (list :issues all-issues :checked (length scanned)
@@ -807,17 +843,23 @@ distinct files, not content types (issue #693)."
     ""))
 
 (defun org-canvas--validate-format-summary (error-count warning-count
-                                                        &optional note-count)
+                                                        &optional note-count
+                                                        pending-count)
   "Return a summary message string for ERROR-COUNT and WARNING-COUNT.
-NOTE-COUNT, when positive, is named after them."
-  (let ((notes (org-canvas--validate-format-notes note-count)))
+NOTE-COUNT, when positive, is named after them, and so is
+PENDING-COUNT, the links that only wait for a first sync."
+  (let* ((pending (or pending-count 0))
+         (notes (concat (org-canvas--validate-format-notes note-count)
+                        (if (> pending 0)
+                            (format ", %d link(s) pending first sync" pending)
+                          ""))))
     (cond
      ((> error-count 0)
       (format "Validation: %d error(s), %d warning(s)%s"
               error-count warning-count notes))
      ((> warning-count 0)
       (format "Validation: %d warning(s), no errors%s" warning-count notes))
-     ((> (or note-count 0) 0)
+     ((not (string-empty-p notes))
       (format "Validation: no errors or warnings%s" notes))
      (t
       "Validation passed: no issues found"))))
@@ -846,6 +888,13 @@ does not read as a `compilation-mode' error, warning or note."
    ((> count 0)
     (insert (format "%d finding(s) accepted with a reason (VALIDATE_ACCEPT, Accept cells); M-x org-canvas-validate-all lists them\n"
                     count)))))
+
+(defun org-canvas--validate-nothing-read ()
+  "Return the words for a validation that found no course file to read.
+That is no pass, and most often means that no course is loaded."
+  (format "Nothing validated: no course file in %s.%s"
+          (file-name-directory (org-canvas--path "settings.org"))
+          (org-canvas--no-course-hint)))
 
 (defun org-canvas--validate-insert-report (listed pending verbose stats
                                                   &optional accepted)
@@ -877,7 +926,9 @@ course-copy residue (issue #172)."
                 (insert "\n"))
             (insert (format "%d link(s) pending first sync (targets have no CANVAS_ID yet); C-u M-x org-canvas-validate lists them\n"
                             (length pending))))))
-    (insert "No issues found.\n"))
+    (insert (if (eql (plist-get stats :checked) 0)
+                (concat (org-canvas--validate-nothing-read) "\n")
+              "No issues found.\n")))
   (when-let* ((cross (org-canvas--validate-cross-course-summary
                       (append listed pending))))
     (insert cross)
@@ -909,8 +960,10 @@ a course marked `org-canvas-read-only' the push-only ones are held
 back unless ALL.  ACCEPTED are the findings a VALIDATE_ACCEPT or an
 Accept cell took out of ISSUES (issue #538), each with its `:accepted'
 reason.  STATS is (:errors :warnings :notes :checked :skipped
-:suppressed :accepted), the severity counts taken over ISSUES.  The
-read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
+:suppressed :accepted :pending), the severity counts taken over ISSUES
+without the pending links, which are correct new work and are counted
+under :pending.  The read behind
+`org-canvas-validate' and `org-canvas-validate-json-data'."
   (let* ((result (org-canvas--validate-run-all-specs))
          (found (plist-get result :issues))
          (kept (if (and org-canvas-read-only (not all))
@@ -918,19 +971,22 @@ read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
                  found))
          (accepted-p (lambda (i) (plist-get i :accepted)))
          (accepted (cl-remove-if-not accepted-p kept))
-         (issues (cl-remove-if accepted-p kept)))
+         (issues (cl-remove-if accepted-p kept))
+         (pending-p (lambda (i) (plist-get i :pending-sync)))
+         (counted (cl-remove-if pending-p issues)))
     (list :issues issues
           :accepted accepted
-          :stats (list :errors (cl-count 'error issues
+          :stats (list :errors (cl-count 'error counted
                                          :key #'org-canvas--validate-severity)
-                       :warnings (cl-count 'warning issues
+                       :warnings (cl-count 'warning counted
                                            :key #'org-canvas--validate-severity)
-                       :notes (cl-count 'note issues
+                       :notes (cl-count 'note counted
                                         :key #'org-canvas--validate-severity)
                        :checked (plist-get result :checked)
                        :skipped (plist-get result :skipped)
                        :suppressed (- (length found) (length kept))
-                       :accepted (length accepted)))))
+                       :accepted (length accepted)
+                       :pending (- (length issues) (length counted))))))
 
 (defun org-canvas--validate-json-bool (value)
   "Return VALUE as `json-encode' writes a boolean."
@@ -972,7 +1028,8 @@ the report's.  The accepted findings are counted, and listed under
           (cons 'all (org-canvas--validate-json-bool all))
           (cons 'counts (list (cons 'error (plist-get stats :errors))
                               (cons 'warning (plist-get stats :warnings))
-                              (cons 'note (plist-get stats :notes))))
+                              (cons 'note (plist-get stats :notes))
+                              (cons 'pending (plist-get stats :pending))))
           (cons 'files_checked (plist-get stats :checked))
           (cons 'files_skipped (plist-get stats :skipped))
           (cons 'suppressed (plist-get stats :suppressed))
@@ -1010,6 +1067,7 @@ keeps them, which is what `org-canvas-validate-all' passes (issue
 Returns the number of errors reported, so a batch caller can act on
 it; see `org-canvas-validate-batch'."
   (interactive "P")
+  (org-canvas--check-buffer-course "this validation")
   (let* ((data (org-canvas--validate-collect all))
          (all-issues (plist-get data :issues))
          (pending-issues (cl-remove-if-not
@@ -1027,8 +1085,12 @@ it; see `org-canvas-validate-batch'."
         listed-issues pending-issues verbose stats
         (and all (plist-get data :accepted))))
      #'org-canvas-validate-mode)
-    (message "%s" (org-canvas--validate-format-summary
-                   error-count warning-count note-count))
+    (message "%s" (if (eql (plist-get stats :checked) 0)
+                      (org-canvas--validate-nothing-read)
+                    (org-canvas--with-course
+                     (org-canvas--validate-format-summary
+                      error-count warning-count note-count
+                      (plist-get stats :pending)))))
     error-count))
 
 ;;;###autoload

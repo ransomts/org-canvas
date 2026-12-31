@@ -215,7 +215,7 @@
          '(:excused ((:user-id "1" :name "A" :old-score nil)) :already ("2")
            :skipped (("3" . "graded 4")) :dry-run nil))
         (expect (car lines)
-                :to-equal "Excuse: 1 student(s) excused, 1 already excused, 1 kept back; press S to push")
+                :to-equal "Excuse: 1 student(s) excused, 1 already excused, 1 kept back; press C-c C-s to push")
         (expect lines :to-contain "Excuse: user 1 (A): SCORE - -> EX")
         (expect lines :to-contain "Excuse: kept back user 3: graded 4")
         (org-canvas--submissions-excuse-report '(:excused nil :dry-run t))

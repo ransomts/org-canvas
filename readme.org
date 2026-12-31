@@ -92,11 +92,7 @@ Or create =org-canvas-credentials.el= manually in your course directory (not tra
 
 A new Emacs session has no course loaded.  Load yours with =M-x org-canvas-activate-course=, which offers the courses registered in =org-canvas-courses=; that is what the wizard's last question, a name to register the course under, is for.  The same command switches between courses.  Opening one of a course's files does not load the course.
 
-If you skipped that question or wrote the credentials file by hand, register the course in your init file, or load its credentials file with =M-x load-file=:
-
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+If you skipped that question or wrote the credentials file by hand, the same command takes the course's directory instead of a name, and then asks for a name to register it under. The list is saved through Customize; do not also set =org-canvas-courses= in your init file, which would hide the courses registered later.
 
 ** Course Structure
 
@@ -153,7 +149,7 @@ M-x org-canvas-status
 ;; Validate all org files (offline, no API calls)
 M-x org-canvas-validate
 
-;; Preview what would be synced (no API calls)
+;; Preview what would be synced (reads Canvas, sends nothing)
 M-x org-canvas-sync-dry-run
 
 ;; Sync everything (respects dependencies, detects conflicts)
@@ -222,7 +218,8 @@ After syncing, org-canvas automatically adds:
 
 #+begin_src org
 :CANVAS_ID: 123456
-:LAST_SYNCED: [2025-02-02 Sun 10:30]
+:CANVAS_UPDATED_AT: 2025-02-02T15:30:00Z
+:PAYLOAD_HASH: 5f1d7a84db00d2fce00b31a7fc73224f
 #+end_src
 
 * Viewing and Grading Submissions
@@ -233,25 +230,24 @@ org-canvas includes a submissions viewer for reviewing student work, posting com
 M-x org-canvas-pull-submissions
 #+end_src
 
-This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode=, whose keys work at the start of a heading line and insert their letter elsewhere:
+This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode=, whose =C-c= keys work anywhere in the file, and whose single letters work at the start of a heading line and insert their letter elsewhere:
 
-| Key | Action                               |
-|-----+--------------------------------------|
-| =v= | Toggle between summary table and detail view |
-| =c= | Send a comment to the student at point        |
-| =d= | Download the attachments of the student at point |
-| =D= | Download every student's attachments          |
-| =S= | Push modified grades to Canvas                |
-| =P= | Post the grades so students can see them (asks) |
-| =C= | Push only the edits made to sent comments |
-| =s= | Push the student heading at point alone |
-| =t= | Take Canvas's grade on a CONFLICT heading, the typed one kept under Notes |
-| =k= | Keep the typed grade against Canvas's baseline |
-| =g= | Refresh submissions from Canvas               |
-| =B= | Read the comment bank into the Comment Bank section |
-| =x= | Delete the saved comment at point from the bank |
+| Key         | Action                                                                    |
+|-------------+---------------------------------------------------------------------------|
+| =v=         | Toggle between summary table and detail view                              |
+| =C-c C-v c= | Send a comment to the student at point                                    |
+| =d=         | Download the attachments of the student at point                          |
+| =D=         | Download every student's attachments                                      |
+| =C-c C-s=   | Push modified grades to Canvas                                            |
+| =C-c C-v C= | Push only the edits made to sent comments                                 |
+| =C-c C-v s= | Push the student heading at point alone                                   |
+| =C-c C-v t= | Take Canvas's grade on a CONFLICT heading, the typed one kept under Notes |
+| =C-c C-v k= | Keep the typed grade against Canvas's baseline                            |
+| =g=         | Refresh submissions from Canvas                                           |
+| =B=         | Read the comment bank into the Comment Bank section                       |
+| =C-c C-v x= | Delete the saved comment at point from the bank                           |
 
-In detail view, edit the =:SCORE:= property on any student heading and press =S= to push grade changes. org-canvas detects which scores changed and confirms before pushing.
+In detail view, edit the =:SCORE:= property on any student heading and press =C-c C-s= to push grade changes; =M-x org-canvas-submissions-post-grades= releases them to students, after a typed =yes=. org-canvas detects which scores changed and confirms before pushing.
 
 * Documentation
 

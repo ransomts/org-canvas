@@ -16,6 +16,7 @@
 (require 'buttercup)
 (require 'cl-lib)
 (require 'test-helper)
+(require 'org-canvas)
 (require 'org-canvas-new-semester)
 
 ;;;; Fixtures
@@ -180,7 +181,8 @@ afterwards."
 (defun test-new-semester--run (directory course-id &optional unconfirmed)
   "Run `org-canvas-new-semester' on DIRECTORY with COURSE-ID, return its report.
 The prompts answer themselves, and `org-canvas-new-semester-confirmed'
-confirms the strip, which is what applies the rollover; with
+confirms the strip, which is what applies the rollover, with the
+content left as it was; with
 UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
 #695)."
   (cl-letf (((symbol-function 'read-directory-name)
@@ -188,7 +190,9 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
             ((symbol-function 'read-string)
              (lambda (&rest _) course-id))
             ((symbol-function 'message) #'ignore))
-    (let ((org-canvas-new-semester-confirmed (not unconfirmed)))
+    (let ((org-canvas-new-semester-confirmed (not unconfirmed))
+          (org-canvas-new-semester-publish
+           (or org-canvas-new-semester-publish 'keep)))
       (org-canvas-new-semester))))
 
 ;;;; The Stamp Set
@@ -394,11 +398,14 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
       (let ((before (test-new-semester--checksums dir))
             (asked nil))
         (cl-letf (((symbol-function 'yes-or-no-p)
-                   (lambda (question) (setq asked question) nil)))
+                   (lambda (question) (setq asked question) nil))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) '((name . "Fall 2027")))))
           (let ((noninteractive nil))
             (test-new-semester--run dir "88888" 'unconfirmed)))
         (expect asked :to-match "Strip the sync state of 5 heading(s).*88888")
-        ;; The question names the directory it rewrites.
+        ;; The question names the new course, and the directory it rewrites.
+        (expect asked :to-match "course 88888, \"Fall 2027\"")
         (expect asked :to-match (regexp-quote (file-name-as-directory dir)))
         (expect asked :not :to-match "WARNING")
         (expect (test-new-semester--checksums dir) :to-equal before))))
@@ -412,20 +419,22 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
           ;; the course the session was scoped for.
           (expect org-canvas-write-allowlist :to-be nil)))))
 
-  (it "sends no request to Canvas while it rolls the course over"
+  (it "sends Canvas nothing but one read of the new course while it rolls over"
     (test-new-semester--with-course dir
       (with-org-canvas-course-globals
         (test-org-canvas-recording-requests sent
           (test-new-semester--run dir "88888")
           (expect org-canvas-course-id :to-equal "88888")
-          (expect sent :to-be nil))))))
+          (expect sent :to-equal
+                  '((GET "https://canvas.example.com/api/v1/courses/88888/"))))))))
 
 ;;;; Naming the Copy, and What Came Along With It
 
-(defun test-new-semester--interactively (dir name set-aside)
+(defun test-new-semester--interactively (dir name set-aside &optional content)
   "Roll DIR over to course 88888 as a user would, answering each question.
-NAME answers the register question and SET-ASIDE the one about old
-announcements.  Return (REGISTERED SAID ASKED): the courses registered,
+NAME answers the register question, SET-ASIDE the one about old
+announcements and CONTENT, a function of the choices and the default,
+the one about the old content (the default when nil).  Return (REGISTERED SAID ASKED): the courses registered,
 the messages and the questions, each newest first."
   (let ((said nil) (asked nil))
     (cl-letf (((symbol-function 'read-directory-name) (lambda (&rest _) dir))
@@ -433,6 +442,10 @@ the messages and the questions, each newest first."
                (lambda (prompt &rest _)
                  (push prompt asked)
                  (if (string-match-p "Register" prompt) name "88888")))
+              ((symbol-function 'completing-read)
+               (lambda (prompt choices _p _r _i _h default)
+                 (push prompt asked)
+                 (if content (funcall content choices) default)))
               ((symbol-function 'yes-or-no-p)
                (lambda (prompt) (push prompt asked) t))
               ((symbol-function 'y-or-n-p)
@@ -557,8 +570,9 @@ the messages and the questions, each newest first."
                               "the 2 old announcement(s).*course 88888" q))
                            (nth 2 result))
                   :to-be-truthy)
-          (expect (file-exists-p (expand-file-name "announcements.org" dir))
-                  :to-be nil)
+          ;; An empty file stays, so a link into it is no broken link.
+          (expect (test-new-semester--file-text dir "announcements.org")
+                  :to-equal "#+TITLE: Announcements\n")
           (expect (test-new-semester--file-text dir "announcements-before-88888.org")
                   :to-match "Class cancelled Tuesday")
           ;; A buffer left on the old name would write the file back.
@@ -585,6 +599,284 @@ the messages and the questions, each newest first."
           (test-new-semester--run dir "88888"))
         (expect (test-new-semester--file-text dir "announcements.org")
                 :to-match "Welcome")))))
+
+;;;; The New Course's ID
+
+(defun test-new-semester--refusal (dir id)
+  "Return the message DIR's rollover to ID is refused with, or nil."
+  (let ((before (test-new-semester--checksums dir)) (said nil))
+    (setq said (condition-case err (progn (test-new-semester--run dir id) nil)
+                 (user-error (cadr err))))
+    (when said
+      (expect (test-new-semester--checksums dir) :to-equal before))
+    said))
+
+(describe "the rollover and the new course's ID (E-F9)"
+  (it "refuses what is not a number, and the course the copy came from"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (dolist (id '("99 9" "https://canvas.example.com/courses/88888" "88888a"))
+          (expect (test-new-semester--refusal dir id) :to-match "is not a course ID"))
+        (expect (test-new-semester--refusal dir "77777")
+                :to-match "the course this directory was copied from"))))
+
+  (it "refuses the session's course when the copy has no credentials"
+    (test-new-semester--with-course dir
+      (delete-file (expand-file-name "org-canvas-credentials.el" dir))
+      (with-org-canvas-course-globals
+        (setq org-canvas-course-id "555")
+        (expect (test-new-semester--refusal dir "555") :to-match "copied from"))))
+
+  (it "names the course, read with the copy's own credentials, and leaves the session as it was"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (setq org-canvas-course-id "555" org-canvas-api-token "session-token")
+        (let ((pages org-canvas-pages-file) (read-as nil))
+          (cl-letf (((symbol-function 'org-canvas-api-request)
+                     (lambda (&rest _)
+                       (setq read-as (list org-canvas-course-id org-canvas-api-token))
+                       '((name . "Fall 2027")))))
+            (expect (test-new-semester--run dir "88888" 'unconfirmed)
+                    :to-match "New course ID: 88888, \"Fall 2027\""))
+          (expect read-as :to-equal '("88888" "token-1"))
+          (expect org-canvas-course-id :to-equal "555")
+          (expect org-canvas-api-token :to-equal "session-token")
+          (expect org-canvas-pages-file :to-equal pages)))))
+
+  (it "says when the course could not be read"
+    (test-new-semester--with-course dir
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "404 Not Found"))))
+        (expect (test-new-semester--run dir "88888" 'unconfirmed)
+                :to-match "88888, WARNING: could not be read (404 Not Found)"))))
+
+  (it "lets a wrong ID be corrected without calling the copy the original"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (test-new-semester--run dir "88888")
+        (expect (test-new-semester--refusal dir "88888") :to-match "already")
+        (expect (test-new-semester--refusal dir "77777") :to-match "copied from")
+        (let ((org-canvas-courses (list (cons "Spring" dir))))
+          (let ((report (test-new-semester--run dir "99999")))
+            (expect report :to-match "Rolled over before, from course 77777 to course 88888")
+            (expect report :not :to-match "not a new copy")))
+        (expect (test-new-semester--file-text dir "org-canvas-credentials.el")
+                :to-match "^;; Rolled over from course 77777 to 99999 by"))))
+
+  (it "warns again once the course has been synced"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (test-new-semester--run dir "88888")
+        (with-current-buffer (org-canvas--find-file-noselect (expand-file-name "pages.org" dir))
+          (goto-char (point-max))
+          (insert "* New\n:PROPERTIES:\n:CANVAS_URL: new\n:END:\n")
+          (org-canvas--save-buffer))
+        (let ((org-canvas-courses (list (cons "Spring" dir))))
+          (expect (test-new-semester--run dir "99999" 'unconfirmed)
+                  :to-match "registered course \"Spring\", not a new copy"))))))
+
+(describe "a rollover stopped halfway (H-L10)"
+  (it "leaves files no sync would push, and finishes when it is run again"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (cl-letf (((symbol-function 'org-canvas--semester-strip-file)
+                   (lambda (_) (error "Killed"))))
+          (expect (test-new-semester--run dir "88888") :to-throw 'error))
+        ;; The credentials name the new course; the files, still stamped,
+        ;; say whose they are.
+        (expect org-canvas-course-id :to-equal "88888")
+        (expect (org-canvas--check-write-scope (expand-file-name "pages.org" dir))
+                :to-throw 'org-canvas-config-error)
+        (test-new-semester--run dir "88888")
+        (expect (test-new-semester--file-text dir "pages.org")
+                :to-equal test-new-semester--pages-after)
+        (expect (test-new-semester--file-text dir "assignments.org")
+                :to-equal test-new-semester--assignments-after)))))
+
+;;;; What Students Would See
+
+(defconst test-new-semester--released
+  '(("modules.org"
+     . "* Week 1
+:PROPERTIES:
+:PUBLISHED: true
+:PUBLISH_AT: <2026-01-12 Mon 06:00>
+:END:
+** [[file:pages.org::*Notes][Notes]]
+** [[file:pages.org::*Solutions][Solutions]]
+** [[file:files.org::*Slides][Slides]]
+** [[file:announcements.org::*Welcome][Welcome]]
+** Reading
+:PROPERTIES:
+:PUBLISHED: true
+:PUBLISH_AT: <2026-01-13 Tue 06:00>
+:END:
+* Week 2
+** [[file:assignments.org::*Lab 2][Lab 2]]
+** [[file:assignments.org::*Exam][Exam]]
+:PROPERTIES:
+:PUBLISH_AT: <2026-01-13 Tue 06:00>
+:END:
+** [[file:pages.org::*Gone][Gone]]
+")
+    ("pages.org"
+     . "* Notes
+:PROPERTIES:
+:PUBLISHED: true
+:END:
+* Solutions
+:PROPERTIES:
+:PUBLISHED: false
+:END:
+* Home
+:PROPERTIES:
+:FRONT_PAGE: true
+:END:
+* Timed
+:PROPERTIES:
+:PUBLISH_AT: <2026-01-12 Mon 06:00>
+:END:
+* Ahead
+:PROPERTIES:
+:PUBLISH_AT: <2099-01-12 Mon 06:00>
+:END:
+")
+    ("assignments.org"
+     . "* Lab 2
+* Exam
+:PROPERTIES:
+:PUBLISHED: true
+:END:
+")
+    ("files.org"
+     . "* Slides
+:PROPERTIES:
+:PUBLISHED: true
+:END:
+* Picture
+:PROPERTIES:
+:PUBLISHED: true
+:END:
+"))
+  "A course as a term leaves it: released weeks, and one page kept back.")
+
+(defmacro test-new-semester--with-released (dir-var &rest body)
+  "Run BODY with DIR-VAR a copy of `test-new-semester--released'."
+  (declare (indent 1))
+  `(test-new-semester--with-course ,dir-var
+     (dolist (file test-new-semester--released)
+       (with-temp-file (expand-file-name (car file) ,dir-var)
+         (insert (cdr file))))
+     (with-org-canvas-course-globals ,@body)))
+
+(defun test-new-semester--says (dir name heading property)
+  "Return PROPERTY of HEADING, a regexp, in DIR's file NAME."
+  (with-current-buffer (org-canvas--find-file-noselect (expand-file-name name dir))
+    (goto-char (point-min))
+    (re-search-forward (format "^\\*+ .*%s\\(\\]\\]\\)?$" heading))
+    (org-entry-get (point) property)))
+
+(defun test-new-semester--shown (dir name parse heading)
+  "Return whether a push would publish HEADING of DIR's file NAME, by PARSE."
+  (with-current-buffer (org-canvas--find-file-noselect (expand-file-name name dir))
+    (goto-char (point-min))
+    (re-search-forward (format "^\\*+ %s$" heading))
+    (org-back-to-heading t)
+    (and (plist-get (funcall parse) :published) t)))
+
+(describe "the rollover and what last semester published (H-A18)"
+  (it "marks every module and every heading unpublished, or lets its date decide"
+    (test-new-semester--with-released dir
+      (let ((org-canvas-new-semester-publish 'unpublish))
+        (test-new-semester--run dir "88888"))
+      (dolist (module '("Week 1" "Week 2"))
+        (expect (test-new-semester--says dir "modules.org" module "PUBLISHED")
+                :to-equal "false"))
+      ;; Under a date: no written true is left, a written false stays.
+      (expect (test-new-semester--says dir "pages.org" "Notes" "PUBLISHED") :to-be nil)
+      (expect (test-new-semester--says dir "pages.org" "Solutions" "PUBLISHED")
+              :to-equal "false")
+      (expect (test-new-semester--says dir "assignments.org" "Exam" "PUBLISHED") :to-be nil)
+      (expect (test-new-semester--says dir "files.org" "Slides" "PUBLISHED") :to-be nil)
+      ;; No date: it says so itself.
+      (expect (test-new-semester--says dir "assignments.org" "Lab 2" "PUBLISHED")
+              :to-equal "false")
+      (expect (test-new-semester--says dir "modules.org" "Reading" "PUBLISHED")
+              :to-equal "false")
+      (expect (test-new-semester--says dir "pages.org" "Timed" "PUBLISH_AT") :to-be nil)
+      (expect (test-new-semester--says dir "pages.org" "Timed" "PUBLISHED")
+              :to-equal "false")
+      ;; Left alone: the front page, a page still ahead, an unlisted file.
+      (expect (test-new-semester--says dir "pages.org" "Home" "PUBLISHED") :to-be nil)
+      (expect (test-new-semester--says dir "pages.org" "Ahead" "PUBLISH_AT") :to-match "2099")
+      (expect (test-new-semester--says dir "files.org" "Picture" "PUBLISHED")
+              :to-equal "true")))
+
+  (it "shows nothing at the first sync, and each week on its new date"
+    (test-new-semester--with-released dir
+      (let ((org-canvas-new-semester-publish 'unpublish))
+        (test-new-semester--run dir "88888"))
+      (cl-letf (((symbol-function 'message) #'ignore))
+        (expect (org-canvas-apply-scheduled-releases) :to-be nil)
+        (expect (test-new-semester--shown dir "pages.org" #'org-canvas--page-parse-entry "Notes")
+                :to-be nil)
+        (expect (test-new-semester--shown dir "assignments.org"
+                                          #'org-canvas--assignment-parse-entry "Exam")
+                :to-be nil)
+        ;; The new term's date, once it has passed, releases the week.
+        (with-current-buffer (org-canvas--find-file-noselect
+                              (expand-file-name "modules.org" dir))
+          (goto-char (point-min))
+          (org-canvas-org-set-property (point) "PUBLISH_AT" "<2026-02-02 Mon 06:00>"))
+        (expect (org-canvas-apply-scheduled-releases) :to-equal '("Week 1"))
+        (expect (test-new-semester--shown dir "pages.org" #'org-canvas--page-parse-entry "Notes")
+                :to-be t)
+        (expect (test-new-semester--says dir "pages.org" "Solutions" "PUBLISHED")
+                :to-equal "false"))))
+
+  (it "asks, and an empty answer marks it unpublished"
+    (test-new-semester--with-released dir
+      (let* ((org-canvas-courses nil)
+             (result (test-new-semester--interactively dir "" nil)))
+        (expect (cl-some (lambda (q) (string-match-p "mark everything unpublished" q))
+                         (nth 2 result))
+                :to-be-truthy)
+        (expect (test-new-semester--says dir "modules.org" "Week 2" "PUBLISHED")
+                :to-equal "false")
+        (expect (car (nth 1 result)) :to-match "marked unpublished")
+        (expect (car (nth 1 result)) :to-match "removed from 'Timed'")
+        (expect (car (nth 1 result)) :to-match "'Home' is the front page"))))
+
+  (it "leaves everything as it was when told to keep it"
+    (test-new-semester--with-released dir
+      (let ((org-canvas-courses nil))
+        (test-new-semester--interactively dir "" nil #'cadr)
+        (dolist (file test-new-semester--released)
+          (expect (test-new-semester--file-text dir (car file)) :to-equal (cdr file))))))
+
+  (it "says in the report how much the first sync would show"
+    (test-new-semester--with-released dir
+      (expect (test-new-semester--run dir "88888" 'unconfirmed)
+              :to-match "first sync shows 8 module(s), page(s)")))
+
+  (it "writes nothing in batch until it is told which"
+    (test-new-semester--with-released dir
+      (let ((before (test-new-semester--checksums dir))
+            (org-canvas-new-semester-confirmed t)
+            (org-canvas-new-semester-publish nil)
+            (said nil))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+          (expect (cdr (org-canvas--semester-run (file-name-as-directory dir) "88888"))
+                  :to-be nil))
+        (expect (car said) :to-match "org-canvas-new-semester-publish")
+        (expect (test-new-semester--checksums dir) :to-equal before)))))
+
+(describe "the rollover and a module that links an announcement (E-F17)"
+  (it "names the item in the report"
+    (test-new-semester--with-released dir
+      (expect (test-new-semester--run dir "88888" 'unconfirmed)
+              :to-match "link an announcement: 'Welcome'"))))
 
 (provide 'org-canvas-new-semester-test)
 ;;; org-canvas-new-semester-test.el ends here

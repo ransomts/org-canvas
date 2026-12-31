@@ -297,7 +297,8 @@ Body content.
                   ;; Check CANVAS_ID was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_ID") :to-equal "12345"))))))
         (delete-directory temp-dir t))))
 
@@ -350,7 +351,7 @@ Hello class.
             (with-temp-file org-file
               (insert "* Welcome
 :PROPERTIES:
-:PUBLISHED: false
+:PUBLISHED: true
 :END:
 
 Hello class.
@@ -368,8 +369,7 @@ Hello class.
                     (expect (alist-get 'is_announcement body) :to-be t)
                     (expect (alist-get 'discussion_type body)
                             :to-equal "side_comment")
-                    ;; PUBLISHED: false must map to the JSON-false sentinel.
-                    (expect (alist-get 'published body) :to-be :json-false))))))
+                    (expect (alist-get 'published body) :to-be t))))))
         (delete-directory temp-dir t))))
 
   (it "reopens replies with ALLOW_COMMENTS: true, and skips it on the second sync (issue #711)"
@@ -425,7 +425,7 @@ Reply below.
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request-all-pages)
                            (lambda (_method _url &optional _params)
                              '(((id . 111) (title . "Announcement")))))

@@ -57,6 +57,8 @@
 (require 'org-canvas-core)
 (require 'cl-lib)
 (require 'url-util)
+(declare-function org-canvas--file-dates-kept "org-canvas-files-upload" (data response))
+(declare-function org-canvas--file-settle-visibility "org-canvas-files-upload" (file-id data &optional ctx))
 
 (declare-function org-canvas--validate-file-structure "org-canvas-validate-content")
 (declare-function org-canvas--validate-file-name-collisions
@@ -646,6 +648,7 @@ store, unless the usage rights failed
 settings — the PUT already carried them — and the file id is unchanged
 by construction, so there is no id rotation to report."
   (org-canvas--file-finalize data response)
+  (org-canvas--file-dates-kept data response)
   (when (org-canvas--file-usage-rights-landed-p (alist-get 'id response) data)
     (org-canvas-org-set-property (point) org-canvas--prop-payload-hash file-hash)))
 
@@ -665,7 +668,11 @@ as a warning rather than an error."
   (org-canvas--file-finalize data response)
   (let ((fid (alist-get 'id response)))
     (when fid
-      (org-canvas--file-apply-settings fid data))
+      ;; Saved first: were Emacs to end before the file is hidden, the
+      ;; next push must know which file to hide.
+      (org-canvas--save-buffer)
+      (org-canvas--file-dates-kept
+       data (org-canvas--file-settle-visibility fid data ctx)))
     (when (and old-id fid (not (string= (format "%s" fid) old-id)))
       (org-canvas--ctx-push ctx :file-changed-ids (plist-get data :display-name)))
     (when (org-canvas--file-usage-rights-landed-p fid data)
@@ -1013,20 +1020,41 @@ still lose its items."
 (defun org-canvas--file-warn-recreated-ids (recreated-names)
   "Warn that RECREATED-NAMES were deleted and re-uploaded, not overwritten.
 A file that moved folders cannot be overwritten in place — there is no
-same-named file at the destination — so the old object is deleted, and
-Canvas takes its module items down with it.  The module items digest
-includes resolved content ids, so the modules referencing these files
-come out dirty and re-push their items on the next modules sync (tier 2
-of the same global run); until then those items are missing."
-  (org-canvas--log-warning org-canvas--logger
-    "[Files] %d file(s) moved folders and were recreated (%s) — Canvas dropped their module items; a modules sync restores them"
-    (length recreated-names)
-    (mapconcat (lambda (x) (format "'%s'" x)) recreated-names ", ")))
+same-named file at the destination — so once the new copy is up the
+old object is deleted, and Canvas takes its module items down with it.
+The module items digest includes resolved content ids, so the modules
+referencing these files come out dirty and re-push their items on the
+next modules sync (tier 2 of the same global run); until then those
+items are missing."
+  (org-canvas--log-warning org-canvas--logger "[Files] %s"
+    (org-canvas--file-recreated-text recreated-names)))
+
+(defun org-canvas--file-recreated-text (names)
+  "Say that Canvas removed the module links of NAMES, and how to restore them."
+  (format "%s moved to another folder, so Canvas removed the module links to %s; run M-x org-canvas-sync-modules to put them back"
+          (mapconcat (lambda (x) (format "'%s'" x)) names ", ")
+          (if (cdr names) "them" "it")))
+
+(defun org-canvas--file-closing-note (ctx)
+  "Return what the last message of a files push must say from CTX, or nil.
+The names of files students may be able to open though their headings
+hide them, and of files that lost their module links."
+  (let* ((names (lambda (key) (reverse (org-canvas--ctx-get ctx key))))
+         (exposed (funcall names :file-exposed))
+         (recreated (funcall names :file-recreated-ids))
+         (parts (delq nil
+                      (list (when exposed
+                              (format "%s may be visible to students: hiding failed, sync again now"
+                                      (mapconcat (lambda (x) (format "'%s'" x))
+                                                 exposed ", ")))
+                            (when recreated
+                              (org-canvas--file-recreated-text recreated))))))
+    (and parts (string-join parts ".  "))))
 
 (defun org-canvas--file-refuse-folder-at-point (ctx)
   "Refuse a push at point on a folder heading, before any preparation.
-CTX is the run context; one with :counters is a whole run, whose
-folder headings are counted as skips instead.  A folder heading sends
+CTX is the run context; one with :counters is a whole run, which
+passes folder headings by instead.  A folder heading sends
 nothing itself, and a push at point on one used to run the whole
 preparation and then fail with a type error (issue #691)."
   (unless (org-canvas--ctx-get ctx :counters)
@@ -1072,7 +1100,11 @@ only lists them — and says how many entries carry a pre-split hash
 
 (defun org-canvas--file-sync-after (ctx)
   "Report the file ids a run rotated or recreated, as recorded in CTX.
-The `:after-sync' of the files pipeline."
+The `:after-sync' of the files pipeline.  What the user has to act on
+is left in the counters' :closing-note for the last message."
+  (when-let* ((note (org-canvas--file-closing-note ctx))
+              (counters (org-canvas--ctx-get ctx :counters)))
+    (plist-put counters :closing-note note))
   (when (org-canvas--ctx-get ctx :file-changed-ids)
     (org-canvas--file-warn-changed-ids
      (reverse (org-canvas--ctx-get ctx :file-changed-ids))))
@@ -1090,7 +1122,7 @@ The `:after-sync' of the files pipeline."
 ;; files preview is for (issue #71), so the runner lets the push preview
 ;; rather than reporting from the snapshot.  Entries sit at any level
 ;; under folder headings, which the parser declines and the runner
-;; counts as skips.
+;; leaves out of its counts.
 (org-canvas-define-sync files
   :file org-canvas-files-file
   :query "LEVEL>0"
@@ -1108,7 +1140,7 @@ The `:after-sync' of the files pipeline."
 (defun org-canvas--file-force-confirm (what)
   "Ask before forcing a re-upload of WHAT.  Return non-nil to proceed."
   (org-canvas--confirm
-   (format "Re-upload %s regardless of content, minting new Canvas file id(s)? "
+   (format "Upload %s again, replacing what Canvas holds even if it changed there since? "
            what)))
 
 ;;;###autoload
@@ -1123,8 +1155,8 @@ Each file lands under a new Canvas id.  Since issue #77 that is cheap —
 the upload overwrites in place, Canvas repoints the module items itself
 and the old ids keep resolving — but it is still a write against every
 file in the course, so it asks first.  A file that moved folders is the
-exception: it is deleted and recreated, and its module items are
-restored by the next modules sync.
+exception: its old copy is deleted once the new one is up, and its
+module items are restored by the next modules sync.
 
 Run `org-canvas-sync' rather than this command if you also want those
 module items repaired in the same pass."
@@ -1137,17 +1169,23 @@ module items repaired in the same pass."
 (defun org-canvas-force-reupload-file-at-point ()
   "Re-upload the file at point, ignoring its stored PAYLOAD_HASH.
 The single-entry form of `org-canvas-files-force-reupload', for
-correcting one file rather than a course."
+correcting one file rather than a course.  A heading that is no file,
+or is not in files.org, is refused before the question."
   (interactive)
   (org-back-to-heading t)
-  (let ((display-name (org-get-heading t t t t)))
+  (org-canvas--push-at-point-check-file "Files")
+  (org-canvas--file-refuse-folder-at-point nil)
+  (let ((display-name (org-link-display-format (org-get-heading t t t t))))
     (when (org-canvas--file-force-confirm (format "'%s'" display-name))
       (let* ((org-canvas--file-force-upload t)
-             (ctx (org-canvas-sync-file-at-point)))
+             (ctx (org-canvas-sync-file-at-point))
+             (note (org-canvas--file-closing-note ctx)))
         (when (org-canvas--ctx-get ctx :file-recreated-ids)
           (org-canvas--file-warn-recreated-ids
            (reverse (org-canvas--ctx-get ctx :file-recreated-ids))))
-        (message "Re-uploaded '%s'." display-name)))))
+        (when (memq (org-canvas--ctx-get ctx :outcome) '(nil synced))
+          (message "Re-uploaded '%s'.%s" display-name
+                   (if note (concat "  " note) "")))))))
 
 ;;;; Delete Functions
 

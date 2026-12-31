@@ -792,13 +792,16 @@ first, for BODY to inspect."
              (t '((id . 1)))))
         (pcase-let ((`(,data . ,payload) (test-rubric--payload-for test-rubric--closer-org))
                     (org-canvas-detect-conflicts nil))
-          (org-canvas--rubric-push-to-api (plist-put data :pom nil) payload)
+          ;; The PUT would make a second rubric, so it is not sent.
+          (expect (org-canvas--rubric-push-to-api (plist-put data :pom nil) payload)
+                  :to-throw 'org-canvas-api-error)
+          (expect (cl-find 'PUT calls :key #'car) :to-be nil)
           (let ((posts (cl-remove-if-not (lambda (c) (eq (car c) 'POST)) calls)))
             (expect (length posts) :to-equal 1)
             (expect (gethash "association_id" (gethash "rubric_association" (nth 2 (car posts))))
                     :to-equal 5002))))))
 
-  (it "names the assignment to push again when an association cannot be put back"
+  (it "names the assignment when an association cannot be put back"
     (with-org-canvas-test-config
       (test-rubric--with-recording-api
           (lambda (method url)
@@ -814,7 +817,7 @@ first, for BODY to inspect."
                      (lambda (_logger fmt &rest args) (push (apply #'format fmt args) errors))))
             (org-canvas--rubric-push-to-api (plist-put data :pom nil) payload))
           (expect (length errors) :to-equal 2)
-          (expect (car errors) :to-match "assignment 5003.*push that assignment again")
+          (expect (car errors) :to-match "assignment 5003.*the next push of this rubric puts it back")
           (expect (cadr errors) :to-match "'Closer 2'")))))
 
   (it "leaves a rubric one assignment grades with alone (issue #123)"
@@ -843,12 +846,22 @@ first, for BODY to inspect."
                   :to-be-truthy)
           (expect calls :to-be nil)))))
 
-  (it "still PUTs, with the stored ids, when the rubric cannot be read first"
+  (it "sends nothing when the rubric cannot be read first"
+    (with-org-canvas-test-config
+      (test-rubric--with-recording-api
+          (lambda (method _url)
+            (when (eq method 'GET) (signal 'error '("HTTP 502 Bad Gateway"))))
+        (pcase-let ((`(,data . ,payload) (test-rubric--payload-for test-rubric--closer-org)))
+          (expect (org-canvas--rubric-push-to-api (plist-put data :pom nil) payload)
+                  :to-throw 'org-canvas-api-error)
+          (expect (mapcar #'car calls) :to-equal '(GET))))))
+
+  (it "still PUTs, with the stored ids, when Canvas no longer has the rubric"
     (with-org-canvas-test-config
       (test-rubric--with-recording-api
           (lambda (method _url)
             (cond
-             ((eq method 'GET) (signal 'error '("HTTP 502 Bad Gateway")))
+             ((eq method 'GET) (signal 'error '("HTTP 404 Not Found")))
              (t `((rubric . ,test-rubric--live)))))
         (pcase-let ((`(,data . ,payload)
                      (test-rubric--payload-for
@@ -872,7 +885,7 @@ first, for BODY to inspect."
           (expect (mapcar #'car calls) :to-equal '(GET PUT))
           (expect (gethash "id" (test-rubric--criterion-hash (nth 2 (nth 1 calls)) 0))
                   :to-equal "_100")
-          (expect (car (last warnings)) :to-match "Could not read rubric 138462")))))
+          (expect (car (last warnings)) :to-match "Canvas has no rubric 138462")))))
 
   (it "creates without reading anything first"
     (with-test-api
@@ -1260,7 +1273,7 @@ WARNINGS), DELETED the association ids sent, in order."
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas--rubric-dissociate-all)
                            (lambda (_) (setq dissociate-called t) 0))
                           ((symbol-function 'org-canvas-api-request)
@@ -1280,7 +1293,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (with-delete-snapshot-dir
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
@@ -1301,7 +1314,7 @@ WARNINGS), DELETED the association ids sent, in order."
       (with-delete-snapshot-dir
         (with-sync-test-env
           (let ((gone nil) (said nil))
-            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                       ((symbol-function 'message)
                        (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
                       ((symbol-function 'org-canvas-api-request)
@@ -1329,7 +1342,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (let ((diagnostics-called nil))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
@@ -1356,7 +1369,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (let ((diagnostics-called nil))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
@@ -1732,7 +1745,7 @@ Keep this body
     (with-org-canvas-test-config
       (let ((org-canvas-rubrics-file org-file))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
@@ -1766,7 +1779,7 @@ Keep this body
 
 (describe "org-canvas-delete-all-rubrics confirmation"
   (it "aborts when user declines"
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
       (expect (org-canvas-delete-all-rubrics) :to-throw 'user-error))))
 
 ;;;; Custom-rating Builds (new format: ratings come from criterion plist)

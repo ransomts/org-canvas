@@ -1,0 +1,120 @@
+#+TITLE: org-canvas Sandbox Runs
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+#+OPTIONS: toc:2 num:nil
+
+What two scripts and two short probes found on a real Canvas course on 2026-12-30, against the branch of #777. The course was an unpublished sandbox; everything the runs made was deleted, and a listing taken before and after was identical. This is a dated record: a finding that has been fixed is marked, not deleted. What was done about each, and how it was checked on Canvas again, is under [[#after-the-fixes][After the Fixes]].
+
+* The Scripts
+
+- =scripts/sandbox-compare.el= runs the random histories of the push simulation against the fake Canvas and the real one side by side, and reports where they part. It ran about 118 random histories and 8 fixed ones.
+- =scripts/stop-every-step.el= counts the write requests of a sync, then runs it again once per write, stopped just before the write, just after it, or with that one request refused. The command is then run again, and what Canvas holds is compared with an uninterrupted run. It covers twelve syncs: new and edited quizzes, a New Quiz, modules, a module move, new and edited rubrics, overrides, a graded discussion, outcomes, new and edited files.
+- Both take the course and the credentials file from the environment, touch only what they made, and are never part of =eldev test=.
+
+* The Fake Canvas and the Real One
+
+** Three Types Have No Conflict Detection
+
+Canvas sends no =updated_at= for announcements, discussions, classic quizzes, modules, rubrics, assignment groups and group categories. Conflict detection compares that time, so for announcements, discussions and classic quizzes it never acts: a colleague's web edit is overwritten by the next push of an edited heading, and the run reports a success. An unchanged heading is skipped without a word. Assignments and pages are protected as documented; rubrics (RUB-09) and New Quizzes (QUIZ-42) compare content instead.
+
+** A Slow Answer Makes Copies
+
+The transport sends a request again after a timeout, whatever its method. With a very short timeout, one push of one new assignment sent four POSTs, left four assignments and reported one success.
+
+** A Rubric on a Discussion Never Attaches
+
+Canvas answers =association_type "Discussion"= with HTTP 500. The log has one warning, the discussion counts as synced, and the next sync skips it. The same request with ="Assignment"= and the id of the discussion's assignment works. The code is in =org-canvas-discussions.el= and =org-canvas--associate-rubric=.
+
+** Smaller Differences
+
+- A classic quiz deleted on Canvas still answers a read and accepts an update, so pushes to it succeed and nobody is told that it is gone.
+- An update of a deleted page makes a new page, counted as an update.
+- =PUBLISHED: false= on an announcement is always refused with HTTP 400.
+- A list can leave out an item for about a second after it was created.
+
+* A Rubric Edit Loses Assessments
+
+A rubric was put on two assignments, the test student was graded with it on both, one word of a criterion was changed, and =org-canvas-sync-rubrics= was run. One of the two submissions then had no rubric assessment. The grade itself stayed. It was run twice with the same result; which of the two lost it differed.
+
+The cause is the way an update works round Canvas's rule about shared rubrics (hard rule 7): all but one assignment are taken off the rubric and put back afterwards. The assessments of those taken off do not come back with them. So on a rubric shared by several graded assignments, every edit takes the per-criterion scores and comments away on all of them but one, and the sync reports a success. RUB-15 records the check of the rubric's id and flags, not this.
+
+* Adopting and Copying Headings
+
+- *Adopt, then sync, blanks the item.* A bare heading was adopted for an assignment and for a page written on Canvas, then synced as the message advises. Both texts became empty, and the assignment's submission type changed from online upload to none.
+- *A copied heading overwrites the original's item.* The assignment's heading was copied with its drawer, given a new title and text, and pushed at point. The existing assignment was renamed and rewritten, and no second one was made.
+
+* Stopped at Every Write
+
+** One Refused Request Is Counted as a Success
+
+This is the serious result. One request in the middle of the sync is refused, as on any bad moment of Canvas, and the run goes on.
+
+| What was refused | What Canvas holds | What the run said | After running it again |
+|------------------+-------------------+-------------------+------------------------|
+| A new module's item | A published module without that item | An error line in the log, then "Synced", "0 failed" | Still missing: "unchanged" |
+| The publish flag of a module's text header | A header students cannot see | A warning in the log, then "Synced" | Still hidden: "unchanged" |
+| Attaching a rubric to an assignment | An assignment without its rubric | A warning, then "Synced" | Still without: "unchanged" |
+| Putting an assignment back after a rubric edit | An assignment that lost its rubric | An error line advising to push the assignment again, then "Synced" | Rubric sync: "unchanged" |
+| Taking an assignment off before a rubric edit | A second rubric, "(1)", which =rubrics.org= now names, while the assignments keep the old one | A warning, then "Synced" | Same: "unchanged" |
+| A quiz question or New Quiz question | A quiz without that question; a classic quiz is already published | "FAILED", "1 failed" | Repaired, but the question is now last for good |
+
+Quizzes do it right except for the order: they count as failed and are sent again. The others store the hash of a finished push, so nothing retries them.
+
+** Emacs Killed in the Middle
+
+- *A new item, then an unattended run again.* The item is on Canvas and has no stamp in the file. The duplicate-title guard finds it and, in batch, skips it. So a module, quiz, New Quiz or assignment stays half made on every later unattended run, until a person answers.
+- *The same with a person answering "adopt".* Everything was repaired, for every new item of every type tried.
+- *A rubric edit.* Killed after the first request, an assignment has lost its rubric, and the next sync does not put it back, since the only record of it was in memory.
+- *Repaired by a plain second run:* edited quizzes, a module move, files, outcomes, and overrides once their assignment has its stamp.
+- *Visible in between:* a file with =PUBLISHED: false= can be opened between its upload and the request that hides it. During a rubric edit the assignments have no rubric.
+
+* Grading and Messages, Against a Stub
+
+Not run on Canvas, since they need students. The same stops, with the request functions stubbed:
+
+- *Comments and messages are sent again.* What was sent is written to the file only at the end of the run. Killed after the second of three class messages, the next run sends the first two again. Comments to students behave the same.
+- *Grades are lost behind the late status.* Statuses go before grades. Killed between them, the next push takes the changed status for somebody else's change, holds the grade back, and still sends the comment. In one stop one student had a grade and the other did not.
+
+* Not Known
+
+- Whether releasing a half-graded column also releases the grades given later (H-G9), and what a group assignment does with one member's score (H-G6). Both need a second test student.
+- What a student sees for a classic quiz question whose text is empty (G-F7 of the walkthroughs). It needs a look in Student View.
+
+* After the Fixes
+:PROPERTIES:
+:CUSTOM_ID: after-the-fixes
+:END:
+
+Run on the same sandbox on 2026-12-31, with the changes of #779 in place. Only items these runs made were written to.
+
+** Every Stop Is Repaired
+
+Each of the twelve syncs was run with every one of its writes refused in turn, and the next plain sync repaired all of them. A refused part now counts as a failure of its heading. Each was also stopped before and after every write, as by a killed Emacs, and an unattended second run repaired those too.
+
+Three of the stops were not repaired at first and led to a fix: a graded discussion and a New Quiz cut off right after their create, which the next run did not know as its own, and a quiz cut off right after an update, which it took for a colleague's edit.
+
+Two stops of the quiz, both at its second question, once left the finished quiz unpublished after the second run. Repeating these two stops never showed it again, and its cause is not known.
+
+** Checked One by One
+
+| What was found above | What happens now |
+|----------------------+------------------|
+| Web edits to announcements, discussions and classic quizzes overwritten | Seen as a conflict, with the heading edited or not; three syncs in a row without a web edit see none |
+| A lost answer makes copies | One POST, one assignment, stamped by the search that follows |
+| A rubric never attaches to a discussion | Attached |
+| A rubric edit loses assessments | Refused when any assessment would be lost; forced and cut off, the next sync puts the rubric back, but the removed scores do not return |
+| Adopting blanks the item | The heading is filled from Canvas, and a sync keeps the text |
+| A copied heading overwrites the original | Refused, naming the other heading |
+| A classic quiz or a page deleted on Canvas takes updates in silence | Counted as gone and named; not made again without a person |
+| A settings push blanks the syllabus or resets the post policy (hazard analysis) | One request with the course's name; the syllabus, the late policy, the tabs and every assignment's policy stay as they were |
+| A question that failed ends up last | Put back in its place, in classic and New Quizzes |
+
+** Found by These Runs
+
+- Canvas gives a classic question no position. The order is that of the question list, and only a group has a slot of its own. The answer to a reorder is empty.
+- A discussion's points, grading type, due date, group and rubric are in the assignment inside the reply. The drift report looked for them on the topic, and so called every graded discussion changed.
+- The first runs of =scripts/stop-every-step.el= left their pages behind without saying so, and the next run then compared with a module that lacked its page. The script now names what it could not delete.
+
+** Not Checked
+
+- A settings push that changes the course's post policy, since Canvas then rewrites the policy of every assignment. Releasing a half-graded column and group grades still need a second test student.

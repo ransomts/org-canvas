@@ -199,13 +199,11 @@ DEFAULT is the default value for booleans.  VALUES is the enum list."
   (let ((raw-key (org-canvas--parse-gen-raw-key prop-name)))
     (pcase type
       ('tristate
-       `(org-canvas--interpret-tristate (plist-get raw ,raw-key)))
+       `(org-canvas--interpret-tristate (plist-get raw ,raw-key) ,prop-name))
       ('boolean
-       (if default
-           `(org-canvas--interpret-boolean (plist-get raw ,raw-key) ,default)
-         `(org-canvas--interpret-boolean (plist-get raw ,raw-key))))
+       `(org-canvas--interpret-boolean (plist-get raw ,raw-key) ,default ,prop-name))
       ('timestamp
-       `(org-canvas-org-parse-timestamp (plist-get raw ,raw-key)))
+       `(org-canvas-org-parse-timestamp (plist-get raw ,raw-key) ,prop-name))
       ('number
        `(let ((v (plist-get raw ,raw-key)))
           (when v (org-canvas--safe-string-to-number v ,prop-name))))

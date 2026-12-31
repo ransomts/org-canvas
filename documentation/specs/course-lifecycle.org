@@ -132,13 +132,14 @@ After writing the credentials file, =org-canvas-init= must set the session's cou
 :CUSTOM_ID: life-09
 :END:
 
-=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names to choose from, or, when no course is registered, stop with a =user-error= saying how to register one. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
+=org-canvas-activate-course= takes a name in =org-canvas-courses= or a course's directory. It must signal a =user-error= and change nothing when the name is not in the list and is no directory, when the directory does not exist, or when it holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names and a choice that asks for a directory; when no course is registered it must ask for the directory at once, and in batch stop with a =user-error=. A directory that is not registered must be offered for registration once it is loaded. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors on unknown course name"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when directory does not exist"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when credentials file is missing"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "offers completing-read from org-canvas-courses"
-- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says how to register a course when none is"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "refuses in batch when no course is registered and none is named"
+- Verified: =test/org-canvas-multicourse-test.el= › "activating a course nobody registered (E-F6)"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when API token is empty"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when course ID is empty"
 
@@ -178,7 +179,7 @@ Activating a course must leave =org-canvas-read-only= as it was unless the loade
 :CUSTOM_ID: life-12
 :END:
 
-An entry of =org-canvas-write-allowlist= must name an Org file by its basename, or a feature by its word (="submissions"= for grading, ="posting"= for releasing grades and final grade overrides, [[file:grading.org::#grade-30][GRADE-30]]); a symbol entry must read as its name; an empty or absent list must scope nothing. With =org-canvas-read-only= set, every write must be refused whatever the allowlist names: the two never combine into an exception. Neither option may ever refuse a read. The refusals themselves are PUSH-41 and PUSH-42; the delete, prune, publish and orphan-delete refusals are LIFE-21, LIFE-26, LIFE-31, LIFE-40 and LIFE-44.
+An entry of =org-canvas-write-allowlist= must name an Org file by its basename, or a feature by its word (="submissions"= for grading, ="posting"= for releasing grades and final grade overrides, [[file:grading.org::#grade-30][GRADE-30]], ="messages"= for sending conversations, [[file:grading.org::#grade-64][GRADE-64]]); a symbol entry must read as its name; an empty or absent list must scope nothing. With =org-canvas-read-only= set, every write must be refused whatever the allowlist names: the two never combine into an exception. Neither option may ever refuse a read. The refusals themselves are PUSH-41 and PUSH-42; the delete, prune, publish and orphan-delete refusals are LIFE-21, LIFE-26, LIFE-31, LIFE-40 and LIFE-44.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "scopes nothing when the allowlist is empty"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "reads a symbol entry as its name"
@@ -193,7 +194,7 @@ An entry of =org-canvas-write-allowlist= must name an Org file by its basename, 
 :CUSTOM_ID: life-13
 :END:
 
-On a heading with no id in a course file, =org-canvas-adopt-at-point= must list the feature's items and, when exactly one adoptable item carries the heading's title (for a =files.org= heading, its link's description), write that item's id to the heading's id property (=CANVAS_URL= for a page), set =CANVAS_UPDATED_AT= from the item's modified field (=modified_at= for a file, =updated_at= otherwise), remove =PAYLOAD_HASH=, and save the file. It must send no write to Canvas. This is the recovery [[file:push-pipeline.org::#push-32][PUSH-32]] names.
+On a heading with no id in a course file, =org-canvas-adopt-at-point= must list the feature's items and, when exactly one adoptable item carries the heading's title (for a =files.org= heading, its link's description), write that item's id to the heading's id property (=CANVAS_URL= for a page), set =CANVAS_UPDATED_AT= from the item's modified field (=modified_at= for a file, =updated_at= otherwise), remove =PAYLOAD_HASH=, and save the file. It must send no write to Canvas. For a heading with text of its own the message must say that the next sync sends it over Canvas's version and name =org-canvas-diff-at-point=. This is the recovery [[file:push-pipeline.org::#push-32][PUSH-32]] names.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps the id and CANVAS_UPDATED_AT of the one item sharing the title, and drops the hash"
 - Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps CANVAS_URL for pages and reads modified_at for files"
@@ -224,18 +225,22 @@ An item the feature's skip rule holds back (the front page, a quiz's assignment)
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "does not adopt an id another heading already claims"
 - Source: #101, #297
 
-*** LIFE-16 Adopting into an empty quiz heading fills it from Canvas
+*** LIFE-16 Adopting into an empty heading fills it from Canvas, or adopts nothing
 :PROPERTIES:
 :CUSTOM_ID: life-16
 :END:
 
-For a classic quiz or a New Quiz, a heading with nothing below its drawer (no text, no child heading) must, once adopted, be filled from the adopted item as a pull of that one heading fills it, questions or items included. A heading with text or children of its own must keep them, and nothing may be pulled over it.
+For every content type but files, a heading with nothing below its drawer that a push would send (no text, no child heading; an =overrides= or =accommodations= table and a comment line do not count) must be filled from the item it adopts as a pull of that one heading fills it: properties, body, and a quiz's questions or items. The item must be read before anything is written, and when it cannot be read, or writing it fails, the heading must stay as it was, unstamped, so no later sync can send its emptiness over the item. A property the heading already wrote must keep its value and be named in the message, and its tables and comments must stay. A heading with text or children of its own must keep them, and nothing may be pulled over it. A =files.org= heading is only stamped: its content is the file it links.
 
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "fills its text and settings from Canvas and sends nothing"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "fills a page, whose text the list leaves out"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "keeps what the heading writes: its properties, its tables and its comments"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "adopts nothing when the item cannot be read, and says so"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "puts the heading back when the fill fails half way"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a heading with text of its own" › "keeps it, and says the next sync sends it"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "fills a stub it adopts from Canvas"
-- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "stamps a heading with content of its own and pulls nothing over it"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "fills a stub it adopts from the quiz service"
-- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "stamps a heading with content of its own and pulls nothing over it"
-- Source: #295, #297; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+- Source: #295, #297; hazard F-F2, seen on a sandbox on 2026-12-30; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
 
 ** Starting a New Semester
 
@@ -244,7 +249,7 @@ For a classic quiz or a New Quiz, a heading with nothing below its drawer (no te
 :CUSTOM_ID: life-17
 :END:
 
-=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id, or a directory that holds no Org file, with a =user-error=. The directory prompt must never start in the active course's own directory, which is the original. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip; and it must name how many old announcements and which student-data files came along in the copy. Nothing must be written until the user confirms with a yes-or-no question that names the directory; when that directory is registered in =org-canvas-courses= or is the one the session is on, the report and the question must warn that it is not a new copy; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm.
+=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id, one that cannot be the new course (LIFE-66), or a directory that holds no Org file, with a =user-error=. The directory prompt must never start in the active course's own directory, which is the original. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip; and it must name how many old announcements and which student-data files came along in the copy. Nothing must be written until the user confirms with a yes-or-no question that names the directory; when that directory is registered in =org-canvas-courses= or is the one the session is on, the report and the question must warn that it is not a new copy; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm. When the directory was rolled over before and holds no stamp since, the warning must not be given.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "refuses an empty course id"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "dry run names every heading and the new course ID, writing nothing"
@@ -261,7 +266,7 @@ For a classic quiz or a New Quiz, a heading with nothing below its drawer (no te
 :CUSTOM_ID: life-18
 :END:
 
-On confirmation, from every heading of every =.org= file directly in the directory (never a dotfile, never a file in a subdirectory), the rollover must remove =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, each content type's id property, every companion id stamp a module registers (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=, and any registered later) and =CANVAS_DELETED=, and must drop the file's =#+LAST_SYNCED= header. Every other property, every body, and the ids of pull-only records (=CANVAS_ENTRY_ID= on a discussion reply) must be left as written; a drawer the strip empties disappears. The stamps of =sections.org= go too; the next sections pull adopts each id-less heading that carries a section's name ([[file:pull.org::#pull-03][PULL-03]]), so the headings and the overrides tables' links to them survive.
+On confirmation, from every heading of every =.org= file directly in the directory (never a dotfile, never a file in a subdirectory), the rollover must remove =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, each content type's id property, every companion id stamp a module registers (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=, and any registered later) and =CANVAS_DELETED=, and must drop the file's =#+LAST_SYNCED= header and =#+CANVAS_COURSE= line. Every other property (but =PUBLISHED= and release dates when the user has them reset, LIFE-68), every body, and the ids of pull-only records (=CANVAS_ENTRY_ID= on a discussion reply) must be left as written; a drawer the strip empties disappears. The stamps of =sections.org= go too; the next sections pull adopts each id-less heading that carries a section's name ([[file:pull.org::#pull-03][PULL-03]]), so the headings and the overrides tables' links to them survive.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-strip-property-names"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-org-files" › "takes the .org files of the directory, no dotfiles, no recursion"
@@ -274,7 +279,7 @@ On confirmation, from every heading of every =.org= file directly in the directo
 :CUSTOM_ID: life-19
 :END:
 
-The rollover must change only the course id and the course directory in the directory's =org-canvas-credentials.el=, editing the =setq= line of each in place and keeping the token, the base URL, the read-only flag, comments on those lines and every other hand edit; a line the file lacks must be appended. When the directory has no credentials file, none must be created.
+The rollover must change only the course id and the course directory in the directory's =org-canvas-credentials.el=, editing the =setq= line of each in place and keeping the token, the base URL, the read-only flag, comments on those lines and every other hand edit; a line the file lacks must be appended. A comment above the id must record the old course and the new one. When the directory has no credentials file, none must be created.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets the credentials file, keeping token and hand edits"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "appends the setq lines a hand-minimized credentials file lacks"
@@ -287,18 +292,19 @@ The rollover must change only the course id and the course directory in the dire
 :CUSTOM_ID: life-20
 :END:
 
-After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The active course name must be the one the directory is registered under, never the old course's; when it has none the rollover must ask for a name to register it under, as the wizard does (LIFE-08), except in batch, where it asks nothing. The closing message must say when the course is read-only, as activation's does (LIFE-11). The rollover must never send a request to Canvas, and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
+After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The active course name must be the one the directory is registered under, never the old course's; when it has none the rollover must ask for a name to register it under, as the wizard does (LIFE-08), except in batch, where it asks nothing. The closing message must say when the course is read-only, as activation's does (LIFE-11). The rollover must send Canvas nothing but one read of the new course (LIFE-66), and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
 
-The strip leaves every old announcement looking new, so the first sync would post it to students. When =announcements.org= holds any, the rollover must therefore ask, after the confirmation, whether to set the file aside, naming the count and the course. A yes must rename it to =announcements-before-<course id>.org=, which no sync reads, and delete nothing; a no, or a batch run, which is never asked, must leave the file in place and say in the closing message that a sync posts what it holds.
+The strip leaves every old announcement looking new, so the first sync would post it to students. When =announcements.org= holds any, the rollover must therefore ask, after the confirmation, whether to set the file aside, naming the count and the course. A yes must rename it to =announcements-before-<course id>.org=, which no sync reads, leave an =announcements.org= with only its title, so that a module item linking into it is not a broken link, and delete nothing; =org-canvas-new-semester-announcements= answers the question in advance. The report must name the module items that link an announcement. A no, or a batch run, which is never asked, must leave the file in place and say in the closing message that a sync posts what it holds.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "clears the write allowlist before loading the copy's credentials"
-- Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends no request to Canvas while it rolls the course over"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends Canvas nothing but one read of the new course while it rolls over"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover leaves the old course behind"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "sets the old announcements aside when the user says so"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "keeps them when the user declines, and says a sync posts them"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "asks nothing in batch, and leaves announcements.org where it is"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and a module that links an announcement (E-F17)" › "names the item in the report"
 - Source: #547, #550, #695
 
 ** Publishing One Heading
@@ -384,8 +390,10 @@ When Canvas already holds the state asked for, nothing must be sent, =PUBLISHED=
 :CUSTOM_ID: life-27
 :END:
 
-Unless =org-canvas-delete-confirmed= is non-nil, a delete at point must ask before anything is written or deleted; a no must send nothing but reads and return =declined=. The question must say what of the students' would go: an assignment's submissions and scores, counted as the drift report's =k= counts them, a discussion's or an announcement's replies, or how many assignments an assignment group holds; and when that could not be checked it must say so. With the answer given in advance nothing is read for it. =org-canvas-delete-confirmed= must answer that question and no other. Under a dry run it must ask nothing, send nothing, write nothing and return =dry-run=.
+Unless =org-canvas-delete-confirmed= is non-nil, a delete at point must ask before anything is written or deleted; a no must send nothing but reads and return =declined=. The question must name the course by title and id and say what of the students' would go: an assignment's submissions and scores, counted as the drift report's =k= counts them, a graded quiz's or discussion's through its assignment, a survey's or practice quiz's attempts, a discussion's or an announcement's replies, how many assignments an assignment group holds, how many groups a group category holds, or which assignments a rubric grades; and when that could not be checked it must say so. An item Canvas answers a 404 for must end with a message that it is already gone, the heading keeping its stamps. With the answer given in advance nothing is read for it. =org-canvas-delete-confirmed= must answer that question and no other. Under a dry run it must ask nothing, send nothing, write nothing and return =dry-run=.
 
+- Verified: =test/org-canvas-core-delete-test.el= › "what a delete takes, by type (H-L4)"
+- Verified: =test/org-canvas-core-delete-test.el= › "the delete questions say the same things (HW-F14)" › "says an item is already gone, and keeps the heading's stamps"
 - Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--delete-item-at-point edge cases (mocked)" › "returns declined when user cancels"
 - Verified: =test/org-canvas-core-delete-test.el= › "org-canvas-delete-confirmed"
 - Verified: =test/org-canvas-core-delete-test.el= › "a delete question names the course and the student work" › "counts an assignment's submissions and scores before a delete at point"
@@ -442,8 +450,9 @@ After Canvas accepts the DELETE, the heading and every heading below it must los
 :CUSTOM_ID: life-31
 :END:
 
-=org-canvas-delete-all-{feature}= must ask once and stop with a =user-error= on a no, having read only the course's title. The question must name the course by title and id (by id alone, said, when the title cannot be read), say that items made in the web UI go too, and say which student work goes with the type. Run by =org-canvas-delete-all=, which has asked already, it must not ask. A file =org-canvas-write-allowlist= does not name must be refused before the question and before anything is read. Under a dry run it must ask nothing, read the listing, log each item it would delete, and send no DELETE, write no snapshot and clear no stamp; the custom delete-alls (files, outcomes, rubrics, New Quizzes) hold to this too, and the rubric delete-all dissociates nothing.
+=org-canvas-delete-all-{feature}= must ask once, with a typed yes, and stop with a =user-error= on a no, having sent nothing but reads. The question must say how many items Canvas lists that would go (when they could be counted; not for files and folders, nor for outcomes), name the course by title and id (by id alone, said, when the title cannot be read), say that items made in the web UI go too, and say which student work goes with the type. Run by =org-canvas-delete-all=, which has asked already, it must not ask. A file =org-canvas-write-allowlist= does not name must be refused before the question and before anything is read. Under a dry run it must ask nothing, read the listing, log each item it would delete, and send no DELETE, write no snapshot and clear no stamp; the custom delete-alls (files, outcomes, rubrics, New Quizzes) hold to this too, and the rubric delete-all dissociates nothing.
 
+- Verified: =test/org-canvas-core-delete-test.el= › "the delete questions say the same things (HW-F14)" › "wants a typed yes for one type, and says how many go"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-delete-all-files (mocked)" › "aborts when user declines confirmation"
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas-delete-all-modules (mocked)" › "aborts when user cancels"
 - Verified: =test/org-canvas-write-scope-test.el= › "the delete layer's write scope" › "refuses a delete-all for a file outside the allowlist"
@@ -577,10 +586,12 @@ A type whose file =org-canvas-write-allowlist= does not name must be logged as a
 :CUSTOM_ID: life-41
 :END:
 
-A prune must log each orphan by title and id and ask once, naming the course by title and id, listing the orphans' titles and saying which have student work on them, before deleting. A no must delete nothing; no orphans must mean no question. Before its first DELETE it must write =<time>-<feature>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, holding the orphans as Canvas listed them (none on a read-only course), and its completion message must name it. It must go on past a failed DELETE, return the number deleted, and leave the Org file untouched. Under a dry run it must ask nothing, log each orphan it would delete, send nothing, write no snapshot and return 0. Every content type with a delete-all generated from the shared definition must have its prune.
+A prune must log each orphan by title and id, hold back what the orphan scan holds back (LIFE-43: student work, work that could not be checked, a heading that only lost its id), and ask once before deleting the rest, naming the course by title and id, listing their titles, and naming each item held back with its reason. When all are held back it must ask nothing and say why. A no must delete nothing; no orphans must mean no question. Before its first DELETE it must write =<time>-<feature>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, holding the orphans as Canvas listed them (none on a read-only course), and its completion message must name it. It must go on past a failed DELETE, return the number deleted, and leave the Org file untouched. Under a dry run it must ask nothing, log each orphan it would delete, send nothing, write no snapshot and return 0. Every content type with a delete-all generated from the shared definition must have its prune.
 
 - Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "deletes nothing when the user declines"
-- Verified: =test/org-canvas-core-delete-test.el= › "a delete question names the course and the student work" › "names the course and the student work in a prune"
+- Verified: =test/org-canvas-core-delete-test.el= › "a delete question names the course and the student work" › "holds back an item with student work in a prune, naming the course and why"
+- Verified: =test/org-canvas-core-delete-test.el= › "a prune holds back what the orphan cleanup holds back (HW-F2)" › "deletes the leftover, and neither the submitted one nor the one whose heading lost its id"
+- Verified: =test/org-canvas-core-delete-test.el= › "a prune holds back what the orphan cleanup holds back (HW-F2)" › "asks nothing when every orphan is held back, and says why"
 - Verified: =test/org-canvas-core-delete-test.el= › "a delete question names the course and the student work" › "asks a graded quiz's assignment for student work"
 - Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "does not prompt when there are no orphans"
 - Verified: =test/org-canvas-core-delete-test.el= › "org-canvas--prune-runtime (mocked)" › "generates prune commands for every delete-all feature"
@@ -619,7 +630,7 @@ A prune must log each orphan by title and id and ask once, naming the course by 
 :CUSTOM_ID: life-43
 :END:
 
-The scan must hold back from the delete, whatever the answer or =--yes= says, an orphan with the title of a heading of its type that has no Canvas id (it is unlinked, not deleted), an orphan students have submitted to, been graded on or replied to, an assignment group that holds assignments, and an orphan for which that could not be checked; the report must give the reason under each. Before deleting the rest, the scan must ask one yes-or-no question naming the course by title and id, how many would go and how many are held back; when all are held back it must ask nothing. With =org-canvas-orphans-confirmed= non-nil it must take yes without asking, and that variable must answer no other question. Under =noninteractive= without it, the scan must delete nothing and say how to confirm. Under a dry run, from Lisp or the shell, it must ask nothing, log each orphan it would delete, and send nothing. From the shell, =cleanup-orphans= must print the report and delete nothing without =--yes=, and a =--dry-run= must delete nothing whatever =--yes= says.
+The scan must hold back from the delete, whatever the answer or =--yes= says, an orphan with the title of a heading of its type that has no Canvas id (it is unlinked, not deleted), an orphan students have submitted to, been graded on or replied to, an assignment group that holds assignments, a survey or practice quiz students have answered, a group category that holds groups, a rubric an assignment grades with, and an orphan for which that could not be checked; the report must give the reason under each. Before deleting the rest, the scan must ask one yes-or-no question naming the course by title and id, how many would go and how many are held back; when all are held back it must ask nothing. With =org-canvas-orphans-confirmed= non-nil it must take yes without asking, and that variable must answer no other question. Under =noninteractive= without it, the scan must delete nothing and say how to confirm. Under a dry run, from Lisp or the shell, it must ask nothing, log each orphan it would delete, and send nothing. From the shell, =cleanup-orphans= must print the report and delete nothing without =--yes=, and a =--dry-run= must delete nothing whatever =--yes= says.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas--orphan-confirm (issue #554)"
 - Verified: =test/org-canvas-test.el= › "org-canvas-cleanup-orphans" › "deletes orphans when user confirms"
@@ -680,7 +691,7 @@ The status buffer must hold one row for every content-type file a feature or pul
 :CUSTOM_ID: life-47
 :END:
 
-For each existing file, the row must count the headings the type's own heading query selects (=org-canvas--feature-heading-query=, as LIFE-42 reads them), leaving out the headings the type's registration declares containers (=:container-heading-p=; the folder headings of =files.org=, told apart by the files module's own folder test), so a fully synced assignment groups file must never show its groups as missing and a fully synced =files.org= must show =Not yet created= 0 and as many =On Canvas= as it holds files: =On Canvas= those carrying the id property, edited since their last push or not, =Not yet created= those without; =Legacy= the ones on Canvas when the file has no =#+LAST_SYNCED= header; =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than those two, must not be shown.
+For each existing file, the row must count the headings the type's own heading query selects (=org-canvas--feature-heading-query=, as LIFE-42 reads them), leaving out the headings the type's registration declares containers (=:container-heading-p=; the folder headings of =files.org=, told apart by the files module's own folder test), so a fully synced assignment groups file must never show its groups as missing and a fully synced =files.org= must show =Not yet created= 0 and as many =On Canvas= as it holds files: =On Canvas= those carrying the id property, edited since their last push or not, =Not yet created= those without; =Legacy= the ones on Canvas when the file has no =#+LAST_SYNCED= header, left out for the types whose items Canvas sends no change date for, whose pushes never write that header (announcements, assignment groups, discussions, group categories, modules, outcomes, quizzes, rubrics); =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than those two, must not be shown.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "reports what is on Canvas and what is not yet created"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries"
@@ -689,6 +700,7 @@ For each existing file, the row must count the headings the type's own heading q
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the top-level headings only for a level-1 type's status row"
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the files of a foldered files.org, leaving its folders out"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved"
+- Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved" › "leaves the legacy count out for a type Canvas sends no change date for (F-F12)"
 - Verified: =test/org-canvas-test.el= › "org-canvas-status and headings deleted on Canvas (issue #392)" › "counts and reports them"
 - Source: #392
 
@@ -712,15 +724,114 @@ The numbers start at 60 to leave room for the sections above.
 - Verified: =test/org-canvas-batch-test.el= › "options after the command" › "names in the help every command that has a dry run"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f1][cognitive walkthroughs, D-F1]]; hard rule 1
 
-*** LIFE-61 A course sync that left a conflict unpushed fails from the shell
+*** LIFE-61 A sync or push that left an edit unpushed fails from the shell
 :PROPERTIES:
 :CUSTOM_ID: life-61
 :END:
 
-=scripts/org-canvas sync= must exit 1 when any item failed or was left unpushed at a conflict, as =push= does, and 0 otherwise.
+=scripts/org-canvas sync= must exit 1 when an edit did not reach Canvas, as [[file:push-pipeline.org::#push-73][PUSH-73]] lists the cases, and 0 otherwise. =push= must exit 1 when a named heading failed, stopped at a conflict, was held back because Canvas already holds its title, or was refused as a fragment.
 
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync left a conflict unpushed"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync or push held an edit back for another reason"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f7][cognitive walkthroughs, D-F7]]
+
+*** LIFE-62 A command run with no course loaded says that none is
+:PROPERTIES:
+:CUSTOM_ID: life-62
+:END:
+
+With =org-canvas-directory= empty, validation that found no course file, the status screen and a one-type sync whose file is missing must each say that no course is loaded and name =org-canvas-activate-course=. Validation that read no course file must never report a pass, whatever is loaded.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "says so, where it used to pass or to miss a file"
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "leaves a validation of an empty course to say only what it read"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f4][cognitive walkthroughs 2, E-F4]]
+
+*** LIFE-63 A course that cannot be loaded leaves the last one loaded
+:PROPERTIES:
+:CUSTOM_ID: life-63
+:END:
+
+When the credentials file signals, or leaves =org-canvas-directory= at a directory that is not the one it sits in nor below it, activation must stop with an error and the directory, address, course id, token, read-only mark and allowlist must be what they were before. The error for a wrong directory must name the line to correct and =org-canvas-new-semester=. A file that sets no course id must leave none, never the last course's. The batch entry point must refuse the wrong directory too.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "leaves the course before it loaded, whole"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "names the line to correct when the file names another directory"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "takes no id from the last course when the file sets none"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-setup" › "refuses credentials that name another course's directory"
+- Source: [[file:../hazards.org::#h-l9][hazards, H-L9]]
+
+*** LIFE-64 Registering says when the init file hides the list
+:PROPERTIES:
+:CUSTOM_ID: life-64
+:END:
+
+When =org-canvas-courses= holds a value that is not the one saved through Customize, registering a course must warn that the init file sets the list itself and may hide the course after a restart.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "warns when the list came from a setq"
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "is quiet when the list is the saved one, or empty"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f5][cognitive walkthroughs 2, E-F5]]
+
+*** LIFE-65 The log stays out of git
+:PROPERTIES:
+:CUSTOM_ID: life-65
+:END:
+
+The log in the course directory holds students' names, scores and comments. The first line written to it in a session must run the same step as a student-data pull, which adds it to the =.gitignore= of the work tree it is in. A log placed by =org-canvas-log-file= is left alone.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "keeps the course's log out of git from its first line on"
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "leaves a log the user placed alone"
+- Source: [[file:../hazards.org::#h-g19][hazards, H-G19]]
+
+*** LIFE-66 The rollover takes only a new course's id, and shows its name
+:PROPERTIES:
+:CUSTOM_ID: life-66
+:END:
+
+The id must be a number and must not be the course the directory was copied from (the id in its credentials file, or without one the session's); anything else must be a =user-error= with nothing written. The rollover must read the new course once, with the copy's own address and token, and put its name in the report and in the question, or say why it could not be read; the session's course, token and file paths must be as before until the user confirms. A directory rolled over already may be given another id, to correct a wrong one, and the report must say it was rolled over before.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "refuses what is not a number, and the course the copy came from"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "refuses the session's course when the copy has no credentials"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "names the course, read with the copy's own credentials, and leaves the session as it was"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "says when the course could not be read"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "lets a wrong ID be corrected without calling the copy the original"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "warns again once the course has been synced"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f9][cognitive walkthroughs 2, E-F9]]
+
+*** LIFE-67 A rollover stopped halfway sends nothing to either course
+:PROPERTIES:
+:CUSTOM_ID: life-67
+:END:
+
+The rollover must first write the old course's id in every stamped file that names none (PUSH-74), then retarget the credentials, then mark the content (LIFE-68), and only then strip each file. Stopped anywhere between, the files that still hold stamps are refused by a push, and running the rollover again with the same id must finish it.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "a rollover stopped halfway (H-L10)" › "leaves files no sync would push, and finishes when it is run again"
+- Source: [[file:../hazards.org::#h-l10][hazards, H-L10]]
+
+*** LIFE-68 The rollover asks whether last semester's content starts unpublished
+:PROPERTIES:
+:CUSTOM_ID: life-68
+:END:
+
+After the confirmation the rollover must ask whether to mark the content unpublished, an empty answer meaning yes; =org-canvas-new-semester-publish= answers in advance, and in batch without it a confirmed rollover must write nothing and say so. The report must count the headings the first sync would publish. On yes: every module must write =PUBLISHED: false=, and a release date that has passed must be marked as acted on (MOD-36). Content linked by an item that a release date rules, its own or its module's, must lose a written =true= and keep a written =false=, and must be sent unpublished until another date passes or its module is published. Every other assignment, quiz, discussion and page must write =false=; a page's own =PUBLISH_AT= that has passed must be removed, and named, and one ahead kept. The front page, a SubHeader or external URL with no date, and a file no module lists must be left as they are. On no, nothing of this is touched.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "marks every module and every heading unpublished, or lets its date decide"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "shows nothing at the first sync, and each week on its new date"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "asks, and an empty answer marks it unpublished"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "leaves everything as it was when told to keep it"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "says in the report how much the first sync would show"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "writes nothing in batch until it is told which"
+- Source: [[file:../hazards.org::#h-a18][hazards, H-A18]]; user decision, 2026-12-31
+
+*** LIFE-69 The shell rollover guesses nothing
+:PROPERTIES:
+:CUSTOM_ID: life-69
+:END:
+
+=scripts/org-canvas new-semester DIR COURSE-ID= must run the rollover on a directory without loading the current one. It must be a usage error, with nothing written, without =--yes=, without one of =--unpublish= and =--keep-published=, or, when the copy holds old announcements, without one of =--announcements-aside= and =--keep-announcements=. =--dry-run= must print the report alone and need none of them.
+
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "does what each flag says"
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "refuses to guess, and writes nothing"
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "only reports under a dry run"
+- Source: [[file:../hazards.org::#h-a18][hazards, H-A18]]; user decision, 2026-12-31
 
 * Left Open
 

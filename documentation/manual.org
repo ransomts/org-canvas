@@ -82,11 +82,9 @@ credentials file.
 
 ** Loading a Course Again, and Switching
 
-A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, set the variable in your init file, or load that course's =org-canvas-credentials.el= with =M-x load-file=:
+A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, the command takes its directory instead and asks for a name.  The list is saved through Customize, so do not also set it in your init file.  When a credentials file cannot be loaded, or sets =org-canvas-directory= to another course's directory, the command refuses and the course before stays loaded.
 
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+Each course file names the course its ids belong to, in a =#+CANVAS_COURSE:= line the first pull or push writes below the title.  A push is refused when that is not the loaded course: a directory copied for another section or semester still holds the first course's ids, and some of them would change the first course.  Run =M-x org-canvas-new-semester= in the copy.
 
 Activating a course takes its token, write allowlist and course from its own credentials file: a token the course before it set is never used for this one.  The read-only mark is the exception.  When the course before was read-only and the new file does not set =org-canvas-read-only=, the session stays read-only, and the message says so; add =(setq org-canvas-read-only nil)= to the file of a course you own and activate it again ([[file:specs/course-lifecycle.org::#life-11][LIFE-11]]).
 
@@ -141,17 +139,20 @@ separated from the content of the same =assignments.org= by being its
 own commands, so a grader needs no content file to grade.  A symbol
 entry reads as its name.
 
-="posting"= is a second word, for the two things a grader does not decide by default: releasing a column's grades to students (=P=, =org-canvas-post-grades=, the post queue, the POST argument of =org-canvas-push-submission-grades=) and sending final grade overrides. =submissions= alone refuses both, and =S= then does not offer to post. A push can still be seen at once without it: on a column that posts automatically, or on a row already posted, students see a grade as soon as it is pushed, so give a column =POST_POLICY: manual= when its release is yours to decide.
+="posting"= is a second word, for the two things a grader does not decide by default: releasing a column's grades to students (=org-canvas-submissions-post-grades=, =org-canvas-post-grades=, the post queue, the POST argument of =org-canvas-push-submission-grades=) and sending final grade overrides. =submissions= alone refuses both, and =C-c C-s= then does not offer to post. A push can still be seen at once without it: on a column that posts automatically, or on a row already posted, students see a grade as soon as it is pushed, so give a column =POST_POLICY: manual= when its release is yours to decide.
 
-*If you used the allowlist before this word existed*: =submissions= used to cover posting and final grade overrides too. Add ="posting"= to the list of anyone who should still do either; until then they are refused, with a message naming the word. A credentials file with no allowlist is not affected.
+="messages"= is a third word, for sending conversations from =messages.org= to students.
+
+*If you used the allowlist before these words existed*: =submissions= used to cover posting and final grade overrides too. Add ="posting"= to the list of anyone who should still do either; until then they are refused, with a message naming the word. A credentials file with no allowlist is not affected.
 
 A write outside the list is refused before a push starts — a sync, a
 push at point, a delete, a prune, an orphan cleanup, a publish, a
 grading push — with a message naming the file and where to grant it:
 add it to =org-canvas-write-allowlist= in =org-canvas-credentials.el=.
 =M-x org-canvas-sync= skips a refused file with a warning and carries
-the run on, so a scoped collaborator's sync pushes their files and
-names the rest.  Reads are never refused: pull, status, diff, validate
+the run on, so a scoped collaborator's sync pushes their files; its
+last line names the existing files that are not theirs to push, with a
+WARNING when one of them holds an edit no push has sent.  Reads are never refused: pull, status, diff, validate
 and the grading pulls all work unchanged.
 
 An empty or absent list scopes nothing — every write is allowed and
@@ -237,11 +238,12 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =reports [--save]=            | =org-canvas-submissions-reports= (=--save=: also to a dated file) |                    |
 | =pull FEATURE or FEATURE:TITLE...= | a bare feature: its =org-canvas-pull-<feature>=, adopting Canvas-made items; =FEATURE:TITLE=: =org-canvas-pull-headings= | any pull failed |
 | =pull-all=                    | =org-canvas-pull-all=, the summary on stdout       | a type or an item failed |
-| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, or was skipped at a conflict |
+| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, was skipped at a conflict, or was held back because Canvas already holds its title |
 | =publish FEATURE:TITLE...=    | =org-canvas-set-published= for each, sending only the flag | any heading was refused or failed |
 | =unpublish FEATURE:TITLE...=  | the same, unpublishing                             | any heading was refused or failed |
 | =delete --yes FEATURE:TITLE...= | =org-canvas-delete-headings= (=-n=: prints what would go, sends nothing) | any heading failed |
 | =cleanup-orphans [--yes]= | =org-canvas-cleanup-orphans=: the orphan report on stdout; =--yes= deletes what it lists and does not hold back, =-n= or no =--yes= the report alone | a delete failed, or a type could not be read |
+| =new-semester --yes --unpublish DIR COURSE-ID= | =org-canvas-new-semester= on a copied directory: =--unpublish= or =--keep-published=, and with old announcements =--announcements-aside= or =--keep-announcements=; =-n=: the report alone | nothing was written |
 | =push-comments ASSIGNMENT...= | =org-canvas-push-submission-comment-edits= for each | a change not sent  |
 | =push-grades ASSIGNMENT [--only ID,ID]= | =org-canvas-push-submission-grades=, never posting | anything left behind |
 | =push-preview [FILE...]= | =org-canvas-submissions-push-preview=: what a grade push would send from every grading file, or those named; no request, nothing written (#707) |   |
@@ -267,7 +269,7 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =search REGEXP= | =org-canvas-search-live=: every match of REGEXP in the live course's text, with its object, field and context |   |
 | =search-dates= | =org-canvas-search-live-dates=: every date the live course's text and date fields say, by object |   |
 | =validate [--all]=            | =org-canvas-validate= (=--all=: hold nothing back; =--json=: one JSON object) | an error was found (no course file at all exits 3) |
-| =sync=                        | =org-canvas-sync=                                  | any item failed, or was left unpushed at a conflict |
+| =sync=                        | =org-canvas-sync=                                  | an edit did not reach Canvas: a failure, a conflict, a title Canvas already holds, or an edited file outside the allowlist |
 | =check=                       | =org-canvas-connection-info=: reads the token's user and the course, GETs only | a read failed (a 401 exits 3) |
 | =version= (=--version=, =-V=) | the version, commit and directory loaded           |                    |
 
@@ -307,7 +309,7 @@ lists — answering the orphan confirmation and nothing else, and leaving what
 it holds back — and a
 =--dry-run=, or a run without =--yes=, prints the report alone.
 
-=--dry-run= (=-n=) may stand before the command or anywhere after it.  Every command that can send or write something for you takes it and then sends nothing: =sync=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =post=, =push-grades=, =push-comments=, =import-grades=, =import-comments=, =draft-late-notes=, =apply-ruling=, =excuse=, =quiz-regrade= and =adopt=; =--help= marks them.  Any other command given =--dry-run= is refused with exit status 2 rather than run as if it had not been said, and so is any word starting with =-= that the command does not know.  To pass such a word as a name, put =--= before it: every word after =--= is taken as it stands.
+=--dry-run= (=-n=) may stand before the command or anywhere after it.  Every command that can send or write something for you takes it and then sends nothing: =sync=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =post=, =push-grades=, =push-comments=, =import-grades=, =import-comments=, =draft-late-notes=, =apply-ruling=, =excuse=, =quiz-regrade=, =adopt= and =new-semester=; =--help= marks them.  Any other command given =--dry-run= is refused with exit status 2 rather than run as if it had not been said, and so is any word starting with =-= that the command does not know.  To pass such a word as a name, put =--= before it: every word after =--= is taken as it stands.
 
 =push --conflict STRATEGY= (or =--conflict=STRATEGY=, anywhere
 among its arguments) sets =org-canvas-conflict-strategy= for that run
@@ -323,7 +325,7 @@ deleted rather than kept, the consent a batch run cannot give at a
 prompt (see [[*Assignment Overrides][Assignment Overrides]]; #566).  =push-comments= takes grading files, by assignment id or
 name, and sends only their rewritten and deleted sent comments (see
 [[*Editing Sent Comments][Editing Sent Comments]]).  =push-grades= takes
-one grading file, by assignment id or name, and sends what =S= would,
+one grading file, by assignment id or name, and sends what =C-c C-s= would,
 or with =--only 5001,5002= only those students' rows (see
 [[*Pushing Some Rows][Pushing Some Rows]]); it never posts.  Its
 =--dry-run= prints one line per
@@ -438,7 +440,8 @@ is.
 =org-canvas-read-only= the push-only findings are held back and
 counted in =suppressed=, unless =--all=.  The links whose targets
 merely lack a Canvas id, which the text report folds into one line,
-are listed, marked =pending_sync=, and every one is also =push_only=.
+are listed, marked =pending_sync=, and every one is also =push_only=;
+they are counted as =pending=, not as warnings.
 =files_checked= and =files_skipped= count distinct files, as the text
 report's closing line does: =modules.org= counts once though modules
 and module items both read it (#693).  Errors and warnings come first,
@@ -452,7 +455,8 @@ under =--all= and is =[]= otherwise (#538).
 {"command": "validate",
  "course": "/home/me/courses/ethics/",  // org-canvas-directory
  "all": false,                          // --all given
- "counts": {"error": 1, "warning": 3, "note": 2},
+ "counts": {"error": 1, "warning": 3, "note": 2,
+            "pending": 4},              // links waiting for a first sync
  "files_checked": 12, "files_skipped": 0,  // distinct files
  "suppressed": 0,                       // push-only findings held back
  "accepted": 1,                         // findings an accept took out
@@ -815,7 +819,7 @@ All syncable headings support these properties:
 | =CANVAS_ROOT_GROUP=   | boolean   | Set by a pull on the course's root outcome group, which a push never sends |
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
-=CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
+=CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  Announcements, discussions and classic quizzes have no such time on Canvas; =CANVAS_HASH=, a digest of what Canvas held, takes its place there.  =CANVAS_CREATING= stands on a heading only while its first push is under way.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
 
 A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= is read as false by the push, as it is by =org-canvas-validate=, which reports any other value as an error (#693).
 
@@ -823,7 +827,7 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
 
-=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+=settings.org= always wins. Every settings push sends every property the heading writes, and the syllabus when there is one, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
 
 A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
 
@@ -865,7 +869,11 @@ A settings push whose late policy or one of whose navigation tabs did not reach 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
+A deduction needs both of its lines: =LATE_SUBMISSION_DEDUCTION= does nothing until =LATE_SUBMISSION_DEDUCTION_ENABLED: true= stands beside it, and the same goes for the minimum percent and for missing work. =org-canvas-validate= warns about an amount without its switch.
+
+A value that cannot be read, such as =APPLY_WEIGHTS: maybe= or a =DEFAULT_VIEW= outside its list, holds the whole settings push back: nothing is sent, the sync counts it as failed and names the property, and =org-canvas-validate= reports it. =yes= and =no= are read as true and false. The same holds for every heading of every content type: a typo never substitutes another value.
+
+=POST_POLICY= is sent only when the course has another policy. Canvas then rewrites the policy of every assignment, so org-canvas sends again the =POST_POLICY= and the posting schedule of each assignment heading that writes its own.
 
 *** Time zone
 
@@ -882,6 +890,8 @@ a zone regardless, set =org-canvas-time-zone= to a TZ rule string:
 #+begin_src elisp
 (setq org-canvas-time-zone "America/New_York")
 #+end_src
+
+Write the zone as Area/City.  A name Emacs does not know, such as =Eastern Time (US & Canada)=, would be read as UTC, so a push is refused until it is corrected, and a pull uses the course's own zone meanwhile.  =EST=, =MST= and =HST= are refused too: they have no daylight time.  With no zone written, a sync warns when this computer and the course are in different zones.
 
 The zone is read once per operation (and again after a settings pull
 or a course activation), so editing =TIME_ZONE= takes effect on the
@@ -907,7 +917,7 @@ Welcome to Data Science 101! This course introduces the fundamentals
 of data analysis with Python.
 #+end_src
 
-The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
+The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  With no text there, the syllabus on Canvas is left as it is.  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
 
 *** Navigation Tabs
 
@@ -1301,6 +1311,8 @@ that already has submissions cannot be unpublished, so in that case it reports
 the discrepancy and leaves the quiz alone -- open it in Canvas and save to
 regenerate the totals by hand.
 
+A new quiz with a question that failed stays unpublished, so students never open a quiz with a question missing; the sync says so, and the next one that sends every question publishes it.  A quiz already on Canvas that you unpublished there stays unpublished while its heading writes no =PUBLISHED=; write =PUBLISHED: true= to publish it.
+
 *** Quiz Properties
 
 | Property                   | Type      | Description                                                |
@@ -1313,7 +1325,7 @@ regenerate the totals by hand.
 | =UNLOCK_AT=                  | timestamp | When the quiz becomes available                            |
 | =LOCK_AT=                    | timestamp | When the quiz closes                                       |
 | =ACCESS_CODE=                | string    | Password required to take the quiz                         |
-| =SHOW_CORRECT_ANSWERS=       | boolean   | Show correct answers after submission (default: true)      |
+| =SHOW_CORRECT_ANSWERS=       | boolean   | Show correct answers after submission; left out, Canvas keeps what it has (true on a new quiz) |
 | =SHOW_CORRECT_ANSWERS_AT=    | timestamp | When to start showing correct answers                      |
 | =HIDE_CORRECT_ANSWERS_AT=    | timestamp | When to stop showing correct answers                       |
 | =HIDE_RESULTS=               | string    | =always= or =until_after_last_attempt=                         |
@@ -1365,6 +1377,8 @@ push time, rather than first seen in the next drift report.
 | =text_only_question=               | Body text only (instructions/headers)    |
 
 A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).  A quiz with a failed question or group counts as failed, so the run exits non-zero and the next push sends it again (#757).
+
+A classic quiz shows students a question's text, never its heading, so write the question under the heading, above the answers.  When nothing is written there, the heading is sent as the text.  Questions are kept in the order of the file: one that failed and is created later is moved to its place.
 
 A pull writes each type in the same format, so a quiz pulled from one
 course re-pushes into another with its answer keys: a matching
@@ -1466,14 +1480,14 @@ questions:
 Student is a person heading in =people.org= (pull people first) or a
 literal =#id=.  Extra time is in minutes.  Unlocked is =yes= for a
 manual unlock (the student may take the quiz while it is locked),
-blank otherwise.  The columns are found by their headers, so a pulled
-table that dropped an empty column still parses; a blank number is 0.
+blank or =no= otherwise.  The columns are found by their headers, so a pulled
+table that dropped an empty column still parses; a blank number is 0.  A =Note= column is yours and is not sent.
 
 =org-canvas-sync-quiz-accommodations= runs after the quizzes in the
 master sync (=org-canvas-sync-quiz-accommodations-at-point= for the
 quiz at point).  The values are *absolute*: Canvas replaces what it
 holds, so a row is sent only when it differs from Canvas, and a
-student who has an extension on Canvas but no row is sent zeros.  The
+student who has an extension on Canvas but no row is sent zeros.  Before the first request, one question names every quiz and student who would lose something Canvas holds, such as time given on the website an hour before the exam; a no keeps it, and so does a batch Emacs or a dry run, which asks nothing and logs a warning.  The
 table is the whole set, as the overrides table is: pull the quizzes
 first so it carries every extension Canvas holds, and remove a row
 when you mean to remove the accommodation.  The dry run lists what it
@@ -1485,10 +1499,10 @@ the heading, never between the drawer and that text.  The table never
 reaches the quiz description, wherever it sits: above or below inline
 text, or inside a =** Description= child.
 
-A table with a student =people.org= does not hold, or a number cell that is not a whole number, is refused whole: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
+A table with a student =people.org= does not hold, a number cell that is not a whole number, an Unlocked cell that is neither yes nor no, or a column title other than those above is refused whole, and so is one whose extensions on Canvas cannot be read: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
 
 =org-canvas-validate= warns, push-only, about a student =people.org=
-does not hold and errors on a number cell that is not a whole number.
+does not hold and errors on a cell or a column title that would have the table refused.
 
 A student's name in =quizzes.org= travels with the course repository.
 Where the repository is shared, write =#id= instead; a pull writes
@@ -1513,40 +1527,48 @@ names when =people.org= is there to resolve them, and =#id= otherwise.
 
 This exam covers chapters 1-5.
 
-,** What is 2 + 2?
+,** Addition
 :PROPERTIES:
 :TYPE: multiple_choice_question
 :POINTS: 5
 :END:
+
+What is 2 + 2?
 
 - [X] 4
 - [ ] 3
 - [ ] 5
 - [ ] 22
 
-,** Python is a compiled language.
+,** Compiled or not
 :PROPERTIES:
 :TYPE: true_false_question
 :POINTS: 5
 :END:
 
+Python is a compiled language.
+
 - [ ] True
 - [X] False
 
-,** What keyword defines a function in Python?
+,** Function keyword
 :PROPERTIES:
 :TYPE: short_answer_question
 :POINTS: 5
 :END:
 
+What keyword defines a function in Python?
+
 - [X] def
 - [X] function
 
-,** Explain the concept of polymorphism.
+,** Polymorphism
 :PROPERTIES:
 :TYPE: essay_question
 :POINTS: 20
 :END:
+
+Explain the concept of polymorphism.
 
 ,** Vocabulary Bank
 :PROPERTIES:
@@ -1901,7 +1923,7 @@ Course navigation structure with ordered content.
 | =REQUIRE_SEQUENTIAL_PROGRESSION= | boolean   | Force items to be completed in order |
 | =PREREQUISITE_MODULE_IDS=        | string    | Comma-separated module IDs required  |
 
-A push sends every one of these on each module it pushes, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list); left unsent, Canvas kept the old value. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
+A push sends each of these that the heading writes, or wrote at the last sync, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list). A setting made on the Canvas website that the heading never wrote is left alone, and the push names it; =CANVAS_MODULE_SETTINGS= in the drawer is how the heading remembers what it wrote. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
 
 =org-canvas-sync-module-at-point= with point on an item heading pushes the module that holds it, items included.
 
@@ -1996,10 +2018,12 @@ run says so and falls back to updating by id, reconciling nothing; an item headi
 
 A dry run (=org-canvas-sync-dry-run=, or a push at point under it) of a module it would push reads that module's items and walks them as a push would, sending nothing: the log names each item it would create or update, with the completion requirement it would send, each twin it would adopt, each move and delete, and each item left in place or pending.  A module not on Canvas yet has no items to read, and the log says they would be created with it (#688).
 
-=org-canvas-validate= warns when two item headings claim the same
-=CANVAS_ID=: a block that was copied rather than cut.  The sync copes (the
-copy is created fresh where it sits), but the extra heading is rarely what
-was meant.
+=org-canvas-validate= reports an error when two item headings claim the same
+=CANVAS_ID=: a block that was copied rather than cut.  A sync sends neither
+of them, since the copy would rename the item it came from or take it out of
+its module.  Delete the =CANVAS_ID= line from the copy.
+
+A module whose item did not go out counts as failed and is sent again by the next sync.
 
 *** File Item Links
 
@@ -2157,7 +2181,8 @@ A criterion heading with no table gets the default two ratings: "Full Marks", wo
 
 A rubric heading that carries a =CANVAS_ID= is *updated in place*: the id, the
 assignment associations that point at it, and the rubric assessments already
-recorded against it all survive the push (#123).  A rubric is created only
+recorded against it survive the push (#123), with one exception that is
+refused rather than sent; see the last item below.  A rubric is created only
 when the heading has no id; if Canvas already holds one under the same title,
 the duplicate-title guard offers to adopt it rather than replacing it.
 
@@ -2177,6 +2202,15 @@ Two things Canvas does to an update are handled for you:
   assignment associations off for the duration of the update and puts them
   back, flags included, on the same rubric -- also when the update fails --
   so nothing needs a re-push afterwards.  The log names every step.
+  While an assignment is off, =CANVAS_RUBRIC_OFF= on the heading says so; if
+  Emacs ends in between, the next rubric sync puts it back first.
+- Canvas drops the rubric scores and comments given on an assignment when the
+  rubric is taken off it.  So a rubric that students of two or more
+  assignments were already graded with is *not* updated: the sync counts it as
+  failed and names the assignments.  Write a new rubric for the assignments
+  still to come, or, to change this one all the same, put point on it and run
+  =M-x org-canvas-force-sync-rubric-at-point=, which asks for a typed yes.
+  The grades themselves stay either way.
 
 Because an association marked =RUBRIC_USE_FOR_GRADING= sets its assignment's
 points to the rubric's total, a push that changes the total moves the points
@@ -2308,6 +2342,8 @@ Discussion boards for student interaction.
 | =POINTS=          | number    | Points possible (for graded)          |
 | =DUE_AT=          | timestamp | Due date (for graded)                 |
 | =GROUP=           | link      | Assignment group (for graded)         |
+| =RUBRIC_LINK=     | link      | Rubric in rubrics.org (for graded)    |
+| =PUBLISHED=       | boolean   | Visible to students (default true)    |
 | =ALLOW_RATING=    | boolean   | Allow post rating                     |
 | =ONLY_GRADERS_CAN_RATE= | boolean | Restrict rating to graders     |
 | =SORT_BY_RATING=  | boolean   | Sort posts by rating                  |
@@ -2318,6 +2354,10 @@ Discussion boards for student interaction.
 | =CHECKPOINT_REPLY_POINTS= | number | Points for the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLY_DUE_AT= | timestamp | Due date of the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLIES_REQUIRED= | number | Replies to peers required (default 1) |
+
+The properties marked "for graded" need =POINTS= (0 is allowed) or checkpoints. Without them Canvas makes an ungraded topic with no deadline, so a push holds such a heading back. A push never takes the grading off a discussion again; when =POINTS= is gone from the heading and Canvas still grades it, the push says so.
+
+=SPECIFIC_SECTIONS= must name headings of =sections.org=. A name that is not there holds the heading back, since a missing section would mean everyone.
 
 =PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= are sent as written: =true= turns the setting on and =false= turns it off, so a discussion pinned in the web UI is unpinned by writing =PINNED: false=. A flag left out of the drawer is not sent, and Canvas keeps whatever it holds.
 
@@ -2398,6 +2438,8 @@ Course announcements.
 | =ALLOW_COMMENTS= | boolean   | Allow student replies          |
 | =SPECIFIC_SECTIONS= | string | Comma-separated section names (resolved to IDs via sections.org) |
 
+A section name that is not a heading of =sections.org= holds the announcement back, since without it Canvas would mail the whole class. =PUBLISHED: false= is not possible on an announcement: Canvas refuses it. To post later, write =DELAYED_POST_AT=.
+
 Replies are closed unless =ALLOW_COMMENTS= is =true=: the push locks the announcement with a fixed lock date in the past. =ALLOW_COMMENTS: true= clears the lock date, so it also reopens replies on an announcement locked by an earlier push or in the web UI.
 
 *** Example
@@ -2458,7 +2500,7 @@ Supported link formats:
 
 *** What a Change Costs
 
-Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted and the run names the files whose module items that cost. A file deleted on Canvas (the read is a 404) is uploaded fresh, with nothing deleted, and its heading takes the new id. When Canvas cannot say which folder the file is in for any other reason (the read times out or is refused), the file is not taken for moved: its heading fails with that error, nothing is deleted or uploaded, and the next push tries again.
+Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted once the new one is up, and the run's last line names the files whose module links that cost and says to run =org-canvas-sync-modules=.  An upload that fails deletes nothing. A file deleted on Canvas (the read is a 404) is uploaded fresh, with nothing deleted, and its heading takes the new id. When Canvas cannot say which folder the file is in for any other reason (the read times out or is refused), the file is not taken for moved: its heading fails with that error, nothing is deleted or uploaded, and the next push tries again.
 
 Everything else is one =PUT= and keeps the id.  Renaming a heading, moving a
 file to a different folder, flipping =PUBLISHED= or =HIDDEN=, changing the
@@ -2594,13 +2636,10 @@ The first cell says who the override is for, in one of three forms:
   (pull people first), separated by =;= since sortable names carry
   commas.  This is an extension for one student, or a few.
 
-In the last two a literal =#id= stands in for a title (=Group: #55=,
-=Students: #1234=), so a row can name someone who is not in the pulled
-files.  A row that resolves to nothing is skipped with a warning and
-=org-canvas-validate= reports it beforehand, as it does a row naming a
-group the groups pull marked =CANVAS_DELETED= (#736).  The date
-columns are found by their headers, so a pulled table that dropped an empty column
-still parses; empty date cells are omitted from the override.
+In the last two a literal =#id= stands in for a title (=Group: #55=, =Students: #1234=), so a row can name someone who is not in the pulled files.  A row that resolves to nothing holds the whole table back: nothing in it is sent or deleted, and its heading counts as failed.  =org-canvas-validate= reports such a row beforehand, as it does a row naming a group the groups pull marked =CANVAS_DELETED= (#736).
+
+The date columns are found by their headers (Due At, Unlock At and Lock At, or Due, Unlock and Lock), so a pulled table that dropped an empty column still parses.  A date is written as in a drawer, and a due or lock date without a time is the end of that day.  An empty cell leaves those students the assignment's date; =none= gives them no such date, which is what Canvas means by an override with an empty Until, and a pull writes it.  A =Note= or =Reason= column is yours and is not sent.  Any other column title, or a cell that is no date, holds the table back too and is a validation error, since Canvas drops a date that is not sent.  A pull may write a row for =All Sections=, an override Canvas gives everyone: leave it as it is, for it cannot be sent.
+
 =org-canvas-validate= checks each row's dates as it checks a heading's,
 reading them as the push does: a row whose Unlock At comes after its
 Due At, or whose Due At comes after its Lock At, is a warning on that
@@ -2623,7 +2662,7 @@ exist.  The sync reconciles the table against Canvas: a section row is
 matched by section, a group row by group, a student row by its exact
 set of students; matched overrides are updated, new rows created, and
 overrides no row matches are deleted, an extension given in the web UI
-included, once you have said yes to a question that names them.  Pull the assignments first, so the table carries every
+included, once you have said yes to a question that names them.  The same question names each student whose due or lock date on Canvas is later than the table's, with both dates.  Pull the assignments first, so the table carries every
 override Canvas holds, and remove a row when you mean to remove the
 override.  A changed set of students is a new override and the old one
 is deleted.  An override write moves the assignment's =updated_at=, so the
@@ -2646,9 +2685,9 @@ edit to the heading's due time and to one section's row is then a
 single push; =org-canvas-sync-overrides= remains the command for every
 table in the file.  Before deleting an override Canvas holds that the
 table lacks -- an extension given in the web UI that was never copied
-into the table -- a push of one heading asks, naming who loses what; in
+into the table -- or giving one an earlier date, a push of one heading asks, naming who loses what; in
 a batch Emacs it keeps them and its closing line says =N kept that the
-table lacks=.  A =push --prune-overrides= is the consent, deleting them
+table lacks= or =N left with Canvas's later date=.  A =push --prune-overrides= is the consent for the deletions alone, made
 without asking (#566).  The drift report names such overrides as EXTRA
 rows of its *Assignment Overrides* section beforehand, saying a push
 keeps each one and naming =--prune-overrides= and =p=; =p= on one pulls
@@ -2656,9 +2695,9 @@ the table (see [[*Drift Report][Drift Report]]).  A =--dry-run= asks
 nothing and reports what the same batch push would do, the kept
 overrides counted as kept, not deleted (#566).
 
-The whole-file =org-canvas-sync-overrides=, and =org-canvas-sync= which runs it, asks too: it reads every table and what Canvas holds before the first write, then asks one question naming each assignment, who would lose an override there and its due date.  A no keeps them all.  With nobody to ask (=emacs --batch=, =scripts/org-canvas sync=) or under a dry run it keeps them all, logs a warning naming each, and says =N kept that the tables lack= in its closing line.  To delete one unattended, name its heading: =scripts/org-canvas push --prune-overrides assignment:TITLE=.
+The whole-file =org-canvas-sync-overrides=, and =org-canvas-sync= which runs it, asks too: it reads every table and what Canvas holds before the first write, then asks one question naming each assignment, who would lose an override there or have it end earlier, and the dates.  A no keeps them all.  With nobody to ask (=emacs --batch=, =scripts/org-canvas sync=) or under a dry run it keeps them all, logs a warning naming each, and says =N kept that the tables lack= and =N left with Canvas's later date= in its closing line.  To delete one unattended, name its heading: =scripts/org-canvas push --prune-overrides assignment:TITLE=.
 
-When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.
+When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.  A row or a deletion that Canvas refuses fails its heading the same way, after the other rows were sent, and =scripts/org-canvas push= then exits 1.
 
 An extension never reads as the assignment's own date.  Canvas answers
 a teacher's read of an assignment with the most lenient override's
@@ -2680,7 +2719,7 @@ under it) gives one student a new deadline without editing the table
 by hand (#526).  It asks for a student among =people.org='s students
 (pull the roster first), a due time, and a lock time, offering the due
 time plus =org-canvas-extend-student-late-hours= (default 48; 0 locks
-at the due time).  The unlock is the student's own row's when there is
+at the due time), or the lock the student has now when that is later.  When nothing locks the assignment for them it asks for no lock and gives none.  A lock earlier than the one they have is sent, and the closing line says so.  The unlock is the student's own row's when there is
 one, else the row of the section =people.org= puts them in, else the
 heading's =UNLOCK_AT=.
 
@@ -2701,12 +2740,12 @@ heading that had already drifted keeps its stamp and its next push
 reports the conflict.  When the write fails the row stays in the
 table, and the next push of the heading or =org-canvas-sync-overrides=
 sends it.  A dry run writes no row and sends nothing; a read-only
-course refuses.  A lock time before the due time is refused, since it would lock the student out early.
+course refuses.  A lock time before the due time is refused, since it would lock the student out early, and so are a due time in the past and a write allowlist that does not name =assignments.org=.
 
 From Lisp or a script, =(org-canvas-extend-student-named ASSIGNMENT
 STUDENT DUE &optional LOCK)= does the same without asking: the
 assignment by exact title or =#CANVAS_ID=, the student by =people.org=
-title or =#USER_ID=, the times as =org-read-date= reads them.  A due or lock time holding no date (a stray word, or an hour alone) is refused before anything is read, written or sent.  It
+title or =#USER_ID=, the times as =org-read-date= reads them.  A day without a time is the end of that day, and =none= for LOCK gives no lock.  A due or lock time holding no date (a stray word, or an hour alone), or one that does not exist (=2027-13-45=), is refused before anything is read, written or sent.  The dry run says the due and the lock time it would send.  It
 returns =created=, =updated=, =unchanged=, =dry-run=, or nil when the
 write failed.  The batch command line runs it as =extend=:
 
@@ -2939,8 +2978,8 @@ overrides table, which =org-canvas-sync-final-grade-overrides= pushes
   graded.  The Assignment cell links to the heading in
   =assignments.org= when that file holds the id
 - =* Final grade overrides=: one table with Student and Override, one
-  row per student Canvas holds an override for, or a line saying there
-  are none.  The table is edited by hand and pushed by
+  row per student Canvas holds an override for, empty when there are
+  none.  The table is edited by hand and pushed by
   =org-canvas-sync-final-grade-overrides=; see
   [[*Final Grade Overrides][Final Grade Overrides]]
 - =* Groups=: only with =org-canvas-gradebook-groups= set (default
@@ -3026,6 +3065,9 @@ column and writes it under =* Final grade overrides= as a table:
 
 #+begin_example
 * Final grade overrides
+:PROPERTIES:
+:PULLED_OVERRIDES: 5001=93.5 5002=70
+:END:
 #+NAME: final-grade-overrides
 | Student      | Override |
 |--------------+----------|
@@ -3034,8 +3076,10 @@ column and writes it under =* Final grade overrides= as a table:
 #+end_example
 
 Student is a person's heading title in =people.org= (pull the roster
-first) or a literal =#id=; Override is a percentage, and a blank cell
-means no override.  Edit the table — add rows, change numbers, blank a
+first) or a literal =#id=, which the pull writes when two people share a
+name; Override is a percentage (=93.5= or =93.5%=), and a blank cell
+means no override.  =PULLED_OVERRIDES= is what Canvas held at the pull;
+leave it alone.  Edit the table — add rows, change numbers, blank a
 cell — then run =M-x org-canvas-sync-final-grade-overrides= (=!= in the
 dispatch menu's Submissions group), or with =C-u= first for a dry run.
 It lists every override it will set and every one it will clear, by
@@ -3044,7 +3088,11 @@ accommodations table is: a row whose percentage differs from Canvas's
 is sent, a blank cell clears that student's override, and a student
 with an override on Canvas and no row is cleared too, unless a name in
 the table matches nobody: then nobody is cleared for want of a row, and
-a warning names the row to correct.  A missing table
+a warning names the row to correct.  An override somebody set or changed
+on Canvas since the pull is left as it is and named as not sent: pull,
+then decide.  In a file pulled before =PULLED_OVERRIDES= existed, a run
+nobody is asked in (=org-canvas-assume-yes=, batch) clears no student for
+want of a row.  A missing table
 sends nothing; an emptied one (header, no rows) clears everyone, so
 delete the table rather than emptying it when Canvas should be left
 alone.  The pull rewrites the table from Canvas, so pull after a sync
@@ -3233,7 +3281,9 @@ table, that every cutoff is a number no higher than 100, that the
 rows descend, and that the last row is 0.  When =grading-schemes.org=
 exists, it also warns where =settings.org= or =assignments.org= carry a
 =GRADING_STANDARD_ID= that matches no =CANVAS_ID= in it: the id is
-stale, or the schemes were never pulled.
+stale, or the schemes were never pulled.  A note says when the course
+has a scheme of its own and no =GRADING_STANDARD_ID= names one: until
+then the scheme grades nothing.
 
 ** rubric-results.org
 
@@ -3443,6 +3493,7 @@ assignment.  One page is enough.
 | =TO=                 | string    | Required.  Who gets it; the kinds are below                        |
 | =BULK=               | boolean   | Default true: one private conversation per recipient.  False sends one group conversation everyone in it can see |
 | =SENT_AT=            | timestamp | Set by the send.  A heading that carries it is never sent again    |
+| =SEND_STARTED=       | timestamp | Set before the send and removed after it.  Left behind, it marks a send Canvas never answered |
 | =RECIPIENTS=         | string    | Set by the send: the user ids or the Canvas context the message went to |
 | =CONVERSATION_IDS=   | string    | Set by the send, when Canvas answers with the conversations it made |
 | =PAYLOAD_HASH=       | string    | Set by the send, so validation can tell an edited message from the one that went out |
@@ -3469,12 +3520,18 @@ A section, group or student may be a literal =#id= instead of a name
 (=Students: #12345; #67890=).  A name that resolves to nothing pulled
 skips the message with a warning naming what to pull; for students it
 is all or nothing, since a message to half the people named would be a
-surprise.
+surprise.  A name that two people or two groups share is refused too, and
+the warning lists the =#id= of each, a group with its group set.
+
+A heading marked =COMMENT= (=C-c ;=) is never sent, and lines that start
+with =# = are left out of the text.
 
 *** Sending
 
 =M-x org-canvas-send-messages= sends every heading without =SENT_AT=,
-after asking once and naming each message and its target.
+after asking once and naming each message and the people it reaches, as
+far as the pulled files list them.  With =BULK: false= the question also
+says that everyone shares one thread and sees all names and replies.
 =org-canvas-send-message-at-point= sends the one heading at point.
 Both take a prefix argument (=C-u=) as a rehearsal: the recipients are
 resolved and logged, nothing is sent.  =TO: Self= is the other
@@ -3483,7 +3540,16 @@ see it.
 
 Sending is deliberately absent from =org-canvas-sync=, =org-canvas-pull-all=
 and every tier: a full sync never mails anyone.  A course marked
-=org-canvas-read-only= refuses the command before anything is resolved.
+=org-canvas-read-only= refuses the command before anything is resolved,
+and so does a =org-canvas-write-allowlist= that does not name =messages=.
+
+Each message is saved as sent before the next one goes out, so a run that
+stops halfway sends only the rest the next time.  When Canvas does not
+answer, the command looks for the message in your sent conversations and
+stamps it if it is there.  If it is not, the heading keeps =SEND_STARTED=:
+the next send looks again, and asks before it sends the message a second
+time (in batch it does not send it, and says so).
+
 To send a message again, add a new heading: editing a stamped one changes
 nothing on Canvas, and =org-canvas-validate= says so when the text no
 longer matches the hash stamped at the send.
@@ -3649,6 +3715,8 @@ differs from the server's, and it exists on courses that are only ever pushed.
 Entries synced before it existed fall back to the file-level =#+LAST_SYNCED=
 header.
 
+Canvas gives no such time for announcements, discussions and classic quizzes. For these, a push and a pull store =CANVAS_HASH= on the heading, a short digest of what Canvas holds in each field the heading owns, and a field that later holds something else is a conflict like any other; the log names the field. Changes Canvas makes to a text by itself do not count. An entry synced before the digest existed gets it at the next sync that finds the two sides equal; until then a change made on Canvas cannot be told from yours, and the log says where the two differ. The questions of a classic quiz are not part of the digest, and modules, assignment groups and group categories have neither a time nor a digest.
+
 That header is written after every pull, and advanced after any successful
 push into the file -- a full sync, or a single heading synced at point.  It
 used to move only on the full-sync path, so a file maintained by at-point
@@ -3711,10 +3779,10 @@ A push of one heading -- at point, by title, or through =org-canvas-sync-heading
 When a conflict is detected, org-canvas opens a =*canvas-conflict*= buffer showing a side-by-side comparison of the local and remote versions:
 
 - Timestamps (the local baseline -- =CANVAS_UPDATED_AT=, or the file-level
-  =#+LAST_SYNCED= when the entry has none -- vs remote =updated_at=)
+  =#+LAST_SYNCED= when the entry has none -- vs remote =updated_at=), in the course's time zone
 - Title differences (if the title changed remotely)
 - Every property that differs, such as the due date, points or publish state, with both values
-- The differences in the text, or a line saying the text is the same
+- The differences in the text, compared as words, one paragraph to a line, or a line saying the text is the same
 
 You then choose an action with a single keypress.  =p= pushes here; in the drift report the same key pulls, and both prompts name the direction:
 
@@ -3767,8 +3835,8 @@ this, a remote-modified entry killed the run outright: =read-char-choice= in a
 batch Emacs signals an end-of-file rather than taking a default.
 
 Note that =org-canvas-force-push= is not the same thing.  It disables conflict
-detection entirely and overwrites every remote edit without looking, after
-asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
+detection entirely, sends every heading, also one you did not change, and
+overwrites every remote edit without looking, after asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
 =org-canvas-conflict-strategy= still detects the conflict and applies your
 standing answer to it.
 
@@ -3789,14 +3857,18 @@ a hit it asks:
 
 - *Adopt* stamps the heading with the existing id and its =updated_at=, then
   updates that item instead of creating a second.  This is the usual answer.
-- *Skip* leaves the heading alone; it is named among the skipped in the sync
-  summary so the number of pushes does not quietly shrink.
+  A heading with nothing under its drawer is filled from Canvas instead, and
+  nothing is sent.
+- *Skip* leaves the heading alone; the sync summary names it and counts it as
+  a duplicate, apart from the skipped, so the number of pushes does not quietly shrink.
 - *Create anyway* does what the sync used to do.  Titles are not unique on
   Canvas, so this remains available -- as the explicit choice, not the default.
 
 An item that another heading of the file is already stamped with is never
 adopted: two weekly announcements may share a title, and adopting would
 overwrite the earlier one.  The prompt then offers only skip and create.
+
+When Emacs ends in the middle of a create, the item may be on Canvas and its id not in your file. The heading then keeps =CANVAS_CREATING=, written just before the request, and the next push takes the item without asking, but only when exactly one item has the title, it was not there before the create, and it says exactly what the heading says. Anything else may be a colleague's, and gets the question above.
 
 When Canvas's list cannot be read, a sync creates nothing in that run: the new
 headings are counted as failed and the next sync tries them again.  Updates go
@@ -3818,8 +3890,11 @@ item list is read once, and only when a child lacks a stamp.  A New Quiz asks
 the same adopt/skip/create question as any other top-level item, listing the
 course's New Quizzes for it, and is skipped with the ids named when several carry its title (#692).  An outcome or outcome group is looked up under
 its parent before it is created.  And when an update finds its stamped id
-gone (a 404), the recovery looks the title up before it creates again, and
-updates the item that still carries it.  Classic quiz question groups are
+gone (a 404, or a classic quiz or page that was deleted and still takes an
+update), the recovery looks the title up before it creates again. An item that
+still carries it, and is no other heading's, is updated only when you answer
+adopt; a batch run without a strategy leaves the heading alone and reports it
+as a duplicate.  Classic quiz question groups are
 listed through the route the quiz pull reads, which Canvas answers though its
 published API leaves it out (#692).
 
@@ -3828,7 +3903,7 @@ published API leaves it out (#692).
 | Command                | Description                                  |
 |------------------------+----------------------------------------------|
 | =org-canvas-sync=        | Sync with conflict detection (default)       |
-| =org-canvas-force-push=  | Sync without conflict detection (overwrites; asks first) |
+| =org-canvas-force-push=  | Send every heading without conflict detection (overwrites; asks first) |
 
 ** Scope
 
@@ -3927,14 +4002,19 @@ Every =org-canvas-sync= applies any release whose date has passed, before the
 first feature syncs -- so the objects it publishes are pushed by that same run.
 The publish is written into the Org files as ordinary =PUBLISHED: true=
 properties, so the files stay the source of truth and re-running changes
-nothing.
+nothing.  =RELEASED_FOR= is written beside the date to record that it has been
+acted on: if you unpublish the week afterwards it stays unpublished.  To release
+it again, write another =PUBLISH_AT=.
+
+The date releases the headings that say nothing about =PUBLISHED=.  One that writes =PUBLISHED: false=, such as a page of solutions, stays unpublished, and the sync names it.  =M-x org-canvas-publish-module= publishes those too, and names every heading it changed.  The date is read in the course's time zone; one that cannot be read releases nothing.
 
 Until its date a module goes to Canvas unpublished, and so does each assignment, classic quiz, discussion, page and file it links, so a whole semester can be authored and synced in August without showing Week 13.  Nothing has to say =PUBLISHED: false=.
 
 - Canvas does not release the week by itself: run =org-canvas-sync= after the date (or let a scheduled job run it).  Until then the week stays hidden.
 - A heading that writes =PUBLISHED: true= is published at once, whatever the date.  If a module is already live and you add a =PUBLISH_AT= ahead of now, the next sync takes it and its content down unless they say =PUBLISHED: true=.
 - Content that another module already shows stays published.  So does the front page.
-- A New Quiz is not covered: a push never sends its publish state, so check it on Canvas.
+- A New Quiz is not covered: a push never sends its publish state or its dates, and warns when the heading writes any, so set them on Canvas.
+- =PUBLISHED: false= on a module hides the module only; its pages and assignments can still be found outside Modules.  =M-x org-canvas-unpublish-module= hides both, and =org-canvas-validate= notes a hidden module whose content is public.
 
 =M-x org-canvas-apply-scheduled-releases= runs the same pass on its own.
 
@@ -4095,7 +4175,7 @@ another module's heading claims is a pending move, not an extra.  The row's
 verbs work as elsewhere: =k= deletes the item from its module, and =a=
 acknowledges it under ="module-items"= in =org-canvas-diff-known-extras=;
 =org-canvas-prune-module-items= removes every such item at once, after
-confirming.
+confirming, with a JSON snapshot written first.
 
 An extra item is then paired, one to one, with an unstamped item heading,
 the way the sync would adopt it (#294, #299): the heading's link is resolved
@@ -4317,7 +4397,7 @@ and the table after it the detail:
 | CHANGED   | visit heading  | page, edit page | adopt the stamp        | —                         | pull over the heading        | write Canvas's fields in     | show Canvas's version   | —                       |
 | MISSING   | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | EXTRA     | open the object | page, edit page | acknowledge the id    | delete it (asks)          | quizzes only (see below)     | —                            | —                       | —                       |
-| UNCLAIMED | visit heading  | page, edit page | acknowledge the id     | delete it (asks)          | —                            | —                            | —                       | —                       |
+| UNCLAIMED | visit heading  | page, edit page | adopt it               | delete it (asks)          | —                            | —                            | —                       | —                       |
 | PENDING   | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | RELOCATE  | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | MOVED     | open the object | —             | acknowledge the id     | delete the old copy       | —                            | —                            | —                       | stamp the id            |
@@ -4348,10 +4428,11 @@ The detail, key by key:
 | =RET=     | CHANGED, MISSING, UNCLAIMED, PENDING, RELOCATE | Open the course file with point on the heading |
 | =RET=     | EXTRA, MOVED            | Open the Canvas object in a browser: where the API said it lives, or else the page its module names |
 | =b= / =B= | CHANGED, EXTRA, UNCLAIMED | Open the Canvas object's page / edit page in a browser (see [[*Opening a Heading on Canvas][Opening a Heading on Canvas]]) |
-| =a=       | EXTRA, UNCLAIMED, MOVED | Acknowledge the id in =org-canvas-diff-known-extras=, with an optional note |
+| =a=       | EXTRA, MOVED            | Acknowledge the id in =org-canvas-diff-known-extras=, with an optional note, so later reports leave it out |
+| =a=       | UNCLAIMED               | Adopt the item for the heading of its title (=org-canvas-adopt-at-point=); refused on a module item or New Quiz item, which the next sync adopts itself |
 | =a=       | STALE-ACK               | Drop the acknowledgment                                             |
 | =a=       | CHANGED, no compared property differing | Adopt the Canvas timestamp as the heading's baseline (=org-canvas-diff-adopt-stamp=); refused when a property differs |
-| =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names an assignment's submissions and scores or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
+| =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names the course and what the students would lose (an assignment's submissions and scores, a discussion's replies, a group category's groups), or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
 | =p=       | CHANGED                 | Pull the Canvas version over the heading (=org-canvas-pull-at-point=, which asks first); on a no the row stays as it was |
 | =A=       | CHANGED                 | Write what Canvas holds of the fields the row names into the heading, and nothing else (=org-canvas-diff-adopt-drift=); asks first when the heading may hold an edit you have not pushed; a body only if you say so; sends nothing |
 | =A=       | EXTRA (an override)     | Append the override to the heading's overrides table, the other rows untouched; sends nothing |
@@ -4416,7 +4497,7 @@ nothing else:
   cleared is removed;
 - the heading's title, when Canvas renamed the item (a link to the old
   title elsewhere needs updating; =org-canvas-validate= lists them);
-- the body, only if you answer yes when =A= asks.  Only the heading's
+- the body, only if you answer yes when =A= asks (the question names the other fields, which are written either way).  Only the heading's
   own text is replaced, from the end of its drawer to its first
   sub-heading; its =overrides= and =accommodations= tables are kept as
   they are and written first.  A quiz's description, a New Quiz item's
@@ -4630,7 +4711,7 @@ object is deleted at the URL =k= would use.  The rules:
   (deleting it deletes or breaks the owner, which the reason names, so
   it is refused even before anyone submits -- #366), and a rubric an
   assignment grades with (read with =include[]=associations=), are
-  =refused=, naming why.  =:force t= deletes them anyway.  =k= runs the same checks and names
+  =refused=, naming why.  So are a graded quiz students submitted to, a survey or practice quiz they answered, a discussion with replies, an assignment group that holds assignments and a group category that holds groups.  =:force t= deletes them anyway.  =k= runs the same checks and names
   what they find in its question instead of refusing.
 - *Snapshot first.*  Before each DELETE the object's JSON, as Canvas
   returned it, is written to =<time>-<feature>-<id>.json= under
@@ -4749,22 +4830,22 @@ twenty-four (#169).
 
 Pulling an assignment's submissions produces a *grading file*: an Org file with one heading per student, saved under =org-canvas-submissions-directory= (by default =submissions/= inside the course directory) as =<assignment>.org=. Grading happens in that file and can span sessions: pull today, grade tomorrow, push when done.
 
-The file is named after the column, but it belongs to the column's id: the =CANVAS_ASSIGNMENT_ID= in its header. Every command that maps a column to its file (the pull, the grading queue, =org-canvas-open-submissions=, the section-window scoring and the push) looks for the file whose header names the id first and for the name second, so a column renamed on Canvas or in =assignments.org= keeps its file and every score typed in it. The next pull renames that file to the new name, moves its =files/<assignment>/= attachment directory with it, rewrites the links to the attachments and the =#+TITLE= and =CANVAS_ASSIGNMENT_NAME= header lines, and logs one line saying so; a buffer visiting the file follows it. When that buffer holds unsaved changes, or a different file already has the new name, the pull stops with a message instead, and nothing is moved. When two files claim one id (left behind, say, by a pull made before this was in place), nothing picks one: the pull and open name both and stop, and the grading queue names both above its table and shows the column with no Pulled date. Keep one, merge what was typed in the other into it, and delete the other.
+The file is named after the column, but it belongs to the column's id: the =CANVAS_ASSIGNMENT_ID= in its header. Every command that maps a column to its file (the pull, the grading queue, =org-canvas-open-submissions=, the section-window scoring and the push) looks for the file whose header names the id first and for the name second, so a column renamed on Canvas or in =assignments.org= keeps its file and every score typed in it. When two columns' names make one file name (=Quiz 1= and =Quiz/1=), the second one's file carries its id: =Quiz_1-78.org=. The next pull renames that file to the new name, moves its =files/<assignment>/= attachment directory with it, rewrites the links to the attachments and the =#+TITLE= and =CANVAS_ASSIGNMENT_NAME= header lines, and logs one line saying so; a buffer visiting the file follows it. When that buffer holds unsaved changes, or a different file already has the new name, the pull stops with a message instead, and nothing is moved. When two files claim one id (left behind, say, by a pull made before this was in place), nothing picks one: the pull and open name both and stop, and the grading queue names both above its table and shows the column with no Pulled date. Keep one, merge what was typed in the other into it, and delete the other.
 
 ** Keys in a Grading File
 
-The grading file is an Org file you type in, so its single-letter keys work the way Org's speed keys do: they run a command only with point at the start of a heading line (at the first star), and everywhere else they insert their letter. After a pull, an open or a refresh, point is on a student's heading, ready for them; =C-c C-p= (=org-previous-visible-heading=) goes back there from a comment you are writing. The read-only summary table that =v= shows takes them anywhere; the summary a pull can open first is editable, so there they work at the start of a line. Every command is also on =M-x= and, where it has a letter there, in the dispatch menu.
+The grading file is an Org file you type in, so what sends or settles anything has a key that no typing makes, and it works anywhere in the file, inside a comment too: =C-c C-s= pushes the grades (with =C-u= first, only the student at point), and =C-c C-v= followed by a letter runs the rest (=s= push this student, =C= push comment edits, =c= comment now, =t= take Canvas's grade, =k= keep mine, =x= delete a saved comment). In a grading file these two take the place of Org's =org-schedule= and of the Babel keys. Releasing grades has no key at all: it is in the dispatch menu and on =M-x org-canvas-submissions-post-grades=. The keys that only read or look are single letters (=g=, =v=, =d=, =D=, =u=, =B=) and work the way Org's speed keys do: they run a command only with point at the start of a heading line (at the first star), and everywhere else they insert their letter. After a pull, an open or a refresh, point is on a student's heading, ready for them; =C-c C-p= (=org-previous-visible-heading=) goes back there from a comment you are writing. The summary table is read-only, whether =v= shows it or a pull opens it first, and takes the letters anywhere; nothing is pushed from it. Every command is also on =M-x= and, where it has a letter there, in the dispatch menu.
 
-A file narrowed to one student (=C-x n s=) behaves as the whole file: =S= pushes every changed row and =g= brings back everybody's typed work, showing the whole file again. To push one student, use =s=.
+A file narrowed to one student (=C-x n s=) behaves as the whole file: =C-c C-s= pushes every changed row and =g= brings back everybody's typed work, showing the whole file again. To push one student, use =C-c C-v s=.
 
 ** Workflow
 
 1. =M-x org-canvas-pull-submissions= (transient: Submissions, =g=). Pick the assignment (from Lisp, name it: the command takes an assignment id or exact name, and a second argument to download every attachment as well — see [[*Batch Use][Batch Use]]); the grading file is written, saved, and visited. Its =Assignment:= line links the assignment's heading in the assignments file (when one carries the id), its Canvas page, and SpeedGrader, and every student heading carries an =Open in SpeedGrader= link. When the assignment has a rubric, a =Rubric:= line follows, linking the rubric's heading in the rubrics file and its Canvas page, and then the rubric itself in the shape of =rubrics.org=: a =* Rubric= heading with one sub-heading per criterion — its description and points, its long description as prose, and a =| Rating | Points | Description |= table — so the work can be read against the rubric offline, the text that separates one rating from the next included. Set =org-canvas-submissions-include-rubric-criteria= to =summary= for one =| Criterion | Points | Ratings |= line per criterion instead, or to nil for just the =Rubric:= line. The =* Rubric= heading carries no =USER_ID=, so nothing that walks the students takes it for one. Set =org-canvas-submissions-default-view= to =summary= to see the overview table first instead.
-2. Read the work. Each heading carries the submitted text, an =Attachments= list, the =Comments= so far (one item per comment, labelled with its author, date and Canvas id, a longer one's paragraphs indented under the label; see [[*Editing Sent Comments][Editing Sent Comments]]), and, on an assignment with a rubric, a =Rubric= section: a table with one row per criterion — its Canvas id, description, points, and a =Score= cell — and under it one =- <id> :: comment= item per criterion, both pre-filled when Canvas already holds an assessment. =d= downloads the attachments of the student at point and =D= everyone's, into =files/<assignment>/<student>/= beside the grading file. After a download each =Attachments= entry links the local copy first, with the Canvas link kept beside it, and a later pull keeps that local link as long as the file is still there and is the attachment listed: a copy older than the attachment, or of another size (an earlier attempt uploaded under the same name), is not linked, and =D= fetches the new one. A student with no =Attachments= list is skipped quietly, but an =Attachments= line that cannot be read back is not taken for a student with nothing uploaded: =D= names each such line, with its student, as not downloaded in its closing message, and =d= names them in place of "No attachments found". The Canvas token goes only to the configured instance: an =Attachments= line whose link is not on =org-canvas-base-url= (another scheme, host or port, or a link with no host at all, as a hand edit or an import can leave) is never fetched, and =d= and =D= name it, with its student and its link, as not downloaded while the other lines download as usual. To read the whole column at once, =u= (=M-x org-canvas-submissions-upload-text=, transient: Submissions, =L=) shows the text of every downloaded upload, one block per student — a PDF through =pdftotext= (=org-canvas-submissions-pdftotext-program=, from poppler-utils), a =.docx=, =.odt=, =.rtf= or =.epub= through pandoc, a text file as it is; when the program is missing, or the file is an image, the block says so — and names the attachments not yet downloaded. It also groups the students who uploaded the same document, as on pair work: the same Google Doc id, found in the text or in the PDF's own links, or else the same file byte for byte. A doc id more than =org-canvas-submissions-same-as-max-group= students carry (default 4) is a link everyone copied, the template or the instructions, and is ignored. The groups are listed at the top of the report, a pair's text is shown once, under its first member, and each grouped heading gets =:SAME_AS:= naming the others, so one reading and one set of scores covers both; an ungrouped heading loses it. A refresh keeps =SAME_AS= while the student's attempt is the one it was worked out from; run =u= again after a resubmission. With a prefix argument the report is also written as =uploads.org= in the column's =files/= folder. Nothing is read from Canvas.
-3. Grade. Edit the =:SCORE:= property on each heading: a number, =EX= to excuse, or =none= (=-= works too) to take away a grade Canvas holds, as when a submission is ruled not graded after someone scored it in SpeedGrader. A =SCORE= that is absent or blank leaves the grade alone, so deleting the property never clears anything, and any other value holds that student's row back: the push sends the rest of the column and names the row, with what to fix, in the confirmation and its closing message. On a rubric assignment, fill the =Score= cells of the student's =Rubric= table instead — points per criterion, within each row's =Max=; Canvas picks the rating from the points — and write each criterion's comment after its =- <id> ::= item under the table. A comment can run to several lines and paragraphs: continue it on lines indented two spaces under the item, and leave one blank line (indented or not) between paragraphs; the line breaks reach Canvas as typed. An item left empty sends no comment, and a row whose item you deleted is read the same way. When the rubric is used for grading (the file's =CANVAS_RUBRIC_USE_FOR_GRADING=), the rows' total becomes the =SCORE= at push time, so leave it alone; a =SCORE= you typed that disagrees with the total holds that row back. When the score should differ from the rows on purpose (a re-do capped below what the rows earned, a deduction agreed outside the rubric), say why in =:SCORE_REASON:= on the heading: the =SCORE= then stands, edited or not, the rows go first and the =SCORE= after them on its own, and the confirmation and a dry run show the reason beside it. A ruling or an import keeps such a =SCORE= too. A table you fill only partly is pushed as a partial assessment and named as such in the confirmation. A row left blank is left out of the push, as a blank =SCORE= is. To take away a row Canvas already holds, write =none= (or =-=) in its =Score= cell: its points go, and its comment too unless you write one under its item; =none= in every row takes the whole assessment away. Once pushed, the cell is emptied, as a pull of it would show it. A table you emptied by hand while Canvas holds an assessment holds its row back, naming =none=, since Canvas would otherwise keep rows the file no longer shows; a refresh keeps such emptied rows, and cleared ones, as typed rather than filling them back from Canvas. Write any comment for the student under their =Comment to post= heading; the lines there that begin with =#= are instructions and are never sent, and a blank line between paragraphs reaches Canvas as one. To return a file with the comment (a scanned worksheet, a marked-up PDF), put an Org file link on a line of its own in the draft, such as =[[file:../returned/R14/123456.pdf]]=; the path is read from the grading file's directory and must lie under the course directory or the submissions directory. The push uploads each linked file to the student's submission, then posts the comment with them, and records it as =- *You* <time> (attached: 123456.pdf) :: text=; a draft of links alone posts the files without text. A link to a missing file, or one outside those directories, holds that student's draft back, drafted and named in the closing message, while the rest of the column goes. A dry run uploads nothing and names each file with its size. A comment pulled from Canvas that carries files names them the same way, and =org-canvas-submissions-verify= checks that each comment naming files still carries them. =c= sends a one-off comment through a prompt, at once, after a question naming the student and whether they see it now (under a dry run it sends nothing and writes nothing, only naming the comment). Your own remarks go under the student's =Notes= heading, which is never sent and survives a re-pull, as do unposted drafts. For completion-graded work, =M-x org-canvas-submissions-apply-completion-rule= (transient: Submissions, =a=) fills every empty =SCORE= at once: full credit for a submission within =org-canvas-submissions-late-window-days= of the due date (default 2, the value comes from the file's =POINTS_POSSIBLE=), 0 for a later or missing one; hand-entered scores and =EX= rows are left alone unless you give a prefix argument. On a rubric assignment full credit also fills every =Rubric= row at its =Max=, so the cells the student sees are populated; a 0 leaves the rows empty. To mark a student late, missing or extended — SpeedGrader's status menu — set =:LATE_STATUS:= on their heading to =late=, =missing=, =extended= or =none= (none: not late, whatever the due date says); the pull writes it where Canvas already holds one, and you add it where it does not. To rule how late a late row counts, where Canvas measured it from the real upload (one day counted where Canvas measures five, or a column reopened for one student), type the days in =:DAYS_LATE:= over the value the pull wrote; the pull keeps Canvas's own count in =:CANVAS_DAYS_LATE:=, and the row must be or be made =LATE_STATUS: late=, the only status under which Canvas takes an override. A file pulled before =CANVAS_DAYS_LATE= existed needs a re-pull first; until then its =DAYS_LATE= is Canvas's and never sent. Review, then push.
-4. =S= pushes. Every heading whose =SCORE= differs from its =CANVAS_SCORE=, or whose =Rubric= rows differ from its =CANVAS_RUBRIC=, is listed in a window that stays open while the question is asked, with the comments to be sent and, under =Not sent=, every row held back; after one confirmation they are sent: one change as a single PUT, several through Canvas's bulk endpoint, each student's grade and rubric assessment in the same request. One exception: on a rubric used for grading, rows that carry comments but no points make Canvas set no grade, clearing one already there and discarding a grade sent beside them, so such a student's rows go first and the grade (the typed one, or the one Canvas held) follows in a second request once Canvas has stored the rows; the dry run shows it as =then {"posted_grade": …}=. Canvas applies a bulk push in a background job, so the push waits for it, reading the job's progress every =org-canvas-submissions-progress-interval= seconds (default 2) for up to =org-canvas-submissions-progress-timeout= seconds (default 180), with a =Waiting for Canvas to apply …= line in the echo area. Only a job that completed counts as pushed. When the job fails, or the wait runs out, the closing message says so (with Canvas's reason, or =still running after 180s=), no =CANVAS_SCORE= or =CANVAS_RUBRIC= is recorded for those grades and no posting is offered, so the next =S= sends them again; after a timeout, =g= first, since a re-pull confirms a typed score Canvas has come to hold and leaves the others to push. Drafted comments go in the same push, one request each; a posted comment moves under the student's =Comments= heading as a dated record and the draft resets to the template. A comment Canvas refuses is a warning in the log and named in the closing message (=comment not sent to Adams, Alice=); its draft stays as it is, and the rest of the push goes on, recorded and saved, so the next =S= posts only that draft and never one twice. A =LATE_STATUS= that differs from its =CANVAS_LATE_STATUS= goes in the same push, one GraphQL request per student (=updateSubmissionGradeStatus=), sent before the grades, since Canvas applies a row's late policy when its grade is written: a grade sent while the row was still marked late would lose the late deduction you meant to take away; a =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= goes instead as one REST request setting =late= and Canvas's seconds-late override, also before the grades, listed as =(late status: late → late, 5 → 1 day(s) late)= and in a dry run as =late status late, 1 day=; days that are no whole number, or a status other than =late=, hold that row back; a value other than the four holds that row back, and a student Canvas refuses is named in the closing message and the log while the others go through. A cleared grade is sent as an empty =posted_grade=, which Canvas reads as no grade, listed as =92 → clear= and counted in the confirmation (=2 grade change(s) (1 clearing a grade)=); once it lands, =SCORE= and =CANVAS_SCORE= both leave the heading, as a pull shows an ungraded row. A =none= on a heading without =CANVAS_SCORE= is no change. An =EX= is sent as Canvas's =excuse= flag, never as a grade, and a number or =none= on a row whose =CANVAS_SCORE= is =EX= takes the excusal off beside the grade. Only the grade is cleared: a rubric assessment Canvas holds stays unless its rows say =none= too, and =none= beside =Rubric= rows that carry points on a rubric used for grading holds that row back, since Canvas would derive a grade from those rows. A row held back for something it holds (a =SCORE= or Score cell that is no score, a =SCORE= the rubric total contradicts without a =SCORE_REASON=, an unknown =LATE_STATUS=) sends nothing for that student and never stops the others: the confirmation lists it under =Not sent:= with its reason and asks =Push …, skipping 1 refused row(s)?=, the closing message names it (=1 row(s) not sent: Adams, Alice: SCORE 4 disagrees with the rubric total 5; …=), the log carries a warning, and a script reads it as =:rows-refused= and =:rows-refused-why=; the batch =push-grades= then exits 1. A ruled score beside a cleared assessment (=SCORE: 0= with every row =none=) goes as described above: the rows first, the score after them. Pushed scores become the new =CANVAS_SCORE=, pushed rows the new =CANVAS_RUBRIC=, the late status as Canvas stored it the new =CANVAS_LATE_STATUS= (with =DAYS_LATE= and =CANVAS_DAYS_LATE= updated from the lateness Canvas now counts, and a warning in the log when it counts other days than you ruled), and the file is saved, so a second =S= pushes nothing. A student whose late status changed is then read back from Canvas, since Canvas applies its late policy when a status or a grade is written: =FINAL_SCORE= shows what the policy leaves of the entered grade (or goes, when nothing is taken off), the closing message counts the scores it lowered (=late policy lowers 1 score(s), see FINAL_SCORE=), and a grade Canvas set itself, such as one a missing policy gives an ungraded row, becomes =SCORE= and =CANVAS_SCORE= with a line in the log. This covers a change of =LATE_STATUS= alone, which sends no grade. A student you excused, or whose excusal you took off, is read back the same way: =CANVAS_SCORE= follows what Canvas holds, with a line in the log when that is not what was sent, while your =SCORE= stays as typed, so an excusal Canvas did not take still shows as a change and the next =S= sends it again. A read-back that fails is a warning, and the heading keeps what the push recorded. New and edited items of the =Comment Bank= section go in the same push (see [[*The Comment Bank][The Comment Bank]]), and so do the sent comments of yours you rewrote or marked =DELETE= (see [[*Editing Sent Comments][Editing Sent Comments]]). Set =org-canvas-submissions-comment-template= to nil to leave the draft heading out.
+2. Read the work. Each heading carries the submitted text, an =Attachments= list, the =Comments= so far (one item per comment, labelled with its author, date and Canvas id, a longer one's paragraphs indented under the label; see [[*Editing Sent Comments][Editing Sent Comments]]), and, on an assignment with a rubric, a =Rubric= section: a table with one row per criterion — its Canvas id, description, points, and a =Score= cell — and under it one =- <id> :: comment= item per criterion, both pre-filled when Canvas already holds an assessment. =d= downloads the attachments of the student at point and =D= everyone's, into =files/<assignment>/<student>-<USER_ID>/= beside the grading file, so two students of one name never share a folder; a folder an earlier version made without the id is still linked, unless two students share it. After a download each =Attachments= entry links the local copy first, with the Canvas link kept beside it, and a later pull keeps that local link as long as the file is still there and is the attachment listed: a copy older than the attachment, or of another size (an earlier attempt uploaded under the same name), is not linked, and =D= fetches the new one. A student with no =Attachments= list is skipped quietly, but an =Attachments= line that cannot be read back is not taken for a student with nothing uploaded: =D= names each such line, with its student, as not downloaded in its closing message, and =d= names them in place of "No attachments found". The Canvas token goes only to the configured instance: an =Attachments= line whose link is not on =org-canvas-base-url= (another scheme, host or port, or a link with no host at all, as a hand edit or an import can leave) is never fetched, and =d= and =D= name it, with its student and its link, as not downloaded while the other lines download as usual. To read the whole column at once, =u= (=M-x org-canvas-submissions-upload-text=, transient: Submissions, =L=) shows the text of every downloaded upload, one block per student — a PDF through =pdftotext= (=org-canvas-submissions-pdftotext-program=, from poppler-utils), a =.docx=, =.odt=, =.rtf= or =.epub= through pandoc, a text file as it is; when the program is missing, or the file is an image, the block says so — and names the attachments not yet downloaded. It also groups the students who uploaded the same document, as on pair work: the same Google Doc id, found in the text or in the PDF's own links, or else the same file byte for byte. A doc id more than =org-canvas-submissions-same-as-max-group= students carry (default 4) is a link everyone copied, the template or the instructions, and is ignored. The groups are listed at the top of the report, a pair's text is shown once, under its first member, and each grouped heading gets =:SAME_AS:= naming the others, so one reading and one set of scores covers both; an ungrouped heading loses it. A refresh keeps =SAME_AS= while the student's attempt is the one it was worked out from; run =u= again after a resubmission. With a prefix argument the report is also written as =uploads.org= in the column's =files/= folder. Nothing is read from Canvas.
+3. Grade. Edit the =:SCORE:= property on each heading: a number, =EX= to excuse, or =none= (=-= works too) to take away a grade Canvas holds, as when a submission is ruled not graded after someone scored it in SpeedGrader. A =SCORE= that is absent or blank leaves the grade alone, so deleting the property never clears anything, and any other value holds that student's row back: the push sends the rest of the column and names the row, with what to fix, in the confirmation and its closing message. On a rubric assignment, fill the =Score= cells of the student's =Rubric= table instead — points per criterion, within each row's =Max=; Canvas picks the rating from the points — and write each criterion's comment after its =- <id> ::= item under the table. A comment can run to several lines and paragraphs: continue it on lines indented two spaces under the item, and leave one blank line (indented or not) between paragraphs; the line breaks reach Canvas as typed. An item left empty sends no comment, and a row whose item you deleted is read the same way. When the rubric is used for grading (the file's =CANVAS_RUBRIC_USE_FOR_GRADING=), the rows' total becomes the =SCORE= at push time, so leave it alone; a =SCORE= you typed that disagrees with the total holds that row back. When the score should differ from the rows on purpose (a re-do capped below what the rows earned, a deduction agreed outside the rubric), say why in =:SCORE_REASON:= on the heading: the =SCORE= then stands, edited or not, the rows go first and the =SCORE= after them on its own, and the confirmation and a dry run show the reason beside it. A ruling or an import keeps such a =SCORE= too. A table you fill only partly is pushed as a partial assessment and named as such in the confirmation. A row left blank is left out of the push, as a blank =SCORE= is. To take away a row Canvas already holds, write =none= (or =-=) in its =Score= cell: its points go, and its comment too unless you write one under its item; =none= in every row takes the whole assessment away. Once pushed, the cell is emptied, as a pull of it would show it. A table you emptied by hand while Canvas holds an assessment holds its row back, naming =none=, since Canvas would otherwise keep rows the file no longer shows; a refresh keeps such emptied rows, and cleared ones, as typed rather than filling them back from Canvas. Write any comment for the student under their =Comment to post= heading; the lines there that begin with =#= are instructions and are never sent, and a blank line between paragraphs reaches Canvas as one. To return a file with the comment (a scanned worksheet, a marked-up PDF), put an Org file link on a line of its own in the draft, such as =[[file:../returned/R14/123456.pdf]]=; the path is read from the grading file's directory and must lie under the course directory or the submissions directory. The push uploads each linked file to the student's submission, then posts the comment with them, and records it as =- *You* <time> (attached: 123456.pdf) :: text=; a draft of links alone posts the files without text. A link to a missing file, or one outside those directories, holds that student's draft back, drafted and named in the closing message, while the rest of the column goes. A dry run uploads nothing and names each file with its size. A comment pulled from Canvas that carries files names them the same way, and =org-canvas-submissions-verify= checks that each comment naming files still carries them. =C-c C-v c= sends a one-off comment through a prompt, at once, after a question naming the student and whether they see it now (under a dry run it sends nothing and writes nothing, only naming the comment). Your own remarks go under the student's =Notes= heading, which is never sent and survives a re-pull, as do unposted drafts. For completion-graded work, =M-x org-canvas-submissions-apply-completion-rule= (transient: Submissions, =a=) fills every empty =SCORE= at once: full credit for a submission within =org-canvas-submissions-late-window-days= of the due date (default 2, the value comes from the file's =POINTS_POSSIBLE=), 0 for a later or missing one; hand-entered scores and =EX= rows are left alone unless you give a prefix argument. On a rubric assignment full credit also fills every =Rubric= row at its =Max=, so the cells the student sees are populated; a 0 leaves the rows empty. To mark a student late, missing or extended — SpeedGrader's status menu — set =:LATE_STATUS:= on their heading to =late=, =missing=, =extended= or =none= (none: not late, whatever the due date says); the pull writes it where Canvas already holds one, and you add it where it does not. To rule how late a late row counts, where Canvas measured it from the real upload (one day counted where Canvas measures five, or a column reopened for one student), type the days in =:DAYS_LATE:= over the value the pull wrote; the pull keeps Canvas's own count in =:CANVAS_DAYS_LATE:=, and the row must be or be made =LATE_STATUS: late=, the only status under which Canvas takes an override. A file pulled before =CANVAS_DAYS_LATE= existed needs a re-pull first; until then its =DAYS_LATE= is Canvas's and never sent. Review, then push.
+4. =C-c C-s= pushes. Every heading whose =SCORE= differs from its =CANVAS_SCORE=, or whose =Rubric= rows differ from its =CANVAS_RUBRIC=, is listed in a window that stays open while the question is asked, with the comments to be sent and, under =Not sent=, every row held back; after one confirmation they are sent: one change as a single PUT, several through Canvas's bulk endpoint, each student's grade and rubric assessment in the same request. One exception: on a rubric used for grading, rows that carry comments but no points make Canvas set no grade, clearing one already there and discarding a grade sent beside them, so such a student's rows go first and the grade (the typed one, or the one Canvas held) follows in a second request once Canvas has stored the rows; the dry run shows it as =then {"posted_grade": …}=. Canvas applies a bulk push in a background job, so the push waits for it, reading the job's progress every =org-canvas-submissions-progress-interval= seconds (default 2) for up to =org-canvas-submissions-progress-timeout= seconds (default 180), with a =Waiting for Canvas to apply …= line in the echo area. Only a job that completed counts as pushed. When the job fails, or the wait runs out, the closing message says so (with Canvas's reason, or =still running after 180s=), no =CANVAS_SCORE= or =CANVAS_RUBRIC= is recorded for those grades and no posting is offered, so the next =C-c C-s= sends them again; after a timeout, =g= first, since a re-pull confirms a typed score Canvas has come to hold and leaves the others to push. Drafted comments go in the same push, one request each; a posted comment moves under the student's =Comments= heading as a dated record and the draft resets to the template. A comment Canvas refuses is a warning in the log and named in the closing message (=comment not sent to Adams, Alice=); its draft stays as it is, and the rest of the push goes on, recorded and saved, so the next =C-c C-s= posts only that draft and never one twice. A =LATE_STATUS= that differs from its =CANVAS_LATE_STATUS= goes in the same push, one GraphQL request per student (=updateSubmissionGradeStatus=), sent before the grades, since Canvas applies a row's late policy when its grade is written: a grade sent while the row was still marked late would lose the late deduction you meant to take away; a =DAYS_LATE= that differs from its =CANVAS_DAYS_LATE= goes instead as one REST request setting =late= and Canvas's seconds-late override, also before the grades, listed as =(late status: late → late, 5 → 1 day(s) late)= and in a dry run as =late status late, 1 day=; days that are no whole number, or a status other than =late=, hold that row back; a value other than the four holds that row back, and a student Canvas refuses is named in the closing message and the log while the others go through. A cleared grade is sent as an empty =posted_grade=, which Canvas reads as no grade, listed as =92 → clear= and counted in the confirmation (=2 grade change(s) (1 clearing a grade)=); once it lands, =SCORE= and =CANVAS_SCORE= both leave the heading, as a pull shows an ungraded row. A =none= on a heading without =CANVAS_SCORE= is no change. An =EX= is sent as Canvas's =excuse= flag, never as a grade, and a number or =none= on a row whose =CANVAS_SCORE= is =EX= takes the excusal off beside the grade. Only the grade is cleared: a rubric assessment Canvas holds stays unless its rows say =none= too, and =none= beside =Rubric= rows that carry points on a rubric used for grading holds that row back, since Canvas would derive a grade from those rows. A row held back for something it holds (a =SCORE= or Score cell that is no score, a =SCORE= the rubric total contradicts without a =SCORE_REASON=, an unknown =LATE_STATUS=) sends nothing for that student and never stops the others: the confirmation lists it under =Not sent:= with its reason and asks =Push …, skipping 1 refused row(s)?=, the closing message names it (=1 row(s) not sent: Adams, Alice: SCORE 4 disagrees with the rubric total 5; …=), the log carries a warning, and a script reads it as =:rows-refused= and =:rows-refused-why=; the batch =push-grades= then exits 1. A ruled score beside a cleared assessment (=SCORE: 0= with every row =none=) goes as described above: the rows first, the score after them. Pushed scores become the new =CANVAS_SCORE=, pushed rows the new =CANVAS_RUBRIC=, the late status as Canvas stored it the new =CANVAS_LATE_STATUS= (with =DAYS_LATE= and =CANVAS_DAYS_LATE= updated from the lateness Canvas now counts, and a warning in the log when it counts other days than you ruled), and the file is saved, so a second =C-c C-s= pushes nothing. A student whose late status changed is then read back from Canvas, since Canvas applies its late policy when a status or a grade is written: =FINAL_SCORE= shows what the policy leaves of the entered grade (or goes, when nothing is taken off), the closing message counts the scores it lowered (=late policy lowers 1 score(s), see FINAL_SCORE=), and a grade Canvas set itself, such as one a missing policy gives an ungraded row, becomes =SCORE= and =CANVAS_SCORE= with a line in the log. This covers a change of =LATE_STATUS= alone, which sends no grade. A student you excused, or whose excusal you took off, is read back the same way: =CANVAS_SCORE= follows what Canvas holds, with a line in the log when that is not what was sent, while your =SCORE= stays as typed, so an excusal Canvas did not take still shows as a change and the next =C-c C-s= sends it again. A read-back that fails is a warning, and the heading keeps what the push recorded. New and edited items of the =Comment Bank= section go in the same push (see [[*The Comment Bank][The Comment Bank]]), and so do the sent comments of yours you rewrote or marked =DELETE= (see [[*Editing Sent Comments][Editing Sent Comments]]). Set =org-canvas-submissions-comment-template= to nil to leave the draft heading out.
 
-5. Post, if the gradebook holds grades. The file's =POST_POLICY= keyword records the assignment's grade post policy at pull time. Under =manual=, a pushed grade stays hidden from the student until it is posted, so =S= offers to post right after a push; =P= (=org-canvas-submissions-post-grades=) posts at any time. Both ask first, naming the column and how many students will newly see a grade: posting is for the whole column, rows held back as conflicts included, and org-canvas has no command that hides grades again. Canvas posts in a background job, and only a job that completed is reported as posted. Each student's =POSTED_AT= shows when their grade was last posted; refresh with =g= to see it move. The question and the closing message of every push say what students see of it: =hidden until posted=, =visible to students at once= (an automatic policy), or how many of the rows are already posted and so visible at once, whatever the policy. The policy itself is set in settings.org (=POST_POLICY= on the course heading) or per assignment (=POST_POLICY= on the assignment heading, omitted to inherit the course's); both go to Canvas through GraphQL, the only interface Canvas offers for them.
+5. Post, if the gradebook holds grades. The file's =POST_POLICY= keyword records the assignment's grade post policy at pull time. Under =manual=, a pushed grade stays hidden from the student until it is posted, so =C-c C-s= offers to post right after a push; =M-x org-canvas-submissions-post-grades= (also in the dispatch menu) posts at any time. Both ask for a typed =yes=, naming the column, how many students will newly see a grade and how many typed grades are not sent yet; keys pressed before the question appeared are thrown away. Only students with a grade are released, so a grade given later stays hidden until the next post. Posting is for the whole column, rows held back as conflicts included, and org-canvas has no command that hides grades again. Canvas posts in a background job, and only a job that completed is reported as posted. Each student's =POSTED_AT= shows when their grade was last posted; refresh with =g= to see it move. The question and the closing message of every push say what students see of it: =hidden until posted=, =visible to students at once= (an automatic policy), or how many of the rows are already posted and so visible at once, whatever the policy. The policy itself is set in settings.org (=POST_POLICY= on the course heading) or per assignment (=POST_POLICY= on the assignment heading, omitted to inherit the course's); both go to Canvas through GraphQL, the only interface Canvas offers for them.
 6. Later: =M-x org-canvas-open-submissions= (transient: Submissions, =o=) reopens a saved grading file with the mode and its context restored, ready for more grading or another push; from Lisp it takes the file (a path, or a name under the submissions directory, the assignment's name included) and returns the buffer. Opening a file, and every successful push, rebuilds its =Assignment:= line from the assignments file by =CANVAS_ID=, so a renamed heading never leaves a stale link; nothing else in the file is touched, and no Canvas request is made. =M-x org-canvas-submissions-refresh-file= does the same and re-pulls the file in one step.
 
 =v= shows a read-only summary table derived from the file's headings, so it reflects grades not yet pushed: its =Pushed= column says whether Canvas holds the score shown, and =Posted= whether the student can see it; =v= there returns to the file. =g= re-pulls from Canvas and rewrites the file, but everything you typed in it comes back after the re-pull: scores (a =SCORE= that differs from its =CANVAS_SCORE=, the 0 on a missing row included, and a =none= until Canvas holds no grade), late statuses, drafted comments, notes, =Rubric= scores and comments, sent comments you rewrote or marked =DELETE= and have not pushed, and every property you put on a student's heading that the pull does not write itself, =SCORE_REASON= among them, as it stands. The properties the pull writes from Canvas (=FINAL_SCORE=, =CANVAS_SCORE=, the report scores and the rest of the table below) are rewritten from Canvas, and =CONFLICT= and =GRADED_ATTEMPT= are worked out afresh. Nothing is asked first. The summary table is the one place a refresh loses an edit, so there =g= still asks when it holds unpushed scores (and goes ahead, saying so, when Emacs runs in batch and cannot ask).
@@ -4773,7 +4854,7 @@ A refresh also says what changed since the file was last written, which is the r
 
 ** The Push in One Picture
 
-Step 4 above, as a picture -- one =S= on a grading file:
+Step 4 above, as a picture -- one =C-c C-s= on a grading file:
 
 #+begin_src mermaid
 sequenceDiagram
@@ -4838,9 +4919,9 @@ SpeedGrader's comment library — the saved comments a grader picks from instead
   without answering the question.
 #+end_src
 
-An item labelled with a number is on Canvas already; an item without one is new. =S= sends the new ones along with the grades, after reading the library first: an item whose text the library already holds is labelled with that comment's number instead of being saved twice, and every other new item is saved and labelled with the number Canvas gives it. An item you edit after it is labelled is rewritten on Canvas — unless it was also edited in SpeedGrader since, in which case it is left alone and the log says so. =B= (=org-canvas-submissions-pull-comment-bank=) reads the library in: comments the section lacks are added, labelled, and a labelled item you have not edited takes Canvas's text. The heading's =CANVAS_COMMENT_BANK= property records each labelled item's text as last read or written, which is how an edit here is told from one made in SpeedGrader; leave it alone. A refresh keeps the section as it stands.
+An item labelled with a number is on Canvas already; an item without one is new. =C-c C-s= sends the new ones along with the grades, after reading the library first: an item whose text the library already holds is labelled with that comment's number instead of being saved twice, and every other new item is saved and labelled with the number Canvas gives it. An item you edit after it is labelled is rewritten on Canvas — unless it was also edited in SpeedGrader since, in which case it is left alone and the log says so. =B= (=org-canvas-submissions-pull-comment-bank=) reads the library in: comments the section lacks are added, labelled, and a labelled item you have not edited takes Canvas's text. The heading's =CANVAS_COMMENT_BANK= property records each labelled item's text as last read or written, which is how an edit here is told from one made in SpeedGrader; leave it alone. A refresh keeps the section as it stands.
 
-Deleting a line from the section never deletes the comment on Canvas. To delete one, press =x= on a heading and choose it, or put point on its item and run =M-x org-canvas-submissions-delete-comment-bank-item=; it asks first, and the line goes once Canvas has deleted the comment.
+Deleting a line from the section never deletes the comment on Canvas. To delete one, press =C-c C-v x= on a heading and choose it, or put point on its item and run =M-x org-canvas-submissions-delete-comment-bank-item=; it asks first, and the line goes once Canvas has deleted the comment.
 
 The library is the Canvas user's whose token org-canvas uses, kept per course: a TA grading in SpeedGrader sees their own library, not yours. A comment saved from a grading file is filed under that column's assignment. When the library cannot be read, nothing is sent to it, and the push's closing message says so.
 
@@ -4858,13 +4939,13 @@ Under a manual post policy the comments you already sent are still hidden from t
   Where to look: deck 02.
 #+end_src
 
-- To rewrite a comment, edit its text in place; a longer one continues on lines indented two spaces, with a blank line between paragraphs, as a =Rubric= comment does. =S= sends it (Canvas's /Edit a submission comment/), and the item then shows the text Canvas stored.
-- To delete one, put =DELETE= after the item's dash, as above; =S= deletes it on Canvas and the item goes. Removing the line never deletes anything: a refresh brings it back, which is also the way to throw away an edit you do not want to send.
+- To rewrite a comment, edit its text in place; a longer one continues on lines indented two spaces, with a blank line between paragraphs, as a =Rubric= comment does. =C-c C-s= sends it (Canvas's /Edit a submission comment/), and the item then shows the text Canvas stored.
+- To delete one, put =DELETE= after the item's dash, as above; =C-c C-s= deletes it on Canvas and the item goes. Removing the line never deletes anything: a refresh brings it back, which is also the way to throw away an edit you do not want to send.
 - An item you emptied is not sent; mark it =DELETE= instead.
 
 Only your own comments can be changed: Canvas lets a comment's author alone rewrite it, and the push holds deletions to the same rule, so a TA's comment stays theirs. Before anything is sent the push reads who you are (=users/self=) and the students' comments, and a change it may not make is named in the confirmation and the log and left as it is in the file: a comment by someone else, one edited on Canvas since the pull (fix it in SpeedGrader, or remove the item and refresh to take Canvas's text), or one no longer on Canvas. The confirmation counts the edits and deletions it will send (=Push 3 comment edit(s) and 1 comment deletion(s), leaving 1 comment change(s) unsent?=) and lists each one in a window while the question is open. A dry run sends none of them and changes nothing in the file.
 
-To send only these changes, with the grades still held, press =C= (=org-canvas-push-submission-comment-edits=, also in the dispatch menu's Submissions group). It sends the rewritten and =DELETE=-marked comments and nothing else the file holds: no score, =Rubric= row, late status, drafted comment or Comment Bank item, and it never posts. The checks, the listing and the question are the push's own (=Push 1 comment edit(s)?=), a dry run sends nothing, a course marked read-only refuses before anything is sent, and the new baselines are written and the file saved. Outside a grading file it asks for one. From a script it takes the file by assignment id or name with no prompt, as =org-canvas-push-submission-grades= does, and returns =:edited=, =:deleted=, =:refused= (changes not sent, for the reasons above), =:failed= (refused by Canvas) and =:dry-run=:
+To send only these changes, with the grades still held, press =C-c C-v C= (=org-canvas-push-submission-comment-edits=, also in the dispatch menu's Submissions group). It sends the rewritten and =DELETE=-marked comments and nothing else the file holds: no score, =Rubric= row, late status, drafted comment or Comment Bank item, and it never posts. The checks, the listing and the question are the push's own (=Push 1 comment edit(s)?=), a dry run sends nothing, a course marked read-only refuses before anything is sent, and the new baselines are written and the file saved. Outside a grading file it asks for one. From a script it takes the file by assignment id or name with no prompt, as =org-canvas-push-submission-grades= does, and returns =:edited=, =:deleted=, =:refused= (changes not sent, for the reasons above), =:failed= (refused by Canvas) and =:dry-run=:
 
 #+begin_src sh
 emacs --batch -l ~/.emacs.d/init.el \
@@ -4902,7 +4983,7 @@ Every student is exported; =posted= holds =POSTED_AT=, so a rewriter can leave t
 - =draft= under =** Comment to post=, below its template;
 - a sent comment's =text= over its =** Comments= item, found by =user_id= and =id=.
 
-Nothing else in the file moves, and a text equal to the file's is no change, so importing an unchanged export leaves the file byte for byte as it was.  The rows and drafts go out with the next =S=.  A rewritten sent comment is left exactly as a hand edit leaves it — new text, the =CANVAS_COMMENTS= baseline untouched — so =C= sends it, checked as any edit is (see [[*Editing Sent Comments][Editing Sent Comments]]); an emptied one is refused, since a sent comment is deleted only by its =DELETE= mark.  A draft with a line starting with =#= is refused too: Org reads that line as a comment and the push would leave it out.  A student whose grade is already posted keeps every change back, since they may have read the comment; =(org-canvas-submissions-import-comments FILE DATA t)=, or =--posted= on the command line, lets the changes through.  The echo area (stderr in batch) names every key that matched nothing (=user 5001 criterion _9=) and every change kept back.  Under a dry run (=-n=) nothing is written and the counts are the same.  From Lisp DATA is the JSON file's name or a list of student plists, and a plist comes back: =:rows=, =:drafts=, =:sent=, =:unmatched=, =:skipped= and =:dry-run=.
+Nothing else in the file moves, and a text equal to the file's is no change, so importing an unchanged export leaves the file byte for byte as it was.  The rows and drafts go out with the next =C-c C-s=.  A rewritten sent comment is left exactly as a hand edit leaves it — new text, the =CANVAS_COMMENTS= baseline untouched — so =C-c C-v C= sends it, checked as any edit is (see [[*Editing Sent Comments][Editing Sent Comments]]); an emptied one is refused, since a sent comment is deleted only by its =DELETE= mark.  A draft with a line starting with =#= is refused too: Org reads that line as a comment and the push would leave it out.  A student whose grade is already posted keeps every change back, since they may have read the comment; =(org-canvas-submissions-import-comments FILE DATA t)=, or =--posted= on the command line, lets the changes through.  The echo area (stderr in batch) names every key that matched nothing (=user 5001 criterion _9=) and every change kept back.  Under a dry run (=-n=) nothing is written and the counts are the same.  From Lisp DATA is the JSON file's name or a list of student plists, and a plist comes back: =:rows=, =:drafts=, =:sent=, =:unmatched=, =:skipped= and =:dry-run=.
 
 =M-x org-canvas-submissions-check-comments= (=K=) checks the students not yet posted (and not departed) before a push, and lists:
 
@@ -4943,7 +5024,7 @@ scripts/org-canvas check-comments Essay_1
 
 ** Drafting Late-Policy Comments
 
-A course whose feedback rules ask for a comment on every late upload — when it came in, the due time it missed, how late Canvas counts it, the percent the late policy takes, and what the score shows as — has every number it needs in the grading file and the settings.  =org-canvas-submissions-draft-late-notes= writes that comment for every student with =STATUS: late= and a score (#484).  It is local: nothing is read from Canvas and nothing is sent; the drafts go out with the next =S=.  It takes its grading file as =org-canvas-submissions-export-comments= does.
+A course whose feedback rules ask for a comment on every late upload — when it came in, the due time it missed, how late Canvas counts it, the percent the late policy takes, and what the score shows as — has every number it needs in the grading file and the settings.  =org-canvas-submissions-draft-late-notes= writes that comment for every student with =STATUS: late= and a score (#484).  It is local: nothing is read from Canvas and nothing is sent; the drafts go out with the next =C-c C-s=.  It takes its grading file as =org-canvas-submissions-export-comments= does.
 
 The numbers come from:
 
@@ -5002,7 +5083,7 @@ The file is taken as the comment export takes it (the grading buffer at hand, an
 
 A =score= function is called with the rows' total after the ruling and the column's points (=POINTS_POSSIBLE=, else the rows' =Max= summed); a result below 0 is 0.  Some students are kept back rather than half-ruled: one who left the course, one without a Rubric table when =rows= or =row-comment= is given, and one whose new =SCORE= is not the new rows' total on a column whose grade comes from its rubric, since the push would refuse the whole file for it.  An id no student heading carries is named, not guessed at.  Whether emptied Score cells clear an assessment on Canvas is the push's rule, not the ruling's.
 
-It returns a plist for the caller to check against the list it passed: =:changed= (one plist per student, with =:user-id=, =:name=, =:old-score=, =:score=, =:old-rows= and =:rows= as =(ID SCORE COMMENT)= lists, =:old-draft= and =:draft=), =:unmatched= (the ids), =:skipped= (=(USER-ID . WHY)=) and =:dry-run=.  Under a dry run nothing is written and the result is the same.  The file is saved when anything changed; review it and push with =S=.
+It returns a plist for the caller to check against the list it passed: =:changed= (one plist per student, with =:user-id=, =:name=, =:old-score=, =:score=, =:old-rows= and =:rows= as =(ID SCORE COMMENT)= lists, =:old-draft= and =:draft=), =:unmatched= (the ids), =:skipped= (=(USER-ID . WHY)=) and =:dry-run=.  Under a dry run nothing is written and the result is the same.  The file is saved when anything changed; review it and push with =C-c C-s=.
 
 From the shell, =scripts/org-canvas apply-ruling FILE RULING.json= applies one ruling object, or each of an array of them in turn, and exits 1 when an id matched nothing or a student was kept back:
 
@@ -5019,7 +5100,7 @@ From the shell, =scripts/org-canvas apply-ruling FILE RULING.json= applies one r
 
 ** Excusing Students
 
-A column called off after it opened — a cancelled session, a closer the clock ran out on — leaves every student who did not submit marked Missing on Canvas, even after =OMIT_FROM_GRADES= takes the column out of the grade.  The fix is to excuse them.  =M-x org-canvas-submissions-excuse= does it in the grading file: it writes =EX= as each student's =SCORE=, and the grade push (=S=) sends it as =excused=, as it does a hand-typed one.  Nothing is read from Canvas and nothing is sent.
+A column called off after it opened — a cancelled session, a closer the clock ran out on — leaves every student who did not submit marked Missing on Canvas, even after =OMIT_FROM_GRADES= takes the column out of the grade.  The fix is to excuse them.  =M-x org-canvas-submissions-excuse= does it in the grading file: it writes =EX= as each student's =SCORE=, and the grade push (=C-c C-s=) sends it as =excused=, as it does a hand-typed one.  Nothing is read from Canvas and nothing is sent.
 
 Which students it takes:
 
@@ -5097,7 +5178,7 @@ Before writing, a report lists the students outside the window, without one, and
 - Window rule: submitted Fri 11:19, sections Section 101, window Section 101 09:05-09:55, grace 15 min: outside, score 0
 #+end_example
 
-Times are compared as the wall clock the file shows, whatever zone Emacs runs in.  Review, then push with =S=.
+Times are compared as the wall clock the file shows, whatever zone Emacs runs in.  Review, then push with =C-c C-s=.
 
 From Lisp, =(org-canvas-submissions-score-by-window FILE GRACE OVERWRITE POINTS)= takes the grading file by path or name, as =org-canvas-open-submissions= does, and returns its buffer; in batch the report is printed and the scores written without a prompt.  =org-canvas-submissions-window-grace= is the grace's default (0).
 
@@ -5108,7 +5189,7 @@ The grading workflow repeats every week per column, and the interactive path is 
 - =(org-canvas-pull-submissions ASSIGNMENT &optional DOWNLOAD)=: ASSIGNMENT is a Canvas assignment id (an integer or a string of digits, one request) or an assignment's exact name (found in the course's list). With DOWNLOAD non-nil the grading file is the view whatever =org-canvas-submissions-default-view= says, and every student's attachments are downloaded beside it, the way =D= does. Returns the buffer.
 - =(org-canvas-open-submissions FILE)=: FILE is a Canvas assignment id (an integer or a string of digits, matched against the =CANVAS_ASSIGNMENT_ID= in each grading file's header, whatever the file is called), an absolute path, or a name under the submissions directory with or without its =.org= — the file's name or the assignment's. Returns the buffer.
 - =(org-canvas-submissions-refresh-file FILE)=: visits FILE the same way, re-pulls it from Canvas (what was typed comes back, as with =g=) and returns the buffer, ready for =org-canvas-submissions-download-all-attachments= to follow in code. A list of files re-pulls each and returns the list of buffers.
-- =(org-canvas-push-submission-grades ASSIGNMENT &optional POST ONLY)=: pushes the grading file ASSIGNMENT names — a Canvas assignment id (an integer or a string of digits, matched against the =CANVAS_ASSIGNMENT_ID= in each grading file's header, so no request is made to find it), or a path or name as for =org-canvas-open-submissions= — without a confirmation, sending everything =S= would: scores, rubric rows, late statuses, drafted comments, sent comments rewritten or marked =DELETE=, and the Comment Bank. The mode and the view need no setting up. Grades are posted only when POST is non-nil, and then only once Canvas has stored every grade the push sent; a push without POST never posts, whatever the post policy. The file is saved, and a plist comes back (with =org-canvas--dry-run= bound nothing is sent and the file is left as it was, drafts and all; the plist then counts what a push would send): =:pushed= (the grades Canvas stored), =:state= (=completed=, =failed=, =unconfirmed=, =dry-run=, or nil when no grade was sent) with =:message=, =:late=, =:comments=, =:edited=, =:deleted=, =:refused=, =:failed= and =:dry-run= (sent comments rewritten, deleted, not sent, refused by Canvas and only previewed), =:conflicts= and =:conflict-names= (the headings held back as conflicts, see [[*Conflicts][Conflicts]]) and =:posted=. Every count is an integer — =:pushed= is how many grades were stored, not a list of them — =:conflict-names= is a list of names, =:missing= and =:unchanged= lists of user ids, and =:posted= non-nil or nil. ASSIGNMENT may also be a list of columns, =(org-canvas-push-submission-grades '("2573836" "2573840"))=: each is pushed in turn with the same POST and ONLY, and a list of plists comes back, one per column. With ONLY, a list of Canvas user ids, only those students' rows are pushed, and =:missing= and =:unchanged= name the ids that sent nothing; see [[*Pushing Some Rows][Pushing Some Rows]].
+- =(org-canvas-push-submission-grades ASSIGNMENT &optional POST ONLY)=: pushes the grading file ASSIGNMENT names — a Canvas assignment id (an integer or a string of digits, matched against the =CANVAS_ASSIGNMENT_ID= in each grading file's header, so no request is made to find it), or a path or name as for =org-canvas-open-submissions= — without a confirmation, sending everything =C-c C-s= would: scores, rubric rows, late statuses, drafted comments, sent comments rewritten or marked =DELETE=, and the Comment Bank. The mode and the view need no setting up. Grades are posted only when POST is non-nil, and then only once Canvas has stored every grade the push sent; a push without POST never posts, whatever the post policy. The file is saved, and a plist comes back (with =org-canvas--dry-run= bound nothing is sent and the file is left as it was, drafts and all; the plist then counts what a push would send): =:pushed= (the grades Canvas stored), =:state= (=completed=, =failed=, =unconfirmed=, =dry-run=, or nil when no grade was sent) with =:message=, =:late=, =:comments=, =:edited=, =:deleted=, =:refused=, =:failed= and =:dry-run= (sent comments rewritten, deleted, not sent, refused by Canvas and only previewed), =:conflicts= and =:conflict-names= (the headings held back as conflicts, see [[*Conflicts][Conflicts]]) and =:posted=. Every count is an integer — =:pushed= is how many grades were stored, not a list of them — =:conflict-names= is a list of names, =:missing= and =:unchanged= lists of user ids, and =:posted= non-nil or nil. ASSIGNMENT may also be a list of columns, =(org-canvas-push-submission-grades '("2573836" "2573840"))=: each is pushed in turn with the same POST and ONLY, and a list of plists comes back, one per column. With ONLY, a list of Canvas user ids, only those students' rows are pushed, and =:missing= and =:unchanged= name the ids that sent nothing; see [[*Pushing Some Rows][Pushing Some Rows]].
 - =(org-canvas-post-grades ASSIGNMENTS)=: posts the grades of a column, by id or name, or of a list of them, with no grading file; see [[*Posting a Column Without a Grading File][Posting a Column Without a Grading File]].
 - =(org-canvas-submissions-resolve-conflicts FILE USER-IDS TAKE)=: resolves the =CONFLICT= of each student in USER-IDS, taking Canvas's grade with TAKE non-nil and keeping the typed one otherwise; see [[*Conflicts][Conflicts]].
 - =(org-canvas-push-submission-comment-edits ASSIGNMENT)=: the same target, but only the sent comments rewritten or marked =DELETE= are sent (see [[*Editing Sent Comments][Editing Sent Comments]]); confirmed through =org-canvas--confirm=, which a batch Emacs answers yes.
@@ -5123,11 +5204,11 @@ emacs --batch -l ~/.emacs.d/init.el \
   --eval '(org-canvas-push-submission-grades "2573836")'
 #+end_src
 
-The last line pushes that column and leaves its grades held; =(org-canvas-push-submission-grades "2573836" t)= posts them as well. =S= in a grading file confirms through the same question the rest of the package asks, so =org-canvas-assume-yes= or a batch Emacs answers it yes; the offer to post that follows a push under a manual policy, and the question =P= asks, are made only interactively, and =org-canvas-assume-yes= never answers them, since posting is what students see.
+The last line pushes that column and leaves its grades held; =(org-canvas-push-submission-grades "2573836" t)= posts them as well. =C-c C-s= in a grading file confirms through the same question the rest of the package asks, so =org-canvas-assume-yes= or a batch Emacs answers it yes; the offer to post that follows a push under a manual policy, and the question =org-canvas-submissions-post-grades= asks, are made only interactively, and =org-canvas-assume-yes= never answers them, since posting is what students see.
 
 ** Posting a Column Without a Grading File
 
-=P= posts the column of the grading file it is pressed in, and =org-canvas-push-submission-grades= posts only a file it pushed. A column graded somewhere else — a paper exam scored on Gradescope and sent to Canvas, a journal synced in — has no grading file, though the grading queue lists it as =post (N)=. =M-x org-canvas-post-grades= posts it: it reads the assignment's name (from Lisp, a Canvas id, an exact name, or a list of them) and sends the gradebook's Post Grades for each, the same GraphQL mutation as =P=:
+=org-canvas-submissions-post-grades= posts the column of the grading file it is run in, and =org-canvas-push-submission-grades= posts only a file it pushed. A column graded somewhere else — a paper exam scored on Gradescope and sent to Canvas, a journal synced in — has no grading file, though the grading queue lists it as =post (N)=. =M-x org-canvas-post-grades= posts it: it reads the assignment's name (from Lisp, a Canvas id, an exact name, or a list of them) and sends the gradebook's Post Grades for each, the same GraphQL mutation:
 
 #+begin_src emacs-lisp
 (org-canvas-post-grades '("2499696" "2499697"))   ; the two halves of an exam
@@ -5178,9 +5259,9 @@ Verify after the push, before a refresh: a refresh rewrites the file from Canvas
 
 ** Pushing Some Rows
 
-=S= sends every changed row in the file. When only some students' grades are decided — held papers, an authorship question ruled one student at a time, a regrade — push those rows alone:
+=C-c C-s= sends every changed row in the file. When only some students' grades are decided — held papers, an authorship question ruled one student at a time, a regrade — push those rows alone:
 
-- =s= (=org-canvas-submissions-push-at-point=) pushes the student heading point is in, from anywhere in its subtree: the score, the =Rubric= rows, the late status, the drafted comment and any sent-comment edits. It is =S= restricted to that student — the same conflict check, the same question (=Push 1 grade change(s) and 1 comment(s)?=), the same baselines recorded and the file saved — so a heading marked =:CONFLICT:= sends nothing here either. Comment Bank items are not sent, since they belong to no row, and posting is never offered, since posting shows the whole column.
+- =C-c C-v s= (=org-canvas-submissions-push-at-point=) pushes the student heading point is in, from anywhere in its subtree: the score, the =Rubric= rows, the late status, the drafted comment and any sent-comment edits. It is =C-c C-s= restricted to that student — the same conflict check, the same question (=Push 1 grade change(s) and 1 comment(s)?=), the same baselines recorded and the file saved — so a heading marked =:CONFLICT:= sends nothing here either. Comment Bank items are not sent, since they belong to no row, and posting is never offered, since posting shows the whole column.
 - =(org-canvas-push-submission-grades ASSIGNMENT nil '(5001 5002))= does the same for a list of Canvas user ids (integers or strings of digits), with no prompt. POST cannot go with them: that is an error, because posting would release every grade in the column. The plist names under =:missing= the ids with no row in the file and under =:unchanged= those whose row had nothing to send, and the closing message says so (=; no row for 9999; nothing to send for 5003=).
 - From the shell, =scripts/org-canvas push-grades 2573836 --only 5001,5002= (add =--dry-run= to see first).
 
@@ -5200,16 +5281,16 @@ The preview reads the grading files alone: it makes no request to Canvas, not ev
 
 Before pushing from a saved file, org-canvas re-reads the assignment once and compares. A student whose grade on Canvas no longer matches the file's =CANVAS_SCORE= (someone graded in SpeedGrader since the pull), whose =attempt= changed (a resubmission), whose rubric assessment on Canvas no longer matches =CANVAS_RUBRIC= when the push carries rubric rows, or whose late status on Canvas no longer matches =CANVAS_LATE_STATUS= when the push sets one, is skipped and, once the push goes ahead, gets a =:CONFLICT:= property naming what moved and what Canvas holds (answering no to the question leaves the file as it was): =score: Canvas has 93=, =attempt: Canvas has 2=, =rubric: assessed on Canvas since the pull=, or =late status: Canvas has missing=. A re-pull marks a typed =LATE_STATUS= the same way when Canvas's status moved under it. A re-pull keeps the =SCORE= and the =Rubric= rows you typed and, when Canvas's grade or assessment moved since you typed them, marks the heading =:CONFLICT:= the same way (=score: Canvas has 93=, or =rubric: assessed on Canvas since these rows were typed=), since what is shown is yours and not what Canvas holds; a typed score Canvas now agrees with is simply confirmed. A refresh marks a resubmission the same way (=attempt: 2 submitted after grading=) when the row already carried a grade, so the mark is there while you read, not only when you push, and its closing line names every student it marked (=Refreshed R5: 1 scored on Canvas since the pull; CONFLICT on 1: Adams, Alice (score: Canvas has 0)=).
 
-A heading marked =:CONFLICT:= is not pushed: =S= and =org-canvas-push-submission-grades= send nothing of it — not the score, the =Rubric= rows, the late status or the drafted comment — whatever its value says, and name it in the closing message (=1 conflict(s) not sent (Adams, Alice)=) and in the returned plist (=:conflicts= counts the headings held back, whether marked before the push or by its own check, and =:conflict-names= lists them). A refresh is the routine way to pick up late uploads, so it must not be the way a conflict is overridden; the mark stays until you resolve it on the heading:
+A heading marked =:CONFLICT:= is not pushed: =C-c C-s= and =org-canvas-push-submission-grades= send nothing of it — not the score, the =Rubric= rows, the late status or the drafted comment — whatever its value says, and name it in the closing message (=1 conflict(s) not sent (Adams, Alice)=) and in the returned plist (=:conflicts= counts the headings held back, whether marked before the push or by its own check, and =:conflict-names= lists them). A refresh is the routine way to pick up late uploads, so it must not be the way a conflict is overridden; the mark stays until you resolve it on the heading:
 
-- =t= (=org-canvas-submissions-take-canvas=) takes Canvas's grade. It reads the student's submission, and =SCORE=, =LATE_STATUS= and the =Rubric= rows become what Canvas holds, as do their baselines. What you had typed is kept as one line under =Notes= (=- Typed before taking Canvas's grade <2026-10-01 Thu 10:12>: SCORE 10; Rubric _7104 6, _7105 3, _7106 1=). A drafted comment stays drafted, for you to send or clear.
-- =k= (=org-canvas-submissions-keep-mine=) keeps what you typed. It reads the student's submission and makes it the heading's baseline (=CANVAS_SCORE=, =CANVAS_RUBRIC=, =CANVAS_LATE_STATUS=, =ATTEMPT=), so the next push sends your values over Canvas's on purpose.
+- =C-c C-v t= (=org-canvas-submissions-take-canvas=) takes Canvas's grade. It reads the student's submission, and =SCORE=, =LATE_STATUS= and the =Rubric= rows become what Canvas holds, as do their baselines. What you had typed is kept as one line under =Notes= (=- Typed before taking Canvas's grade <2026-10-01 Thu 10:12>: SCORE 10; Rubric _7104 6, _7105 3, _7106 1=). A drafted comment stays drafted, for you to send or clear.
+- =C-c C-v k= (=org-canvas-submissions-keep-mine=) keeps what you typed. It reads the student's submission and makes it the heading's baseline (=CANVAS_SCORE=, =CANVAS_RUBRIC=, =CANVAS_LATE_STATUS=, =ATTEMPT=), so the next push sends your values over Canvas's on purpose.
 
 Both clear =:CONFLICT:= and save the file. A script names the students instead of visiting their headings: =(org-canvas-submissions-resolve-conflicts "Journal_05" '(5001 5002) t)= takes Canvas's grade for both, and with nil as the last argument keeps the typed ones; it returns =:resolved= (the names), =:missing= (ids with no heading) and =:unmarked= (ids whose heading had no =CONFLICT=). From the shell it is =scripts/org-canvas take FILE USER-ID...= or =keep FILE USER-ID...=, which exit 1 on a miss.
 
 A push whose grades Canvas stored without the push seeing its job finish (=:state unconfirmed=, the job still running when the wait ran out) records no baselines, so the file still shows the old =CANVAS_SCORE= and =CANVAS_RUBRIC=. That is not a conflict: a refresh leaves typed rows and a typed score that Canvas now holds as pulled, their baselines Canvas's, and the push's own check sends again, without holding it, a row whose score, =Rubric= rows and late status Canvas already holds. Only a row where Canvas holds something else is marked.
 
-A successful push of a heading also clears it, which only a heading resolved with =k= or never marked reaches. Set =org-canvas-submissions-check-conflicts= to nil to push without the push's own check; a heading already marked is held back either way.
+A successful push of a heading also clears it, which only a heading resolved with =C-c C-v k= or never marked reaches. Set =org-canvas-submissions-check-conflicts= to nil to push without the push's own check; a heading already marked is held back either way.
 
 ** Properties in a Grading File
 
@@ -5222,14 +5303,17 @@ A successful push of a heading also clears it, which only a heading resolved wit
 | =#+PROPERTY: CANVAS_RUBRIC_ID= | Attached rubric's id; present only when there is one |
 | =#+PROPERTY: CANVAS_RUBRIC_TITLE= | Its title at pull time |
 | =#+PROPERTY: CANVAS_RUBRIC_USE_FOR_GRADING= | Whether the rubric's total sets the grade; the push then derives =SCORE= from the =Rubric= rows |
+| =#+PROPERTY: GRADED_BY_GROUP= | =true= when Canvas gives every member of a group the same grade; members given different ones are held back |
 | =:USER_ID:= | Canvas user id; the key every push uses |
 | =:SUBMISSION_ID:= | Canvas submission id, used for comments |
+| =:GROUP:= | The student's group, on an assignment graded by group |
+| =:COMMENT_SENDING:= | Written before a drafted comment is sent and removed after. Left behind, it marks a comment Canvas never answered; the next push looks for it before it sends it again |
 | =:STATUS:= | submitted, late, missing, graded, pending_review, or unsubmitted at pull time; =left= on the kept heading of a student no longer in the course, which no push or completion rule touches |
 | =:DAYS_LATE:= | Lateness at pull time, rounded up to whole days; present only when late. Type other days over it to rule the lateness (sent under =LATE_STATUS: late=) |
 | =:CANVAS_DAYS_LATE:= | The lateness in days as last pulled or pushed; the push baseline for =DAYS_LATE= |
 | =:LATE_STATUS:= | The late policy status you set: =late=, =missing=, =extended= or =none=; written by the pull only when Canvas holds one |
 | =:CANVAS_LATE_STATUS:= | The late policy status as last pulled or pushed; the push baseline for =LATE_STATUS= |
-| =:SCORE:= | The grade you enter (or entered before); =EX= excuses the student, =none= or =-= clears the grade Canvas holds, absent or blank leaves it alone |
+| =:SCORE:= | The grade you enter (or entered before); =EX= excuses the student, =none= or =-= clears the grade Canvas holds, absent or blank leaves it alone; the line is there, empty, for a student without a grade |
 | =:CANVAS_SCORE:= | The entered score as last pulled or pushed; the push baseline |
 | =:SCORE_REASON:= | Yours: why a =SCORE= differs from the rubric total on purpose, which lets it stand; kept by every refresh, as is any property of your own the pull does not write |
 | =:CANVAS_RUBRIC:= | A digest of the rubric assessment as last pulled or pushed, the =Rubric= section's push baseline; absent until the student is assessed |
@@ -5501,7 +5585,7 @@ Each content type can be pulled individually:
 | =org-canvas-pull-files=               | Pull file metadata and download files |
 | =org-canvas-pull-calendar-events=      | Pull calendar events                  |
 
-Each of them, and each pull of one heading, works as =org-canvas-pull-all= does in three ways.  It runs the preflight check (see [[*Preflight Check][Preflight Check]]) before it reads anything.  A pull of a whole file asks before overwriting a file that already holds content (classic quizzes, New Quizzes, modules, outcomes and files included); in batch, or with =org-canvas-assume-yes=, the answer is yes, and inside =org-canvas-pull-all= the one question it asks covers every type.  And it keeps its own pull summary: anything it skipped or could not write, and any heading it found deleted on Canvas, is printed at the end into =*org-canvas-pull-summary*= (to standard output in batch), not only named in the closing line.  A pull also resets the push baseline of each heading it writes: =CANVAS_UPDATED_AT= takes Canvas's =updated_at= and =PAYLOAD_HASH= is dropped, so the next push raises no conflict about a change the file already holds.  An item whose description or body Canvas holds empty empties the heading's text; only an item that does not carry the field at all leaves the text alone.
+Each of them, and each pull of one heading, works as =org-canvas-pull-all= does in three ways.  It runs the preflight check (see [[*Preflight Check][Preflight Check]]) before it reads anything.  A pull of a whole file asks before overwriting a file that already holds content (classic quizzes, New Quizzes, modules, outcomes and files included); the question names the headings you edited since their last push.  In batch, or with =org-canvas-assume-yes=, the answer is yes, but those headings are left as they are and listed in the pull summary, unless =org-canvas-pull-overwrite-unpushed= is set.  A heading you pulled and have not pushed since is not recognised as edited.  A sub-heading tagged =:noexport:= is kept.  Inside =org-canvas-pull-all= the one question it asks covers every type.  And it keeps its own pull summary: anything it skipped or could not write, and any heading it found deleted on Canvas, is printed at the end into =*org-canvas-pull-summary*= (to standard output in batch), not only named in the closing line.  A pull also resets the push baseline of each heading it writes: =CANVAS_UPDATED_AT= takes Canvas's =updated_at= and =PAYLOAD_HASH= is dropped, so the next push raises no conflict about a change the file already holds.  An item whose description or body Canvas holds empty empties the heading's text; only an item that does not carry the field at all leaves the text alone.
 
 ** Pulling One Heading
 
@@ -5603,11 +5687,7 @@ item to adopt -- and the message names the candidates, including any held
 back because the feature does not manage them (a classic quiz's shadow
 assignment, the front page) or because another heading already claims the id.
 
-A classic quiz or New Quiz heading with nothing under its drawer -- a stub
-written to claim a quiz built in the web UI -- is also filled from the quiz it
-adopts, questions and all, as =org-canvas-pull-at-point= would fill it: pushing the
-empty stub would otherwise send its emptiness over the quiz.  A heading with
-text or questions of its own keeps them.
+A heading with nothing under its drawer -- a stub written to claim an item built in the web UI -- is also filled from the item it adopts, a quiz's questions included, as =org-canvas-pull-at-point= would fill it: pushing the empty stub would otherwise send its emptiness over the item.  A property you had already written keeps your value, and the message names it.  When Canvas cannot be read, nothing is adopted and the file is left as it was.  A heading with text or questions of its own keeps them, and the next sync sends them over Canvas's version; =M-x org-canvas-diff-at-point= shows the difference first.  A =files.org= heading is only stamped.
 
 This is the same act the duplicate-title guard offers at the moment it blocks
 a create (see [[*Duplicate Titles][Duplicate Titles]]); the command is for
@@ -5880,7 +5960,7 @@ deliberately tolerates rather than re-upload the whole course.
 Each file lands under a new Canvas id.  That is cheap now -- the upload
 overwrites the file where it stands, Canvas repoints the module items itself,
 and the old ids keep resolving -- with one exception: a file whose folder
-changed is deleted and recreated, and its module items come back on the next
+changed is uploaded to its new folder and then deleted from the old one, and its module items come back on the next
 modules sync.  Run =org-canvas-sync= rather than the files sync alone if any
 entry has moved.
 
@@ -6201,9 +6281,9 @@ rather than the report.
 Deleting a heading from an org file does not delete the item on Canvas —
 sync only warns about the orphaned =CANVAS_ID=.  Prune commands close
 that gap: they list the Canvas items whose ID appears nowhere in the
-org file (a heading you deleted, but also an item made in the web UI), show you their names, say which have student work on them, name the course, and
+org file (a heading you deleted, but also an item made in the web UI), show you their names, name the course, and
 delete them only after you confirm.  Items still present in the file
-are never touched.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
+are never touched.  Two kinds are named but never deleted, as in the orphan cleanup: an item with student work on it, and one with the title of a heading that has no Canvas id (=M-x org-canvas-adopt-at-point= links the two).  To delete such an item, press =k= on its row in =M-x org-canvas-diff=.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
 
 | Command                                | Description                      |
 |----------------------------------------+----------------------------------|
@@ -6271,6 +6351,7 @@ These commands delete the item at the current cursor position:
 | =org-canvas-delete-file-at-point=            | Delete file at point             |
 | =org-canvas-delete-module-at-point=          | Delete module at point           |
 | =org-canvas-delete-rubric-at-point=          | Delete rubric at point; refuses one an assignment grades with unless given a prefix argument |
+| =org-canvas-force-sync-rubric-at-point=      | Push the rubric at point although its assignments were graded with it, after a typed yes |
 | =org-canvas-detach-rubric-at-point=          | Take the rubric off the assignment at point, by its own association, and send its =POINTS= back |
 | =org-canvas-delete-assignment-group-at-point= | Delete assignment group at point |
 | =org-canvas-delete-group-category-at-point=  | Delete group category at point   |
@@ -6291,15 +6372,15 @@ These commands delete the item at the current cursor position:
 | =org-canvas-submissions-status-rows= | The grading queue's rows as plists (=:name=, =:id=, =:next=, ...), for scripts (Lisp and batch) |
 | =org-canvas-open-submissions= | Reopen a saved grading file; from Lisp, by path or name |
 | =org-canvas-submissions-refresh-file= | Reopen a grading file and re-pull it in one step, returning the buffer (see [[*Batch Use][Batch Use]]) |
-| =org-canvas-submissions-push-grades= | Push changed scores and drafted comments (=S= in the file) |
+| =org-canvas-submissions-push-grades= | Push changed scores and drafted comments (=C-c C-s= in the file) |
 | =org-canvas-push-submission-grades= | Push a grading file by id or name without a prompt, or only some students' rows, posting only when asked; returns what was done (Lisp and batch; see [[*Batch Use][Batch Use]]) |
-| =org-canvas-submissions-push-at-point= | Push the student heading at point alone, confirmed as =S= is (=s=) |
+| =org-canvas-submissions-push-at-point= | Push the student heading at point alone, confirmed as =C-c C-s= is (=C-c C-v s=) |
 | =org-canvas-submissions-push-preview= | What a grade push would send across every grading file, or those named: changes, posted rows, refusals, conflicts and drafts per column, read-only and with no request (see [[*Previewing a Push Across Every Column][Previewing a Push Across Every Column]]) |
-| =org-canvas-push-submission-comment-edits= | Push only the sent comments rewritten or marked =DELETE=, nothing else (=C=); from Lisp, by id or name |
+| =org-canvas-push-submission-comment-edits= | Push only the sent comments rewritten or marked =DELETE=, nothing else (=C-c C-v C=); from Lisp, by id or name |
 | =org-canvas-submissions-verify= | Read pushed columns back from Canvas and count what differs from the files, read-only (=Y=; see [[*Verifying a Push][Verifying a Push]]) |
-| =org-canvas-submissions-take-canvas= | Resolve the =CONFLICT= at point by taking Canvas's grade, the typed one kept under =Notes= (=t=) |
-| =org-canvas-submissions-keep-mine= | Resolve the =CONFLICT= at point by keeping the typed grade, which the next push sends (=k=) |
-| =org-canvas-submissions-post-grades= | Post the assignment's grades to students, under a manual post policy, after asking (=P=) |
+| =org-canvas-submissions-take-canvas= | Resolve the =CONFLICT= at point by taking Canvas's grade, the typed one kept under =Notes= (=C-c C-v t=) |
+| =org-canvas-submissions-keep-mine= | Resolve the =CONFLICT= at point by keeping the typed grade, which the next push sends (=C-c C-v k=) |
+| =org-canvas-submissions-post-grades= | Post the assignment's grades to students, under a manual post policy, after a typed yes (in the menu; no key) |
 | =org-canvas-post-grades= | Post the grades of columns by id or name, no grading file needed; returns whether Canvas posted each |
 | =org-canvas-submissions-post-queue= | Post every column the grading queue marks =post= |
 | =org-canvas-submissions-resolve-conflicts= | Take or keep the =CONFLICT= of listed students in a grading file, by user id (Lisp and batch) |
@@ -6312,14 +6393,14 @@ These commands delete the item at the current cursor position:
 | =org-canvas-submissions-apply-ruling= | Apply a ruling to listed students: rows, row comments, SCORE and draft replaced, the old kept in Notes (Lisp and batch) |
 | =org-canvas-submissions-excuse= | Excuse the students with no submission, every student, or those at point or in the region: =SCORE= =EX= for the push |
 | =org-canvas-submissions-import-grades= | Write a drafted grade set from JSON: row scores, =SCORE=, Notes, then the comments |
-| =org-canvas-submissions-add-comment= | Post a comment on the student at point (=c=) |
+| =org-canvas-submissions-add-comment= | Post a comment on the student at point (=C-c C-v c=) |
 | =org-canvas-submissions-download-attachments= | Download the attachments at point (=d=) |
 | =org-canvas-submissions-download-all-attachments= | Download every student's attachments (=D=) |
 | =org-canvas-submissions-upload-text= | The text of every downloaded upload, one block per student, with students who uploaded the same document grouped and marked =SAME_AS=; with a prefix argument also saved as =uploads.org= beside the downloads (=u=, menu =L=) |
 | =org-canvas-submissions-toggle-view= | Summary table and grading file (=v=) |
 | =org-canvas-submissions-refresh= | Re-pull the file from Canvas (=g=) |
 | =org-canvas-submissions-pull-comment-bank= | Read SpeedGrader's comment library into the =Comment Bank= section (=B=) |
-| =org-canvas-submissions-delete-comment-bank-item= | Delete the saved comment at point on Canvas, after asking (=x=) |
+| =org-canvas-submissions-delete-comment-bank-item= | Delete the saved comment at point on Canvas, after asking (=C-c C-v x=) |
 
 See [[*Grading Submissions]] for the workflow.
 
@@ -6374,11 +6455,11 @@ Never part of a sync; see [[*messages.org][messages.org]].
 | =org-canvas-show-headings=        | The same for headings named by title or Canvas id (Lisp and batch) |
 | =org-canvas-verify-announcements= | Read pushed announcements back and compare them with their headings, writing nothing (see [[*Verifying an Announcement][Verifying an Announcement]]) |
 | =org-canvas-verify-headings= | Read pushed assignments, rubrics, modules and files back and compare them with their headings, writing nothing (see [[*Verifying Assignments, Rubrics, Modules and Files][Verifying Assignments, Rubrics, Modules and Files]]) |
-| =org-canvas-adopt-at-point=       | Stamp the heading at point with the Canvas item of the same title (local write only) |
+| =org-canvas-adopt-at-point=       | Stamp the heading at point with the Canvas item of the same title, and fill it when it is empty (local write only) |
 | =org-canvas-validate=             | Validate all Org files offline (no API calls) |
 | =org-canvas-validate-batch=       | As above, exiting non-zero when there are errors (Lisp and batch) |
 | =org-canvas-validate-all=         | Validate without suppressing push-only findings on a read-only course |
-| =org-canvas-sync-dry-run=         | Preview what would be synced (no API calls)   |
+| =org-canvas-sync-dry-run=         | Preview what would be synced (reads Canvas, sends nothing) |
 | =org-canvas-cleanup-orphans=      | Find and delete orphaned Canvas items         |
 | =org-canvas-search-live=          | Search the live course's text for a regexp and list every match in context (read-only; see [[*Searching the Live Course][Searching the Live Course]]) |
 | =org-canvas-search-live-dates=    | List every date the live course says, by object (read-only) |
@@ -6498,13 +6579,17 @@ Reusing last semester's Org files for a new section.
 
 1. *Copy the directory.*  Duplicate your course folder, leaving the original as the record of the semester that ended.
 
-2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester=, name the copy's directory and give the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, the credentials retarget, and last semester's announcements and student data that came along — and writes nothing until you confirm.  The question names the directory, and warns when it is a registered course or the one the session is on, which is the original rather than the copy; a directory without Org files is refused.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
+2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester=, name the copy's directory and give the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, the credentials retarget, how much the first sync would show to students, and last semester's announcements and student data that came along — and writes nothing until you confirm.  The ID must be a number other than the old course's, and the new course's name, read from Canvas, stands in the question: check it.  If you gave a wrong ID, run the command again with the right one.  The question names the directory, and warns when it is a registered course or the one the session is on, which is the original rather than the copy; a directory without Org files is refused.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695), and =org-canvas-new-semester-publish= to =unpublish= or =keep=.  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= and =#+CANVAS_COURSE= lines, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
 
    #+begin_src elisp
    M-x org-canvas-new-semester
    #+end_src
 
-   Two questions follow, neither asked in batch.  One offers to set old announcements aside: the strip leaves every announcement looking new, so the first sync posts whatever =announcements.org= still holds to the new course.  A yes renames the file to =announcements-before-<course ID>.org=, which no sync reads; a no leaves it, and the closing message reminds you.  The other asks for a name to register the new course under in =org-canvas-courses=, replacing the old course as the active one; an empty answer registers nothing.
+   Three questions follow.  The first is whether to mark last semester's content unpublished, and RET says yes.  By the end of a term every week and every solution is published, and the first sync would show all of it at once.  On yes, modules and the assignments, quizzes, discussions and pages without a release date say =PUBLISHED: false=; content that a =PUBLISH_AT= in =modules.org= rules waits for the new date you give it; a page's own passed =PUBLISH_AT= is removed and named.  The front page stays as it is, and so does a file no module lists.  Give each module its new =PUBLISH_AT=, or publish a week by hand with =M-x org-canvas-publish-module=.
+
+   The second offers to set old announcements aside: the strip leaves every announcement looking new, so the first sync posts whatever =announcements.org= still holds to the new course.  A yes renames the file to =announcements-before-<course ID>.org=, which no sync reads, and leaves an empty =announcements.org=; a no leaves it, and the closing message reminds you.  The last asks for a name to register the new course under in =org-canvas-courses=, replacing the old course as the active one; an empty answer registers nothing.
+
+   From the shell, =scripts/org-canvas new-semester --yes --unpublish --announcements-aside DIR COURSE-ID= does the same; it stops when a choice is missing rather than guess, and =--dry-run= prints the report.
 
 3. *Clear out last semester.*  Copy any announcement you will reuse back into =announcements.org= with new dates, and delete the student data the copy brought along (=people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org=, =submissions/=); the original keeps it.
 
@@ -6532,11 +6617,11 @@ Day-to-day workflow for an instructor maintaining a live course.
 
 When multiple people edit content -- some via Org files, others via the Canvas web UI.
 
-1. *Enable conflict detection.*  This is on by default (=org-canvas-detect-conflicts= is =t=).  Before each update, org-canvas compares the remote =updated_at= against the baseline recorded at the last sync -- the heading's =CANVAS_UPDATED_AT=, or the file-level =#+LAST_SYNCED= header for entries synced before that property existed.
+1. *Enable conflict detection.*  This is on by default (=org-canvas-detect-conflicts= is =t=).  Before each update, org-canvas compares the remote =updated_at= against the baseline recorded at the last sync -- the heading's =CANVAS_UPDATED_AT=, or the file-level =#+LAST_SYNCED= header for entries synced before that property existed.  Announcements, discussions and classic quizzes are compared by their content instead.
 
 2. *Resolve conflicts interactively.*  If a TA edited an assignment in Canvas and you modified the same heading locally, =org-canvas-sync= opens a diff buffer showing both versions and prompts you to *push* (overwrite Canvas), *pull* (accept the TA's changes into your Org file), or *skip* (leave both untouched for now).  Use capital letters (=P=, =L=, =S=) to apply the same choice to all remaining conflicts.
 
-3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.  It asks once before it overwrites anything.
+3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to send every heading and bypass conflict detection entirely.  It asks once before it overwrites anything.
 
 4. *Divide responsibilities.*  Consider splitting ownership -- the instructor manages content via Org files, TAs handle grading and student-facing interactions in Canvas.  Conflict detection prevents accidental overwrites in the overlap.
 
@@ -6547,7 +6632,7 @@ Deleting items that are no longer needed.
 *** Deleting a Single Item
 
 1. Navigate to the heading in the =.org= file.
-2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).  The question says what of the students' would go with the item: =Delete 'Essay 1' from Canvas, although the assignment has 3 submission(s) and 2 score(s)?=, a discussion's or an announcement's replies, or the assignments an assignment group holds.  If Canvas could not say, the question says that.  Student work deleted this way does not come back; the snapshot below holds the item only.
+2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).  The question says what of the students' would go with the item: =Delete 'Essay 1' from Canvas course 'CPSC 2150' (id 12345), although the assignment has 3 submission(s) and 2 score(s)?=, a discussion's or an announcement's replies, a quiz's attempts, the assignments an assignment group holds, or the groups in a group category.  If Canvas could not say, the question says that.  Student work deleted this way does not come back; the snapshot below holds the item only.
 3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again, and saves the file (#695).
 4. Optionally remove the heading from the Org file, and any =modules.org= item linking to it: Canvas removes the module item with the item it points at, and nothing removes the Org side for you.
 
@@ -6580,7 +6665,7 @@ scripts/org-canvas delete --yes "assignment:Journal 06" "assignment#2497507"
 *** Deleting All Items of a Type
 
 1. Run =M-x org-canvas-delete-all-assignments= (or the equivalent for another type).
-2. Confirm the deletion.  The question names the course by title and id and says that every item of the type goes, those made in the web UI included, with the submissions, grades or replies on them.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
+2. Confirm the deletion with a typed =yes=.  The question names the course by title and id, says how many items would go, and says that every item of the type goes, those made in the web UI included, with the submissions, grades or replies on them.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
 
 The completion message names the snapshot's path.  =M-x org-canvas-delete-all= deletes every type in reverse dependency order after two confirmations.  Both name the course by title and id, and the first counts what Canvas lists, by type; check the title, since after =org-canvas-new-semester= the session is on the new course.  It writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
 
@@ -6732,7 +6817,7 @@ settings sync has no headings to list one by one, so it prints
 write the run would send, keeping the per-feature lines adding up to the
 global total (#636).
 
-Note for files specifically: a real sync of a file whose content changed uploads the new content over the old file, and Canvas gives it a new ID while keeping the old one working and its module items pointing at it; the old file is deleted first only when the file moved to another folder (see "When a File Is Re-uploaded" in =architecture/api-interaction.org=).  A dry run reports this as "Would REPLACE" and performs neither step.
+Note for files specifically: a real sync of a file whose content changed uploads the new content over the old file, and Canvas gives it a new ID while keeping the old one working and its module items pointing at it; the old file is deleted, after the new one is up, only when the file moved to another folder (see "When a File Is Re-uploaded" in =architecture/api-interaction.org=).  A dry run reports this as "Would REPLACE" and performs neither step.
 
 ** Unmanaged Assignment Groups
 
@@ -6762,8 +6847,9 @@ Set =org-canvas-assume-yes= to =t= to get the same behavior in an interactive Em
 | Variable                 | Default | Description                                      |
 |--------------------------+---------+--------------------------------------------------|
 | =org-canvas-assume-yes=    | =nil=     | Answer yes to non-destructive confirmations      |
+| =org-canvas-pull-overwrite-unpushed= | =nil= | Let such a pull replace headings edited since their last push |
 
-This covers prompts that merely confirm the operation you already asked for, such as "sections.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
+This covers prompts that merely confirm the operation you already asked for, such as "pages.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
 
 *** Pushing a Heading from Lisp
 
@@ -6826,8 +6912,8 @@ Additional logging variables:
 
 | Variable                        | Description                      |
 |---------------------------------+----------------------------------|
-| =org-canvas-log-level=            | Minimum log level (default: info)|
-| =org-canvas-log-destination=      | Where to log (default: buffer)   |
+| =org-canvas-log-level=            | Minimum log level (default: debug)|
+| =org-canvas-log-destination=      | Where to log (default: both)     |
 | =org-canvas-log-file=             | Log file path                    |
 | =org-canvas-log-request-bodies=   | Log full request/response bodies |
 | =org-canvas-request-timeout=      | API timeout in seconds (default: 15) |
@@ -7069,6 +7155,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =TO= | string |  |  | Who gets it: Self, Course, Section: name, Group: name, or Students: name; name (a #id in place of any name) |
 | =BULK= | boolean | true, false | true | One private conversation per recipient; false sends one group conversation |
 | =SENT_AT= | timestamp | set by Canvas (read-only) |  | When the message was sent; a heading that carries it is never sent again |
+| =SEND_STARTED= | timestamp | set by Canvas (read-only) |  | When a send began whose answer never came; the next send looks for the message in your sent conversations before it sends again |
 | =RECIPIENTS= | string | set by Canvas (read-only) |  | The user ids or Canvas context the message was sent to |
 | =CONVERSATION_IDS= | string | set by Canvas (read-only) |  | The conversations Canvas created, when it answered with them |
 
@@ -7082,6 +7169,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =NEW_TAB= | boolean | true, false |  | Open external URL in new tab |
 | =PUBLISHED= | boolean | true, false |  | Publish state of a SubHeader or external URL item; content items take their object's |
 | =PUBLISH_AT= | timestamp |  |  | Release date for this item; overrides the module's own PUBLISH_AT |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** Modules
 
@@ -7094,6 +7182,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =POSITION= | number |  |  | Position in the module list |
 | =PREREQUISITE_MODULE_IDS= | csv-enum |  |  | Canvas ids of modules that must be completed first (comma separated) |
 | =PUBLISH_AT= | timestamp |  |  | Release date: sync publishes this module and its contents once passed |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** New Quiz Items
 
@@ -7201,7 +7290,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =DUE_AT= | timestamp |  |  | Due date |
 | =UNLOCK_AT= | timestamp |  |  | When the quiz becomes available |
 | =LOCK_AT= | timestamp |  |  | When the quiz closes |
-| =SHOW_CORRECT_ANSWERS= | boolean | true, false |  | Show correct answers after submission (default: true) |
+| =SHOW_CORRECT_ANSWERS= | boolean | true, false |  | Show correct answers after submission (left out: as Canvas has it, true on a new quiz) |
 | =SHOW_CORRECT_ANSWERS_AT= | timestamp |  |  | When to start showing correct answers |
 | =HIDE_CORRECT_ANSWERS_AT= | timestamp |  |  | When to stop showing correct answers |
 | =HIDE_RESULTS= | enum | always, until_after_last_attempt |  | When to hide quiz results from students |

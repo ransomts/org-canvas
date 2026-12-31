@@ -429,6 +429,7 @@ again (issues #498, #500)."
                 ;; Then a field that differs is the user's own edit (B-F11).
                 :canvas-unchanged
                 (org-canvas--diff-canvas-unchanged-p pom item modified-field)
+                :canvas-changed (and (org-canvas--digest-changes pom item) t)
                 :body-compared (and body t)
                 :item item
                 ;; Where `b' on the row can take a reader (#292).
@@ -438,11 +439,15 @@ again (issues #498, #500)."
 (defun org-canvas--diff-canvas-unchanged-p (pom item modified-field)
   "Return non-nil when ITEM is known not to have changed since POM's baseline.
 That takes both times: with no baseline, or no MODIFIED-FIELD in ITEM
-\(modules carry none), nothing says whose change a difference is."
-  (and (org-canvas--conflict-baseline pom)
-       (org-canvas--parse-iso8601-time
-        (alist-get (or modified-field 'updated_at) item))
-       (not (org-canvas--diff-modified-p pom item modified-field))))
+\(modules carry none), nothing says whose change a difference is, unless
+the last sync left a digest of the item's content (PUSH-59)."
+  (or (and (org-canvas--conflict-baseline pom)
+           (org-canvas--parse-iso8601-time
+            (alist-get (or modified-field 'updated_at) item))
+           (not (org-canvas--diff-modified-p pom item modified-field)))
+      (and (org-entry-get pom org-canvas--prop-remote-hash)
+           (plist-get (org-canvas--digest-feature pom) :digest-fields)
+           (null (org-canvas--digest-changes pom item)))))
 
 (defun org-canvas--diff-modified-p (pom item &optional modified-field)
   "Return non-nil when ITEM was modified after POM's baseline.
@@ -514,7 +519,10 @@ the entries left unacknowledged; :acknowledged, how many were; and
 longer holds, so the acknowledgment list cannot rot (issue #98)."
   (let* ((known (org-canvas--diff-known-extras-for name))
          (acked (cl-remove-if-not
-                 (lambda (e) (assoc (plist-get e :id) known))
+                 ;; An item a heading waits for is shown all the same:
+                 ;; hidden, neither the item nor the heading had a row.
+                 (lambda (e) (and (not (eq (plist-get e :kind) 'unclaimed))
+                                  (assoc (plist-get e :id) known)))
                  extra))
          (stale (cl-remove-if (lambda (k) (gethash (car k) index)) known)))
     (list :extra (cl-remove-if (lambda (e) (memq e acked)) extra)
