@@ -821,6 +821,8 @@ Items result.  Must run inside `test-nq-313--with-file'."
               (test-org-canvas--diff-goto-row 'extra)
               (org-canvas-diff-delete)))
           (setq requests (nreverse requests))
+          (setq requests (cl-remove-if (lambda (r) (string-match-p "/api/v1/courses/[0-9]+/\\'" (nth 1 r)))
+                                       requests)) ; the question names the course
           (expect (mapcar #'car requests) :to-equal '(GET DELETE))
           ;; An item is no feature's own: read with no parameters (#345).
           (expect (nth 2 (car requests)) :to-be nil)

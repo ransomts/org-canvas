@@ -346,12 +346,14 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
 (defun org-canvas--sync-skip-unchanged (canvas-id title ctx label)
   "Count the unchanged heading at point, TITLE, as a skip in CTX.
 CANVAS-ID is its item; when Canvas no longer has it, the heading is
-named among the skipped titles and nothing is created (PUSH-15).
+named among the skipped titles, counted under :gone as well, and
+nothing is created (PUSH-15).
 LABEL starts the echo-area line."
   (let ((counters (org-canvas--ctx-get ctx :counters)))
     (plist-put counters :skip (1+ (plist-get counters :skip)))
     (if (org-canvas--sync-item-gone-p canvas-id title ctx)
         (progn
+          (plist-put counters :gone (1+ (or (plist-get counters :gone) 0)))
           (plist-put counters :skipped-titles
                      (cons (format "%s (no longer on Canvas; delete the heading, or remove its id to create it again)" title)
                            (plist-get counters :skipped-titles)))
@@ -721,6 +723,10 @@ and :dry-run counts."
         (org-canvas--log-info org-canvas--logger
           "Created again: %d (deleted on Canvas since the last push)"
           (plist-get counters :recreated)))
+      (when (> (or (plist-get counters :gone) 0) 0)
+        (org-canvas--log-info org-canvas--logger
+          "No longer on Canvas: %d (delete the heading, or remove its id to create it again)"
+          (plist-get counters :gone)))
       (org-canvas--sync-log-refused feature-name counters)
       (when-let* ((note (plist-get counters :closing-note)))
         (org-canvas--user-message "%s sync: %d success, %d failed.  %s"
@@ -749,7 +755,7 @@ refused headings are counted where a reader looks for the failed ones
 
 (defconst org-canvas--sync-stat-keys
   '(:success :skip :fail :deferred :dry-run :dry-run-conflict :conflict :pulled
-    :refused :recreated)
+    :refused :recreated :gone)
   "Counter keys carried from a feature's sync into the global summary.
 Every counter a run populates belongs here.  A key left out is
 silently dropped on the way to the table, which is how a dry run with
@@ -857,7 +863,9 @@ clean sync keeps the narrow table it has always printed."
             (when (> (org-canvas--sync-stat-total stats :refused) 0)
               '(("Refused" . :refused)))
             (when (> (org-canvas--sync-stat-total stats :recreated) 0)
-              '(("Recreated" . :recreated))))))
+              '(("Recreated" . :recreated)))
+            (when (> (org-canvas--sync-stat-total stats :gone) 0)
+              '(("Gone" . :gone))))))
 
 (defun org-canvas--sync-summary-render-table (stats columns)
   "Log STATS as an aligned table with COLUMNS, one row per feature."
@@ -1050,7 +1058,7 @@ collects the module items left pending — without a global."
            (all-ids-before (plist-get entries :all-ids-before))
            (counters (list :success 0 :skip 0 :fail 0 :pulled 0 :dry-run 0
                            :dry-run-conflict 0 :conflict 0 :refused 0
-                           :recreated 0))
+                           :recreated 0 :gone 0))
            (synced-ids (list nil))
            (baseline (org-canvas--sync-file-baseline sync-file))
            ;; One list request per feature, and only when there is something

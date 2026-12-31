@@ -71,10 +71,11 @@ autoloaded-with-core-only case."
 ;;;; Naming the Course
 
 (defun org-canvas--course-label ()
-  "Return how a question names the active course: its name and id, or its id."
+  "Return how a question names the active course: by its name and its id.
+A course no `org-canvas-activate-course' named is asked for its title."
   (if org-canvas--active-course-name
       (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
-    (format "course %s" org-canvas-course-id)))
+    (concat "course " (org-canvas--delete-course-label))))
 
 ;;;; Status Overview
 
@@ -114,6 +115,14 @@ Canvas (issue #392)."
     (list :synced synced :pending pending :legacy legacy :deleted deleted
           :last-synced last-synced)))
 
+(defconst org-canvas--status-undated-types
+  '("Announcements" "Assignment Groups" "Discussions" "Group Categories"
+    "Modules" "Outcomes" "Quizzes" "Rubrics")
+  "Types whose items Canvas sends without a change date.
+A push of them never writes the file's #+LAST_SYNCED header, so the
+missing header says nothing about when they were synced, and their
+status row leaves the legacy count out.")
+
 (defun org-canvas--status-report-file (buf label file-var id-prop)
   "Report sync status for content type LABEL to buffer BUF.
 FILE-VAR is the symbol of the file path variable.
@@ -140,7 +149,8 @@ ID-PROP is the property used to identify synced items."
           ;; an edit no push has sent, and "Pending: 0" read as nothing
           ;; left to push (walkthrough finding B-F14).
           (insert (format "  On Canvas: %-4d  Not yet created: %-4d" synced pending))
-          (when (and legacy (> legacy 0))
+          (when (and legacy (> legacy 0)
+                     (not (member label org-canvas--status-undated-types)))
             (insert (format "  Legacy: %d (synced before change tracking)" legacy)))
           (when (> (plist-get counts :deleted) 0)
             (insert (format "  Deleted on Canvas: %d" (plist-get counts :deleted))))

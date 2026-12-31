@@ -34,6 +34,9 @@
                   (specs pom item))
 (declare-function org-canvas--diff-compare-body "org-canvas-diff-fields"
                   (props pom item))
+;; A bare heading adopted at the duplicate prompt is filled, not pushed.
+(declare-function org-canvas--adopt-fill-for-push "org-canvas-adopt"
+                  (feature pom item title))
 
 ;;;; 0. Option Bundles
 ;;
@@ -1229,10 +1232,12 @@ Only the file of the heading at POM is searched."
 (defun org-canvas--push-guard-duplicate (data id-key title find-fn &optional ctx)
   "Before creating TITLE, look it up on Canvas and decide what to do.
 Returns nil to go ahead and create, `skip' to leave the heading
-alone, or the adopted id — DATA and its heading updated — to PUT
-instead.  Not consulted when `org-canvas-duplicate-title-strategy' is
-`create', when DATA has no :pom to stamp, or when nothing on Canvas
-carries TITLE.  ID-KEY, FIND-FN and CTX are as for
+alone, `pulled' when a heading with nothing to send was adopted and
+filled from Canvas instead (`org-canvas--adopt-fill-for-push'), or the
+adopted id — DATA and its heading updated — to PUT instead.  Not
+consulted when `org-canvas-duplicate-title-strategy' is `create',
+when DATA has no :pom to stamp, or when nothing on Canvas carries
+TITLE.  ID-KEY, FIND-FN and CTX are as for
 `org-canvas--push-to-api'.  An item another heading of the file owns is
 never adopted: its text would be replaced by this heading's."
   (unless (or (eq org-canvas-duplicate-title-strategy 'create)
@@ -1261,7 +1266,11 @@ never adopted: its text would be replaced by this heading's."
             (setq action 'skip))
           (org-canvas--push-note-titled title items ctx)
           (pcase action
-            ('adopt (org-canvas--push-adopt-item data id-key title (car items)))
+            ('adopt
+             (or (org-canvas--adopt-fill-for-push
+                  (org-canvas--ctx-feature ctx) (plist-get data :pom)
+                  (car items) title)
+                 (org-canvas--push-adopt-item data id-key title (car items))))
             ('skip
              (unless owned
                (org-canvas--log-warning org-canvas--logger
@@ -1391,6 +1400,8 @@ Returns the API response alist, or one of the symbols `conflict',
 
     (when (eq guard 'skip)
       (cl-return-from org-canvas--push-to-api 'duplicate))
+    (when (eq guard 'pulled)
+      (cl-return-from org-canvas--push-to-api 'pulled))
 
     ;; Dry-run: skip API call and return a mock response
     (when org-canvas--dry-run

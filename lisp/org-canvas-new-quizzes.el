@@ -56,6 +56,9 @@
 (require 'cl-lib)
 (declare-function org-canvas--validate-new-quiz-item "org-canvas-validate-content")
 (declare-function org-canvas--validate-new-quiz-unsent "org-canvas-validate-content")
+(declare-function org-canvas--adopt-fill-for-push "org-canvas-adopt"
+                  (feature pom item title))
+(declare-function org-canvas--diff-find-feature "org-canvas-diff" (feature-name))
 
 ;;;; Configuration
 
@@ -531,7 +534,8 @@ The counterpart of `org-canvas--push-guard-duplicate' for the one
 top-level push that does not go through `org-canvas--push-to-api'
 \(issue #179): New Quizzes list from their own API, so the sync's
 snapshot never carries them.  Returns nil to create, `skip' to leave
-the heading alone, or the adopted id — written into DATA so the push
+the heading alone, `pulled' when a bare heading was adopted and filled
+from Canvas, or the adopted id — written into DATA so the push
 becomes a PATCH.  Not consulted when DATA carries an id, during a dry
 run, or when `org-canvas-duplicate-title-strategy' is `create'.  CTX
 is the run context, whose capital answer applies."
@@ -546,11 +550,15 @@ is the run context, whose capital answer applies."
                         title ids (org-canvas--resolve-duplicate title ids ctx))))
           (pcase action
             ('adopt
-             (org-canvas--log-info org-canvas--logger
-               "[Duplicate] Adopted Canvas id %s for New Quiz '%s' — updating it instead of creating a second"
-               id title)
-             (plist-put data :canvas-id id)
-             id)
+             (or (org-canvas--adopt-fill-for-push
+                  (org-canvas--diff-find-feature "New Quizzes")
+                  (plist-get data :pom) (car twins) title)
+                 (progn
+                   (org-canvas--log-info org-canvas--logger
+                     "[Duplicate] Adopted Canvas id %s for New Quiz '%s' — updating it instead of creating a second"
+                     id title)
+                   (plist-put data :canvas-id id)
+                   id)))
             ('skip
              (org-canvas--log-warning org-canvas--logger
                "[Duplicate] Skipping New Quiz '%s' — Canvas already holds it as id %s; stamp CANVAS_ASSIGNMENT_ID, or rename the heading"
@@ -710,6 +718,8 @@ Returns response with assignment_id, or under a dry run the sentinel
 
     (when (eq guard 'skip)
       (cl-return-from org-canvas--new-quiz-push-to-api 'duplicate))
+    (when (eq guard 'pulled)
+      (cl-return-from org-canvas--new-quiz-push-to-api 'pulled))
 
     (when org-canvas--dry-run
       (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s New Quiz '%s' to %s"
@@ -1070,8 +1080,10 @@ when Canvas's copy changed since the last sync."
      ((org-canvas--dry-run-response-p response)
       (org-canvas--new-quiz-preview-at-point data))
      ((memq response '(conflict pulled))
-      (message "New Quiz '%s': %s (changed on Canvas since the last sync)"
-               (plist-get data :title) response)
+      (message "New Quiz '%s': %s" (plist-get data :title)
+               (if (eq response 'pulled)
+                   "not pushed, Canvas's version was pulled instead"
+                 "conflict (changed on Canvas since the last sync)"))
       response)
      (t (org-canvas--new-quiz-sync-at-point-response data response)))))
 

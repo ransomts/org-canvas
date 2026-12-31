@@ -927,7 +927,7 @@ Content.
             (setq org-canvas-outcomes-file temp-file)
             (with-org-canvas-test-config
               (let ((deleted-count 0))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method url &rest _args)
                              (cond
@@ -948,7 +948,7 @@ Content.
     (with-org-canvas-test-config
       (with-delete-snapshot-dir
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--delete-items-queued)
                      (lambda (_items _options)
                        (cons 1 nil)))
@@ -969,7 +969,7 @@ Content.
 
   (it "aborts when user cancels"
     (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
         (expect (org-canvas-delete-all-outcomes) :to-throw 'user-error))))
 
   (it "continues after delete error"
@@ -980,7 +980,7 @@ Content.
             (with-org-canvas-test-config
               (let ((org-canvas-outcomes-file temp-file)
                     (delete-attempts 0))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method url &rest _args)
                              (cond
@@ -1339,7 +1339,7 @@ Content.
             (let ((org-canvas-outcomes-file temp-file))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (method url &rest _args)
                                (cond
@@ -1361,7 +1361,7 @@ Content.
         (dir :files '(("outcomes.org"
                        "* Course\n:PROPERTIES:\n:CANVAS_ID: 1000\n:END:\n** Linked\n:PROPERTIES:\n:CANVAS_ID: 201\n:END:\n* Group 1\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n** Gone\n:PROPERTIES:\n:CANVAS_ID: 200\n:END:\n")))
       (with-sync-test-env
-        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                   ((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest _args)
                      (cond ((string-match "root_outcome_group" url) '((id . 1000)))
@@ -1376,7 +1376,7 @@ Content.
     (with-org-canvas-test-config
       (with-sync-test-env
         (let ((requests nil))
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method url &rest _args)
                        (push (list method url) requests)
@@ -1780,6 +1780,25 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
           (expect (test-org-canvas-179-o--request requests 'PUT "outcome_groups/5$") :to-be-truthy)
           (expect (test-org-canvas-179-o--request requests 'POST ".") :to-be nil)))))
 
+  (it "leaves Canvas's description alone when the adopting heading has no text"
+    (with-org-canvas-test-config
+      (let ((sent nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest args)
+                     (if (eq method 'GET)
+                         [((outcome . ((id . 8) (title . "Writing")
+                                       (description . "<p>Theirs</p>"))))]
+                       (push (cons method (plist-get args :data)) sent)
+                       '((id . 8))))))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id nil :parent-group-id 100 :description ""))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id "8" :parent-group-id 100
+                 :description "<p>Mine</p>")))
+        (expect (mapcar #'car sent) :to-equal '(PUT PUT))
+        (expect (assq 'description (cdr (nth 1 sent))) :to-be nil)
+        (expect (alist-get 'description (cdr (nth 0 sent))) :to-equal "<p>Mine</p>"))))
+
   (it "adopts the outcome of its title in its group"
     (with-org-canvas-test-config
       (test-org-canvas-179-o--with-remote [] [((outcome . ((id . 8) (title . "Writing"))))]
@@ -1958,7 +1977,7 @@ for `outcome_style' full; otherwise abbreviated, as Canvas answers."
                        (ratings (append (alist-get 'ratings payload) nil)))
                   (expect put :to-be-truthy)
                   (expect (alist-get 'title payload) :to-equal (alist-get 'title canvas))
-                  (expect (test-outcome-728--text (alist-get 'description payload))
+                  (expect (test-outcome-728--text (or (alist-get 'description payload) ""))
                           :to-equal (test-outcome-728--text (alist-get 'description canvas)))
                   (expect (alist-get 'calculation_method payload)
                           :to-equal (alist-get 'calculation_method canvas))

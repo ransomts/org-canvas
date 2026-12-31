@@ -786,6 +786,7 @@ directory.  Return a plist: :calls, the requests oldest first;
                 (with-mock-api
                   (setq test-org-canvas-api-handler handler)
                   (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                            ((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'message)
                              (lambda (fmt &rest args)
                                (when fmt (push (apply #'format fmt args) warnings))))

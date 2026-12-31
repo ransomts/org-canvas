@@ -1486,6 +1486,23 @@ faked this way clears it as the real ones do."
           (when buf (kill-buffer buf)))
         (delete-file temp-file))))
 
+  (it "leaves the legacy count out for a type Canvas sends no change date for (F-F12)"
+    (with-test-course (dir :files '(("modules.org" . "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 200
+:END:
+")))
+      (with-temp-buffer
+        (org-canvas--status-report-file
+         (current-buffer) "Modules" 'org-canvas-modules-file "CANVAS_ID")
+        (expect (buffer-string) :to-match "On Canvas: 1")
+        (expect (buffer-string) :not :to-match "Legacy"))))
+
+  (it "names every undated type as the status table does"
+    (let ((labels (mapcar #'car (org-canvas--status-content-types))))
+      (dolist (label org-canvas--status-undated-types)
+        (expect labels :to-contain label))))
+
   (it "shows [unsaved] marker for modified buffers"
     (let ((temp-file (make-temp-file "status-unsaved" nil ".org")))
       (unwind-protect
@@ -1929,9 +1946,12 @@ PANDOC non-nil pretends pandoc is installed.  Return the prompts asked."
     (let ((noninteractive nil) (asked nil)
           (org-canvas-course-id "77") (org-canvas--active-course-name nil))
       (cl-letf (((symbol-function 'y-or-n-p)
-                 (lambda (prompt) (setq asked prompt) nil)))
+                 (lambda (prompt) (setq asked prompt) nil))
+                ;; No activated course to name, so Canvas is asked.
+                ((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) '((name . "DS 101")))))
         (org-canvas--publish-offer-sync)
-        (expect asked :to-match "Sync all of course 77 to Canvas now, every unpushed edit"))))
+        (expect asked :to-match "Sync all of course 'DS 101' (id 77) to Canvas now, every unpushed edit"))))
 
   (it "does not sync when the user declines"
     (let ((noninteractive nil))
@@ -2565,7 +2585,7 @@ and a heading with no stamp.")
         (test-org-canvas--adopt-cleanup temp))))
 
   (it "stamps CANVAS_URL for pages and reads modified_at for files"
-    (let ((temp (test-org-canvas--adopt-fixture "* Welcome\n")))
+    (let ((temp (test-org-canvas--adopt-fixture "* Welcome\n\nMy text.\n")))
       (unwind-protect
           (let ((org-canvas-pages-file temp))
             (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)

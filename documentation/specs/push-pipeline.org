@@ -201,7 +201,7 @@ A dry run must never prompt; where a real push would ask, the dry run must take 
 :CUSTOM_ID: push-15
 :END:
 
-In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04). The same body must always give the same hash, so the random ids ox-html gives sub-headings are numbered in order instead. An unchanged heading whose item the snapshot does not show must be checked with one read of that item: when Canvas answers 404 or a deleted item, the heading must be named among the skipped as no longer on Canvas, with a warning, and nothing must be created; when the read finds the item or fails otherwise, it is an ordinary skip. A push of one heading must say the same. A feature whose list does not hold its headings' items (outcomes) is not asked.
+In a file or course sync, when a heading's payload hash equals its =PAYLOAD_HASH= and the run's snapshot shows Canvas has not changed the item since the heading's baseline (PUSH-19), no request must be sent for it and it must be counted as a skip. A push of one heading (at point or by name) whose hash matches must read the item once instead of a snapshot, and when Canvas has not changed it, send nothing more and report =unchanged= (PUSH-04). The same body must always give the same hash, so the random ids ox-html gives sub-headings are numbered in order instead. An unchanged heading whose item the snapshot does not show must be checked with one read of that item: when Canvas answers 404 or a deleted item, the heading must be named among the skipped as no longer on Canvas and counted under =:gone= as well, with a warning, and nothing must be created; when the read finds the item or fails otherwise, it is an ordinary skip. A push of one heading must say the same. A feature whose list does not hold its headings' items (outcomes) is not asked.
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "skips an unchanged entry Canvas has not touched"
 - Verified: =test/org-canvas-core-heading-test.el= › "an unchanged heading pushed at point reads Canvas (issue #686)" › "stays unchanged, sending nothing, when Canvas has not touched it"
@@ -362,7 +362,7 @@ When a push writes to Canvas again after the heading's own request (a rubric ass
 :CUSTOM_ID: push-27
 :END:
 
-Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
+Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST, unless the heading is bare (PUSH-67). In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
@@ -426,7 +426,7 @@ When the list of a parent's children cannot be read, nothing must be adopted and
 :CUSTOM_ID: push-32
 :END:
 
-The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item and sends no write. No command may recover a lost stamp by creating the item again.
+The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item, fills it when it is bare ([[file:course-lifecycle.org::#life-16][LIFE-16]]) and sends no write. No command may recover a lost stamp by creating the item again.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "writes nothing for an item with no id"
 - Source: hard rule 20; #101
@@ -679,7 +679,7 @@ Starting a sync while another is running must signal a =user-error= and send not
 :CUSTOM_ID: push-52
 :END:
 
-Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=) must appear in the run's summary; the closing line of a full sync must name the conflicts, pulls and re-creations it had; the Conflicts, Pulled, Refused and Recreated columns appear only when the run had some.
+Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=, =:gone=) must appear in the run's summary; the closing line of a full sync must name the conflicts, pulls and re-creations it had, and the items no longer on Canvas with what to do about them; the Conflicts, Pulled, Refused, Recreated and Gone columns appear only when the run had some.
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Conflicts column only when the run hit conflicts"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Pulled column only when something was pulled"
@@ -690,6 +690,7 @@ Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-r
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter the pipeline records"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-stat-keys and the pipeline's counters (PUSH-52)" › "holds every counter PUSH-52 names"
 - Verified: =test/org-canvas-push-recovery-test.el= › "the closing line of a full sync" › "names conflicts, pulls and what was created again"
+- Verified: =test/org-canvas-push-recovery-test.el= › "the closing line of a full sync" › "says what to do about an item no longer on Canvas (HW-F16)"
 - Source: hard rule 15; #66; [[file:../architecture/design.org::*Global Sync Summary][design.org, "Global Sync Summary"]]
 
 ** The Log
@@ -779,6 +780,18 @@ When a heading that changed shares its Canvas id with another heading of its fil
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is not pushed by a sync, nor is the heading it came from"
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is refused at point, with the way out"
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is found by a page's address too"
+
+*** PUSH-67 Adopting at the duplicate question fills a bare heading instead of pushing it
+:PROPERTIES:
+:CUSTOM_ID: push-67
+:END:
+
+When the heading being created has nothing under its drawer that a push would send and its title's one item is adopted, by the answer =a= or by the strategy =adopt=, the push must send nothing: it must fill the heading from Canvas as [[file:course-lifecycle.org::#life-16][LIFE-16]] says and report =pulled=. When the item cannot be read, the heading must count as failed and stay unstamped. New Quizzes do the same.
+
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare heading instead of pushing it"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "leaves a bare heading unstamped when its item cannot be read"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "still updates the item from a heading with text"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare New Quiz too"
 
 *** PUSH-80 A child heading copied with its Canvas id is not pushed over another
 :PROPERTIES:

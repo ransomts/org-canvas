@@ -597,6 +597,20 @@ Quizzes, issue #297); see `org-canvas--pull-feature-for-file'."
                              " " "-" (plist-get feature :name)))))
     feature))
 
+(defun org-canvas--check-item-heading (feature)
+  "Refuse the heading at point when FEATURE's item read is not for it.
+An outcome's id asked as an outcome group's is a 404, and the outcome
+was called deleted.  Only a feature that declares a `:list-query' has
+such headings."
+  (when-let* ((query (plist-get feature :list-query)))
+    (unless (let ((org-trust-scanner-tags nil))
+              (funcall (cdr (org-make-tags-matcher query))
+                       (org-get-todo-state) (org-get-tags)
+                       (org-reduced-level (org-outline-level))))
+      (user-error "'%s' cannot be read on its own: only the top-level headings of %s are compared and pulled one at a time.  M-x org-canvas-browse-at-point opens it on Canvas"
+                  (org-get-heading t t t t)
+                  (buffer-name)))))
+
 (defun org-canvas--pull-at-point-target ()
   "Return (FEATURE ID TITLE) for the single-item pull of the heading at point.
 FEATURE is the file's entry (`org-canvas--pull-at-point-feature'), ID
@@ -608,6 +622,7 @@ with no stamp is a `user-error', since nothing on Canvas answers it."
   (let ((feature (org-canvas--pull-at-point-feature)))
     (when (plist-get feature :pull-whole-entry)
       (while (org-up-heading-safe)))
+    (org-canvas--check-item-heading feature)
     (let* ((id-property (or (plist-get feature :id-property) "CANVAS_ID"))
            (id (org-entry-get (point) id-property))
            (title (org-get-heading t t t t)))

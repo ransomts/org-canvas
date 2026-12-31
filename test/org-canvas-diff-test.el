@@ -591,6 +591,19 @@ The remote updated_at is always newer than the baseline."
         (expect report :to-match "Acknowledged extras: 2 (org-canvas-diff-known-extras)")
         (expect report :to-match "1 divergence"))))
 
+  (it "shows an acknowledged item all the same when a heading has its title (F-F11)"
+    (let ((org-canvas-diff-known-extras '(("files" "5" nil) ("files" "6" nil)))
+          (index (make-hash-table :test 'equal)))
+      (puthash "5" t index)
+      (puthash "6" t index)
+      (let ((split (org-canvas--diff-split-acknowledged
+                    "Files" '((:kind unclaimed :title "Lab 9" :id "5")
+                              (:kind extra :title "Stray" :id "6"))
+                    index)))
+        (expect (mapcar (lambda (e) (plist-get e :id)) (plist-get split :extra))
+                :to-equal '("5"))
+        (expect (plist-get split :acknowledged) :to-equal 1))))
+
   (it "matches feature names however they are spelled"
     (expect (org-canvas--diff-known-extras-for "Assignment Groups")
             :to-equal nil)

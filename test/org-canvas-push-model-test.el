@@ -245,6 +245,12 @@
 
 ;;;; Running a Scenario
 
+(defun push-model--skip-outcome (why)
+  "Name the skip WHY, the text of the run's skipped title or nil, shows."
+  (cond ((null why) 'skipped)
+        ((string-match-p "no longer on Canvas" why) 'gone)
+        (t 'duplicate)))
+
 (defun push-model--outcome (ctx)
   "Name the outcome the counters of the finished run CTX show."
   (let* ((counters (org-canvas--ctx-get ctx :counters))
@@ -252,11 +258,8 @@
                            when (and (numberp n) (> n 0))
                            collect (cons key n))))
     (pcase nonzero
-      ('((:skip . 1))
-       (let ((why (car (plist-get counters :skipped-titles))))
-         (cond ((null why) 'skipped)
-               ((string-match-p "no longer on Canvas" why) 'gone)
-               (t 'duplicate))))
+      ((or '((:skip . 1)) '((:skip . 1) (:gone . 1)))
+       (push-model--skip-outcome (car (plist-get counters :skipped-titles))))
       ;; An item created again counts as a success too.
       ('((:success . 1) (:recreated . 1)) 'synced)
       ('((:success . 1)) 'synced)

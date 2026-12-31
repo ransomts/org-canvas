@@ -180,13 +180,16 @@ file links become local ones, as a pull rewrites them."
   "Replace the body of the heading at point with Canvas ITEM's, if BODY.
 PROPS is the feature's property registry entry.  Returns nil when the
 body was written, else the reason it was held back: BODY nil (the
-caller did not ask), a body only the module's own pull writes, or a
-heading whose sub-headings are part of the body its push sends."
+caller did not ask) or `declined' (the user said no), a body only the
+module's own pull writes, or a heading whose sub-headings are part of
+the body its push sends."
   (cond
    ((not (org-canvas--drift-body-adoptable-p props))
     "this module reads its body its own way; copy it by hand (= shows it) or pull with p")
    ((org-canvas--drift-has-children-p)
     "the heading's sub-headings are part of its body; copy it by hand (= shows it)")
+   ((eq body 'declined)
+    "you said no; = shows Canvas's")
    ((not body)
     "not asked; adopt it with --body (A asks), or copy it by hand (= shows it)")
    (t
@@ -585,12 +588,24 @@ a CHANGED row of a feature or an EXTRA or CHANGED override row is a
                 (org-canvas--diff-find-properties (plist-get row :feature)))))
     (and label (assoc label (plist-get (plist-get row :entry) :fields)) t)))
 
+(defun org-canvas--drift-body-question (row)
+  "Return the question that asks before ROW's body is replaced.
+The fields written whatever the answer are named first: a no to a
+question about the body alone still changed the due date."
+  (let ((title (plist-get (plist-get row :entry) :title))
+        (fields (mapcar #'car (org-canvas--drift-lossy-fields row))))
+    (if fields
+        (format "Writing %s of '%s' from Canvas.  Replace the body too, converted from HTML (local-only markup in it is lost)? "
+                (string-join fields ", ") title)
+      (format "Replace the body of '%s' with Canvas's, converted from HTML (local-only markup in it is lost)? "
+              title))))
+
 (defun org-canvas--drift-ask-body (row)
-  "Ask whether to replace ROW's body with Canvas's, when it names one."
+  "Ask whether to replace ROW's body with Canvas's, when it names one.
+Returns t on a yes, `declined' on a no, and nil when nothing was asked."
   (and (not noninteractive)
        (org-canvas--drift-row-body-p row)
-       (y-or-n-p (format "Replace the body of '%s' with Canvas's, converted from HTML (local-only markup in it is lost)? "
-                         (plist-get (plist-get row :entry) :title)))))
+       (if (y-or-n-p (org-canvas--drift-body-question row)) t 'declined)))
 
 (defun org-canvas--drift-held-text (held)
   "Return how an outcome line names the HELD fields, (NAME . REASON)."
@@ -1082,6 +1097,7 @@ own (issue #500).  Unlike `org-canvas-pull-at-point' it changes
 nothing, so the Canvas text can be read, and copied, before deciding.
 Returns the text shown."
   (interactive)
+  (org-canvas--check-active-course-file "showing Canvas's version")
   (org-canvas--drift-show-display (org-canvas--drift-show-here)))
 
 (defun org-canvas--drift-feature-named (name)

@@ -1395,6 +1395,8 @@ REPLY of `fail' signals.  A request that is not a GET signals."
                      (if (eq reply 'fail) (error "HTTP 500") reply))))
                 ((symbol-function 'y-or-n-p)
                  (lambda (prompt) (push prompt asked) nil))
+                ((symbol-function 'yes-or-no-p)
+                 (lambda (prompt) (push (concat "typed: " prompt) asked) nil))
                 ((symbol-function 'message) #'ignore))
         (condition-case nil (funcall fn) (user-error nil))))
     (nreverse asked)))
@@ -1406,7 +1408,7 @@ REPLY of `fail' signals.  A request that is not a GET signals."
                           (lambda () (org-canvas--delete-all-confirm
                                       "assignments" "assignments.org"))
                           '(("/courses/99999/?\\'" . ((name . "DS 101"))))))))
-        (expect prompt :to-match "ALL assignments in Canvas course 'DS 101' (id 99999)")
+        (expect prompt :to-match "ALL 0 assignments in Canvas course 'DS 101' (id 99999)")
         (expect prompt :to-match "web UI included, with the students' submissions and grades\\."))
       (let ((prompt (car (test-delete-question--ask
                           (lambda () (org-canvas--delete-all-confirm
@@ -1437,7 +1439,7 @@ REPLY of `fail' signals.  A request that is not a GET signals."
                  #'org-canvas-delete-assignment-at-point
                  '(("assignments/7" . ((id . 7) (has_submitted_submissions . t)))))
                 :to-equal
-                '("Delete 'Essay 1' from Canvas, although the assignment has 2 submission(s) and 1 score(s)? ")))))
+                '("Delete 'Essay 1' from Canvas course 99999 (its title could not be read), although the assignment has 2 submission(s) and 1 score(s)? ")))))
 
   (it "asks plainly when no student has work on it, and says when it cannot tell"
     (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
@@ -1447,7 +1449,7 @@ REPLY of `fail' signals.  A request that is not a GET signals."
         (expect (test-delete-question--ask
                  #'org-canvas-delete-assignment-at-point
                  '(("assignments/7" . ((id . 7)))))
-                :to-equal '("Delete 'Essay 1' from Canvas? "))
+                :to-equal '("Delete 'Essay 1' from Canvas course 99999 (its title could not be read)? "))
         (expect (car (test-delete-question--ask
                       #'org-canvas-delete-assignment-at-point '(("" . fail))))
                 :to-match "although whether it holds student work could not be checked"))))
@@ -1456,9 +1458,10 @@ REPLY of `fail' signals.  A request that is not a GET signals."
     (with-org-canvas-test-config
       (cl-letf (((symbol-function 'org-canvas-api-request)
                  (lambda (_method url &rest _)
-                   (if (string-match-p "assignment_groups" url)
-                       '((id . 5) (assignments . [((id . 1)) ((id . 2))]))
-                     '((id . 6) (discussion_subentry_count . 1))))))
+                   (cond ((string-match-p "assignment_groups" url)
+                          '((id . 5) (assignments . [((id . 1)) ((id . 2))])))
+                         ((string-match-p "pages" url) '((url . "a")))
+                         (t '((id . 6) (discussion_subentry_count . 1)))))))
         (expect (org-canvas--delete-named-loss "discussion" "6" "https://x/discussion_topics/6")
                 :to-equal "it has 1 reply")
         (expect (org-canvas--delete-named-loss "assignment-group" "5" "https://x/assignment_groups/5")
@@ -1482,7 +1485,7 @@ REPLY of `fail' signals.  A request that is not a GET signals."
         (expect (org-canvas--delete-item-loss '((id . 3) (assignment_id . 8)))
                 :to-equal "whether it holds student work could not be checked"))))
 
-  (it "names the course and the student work in a prune"
+  (it "holds back an item with student work in a prune, naming the course and why"
     (let ((org-canvas-assignments-file
            (make-temp-file "prune-ask-" nil ".org"
                            "* Kept\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n")))
@@ -1496,9 +1499,145 @@ REPLY of `fail' signals.  A request that is not a GET signals."
                                 #'org-canvas-prune-assignments
                                 '(("/courses/99999/?\\'" . ((name . "DS 101"))))))))
               (expect prompt :to-match "from Canvas course 'DS 101' (id 99999)")
-              (expect prompt :to-match "'Lab', although students have submitted work to it; 'Old'")))
+              (expect prompt :to-match "Prune 1 orphaned .*('Old')\\? ")
+              (expect prompt :to-match "Held back: 'Lab' (students have submitted work to it)")))
         (let ((buf (find-buffer-visiting org-canvas-assignments-file)))
           (when buf (kill-buffer buf)))
         (delete-file org-canvas-assignments-file)))))
+
+;;;; What the later findings added (H-L1, H-L4, HW-F2, HW-F14)
+
+(defmacro test-delete-canvas (replies &rest body)
+  "Run BODY against a Canvas answering a GET from REPLIES, else nothing.
+REPLIES is an alist of (URL-REGEXP . REPLY); `requests' collects
+\(METHOD URL), newest first, and `said' the messages."
+  (declare (indent 1))
+  `(let ((requests nil) (said nil))
+     (with-org-canvas-test-config
+       (let ((answer (lambda (method url &rest _)
+                       (push (list method url) requests)
+                       (let ((reply (cdr (cl-assoc-if
+                                          (lambda (re) (string-match-p re url))
+                                          ,replies))))
+                         (if (eq (car-safe reply) 'signal)
+                             (signal (nth 1 reply) (nth 2 reply))
+                           reply)))))
+         (cl-letf (((symbol-function 'org-canvas-api-request) answer)
+                   ((symbol-function 'org-canvas-api-request-all-pages) answer)
+                   ((symbol-function 'display-buffer) #'ignore)
+                   ((symbol-function 'message)
+                    (lambda (fmt &rest args)
+                      (when fmt (push (apply #'format fmt args) said)))))
+           ,@body)))))
+
+(describe "what a delete takes, by type (H-L4)"
+  (it "counts a group category's groups, stated or read"
+    (test-delete-canvas '(("group_categories/7/groups" . (((id . 1)) ((id . 2)))))
+      (expect (org-canvas--delete-item-loss '((id . 6) (groups_count . 12)) 'category)
+              :to-match "it holds 12 group(s) of students")
+      (expect requests :to-be nil)
+      (expect (org-canvas--delete-item-loss '((id . 7)) 'category)
+              :to-match "it holds 2 group(s)")
+      (expect (org-canvas--delete-item-loss '((id . 8)) 'category) :to-be nil)))
+
+  (it "asks an ungraded quiz for its attempts, and not one made for extra time"
+    (test-delete-canvas
+        '(("quizzes/7/submissions" . ((quiz_submissions . [((workflow_state . "complete"))])))
+          ("quizzes/8/submissions" . ((quiz_submissions . [((workflow_state . "settings_only"))]))))
+      (expect (org-canvas--delete-item-loss '((id . 7) (quiz_type . "survey")))
+              :to-equal "students have answered it")
+      (expect (org-canvas--delete-item-loss '((id . 8) (quiz_type . "practice_quiz")))
+              :to-be nil)))
+
+  (it "names the assignments a rubric grades"
+    (test-delete-canvas
+        '(("rubrics/7" . ((id . 7) (associations . [((association_type . "Assignment")
+                                                     (association_id . 61))]))))
+      (expect (org-canvas--delete-item-loss '((id . 7)) 'rubric)
+              :to-equal "the rubric grades assignment(s) 61")
+      (setq requests nil)
+      (expect (org-canvas--delete-item-loss '((id . 7) (associations . [])) 'rubric)
+              :to-be nil)
+      (expect requests :to-be nil)))
+
+  (it "knows a type by any spelling of its name"
+    (expect (mapcar #'org-canvas--delete-loss-kind
+                    '("Assignment Groups" "assignment-group" "group-categories"
+                      "group-category" "Rubrics" "pages" nil))
+            :to-equal '(group group category category rubric nil nil)))
+
+  (it "is said by the delete at point of a group category"
+    (with-temp-org-buffer "* Project Teams\n:PROPERTIES:\n:CANVAS_ID: 6\n:END:\n"
+      (org-back-to-heading)
+      (expect (car (test-delete-question--ask
+                    #'org-canvas-delete-group-category-at-point
+                    '(("group_categories/6\\'" . ((id . 6) (groups_count . 12))))))
+              :to-match "although it holds 12 group(s) of students"))))
+
+(describe "a prune holds back what the orphan cleanup holds back (HW-F2)"
+  (defconst test-prune-holds--items
+    '(((id . 2) (name . "Lab") (has_submitted_submissions . t))
+      ((id . 3) (name . "Essay 2"))
+      ((id . 4) (name . "Old"))))
+
+  (defun test-prune-holds--run (items)
+    "Prune assignments on a Canvas holding ITEMS, answering yes.
+Return a plist of :count, :deleted, :asked and :said."
+    (with-test-course (dir :files '(("assignments.org" . "* Essay 2\n\nMine.\n")))
+      (with-delete-snapshot-dir
+        (let ((asked nil))
+          (test-delete-canvas `(("/assignments\\'" . ,items))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (push p asked) t)))
+              (let ((count (org-canvas-prune-assignments)))
+                (list :count count :asked asked :said (car said)
+                      :deleted (mapcar #'cadr (cl-remove 'DELETE requests
+                                                         :key #'car :test-not #'eq))))))))))
+
+  (it "deletes the leftover, and neither the submitted one nor the one whose heading lost its id"
+    (let ((run (test-prune-holds--run test-prune-holds--items)))
+      (expect (plist-get run :count) :to-equal 1)
+      (expect (length (plist-get run :deleted)) :to-equal 1)
+      (expect (car (plist-get run :deleted)) :to-match "assignments/4\\'")
+      (expect (car (plist-get run :asked)) :to-match "'Essay 2' (unlinked, not deleted")
+      (expect (car (plist-get run :asked)) :to-match "'Lab' (students have submitted")))
+
+  (it "asks nothing when every orphan is held back, and says why"
+    (let ((run (test-prune-holds--run (butlast test-prune-holds--items))))
+      (expect (plist-get run :count) :to-equal 0)
+      (expect (plist-get run :asked) :to-be nil)
+      (expect (plist-get run :said) :to-match "every orphaned assignments was held back.*Essay 2")))
+
+  (it "falls back to the student work alone for a type no registry knows"
+    (test-delete-canvas nil
+      (expect (mapcar #'cdr (org-canvas--prune-holds
+                             '(:feature "widgets" :title-field name) test-prune-holds--items))
+              :to-equal '("students have submitted work to it")))))
+
+(describe "the delete questions say the same things (HW-F14)"
+  (it "wants a typed yes for one type, and says how many go"
+    (let ((org-canvas--inhibit-log-clear nil))
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _) '(((id . 1) (name . "A"))
+                                     ((id . 2) (name . "B"))
+                                     ((id . 3) (name . "Q") (quiz_id . 9)
+                                      (submission_types . ["online_quiz"]))))))
+        (expect (car (test-delete-question--ask
+                      (lambda () (org-canvas--delete-all-confirm
+                                  "assignments" "assignments.org"))
+                      nil))
+                :to-match "\\`typed: .*Delete ALL 2 assignments in Canvas course"))))
+
+  (it "says an item is already gone, and keeps the heading's stamps"
+    (with-temp-org-buffer "* Essay 1\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n"
+      (org-back-to-heading)
+      (let ((asked nil))
+        (test-delete-canvas
+            '(("assignments/7" . (signal org-canvas-api-error
+                                         ("API error: not found (HTTP 404)"))))
+          (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (push p asked) t)))
+            (expect (org-canvas-delete-assignment-at-point) :to-be nil))
+          (expect (car asked) :not :to-match "could not be checked")
+          (expect (car said) :to-match "Assignment 'Essay 1' is already gone from Canvas; nothing was deleted")))
+      (expect (org-entry-get (point) "CANVAS_ID") :to-equal "7"))))
 
 ;;; org-canvas-core-delete-test.el ends here

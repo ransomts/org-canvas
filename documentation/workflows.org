@@ -634,9 +634,10 @@ If some TAs only use the Canvas web UI:
 - Enable conflict detection (on by default).
 - Before syncing, be aware that their changes will show as conflicts.
 - Use =pull= to accept their changes, or =push= to overwrite.
+- A deletion is no conflict. If they deleted an item whose heading you have not edited, the sync skips it, creates nothing and ends with "1 no longer on Canvas"; delete the heading to agree, or remove its =CANVAS_ID= to create the item again. If you had edited the heading, the sync creates the item again and says so.
 - To take one of their edits without syncing anything, run =M-x org-canvas-pull-at-point= on the heading; =M-x org-canvas-diff= lists every item they have changed.
 - Consider having Canvas-only TAs restrict their edits to areas you don't manage in Org (e.g., they grade, you manage content).
-- Do not answer yes to =M-x org-canvas-cleanup-orphans= or a prune without reading the list: everything they made in the web UI is in it, since no Org heading carries its id.  Items with student work are held back, but a new page or an assignment nobody has submitted to is not.
+- Do not answer yes to =M-x org-canvas-cleanup-orphans= or a prune without reading the list: everything they made in the web UI is in it, since no Org heading carries its id.  Both hold back items with student work and items whose heading only lost its id, but a new page or an assignment nobody has submitted to is not.
 
 * Maintenance Tasks
 
@@ -654,10 +655,17 @@ This is useful after deleting headings from Org files.  Read the list before you
 
 ** Checking for Stale Headings
 
-If you see a warning like "N heading(s) have LAST_SYNCED but no CANVAS_ID", a previously-synced heading lost its =CANVAS_ID=.  Either:
+A heading that lost its =CANVAS_ID= looks new to the next sync.  Before it creates anything, the sync looks the title up and asks:
 
-- Restore the =CANVAS_ID= property (find it in Canvas or git history).
-- Delete the =LAST_SYNCED= property to treat it as a new item.
+#+begin_example
+'Essay 1' already exists on Canvas (id 1). [a]dopt [s]kip [c]reate anyway (capitals = all):
+#+end_example
+
+- Answer =a= to link the heading to that item again.  A heading with text then updates the item; one with nothing under its drawer is filled from Canvas.
+- To link it without a sync, put point on the heading and run =M-x org-canvas-adopt-at-point=.
+- If you also changed the title, nothing matches: restore the =CANVAS_ID= from git history, or the sync creates a second item.
+
+Files last synced by an old version may instead draw the warning "N heading(s) have LAST_SYNCED but no CANVAS_ID".  Adopt those headings the same way, then delete their =LAST_SYNCED= property.
 
 ** Log Management
 

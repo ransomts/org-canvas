@@ -514,7 +514,10 @@ the entries left unacknowledged; :acknowledged, how many were; and
 longer holds, so the acknowledgment list cannot rot (issue #98)."
   (let* ((known (org-canvas--diff-known-extras-for name))
          (acked (cl-remove-if-not
-                 (lambda (e) (assoc (plist-get e :id) known))
+                 ;; An item a heading waits for is shown all the same:
+                 ;; hidden, neither the item nor the heading had a row.
+                 (lambda (e) (and (not (eq (plist-get e :kind) 'unclaimed))
+                                  (assoc (plist-get e :id) known)))
                  extra))
          (stale (cl-remove-if (lambda (k) (gethash (car k) index)) known)))
     (list :extra (cl-remove-if (lambda (e) (memq e acked)) extra)

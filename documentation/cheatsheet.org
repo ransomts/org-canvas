@@ -22,7 +22,7 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 | =p=   | =org-canvas-pull-all=         | Import entire Canvas course                   |
 | =P=   | /pull-single submenu/         | Pull one content type                         |
 | =u=   | =org-canvas-pull-at-point=    | Replace the heading at point with Canvas's version |
-| =A=   | =org-canvas-adopt-at-point=   | Stamp the heading with the Canvas item of its title |
+| =A=   | =org-canvas-adopt-at-point=   | Link the heading to the Canvas item of its title; fills an empty one |
 
 From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-canvas-pull-assignment=, ...), or =org-canvas-pull-headings= for a list; no prompt, file saved.
 
@@ -379,7 +379,7 @@ In =*canvas-diff*= (=M-x org-canvas-diff=):
 |-----------+-----------------------------------------------------------------|
 | =RET=       | Visit the heading, or open the Canvas object of an EXTRA/MOVED row |
 | =b= / =B=   | Open the Canvas page / edit page                                |
-| =a=         | Acknowledge an EXTRA/UNCLAIMED/MOVED row; adopt the stamp of a CHANGED row with nothing to compare |
+| =a=         | Acknowledge an EXTRA/MOVED row; adopt an UNCLAIMED row's item; adopt the stamp of a CHANGED row with nothing to compare |
 | =k=         | Delete the remote object (asks; JSON snapshot saved first)      |
 | =p=         | Pull the Canvas version (CHANGED; EXTRA quizzes and New Quizzes) |
 | =s=         | Stamp a MOVED row's item id on its paired heading               |

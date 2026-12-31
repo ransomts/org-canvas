@@ -2658,7 +2658,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (eq method 'DELETE)
                          (push url deleted-urls))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes)
               (expect (length deleted-urls) :to-equal 2)))))))
@@ -2673,7 +2673,7 @@ push's value or the error, and the errors and warnings logged."
                        '(((assignment_id . 300) (title . "Web-made Quiz")))))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_m _u &rest _) nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (let ((org-canvas-new-quizzes-file "/nonexistent"))
               (org-canvas-delete-all-new-quizzes)))
           (let ((files (directory-files snapshot-dir t
@@ -2684,7 +2684,7 @@ push's value or the error, and the errors and warnings logged."
 
   (it "aborts when user declines"
     (let ((org-canvas-new-quizzes-file "/tmp/test.org"))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
         (expect (org-canvas-delete-all-new-quizzes)
                 :to-throw 'user-error))))
 
@@ -2698,7 +2698,7 @@ push's value or the error, and the errors and warnings logged."
                   ((symbol-function 'org-canvas-api-request)
                    (lambda (_m _u &rest _)
                      (error "DELETE failed")))
-                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                  ((symbol-function 'yes-or-no-p) (lambda (_) t)))
           (with-sync-test-env
             ;; Should not throw
             (org-canvas-delete-all-new-quizzes))))))
@@ -2720,7 +2720,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (string-match-p "quizzes/100" url)
                          (error "DELETE failed"))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes))))
         (with-current-buffer (find-file-noselect test-file)
@@ -2748,7 +2748,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (string-match-p "quizzes/100" url)
                          (error "DELETE failed"))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes))))
         (with-current-buffer (find-file-noselect test-file)
@@ -2776,7 +2776,7 @@ push's value or the error, and the errors and warnings logged."
                        (when (eq method 'DELETE)
                          (push url deleted-urls))
                        nil))
-                    ((symbol-function 'y-or-n-p) (lambda (_) t)))
+                    ((symbol-function 'yes-or-no-p) (lambda (_) t)))
             (with-sync-test-env
               (org-canvas-delete-all-new-quizzes)
               ;; Should have extracted id=50 and formed the delete URL
