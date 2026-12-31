@@ -946,6 +946,144 @@ Just a description, no override table.
       (expect list-reads :to-equal 1)
       (expect per-assignment-reads :to-equal 0))))
 
+;;;; One question for the whole file (cognitive walkthrough B-F6)
+
+(defvar test-ovr-ask--log nil
+  "Warnings logged by the last `test-ovr-ask--run'.")
+
+(defun test-ovr-ask--reply (method url one two three list-fails)
+  "Answer METHOD on URL from the overrides ONE, TWO and THREE.
+LIST-FAILS refuses the course-wide assignments read."
+  (cond
+   ((eq method 'DELETE) nil)
+   ((not (eq method 'GET)) '((id . 1)))
+   ((string-match-p "assignments/1/overrides" url) (vector one two))
+   ((string-match-p "assignments/2/overrides" url) (vector three))
+   ((not (string-match-p "/assignments\\'" url)) nil)
+   (list-fails (signal 'error '("HTTP 500")))
+   (t (vector `((id . 1) (overrides . ,(vector one two)))
+              `((id . 2) (overrides . ,(vector three)))))))
+
+(defun test-ovr-ask--kill (files)
+  "Kill the buffers visiting FILES, unsaved or not."
+  (dolist (f files)
+    (let ((buf (find-buffer-visiting f)))
+      (when buf
+        (with-current-buffer buf (set-buffer-modified-p nil))
+        (kill-buffer buf)))))
+
+(cl-defun test-ovr-ask--run (answer &key batch dry-run prune list-fails)
+  "Run the whole-file override sync with an extension no table claims.
+Two assignments carry a section row; Canvas holds that section's
+override and one student's on the first, and only the student's on the
+second.  ANSWER is what the question gets.  BATCH, DRY-RUN and PRUNE
+set the run's mode; LIST-FAILS refuses the course-wide read.  Return
+\(PROMPTS DELETED-URLS CLOSING-MESSAGE)."
+  (let* ((dir (make-temp-file "ovr-ask-" t))
+         (file (expand-file-name "assignments.org" dir))
+         (sections (expand-file-name "sections.org" dir))
+         (people (expand-file-name "people.org" dir))
+         (prompts nil) (deleted nil) (said nil)
+         (one '((id . 10) (course_section_id . 777)
+                (due_at . "2026-02-15T05:00:00Z")))
+         (two '((id . 11) (student_ids . [5001])
+                (due_at . "2026-02-20T05:00:00Z")))
+         (three '((id . 12) (student_ids . [5002]))))
+    (setq test-ovr-ask--log nil)
+    (unwind-protect
+        (progn
+          (with-temp-file sections
+            (insert "* Section A\n:PROPERTIES:\n:CANVAS_ID: 777\n:END:\n"))
+          (with-temp-file people
+            (insert "* Students\n** Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n"))
+          (with-temp-file file
+            (dolist (a '(("Essay 1" . 1) ("Lab 2" . 2)))
+              (insert (format "* %s\n:PROPERTIES:\n:CANVAS_ID: %d\n:END:\n\n" (car a) (cdr a))
+                      "#+NAME: overrides\n| Section | Due At |\n|---------+--------|\n"
+                      "| [[file:sections.org::*Section A][Section A]] | <2026-02-15 Sun> |\n\n")))
+          (let ((org-canvas-assignments-file file)
+                (org-canvas-sections-file sections)
+                (org-canvas-people-file people)
+                (noninteractive batch)
+                (org-canvas--dry-run dry-run)
+                (org-canvas--override-prune prune))
+            (with-org-canvas-test-config
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas-api-request)
+                           (lambda (method url &rest _)
+                             (when (eq method 'DELETE) (push url deleted))
+                             (test-ovr-ask--reply method url one two three
+                                                  list-fails)))
+                          ((symbol-function 'y-or-n-p)
+                           (lambda (prompt) (push prompt prompts) answer))
+                          ((symbol-function 'org-canvas--log-warning)
+                           (lambda (_l fmt &rest args)
+                             (push (apply #'format fmt args) test-ovr-ask--log)))
+                          ((symbol-function 'message)
+                           (lambda (fmt &rest args)
+                             (setq said (apply #'format fmt args)))))
+                  (org-canvas-sync-overrides))))))
+      (test-ovr-ask--kill (list file sections people))
+      (delete-directory dir t))
+    (list prompts (nreverse deleted) said)))
+
+(describe "org-canvas-sync-overrides asks before it deletes"
+  (it "asks once for the file, naming who loses which override"
+    (let ((run (test-ovr-ask--run nil)))
+      (expect (length (nth 0 run)) :to-equal 1)
+      (let ((prompt (car (nth 0 run))))
+        (expect prompt :to-match "Canvas holds 2 override(s) the tables lack")
+        (expect prompt :to-match "'Essay 1': Students: Adams, Alice due 2026-02-20")
+        (expect prompt :to-match "'Lab 2': Students: #5002"))
+      (expect (nth 1 run) :to-equal nil)
+      (expect (nth 2 run) :to-match "0 deleted, 2 kept that the tables lack")))
+
+  (it "deletes them, and only them, on a yes"
+    (let ((run (test-ovr-ask--run t)))
+      (expect (length (nth 0 run)) :to-equal 1)
+      (expect (mapcar #'file-name-nondirectory (nth 1 run)) :to-equal '("11" "12"))
+      (expect (nth 2 run) :to-match "2 deleted\\.")))
+
+  (it "asks the same when each assignment's overrides are read on their own"
+    (let ((run (test-ovr-ask--run t :list-fails t)))
+      (expect (length (nth 0 run)) :to-equal 1)
+      (expect (mapcar #'file-name-nondirectory (nth 1 run)) :to-equal '("11" "12"))))
+
+  (it "asks nothing and keeps them in a batch Emacs, naming each"
+    (let ((run (test-ovr-ask--run t :batch t)))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (nth 1 run) :to-equal nil)
+      (expect (nth 2 run) :to-match "2 kept that the tables lack")
+      (expect (cl-find-if (lambda (l) (string-match-p "'Essay 1': Students: Adams, Alice" l))
+                          test-ovr-ask--log)
+              :to-be-truthy)))
+
+  (it "asks nothing and keeps them under a dry run"
+    (let ((run (test-ovr-ask--run t :dry-run t)))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (nth 1 run) :to-equal nil)
+      (expect (nth 2 run) :to-match "0 deleted, 2 kept")))
+
+  (it "takes `org-canvas--override-prune' as the answer"
+    (let ((run (test-ovr-ask--run nil :batch t :prune t)))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (length (nth 1 run)) :to-equal 2)))
+
+  (it "keeps an override that turned up after the question"
+    (with-test-api
+      (expect (org-canvas--override-delete-removed
+               "https://x/overrides" '(((id . 11)) ((id . 13))) nil '(:only (11)))
+              :to-equal '(1 . 1))))
+
+  (it "names a section by its heading, and by id when there is none"
+    (cl-letf (((symbol-function 'org-canvas--override-target-cell)
+               (lambda (item) (if (= (alist-get 'course_section_id item) 7)
+                                  "[[file:sections.org::*Lab A][Lab A]]" "8"))))
+      (expect (org-canvas--override-who '((course_section_id . 7)))
+              :to-equal "section Lab A")
+      (expect (org-canvas--override-who '((course_section_id . 8)))
+              :to-equal "section 8"))))
+
 ;;;; Override Sync Preflight Tests
 
 (describe "org-canvas--override-sync-preflight"
@@ -2124,7 +2262,7 @@ step returned, the prompt it asked or nil, and the API calls made."
     (let ((run (test-ovr411-delete t t)))
       (expect (nth 0 run) :to-equal '(1 . 0))
       (expect (nth 1 run) :to-match "1 override(s)")
-      (expect (nth 1 run) :to-match "students 279871 due 2026-09-29T18:00:00Z")
+      (expect (nth 1 run) :to-match "Students: #279871 due 2026-09-29T18:00:00Z")
       (expect (cl-find-if (lambda (c) (eq (car c) 'DELETE)) (nth 2 run))
               :to-be-truthy)))
 

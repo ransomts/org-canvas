@@ -479,7 +479,29 @@ The overrides endpoint answers OVERRIDES; the assignment answers
               :to-throw 'user-error))
     (test-extend--with-course (test-extend--assignment)
       (expect (org-canvas-extend-student-named "Lab 9" "#1" "2026-10-23 16:00")
-              :to-throw 'user-error))))
+              :to-throw 'user-error)))
+
+  (it "refuses a DUE or LOCK that is no date, reading and sending nothing"
+    (test-extend--with-course (test-extend--assignment test-extend--table)
+      (test-extend--with-api (test-extend--api [])
+        (dolist (dates '(("--dry-run") ("garbage") ("") ("tomorow 17:00")
+                         ("2026-10-23 16:00" "--dry-run")
+                         ("2026-10-23 16:00" "")))
+          (expect (apply #'org-canvas-extend-student-named "Lab 1" "#1" dates)
+                  :to-throw 'user-error))
+        (expect (test-extend--writes) :to-equal nil))))
+
+  (it "refuses a lock before the due time, sending nothing"
+    (test-extend--with-course (test-extend--assignment test-extend--table)
+      (test-extend--with-api (test-extend--api [])
+        (expect (org-canvas-extend-student-named
+                 "Lab 1" "#1" "2026-10-23 16:00" "2026-10-23 15:59")
+                :to-throw 'user-error)
+        (expect (test-extend--writes) :to-equal nil))))
+
+  (it "still reads a date relative to today"
+    (expect (format-time-string "%H:%M" (org-canvas--extend-parse-date "+3d 17:00" "DUE"))
+            :to-equal "17:00")))
 
 (provide 'org-canvas-extend-student-test)
 ;;; org-canvas-extend-student-test.el ends here

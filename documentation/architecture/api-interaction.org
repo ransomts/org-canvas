@@ -1120,7 +1120,7 @@ Spec: [[file:../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../specs
    nothing asked, sent or written (Hard Rule 1, #525)
 3. Ask the feature's =guard-fn=, when it declares one and no prefix argument forced the delete: a reason refuses with a =user-error=, nothing asked or sent (rubrics an assignment grades with, #689)
 4. Confirm through =org-canvas--delete-confirm=: yes without asking when
-   =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=; a no
+   =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=, the question saying what student work would go with the item (=org-canvas--delete-named-loss=, read only when the question is asked); a no
    returns =declined=
 5. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
 6. DELETE from Canvas

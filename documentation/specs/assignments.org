@@ -436,15 +436,21 @@ A claimed override must not be sent when all three of its dates agree with the r
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-build-payload" › "omits optional dates when nil"
 - Source: #380
 
-*** ASGN-32 An override the table lacks is deleted by the whole-file sync, and by a push of one heading only with consent
+*** ASGN-32 An override the table lacks is deleted only with consent
 :PROPERTIES:
 :CUSTOM_ID: asgn-32
 :END:
 
-An override Canvas holds that no row claims must be deleted by =org-canvas-sync-overrides= (and the course sync's overrides step) without asking: the whole-file sync is the deliberate reconcile. A push of one heading must instead ask before deleting, naming who loses what, whatever =org-canvas-assume-yes= says; must keep them on no, in a batch Emacs and under a dry run, logging why and counting them as kept; and must delete without asking only under =push --prune-overrides=. A heading without a table or without a =CANVAS_ID= reconciles nothing and deletes nothing.
+An override Canvas holds that no row claims must never be deleted without consent. =org-canvas-sync-overrides= (and the course sync's overrides step) must read every table and what Canvas holds before its first write and ask one question for the whole file, naming each assignment and who loses what there; a yes must delete those overrides and no other, one that turned up after the question included. A push of one heading must ask the same for its own table. Both ask whatever =org-canvas-assume-yes= says, keep the overrides on no, in a batch Emacs and under a dry run, logging why and counting them as kept, and delete without asking only when =org-canvas--override-prune= is bound, as =push --prune-overrides= binds it. A heading without a table or without a =CANVAS_ID= reconciles nothing and deletes nothing.
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-delete-removed asks before deleting (issue #411)"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment" › "deletes removed overrides"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "asks once for the file, naming who loses which override"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "deletes them, and only them, on a yes"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "asks nothing and keeps them in a batch Emacs, naming each"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "asks nothing and keeps them under a dry run"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "takes `org-canvas--override-prune' as the answer"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "keeps an override that turned up after the question"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without override tables"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides (mocked)" › "skips assignments without CANVAS_ID"
 - Source: #411, #566; [[file:../architecture/decisions/drift-report.org::*The Drift Report Compares Overrides Tables (issue #411)][drift-report decisions, "The Drift Report Compares Overrides Tables"]]; [[file:push-pipeline.org::#push-14][PUSH-14]]
@@ -503,10 +509,11 @@ When a push cannot read the overrides Canvas holds for an assignment, that headi
 :CUSTOM_ID: asgn-37
 :END:
 
-=org-canvas-sync-overrides= must report the number of assignments that carried a table and the overrides created, updated and deleted, counting a create or delete whose request failed nowhere, and must record the total in the run summary under Overrides as =:success=, or as =:dry-run= under a dry run, which sends no write ([[file:push-pipeline.org::#push-11][PUSH-11]]).
+=org-canvas-sync-overrides= must report the number of assignments that carried a table and the overrides created, updated and deleted, name how many it kept that the tables lack when there are any, counting a create or delete whose request failed nowhere, and must record the total in the run summary under Overrides as =:success=, or as =:dry-run= under a dry run, which sends no write ([[file:push-pipeline.org::#push-11][PUSH-11]]).
 
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides reported totals" › "counts each assignment that carried an overrides table"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment reported counts"
+- Verified: =test/org-canvas-sections-test.el= › "org-canvas-sync-overrides asks before it deletes" › "asks once for the file, naming who loses which override"
 - Verified: =test/org-canvas-sections-test.el= › "org-canvas--override-sync-for-assignment dry run"
 - Source: hard rule 15
 
@@ -535,6 +542,20 @@ When a push cannot read the overrides Canvas holds for an assignment, that headi
 =org-canvas-list-external-tools= must read the course's LTI tools with =include_parents=true=, so tools installed on the account are listed, and must show one line per tool with its name and launch URL or domain, saying so when there are none. It must send no write.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas-list-external-tools"
+
+** One Student's Extension
+
+*** ASGN-40 An extension takes only a date, and no lock before the due time
+:PROPERTIES:
+:CUSTOM_ID: asgn-40
+:END:
+
+=org-canvas-extend-student-named= (the shell's =extend=) must refuse a due or lock time that holds no date, naming it, before anything is read, written or sent: =org-read-date= reads such text as the current time, which locked a student out at once. It and =org-canvas-extend-student= must refuse a lock time before the due time and send nothing. A date relative to today (=+2d=) is a date.
+
+- Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "refuses a DUE or LOCK that is no date, reading and sending nothing"
+- Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "refuses a lock before the due time, sending nothing"
+- Verified: =test/org-canvas-extend-student-test.el= › "org-canvas-extend-student-named (issue #526)" › "still reads a date relative to today"
+- Source: #526; [[file:../cognitive-walkthroughs.org::#d-f2][cognitive walkthroughs, D-F2]]
 
 * Left Open
 

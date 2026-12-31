@@ -234,7 +234,7 @@ Edit the =DUE_AT=, =UNLOCK_AT=, or =LOCK_AT= timestamps in =assignments.org=.  T
 M-x org-canvas-sync-assignment-at-point
 #+end_src
 
-For per-section date changes, update the override table under the assignment heading and run =M-x org-canvas-sync-overrides=.
+For per-section date changes, update the override table under the assignment heading and push that heading the same way: the table goes with it.  An extension given in the web UI that the table lacks is deleted only if you say yes to a question naming the student; to keep it, answer no and pull the heading (=M-x org-canvas-pull-at-point=), which writes it into the table.
 
 ** Publishing a Page or Announcement
 
@@ -400,7 +400,7 @@ If sections have different due dates, add an override table under the assignment
 | [[file:sections.org::*Section B][Section B]] | <2026-09-18 Thu 23:59> | <2026-09-01 Mon 00:00> |         |
 #+end_src
 
-Run =M-x org-canvas-sync-overrides= to push the overrides.
+Push the assignment heading with =M-x org-canvas-sync-assignment-at-point= to send its table.  =M-x org-canvas-sync-overrides= sends every table in the file.  Either one asks before it deletes an override Canvas holds that no row names, such as an extension given in the web UI.
 
 ** 6. Grade Submissions
 
@@ -446,7 +446,9 @@ M-x org-canvas-delete-assignment-at-point
 ;; Then remove the heading from the Org file
 #+end_src
 
-Or remove the heading from the Org file first, then use =M-x org-canvas-cleanup-orphans= to find and delete the stranded Canvas item.
+Deleting an assignment on Canvas deletes the students' submissions and grades on it, and nothing brings them back.  The question says how many there are.
+
+Or remove the heading from the Org file first, then use =M-x org-canvas-cleanup-orphans= to find and delete the stranded Canvas item; it holds back an item students have submitted to.
 
 * Grading Workflow
 
@@ -543,6 +545,22 @@ git commit -m "Final course state - Fall 2026"
 git tag "fall-2026-final"
 #+end_src
 
+** Clean Up Canvas
+
+Most old courses can stay as they are.  If this one must be emptied, do it now, before the next section: =org-canvas-new-semester= leaves the session on the new course, and =org-canvas-delete-all= empties whatever course the session is on.
+
+Deleting assignments, quizzes and discussions deletes the students' submissions, grades and replies with them, and nothing brings those back.  Archive what you must keep first.
+
+#+begin_src elisp
+;; Make sure the session is on the OLD course
+M-x org-canvas-activate-course
+
+;; Remove all content from it
+M-x org-canvas-delete-all
+#+end_src
+
+This asks twice.  Both questions name the course by title and id, and the first says how many items Canvas lists: read the title before you say yes.  Before the first DELETE, each type's run writes a JSON snapshot of the items about to go under =canvas-snapshots/= in the course directory, so an item made in the web UI that no Org heading claims can be rebuilt by hand; the completion message names where they are (#555).  The snapshots hold the items, not the student work.
+
 ** Prepare for Next Semester
 
 See [[*Copying from a Previous Semester]] above.  The key steps:
@@ -552,22 +570,6 @@ See [[*Copying from a Previous Semester]] above.  The key steps:
 3. Clear out last semester's announcements and student data.
 4. Update all dates.
 5. Validate and push.
-
-** Clean Up Canvas
-
-If the old course should be cleaned:
-
-#+begin_src elisp
-;; Remove all content from the old Canvas course
-M-x org-canvas-delete-all
-#+end_src
-
-This prompts for confirmation twice before deleting.  Before the first
-DELETE, each type's run writes a JSON snapshot of the items about to
-go under =canvas-snapshots/= in the course directory, so Canvas-only
-material — an item made in the web UI that no Org heading claims — is
-not lost unrecoverably; the completion message names where they are
-(#555).
 
 * Multi-Instructor Workflow
 
@@ -581,6 +583,7 @@ The recommended setup:
 2. Each instructor has their own =org-canvas-credentials.el= (gitignored).
 3. All credentials point to the same Canvas course ID.
 4. Use branches or divide ownership by file.
+5. Commit and push the Org files after every sync; the stamps in them are shared state.  A colleague without them is asked whether to create items that already exist, sees conflicts that are not there, and finds your new items in the orphan report.
 
 ** Dividing Ownership
 
@@ -616,6 +619,7 @@ If multiple people edit the same file:
 2. Run =M-x org-canvas-sync=.
 3. If someone edited directly in Canvas, the conflict resolution UI appears.
 4. Choose push/pull/skip per item.
+5. Commit and push the Org files after every sync; the stamps in them are shared state.
 
 ** Canvas-Only Collaborators
 
@@ -626,6 +630,7 @@ If some TAs only use the Canvas web UI:
 - Use =pull= to accept their changes, or =push= to overwrite.
 - To take one of their edits without syncing anything, run =M-x org-canvas-pull-at-point= on the heading; =M-x org-canvas-diff= lists every item they have changed.
 - Consider having Canvas-only TAs restrict their edits to areas you don't manage in Org (e.g., they grade, you manage content).
+- Do not answer yes to =M-x org-canvas-cleanup-orphans= or a prune without reading the list: everything they made in the web UI is in it, since no Org heading carries its id.  Items with student work are held back, but a new page or an assignment nobody has submitted to is not.
 
 * Maintenance Tasks
 
@@ -639,7 +644,7 @@ Run periodically to find Canvas items with no corresponding Org heading:
 M-x org-canvas-cleanup-orphans
 #+end_src
 
-This is especially useful after deleting headings from Org files or after a semester copy.
+This is useful after deleting headings from Org files.  Read the list before you say yes: it holds every item no heading carries the id of, so also what someone made in the web UI and what a colleague pushed without committing the Org files.  Two kinds are listed but never deleted here: an item whose heading only lost its id (=M-x org-canvas-adopt-at-point= links them again) and an item with student work on it.  To delete one item, press =k= on its row in =M-x org-canvas-diff=.
 
 ** Checking for Stale Headings
 

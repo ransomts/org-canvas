@@ -1137,7 +1137,8 @@ The pages file is the same file, so a page spec can name its headings."
         (let* ((noninteractive nil)
                (results (org-canvas-delete-headings '((assignment . "Journal 06")))))
           (expect (plist-get (car results) :outcome) :to-be 'declined)
-          (expect test-org-canvas-api-calls :to-be nil)
+          (expect (cl-remove 'GET test-org-canvas-api-calls :key #'car)
+                  :to-be nil)
           (expect (test-delete-headings--file-text file) :to-match "2497506")))))
 
   (it "reports a missing heading or a refused delete, and runs the next"
@@ -1312,7 +1313,7 @@ The pages file is the same file, so a page spec can name its headings."
     (let ((org-canvas--dry-run t) (org-canvas--inhibit-log-clear nil))
       (cl-letf (((symbol-function 'y-or-n-p)
                  (lambda (&rest _) (error "A dry run must not ask"))))
-        (expect (org-canvas--delete-all-confirm "pages") :to-be nil))))
+        (expect (org-canvas--delete-all-confirm "pages" "pages.org") :to-be nil))))
 
   (it "logs a prune's orphans, asking and sending nothing"
     (with-org-canvas-test-config
@@ -1377,4 +1378,120 @@ The pages file is the same file, so a page spec can name its headings."
             (delete-file file)))))))
 
 (provide 'org-canvas-core-delete-test)
+;;;; The questions name the course and the students' work (walkthrough D-F4)
+
+(cl-defun test-delete-question--ask (fn replies)
+  "Return the prompts FN puts to `y-or-n-p' and `yes-or-no-p', oldest first.
+Every answer is no.  REPLIES is an alist of (URL-PATTERN . REPLY); a
+REPLY of `fail' signals.  A request that is not a GET signals."
+  (let ((asked nil))
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest _)
+                   (unless (eq method 'GET) (error "Must not write"))
+                   (let ((reply (cdr (cl-assoc-if
+                                      (lambda (re) (string-match-p re url))
+                                      replies))))
+                     (if (eq reply 'fail) (error "HTTP 500") reply))))
+                ((symbol-function 'y-or-n-p)
+                 (lambda (prompt) (push prompt asked) nil))
+                ((symbol-function 'message) #'ignore))
+        (condition-case nil (funcall fn) (user-error nil))))
+    (nreverse asked)))
+
+(describe "a delete question names the course and the student work"
+  (it "names the course by title and id in a one-type delete-all"
+    (let ((org-canvas--inhibit-log-clear nil))
+      (let ((prompt (car (test-delete-question--ask
+                          (lambda () (org-canvas--delete-all-confirm
+                                      "assignments" "assignments.org"))
+                          '(("/courses/99999/?\\'" . ((name . "DS 101"))))))))
+        (expect prompt :to-match "ALL assignments in Canvas course 'DS 101' (id 99999)")
+        (expect prompt :to-match "web UI included, with the students' submissions and grades\\."))
+      (let ((prompt (car (test-delete-question--ask
+                          (lambda () (org-canvas--delete-all-confirm
+                                      "pages" "pages.org"))
+                          '(("" . fail))))))
+        (expect prompt :to-match "course 99999 (its title could not be read)")
+        (expect prompt :not :to-match "submissions"))))
+
+  (it "says what goes with each type that holds student work"
+    (expect (mapcar #'org-canvas--delete-all-loss
+                    '("quizzes" "discussions" "announcements" "assignment-groups" "files"))
+            :to-equal '(", with the students' submissions and grades"
+                        ", with the students' replies and any grades on them"
+                        ", with the replies to them"
+                        ", with the assignments in them and their submissions and grades"
+                        "")))
+
+  (it "counts an assignment's submissions and scores before a delete at point"
+    (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+               (lambda (&rest _)
+                 '(((workflow_state . "graded") (submitted_at . "2026-09-01T00:00:00Z")
+                    (score . 5))
+                   ((workflow_state . "submitted")
+                    (submitted_at . "2026-09-01T00:00:00Z"))))))
+      (with-temp-org-buffer "* Essay 1\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n"
+        (org-back-to-heading)
+        (expect (test-delete-question--ask
+                 #'org-canvas-delete-assignment-at-point
+                 '(("assignments/7" . ((id . 7) (has_submitted_submissions . t)))))
+                :to-equal
+                '("Delete 'Essay 1' from Canvas, although the assignment has 2 submission(s) and 1 score(s)? ")))))
+
+  (it "asks plainly when no student has work on it, and says when it cannot tell"
+    (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+               (lambda (&rest _) nil)))
+      (with-temp-org-buffer "* Essay 1\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n"
+        (org-back-to-heading)
+        (expect (test-delete-question--ask
+                 #'org-canvas-delete-assignment-at-point
+                 '(("assignments/7" . ((id . 7)))))
+                :to-equal '("Delete 'Essay 1' from Canvas? "))
+        (expect (car (test-delete-question--ask
+                      #'org-canvas-delete-assignment-at-point '(("" . fail))))
+                :to-match "although whether it holds student work could not be checked"))))
+
+  (it "names a discussion's replies and an assignment group's assignments"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (_method url &rest _)
+                   (if (string-match-p "assignment_groups" url)
+                       '((id . 5) (assignments . [((id . 1)) ((id . 2))]))
+                     '((id . 6) (discussion_subentry_count . 1))))))
+        (expect (org-canvas--delete-named-loss "discussion" "6" "https://x/discussion_topics/6")
+                :to-equal "it has 1 reply")
+        (expect (org-canvas--delete-named-loss "assignment-group" "5" "https://x/assignment_groups/5")
+                :to-equal "it holds 2 assignment(s), which Canvas deletes with it")
+        (expect (org-canvas--delete-named-loss "page" "a" "https://x/pages/a")
+                :to-be nil))))
+
+  (it "asks a graded quiz's assignment for student work"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) '((id . 8) (graded_submissions_exist . t)))))
+        (expect (org-canvas--delete-item-loss '((id . 3) (assignment_id . 8)))
+                :to-equal "it has grades")
+        (expect (org-canvas--delete-item-loss '((id . 3) (assignment_id . :null)))
+                :to-be nil))))
+
+  (it "names the course and the student work in a prune"
+    (let ((org-canvas-assignments-file
+           (make-temp-file "prune-ask-" nil ".org"
+                           "* Kept\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n")))
+      (unwind-protect
+          (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                     (lambda (&rest _)
+                       '(((id . 1) (name . "Kept"))
+                         ((id . 2) (name . "Lab") (has_submitted_submissions . t))
+                         ((id . 3) (name . "Old"))))))
+            (let ((prompt (car (test-delete-question--ask
+                                #'org-canvas-prune-assignments
+                                '(("/courses/99999/?\\'" . ((name . "DS 101"))))))))
+              (expect prompt :to-match "from Canvas course 'DS 101' (id 99999)")
+              (expect prompt :to-match "'Lab', although students have submitted work to it; 'Old'")))
+        (let ((buf (find-buffer-visiting org-canvas-assignments-file)))
+          (when buf (kill-buffer buf)))
+        (delete-file org-canvas-assignments-file)))))
+
 ;;; org-canvas-core-delete-test.el ends here
