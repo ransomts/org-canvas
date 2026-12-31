@@ -175,6 +175,23 @@ Two pages.
               (expect test-recovery--requests :to-be nil))
           (test-org-canvas-course-cleanup other)))))
 
+  (it "is not the only write refused there: a delete, a detach and an accommodations sync are too"
+    (test-recovery--with test-recovery--essay #'ignore
+      (let ((other (make-temp-file "other-course-" nil ".org"
+                                   "* Essay\n:PROPERTIES:\n:CANVAS_ID: 61\n:END:\n")))
+        (unwind-protect
+            (with-current-buffer (org-canvas--find-file-noselect other)
+              (goto-char (point-min))
+              (dolist (command '(org-canvas-delete-assignment-at-point
+                                 org-canvas-detach-rubric-at-point
+                                 org-canvas-sync-quiz-accommodations-at-point))
+                (expect (condition-case err (funcall command)
+                          (user-error (cadr err)))
+                        :to-match "not one of the active course"))
+              (expect test-recovery--requests :to-be nil))
+          (when-let* ((buf (find-buffer-visiting other))) (kill-buffer buf))
+          (delete-file other)))))
+
   (it "pushes the assignment when point is in a sub-heading of it (PUSH-04)"
     (test-recovery--with test-recovery--essay
         (lambda (&rest _) (test-recovery--essay-item))

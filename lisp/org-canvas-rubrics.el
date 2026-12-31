@@ -1166,6 +1166,7 @@ does after such a detach.  Return `detached', `dry-run',
 `declined', or nil when a request failed (issue #683)."
   (interactive)
   (org-back-to-heading t)
+  (org-canvas--check-active-course-file "this detach")
   (org-canvas--check-write-scope (buffer-file-name) "this detach")
   (let* ((pom (point))
          (title (org-get-heading t t t t))

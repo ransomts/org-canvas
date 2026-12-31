@@ -583,6 +583,7 @@ delete failed (issue #525)."
 
     ;; The heading's file is the buffer's; a delete is a write on it
     ;; (issue #550).
+    (org-canvas--check-active-course-file "this delete")
     (org-canvas--check-write-scope (buffer-file-name) "this delete")
 
     (cond
