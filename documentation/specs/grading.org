@@ -21,7 +21,7 @@ Not in scope, each specified elsewhere or left for its own area spec:
 - Everything a content-type push does ([[file:push-pipeline.org][push-pipeline.org]]): the grading file is not a content type and none of its pushes runs that pipeline. Two of its rules hold here unchanged and are cited, not restated: a course marked read-only refuses every write at the transport ([[file:push-pipeline.org::#push-41][PUSH-41]]), and the write allowlist refuses before anything is read ([[file:push-pipeline.org::#push-42][PUSH-42]]); for grading the allowlist's word is =submissions=.
 - Content-type pulls ([[file:pull.org][pull.org]]), which exclude the grading file in their own scope.
 - A rubric's shape, its update in place, its criterion ids and its association with an assignment ([[file:rubrics.org][rubrics.org]]). This file reads those ids and keys the per-student Rubric table by them; it never changes a rubric. The assignment's =POST_POLICY= property and the course's are content-type settings; this file reads only the policy recorded in the grading file's header.
-- The gradebook (=gradebook.org=, the student and hurdle reports, =org-canvas-sync-final-grade-overrides=), quiz attempts and regrades, and the course-wide assignment show and verify (=org-canvas-verify=, RUB-34 in [[file:rubrics.org::#rub-34][rubrics.org]]). They read or write grades, but not through a grading file; the planned read-only gradebook history statement (GRADE-58) is the exception kept here until built.
+- The gradebook (=gradebook.org=, the student and hurdle reports), beyond what GRADE-60 and GRADE-61 say of its final grade overrides, quiz attempts and regrades, and the course-wide assignment show and verify (=org-canvas-verify=, RUB-34 in [[file:rubrics.org::#rub-34][rubrics.org]]). They read or write grades, but not through a grading file; the planned read-only gradebook history statement (GRADE-58) is the exception kept here until built.
 - Assigning peer reviewers, which stays in the Canvas web UI today; GRADE-51 covers only the read-only peer review file, and GRADE-57 states the planned rule for assigning and removing hand-assigned reviewers from a table there.
 
 Non-goal: this file does not change behavior. Where the code and an older document disagree, the statement says what the code does today; where it is not clear which is intended, the question is under [[*Open Questions][Open Questions]].
@@ -146,10 +146,11 @@ A pull and a refresh must write each student's document processor reports on the
 :CUSTOM_ID: grade-10
 :END:
 
-The summary view of a pull must be an ephemeral buffer and never a file; the summary of a grading file (=v=) must be a read-only table built from the file's student headings, unpushed scores included, needing no request.
+The summary view of a pull must be an ephemeral buffer and never a file; the summary of a grading file (=v=) must be a read-only table built from the file's student headings, unpushed scores included, needing no request. Its Pushed column must say whether Canvas holds the score shown and its Posted column whether the grade is posted, both blank on a row they do not apply to; the ephemeral summary must have the Posted column.
 
 - Verified: =test/org-canvas-submissions-entry-test.el= › "org-canvas--submissions-display as a grading file" › "keeps the summary view ephemeral"
 - Verified: =test/org-canvas-submissions-render-test.el= › "summary of a grading file" › "opens a read-only table built from the headings and returns with v"
+- Verified: =test/org-canvas-submissions-render-test.el= › "the summary table's Pushed and Posted columns"
 - Source: #381
 
 ** Re-Pulls and Refresh
@@ -315,13 +316,15 @@ A pull must write =LATE_STATUS= and its baseline =CANVAS_LATE_STATUS= only when 
 :CUSTOM_ID: grade-22
 :END:
 
-=org-canvas-submissions-push-grades= (=S=) must list the grade changes and sent-comment changes and ask once whether to push them with the drafts and Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. A no must send nothing and change nothing in the file, no =CONFLICT= written (GRADE-33). =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
+=org-canvas-submissions-push-grades= (=S=) must list the grade changes, the comments to be sent, the sent-comment changes and, apart from those, every row held back with its reason, and ask once whether to push them with the Comment Bank items, the question counting each kind, the conflicts skipped and the comment changes left unsent. Interactively the list must be in a window for as long as the question is open and gone after it. When the push carries a grade or a drafted comment, the question and the closing message must say what students see of it: hidden until posted (=POST_POLICY= =manual=, no row posted), visible at once (=automatic=, or every row posted), how many rows are already posted when only some are, and a conditional wording when the file names no policy. A no must send nothing and change nothing in the file, no =CONFLICT= written (GRADE-33). =org-canvas-assume-yes= and a batch Emacs must answer the question yes; =org-canvas-push-submission-grades= must not ask at all. A file with nothing to send must say so, naming any held conflicts and how to resolve them. An error that is not a =user-error= must end the command with one redacted message; a =user-error= must reach the caller as itself.
 
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "respects confirmation prompt denial"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "names the skipped conflicts in the confirmation prompt"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "pushing drafted comments" › "posts grades and comments in one confirmation"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades guards" › "says how to clear a marked conflict when there is nothing else to push"
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "org-canvas-submissions-push-grades" › "handles API error gracefully"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "the grade push's question"
+- Verified: =test/org-canvas-submissions-conflict-test.el= › "the grade push's closing line"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-submissions-push-grades (issue #381)" › "lets a user-error through rather than calling it a push failure"
 - Source: #381, #690 (OQ-1); [[file:../architecture/decisions/grading-and-submissions.org::*A Script Pushes Grades by Name, and Posts Only When It Says So (issue #381)][grading decisions, "A Script Pushes Grades by Name, and Posts Only When It Says So"]]
 
@@ -421,14 +424,15 @@ Under a dry run, a grade push must send no write (late status, grade, comment ed
 - Verified: =test/org-canvas-submissions-push-test.el= › "a ruled lateness, DAYS_LATE against CANVAS_DAYS_LATE (issue #716)" › "is shown in the confirmation and the dry run, and sent nowhere under one"
 - Source: hard rule 1; #441, #442, #529, #716; [[file:../architecture/decisions/grading-and-submissions.org::*A Dry Run of the Grade Push Changes Nothing (issue #442)][grading decisions, "A Dry Run of the Grade Push Changes Nothing"]]
 
-*** GRADE-30 A grading write needs the allowlist's submissions word before anything is read
+*** GRADE-30 A grading write needs the allowlist's submissions word, and a release the posting word, before anything is read
 :PROPERTIES:
 :CUSTOM_ID: grade-30
 :END:
 
-With =org-canvas-write-allowlist= set and not naming =submissions=, the grade push, the comment-only push, posting a comment, deleting a saved comment and posting grades must each be refused before the plan, the pending edits, the text or the question is read ([[file:push-pipeline.org::#push-42][PUSH-42]]). On a course marked =org-canvas-read-only=, every grading write must be refused at the transport ([[file:push-pipeline.org::#push-41][PUSH-41]]); =org-canvas-post-grades= and the comment-only push must refuse before reading anything, except under a dry run.
+With =org-canvas-write-allowlist= set and not naming =submissions=, the grade push, the comment-only push, sending a comment and deleting a saved comment must each be refused before the plan, the pending edits, the text or the question is read ([[file:push-pipeline.org::#push-42][PUSH-42]]). Posting a column, by any command, and sending final grade overrides must be refused the same way unless the list names =posting=, whether or not it names =submissions=; an empty or absent list must refuse neither. On a course marked =org-canvas-read-only=, every grading write must be refused at the transport ([[file:push-pipeline.org::#push-41][PUSH-41]]); =org-canvas-post-grades= and the comment-only push must refuse before reading anything, except under a dry run.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "the grading commands' write scope"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "refuses a token whose allowlist does not name posting, submissions alone included"
 - Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-post-grades" › "refuses a read-only course before reading anything"
 - Verified: =test/org-canvas-submissions-push-test.el= › "pushing only the sent comments (issue #425)" › "refuses a read-only course before anything is sent"
 - Verified: =test/org-canvas-submissions-push-test.el= › "a grade push on a read-only course (issue #725)" › "refuses a grade and a draft at the transport, sending and recording nothing"
@@ -516,13 +520,16 @@ A student heading carrying =CONFLICT=, however it got it, must send no score, Ru
 :CUSTOM_ID: grade-37
 :END:
 
-A grade push must never post grades by itself. After =S= stored at least one grade and Canvas confirmed it, and only when the file's =POST_POLICY= is =manual=, an interactive session must be asked whether to post; a batch Emacs must not be asked, must not post, and must say how to post, and =org-canvas-assume-yes= must not answer that question. =org-canvas-push-submission-grades= must post only with POST non-nil, and then only when the grade send completed or sent no grade; a failed, unconfirmed or dry-run send must never post. =s= and a push with ONLY must never post.
+A grade push must never post grades by itself. After =S= stored at least one grade and Canvas confirmed it, and only when the file's =POST_POLICY= is =manual=, an interactive session must be asked whether to post; a batch Emacs must not be asked, must not post, and must say how to post, and =org-canvas-assume-yes= must not answer that question. =org-canvas-submissions-post-grades=, =org-canvas-post-grades= and =org-canvas-submissions-post-queue=, run as commands, must ask about each column in the same way before posting it, naming it and how many students will newly see a grade, and a no must post nothing there. An allowlist that does not name =posting= (GRADE-30) must get no offer. =org-canvas-push-submission-grades= must post only with POST non-nil, and then only when the grade send completed or sent no grade; a failed, unconfirmed or dry-run send must never post. =s= and a push with ONLY must never post.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "offers to post after a push only under a manual policy, and posts on yes"
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "never posts from a batch Emacs, even with every prompt assumed yes (issue #381)"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "posts only when asked, and only once Canvas stored the grades"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "does not post grades whose job failed, and records none of them"
 - Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas-push-submission-grades (issue #381)" › "posts a column with nothing left to push when asked to"
+- Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "asks when called as a command, naming the column and who will newly see a grade"
+- Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "is not offered to someone whose allowlist lacks posting"
+- Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-post-grades" › "asks about each column when called as a command, and leaves out a declined one"
 - Verified: manual, live course: on a sandbox (2026-12-22) =post= posted the one graded student of a manual column, and the student saw the grade.
 - Source: #202, #381, #382, #441; [[file:../architecture/decisions/grading-and-submissions.org::*A Script Pushes Grades by Name, and Posts Only When It Says So (issue #381)][grading decisions, "A Script Pushes Grades by Name, and Posts Only When It Says So"]]
 
@@ -531,10 +538,11 @@ A grade push must never post grades by itself. After =S= stored at least one gra
 :CUSTOM_ID: grade-38
 :END:
 
-=org-canvas-submissions-post-grades= (=P=), the POST argument and =org-canvas-post-grades= must post a column with the =postAssignmentGrades= mutation and nothing else; under a dry run nothing must be sent. =org-canvas-post-grades= must take an id, an exact name or a list of them, need no grading file, and return one plist per column with =:state= =posted=, =dry-run= or =failed= (with a redacted =:message=); one failed column must not stop the others. =org-canvas-submissions-post-queue= must post exactly the grading queue's columns whose Next is =post=, and nothing when none is.
+=org-canvas-submissions-post-grades= (=P=), the POST argument and =org-canvas-post-grades= must post a column with the =postAssignmentGrades= mutation and nothing else; under a dry run nothing must be sent. =org-canvas-post-grades= must take an id, an exact name or a list of them, need no grading file, and return one plist per column with =:state= =posted=, =dry-run=, =declined=, =unconfirmed= or =failed= (with a redacted =:message=); Canvas posts in a background job, so a column must be called posted only once that job completed, a job still running at the timeout is =unconfirmed=, and the message must name the column; one failed column must not stop the others. =org-canvas-submissions-post-queue= must post exactly the grading queue's columns whose Next is =post=, and nothing when none is.
 
 - Verified: =test/org-canvas-submissions-push-test.el= › "posting grades (issue #202)" › "posts the assignment's grades through the mutation"
-- Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-post-assignment" › "posts, or under a dry run sends nothing and answers nil"
+- Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-post-assignment" › "sends nothing under a dry run and says so"
+- Verified: =test/org-canvas-submissions-push-test.el= › "org-canvas--submissions-post-assignment" › "waits for Canvas's job before it calls the grades posted, and names the column"
 - Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-post-grades"
 - Verified: =test/org-canvas-submissions-status-test.el= › "org-canvas-submissions-post-queue"
 - Source: #202, #495; [[file:../architecture/decisions/grading-and-submissions.org::*A Column Posts Without a Grading File (issue #495)][grading decisions, "A Column Posts Without a Grading File"]]
@@ -606,7 +614,7 @@ A refresh must write each unsent edit and =DELETE= mark back over the fresh item
 :CUSTOM_ID: grade-44
 :END:
 
-A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comment-bank-template= (nothing when it is nil) and never read the bank; =org-canvas-submissions-pull-comment-bank= (=B=) must add what the grader's bank holds and the section lacks, labelled =- ID :: text=, give an unedited labelled item Canvas's text, and keep an item edited here. A push with pending items must read the bank before sending any item to it, and then: label an unlabelled item whose text the bank already holds instead of creating it; create any other and label it with Canvas's id; rewrite an edited labelled item only when Canvas's text is still the baseline in =CANVAS_COMMENT_BANK=, leaving it with a warning otherwise or when its id is gone. When the bank cannot be read, nothing must be sent to it and the closing message must say so. Removing an item must send nothing; =org-canvas-submissions-delete-comment-bank-item= (=x=) must delete a labelled item only after a question, and drop its line only once Canvas answers without errors.
+A pull must write the =* Comment Bank= heading with =org-canvas-submissions-comment-bank-template= (nothing when it is nil) and never read the bank; =org-canvas-submissions-pull-comment-bank= (=B=) must add what the grader's bank holds and the section lacks, labelled =- ID :: text=, give an unedited labelled item Canvas's text, and keep an item edited here. A push with pending items must read the bank before sending any item to it, and then: label an unlabelled item whose text the bank already holds instead of creating it; create any other and label it with Canvas's id; rewrite an edited labelled item only when Canvas's text is still the baseline in =CANVAS_COMMENT_BANK=, leaving it with a warning otherwise or when its id is gone. When the bank cannot be read, nothing must be sent to it and the closing message must say so. Removing an item must send nothing; =org-canvas-submissions-delete-comment-bank-item= (=x=) must delete a labelled item, the one at point or the one chosen (GRADE-59), only after a question, and drop its line only once Canvas answers without errors.
 
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "pushing the comment bank with S"
 - Verified: =test/org-canvas-submissions-comment-items-test.el= › "org-canvas-submissions-pull-comment-bank"
@@ -827,6 +835,43 @@ A read-only gradebook history command must read one submission's grade change hi
 
 - Untested (gap): proposed behaviour; not built
 - Source: [[file:../user-stories.org::*Proposed (no issue yet)][user stories, "Proposed"]], "Grade change history"; [[file:../architecture/coverage.org::*Left Undone, Ranked][coverage map, "Left Undone, Ranked"]], item 3
+
+** Keys and Narrowing
+
+*** GRADE-59 A grading file's letter keys act only at the start of a heading line
+:PROPERTIES:
+:CUSTOM_ID: grade-59
+:END:
+
+Every key of =org-canvas-submissions-mode-map=, whichever file binds it, must run its command in a grading file only with point at the start of a heading line, and insert its letter everywhere else. In the read-only summary the keys must run anywhere; in the editable summary table, only at the start of a line. After a pull, an open or a refresh point must be on a student's heading, and after a refresh on the student it was in. =org-canvas-submissions-delete-comment-bank-item= pressed where no saved comment is at point must offer the ones that have an id.
+
+- Verified: =test/org-canvas-submissions-test.el= › "the grading file's speed keys"
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a grading file narrowed to one student" › "keeps every other student's typed work across a refresh, and widens"
+- Verified: =test/org-canvas-submissions-comment-items-test.el= › "org-canvas-submissions-delete-comment-bank-item" › "asks which comment when point is on none, as where x is pressed on a heading"
+- Source: [[file:../cognitive-walkthroughs.org::#c-f2][walkthrough finding C-F2]]
+
+*** GRADE-60 Narrowing a grading file hides nothing from a command
+:PROPERTIES:
+:CUSTOM_ID: grade-60
+:END:
+
+Every command that reads or writes a grading file must work on the whole file however it is narrowed, and leave it narrowed; a refresh, which rewrites the file, must keep everything typed under a hidden heading (GRADE-11) and show the whole file again. The final grade overrides table is read the same way, so a hidden row never reads as a removed one.
+
+- Verified: =test/org-canvas-submissions-entry-test.el= › "a grading file narrowed to one student"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "reads the whole table when the file is narrowed, and clears nobody it lists"
+- Source: [[file:../cognitive-walkthroughs.org::#c-f3][walkthrough finding C-F3]]
+
+** Final Grade Overrides
+
+*** GRADE-61 Final grade overrides are sent by the plain command, after a question naming both counts
+:PROPERTIES:
+:CUSTOM_ID: grade-61
+:END:
+
+=org-canvas-sync-final-grade-overrides= must send when run without a prefix argument and be a dry run with one. Run interactively it must first list, by name, every override it will set (old value and new) and every one it will clear, a student with an override on Canvas and no row included, and ask once with both counts and the course; a no must send nothing. When there is nothing to set or clear it must ask nothing. =org-canvas-assume-yes= and batch must answer yes, and a dry run must not ask.
+
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "sends when run as a command, once the overrides to set and to clear are confirmed"
+- Source: #556; [[file:../cognitive-walkthroughs.org::#c-f4][walkthrough finding C-F4]]
 
 * Left Open
 

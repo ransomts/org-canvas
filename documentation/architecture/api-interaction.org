@@ -354,7 +354,7 @@ and its kin write the submission resource of a column (the grade,
 rows, late status, comments the student has received), while
 =org-canvas-sync-assignments= writes the column itself, and the
 allowlist inherits that boundary — ="submissions"= admits the first
-and not the second.  A route-level check could not tell them apart
+and not the second.  Release is a third boundary, ="posting"=: =org-canvas--submissions-post-assignment= and =org-canvas-sync-final-grade-overrides= require it, so a grader can score a column without deciding when, or as what final grade, students see it.  A route-level check could not tell them apart
 without a =/submissions/= path convention, which is exactly the kind
 of coupling the command layer exists to avoid.
 

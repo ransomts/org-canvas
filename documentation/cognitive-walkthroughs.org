@@ -904,6 +904,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: blocker. It harms a live course, and =org-canvas= has no command that hides grades again.
 - Confidence: verified by running, with real keystrokes in a terminal Emacs.
 - Suggested change: code. Make the keys act only on a heading line, as Org's speed keys do, or move them under a prefix. Separately, make every posting command ask, naming the column and the number of students. That second change is worth having even if the first is made.
+- Status: fixed: the grading file's letter keys run only at the start of a heading line and insert their letter elsewhere, and every posting command run by hand asks, naming the column and how many students will newly see a grade.
 
 *** C-F3 Refreshing while narrowed erases every other student's typed work
 :PROPERTIES:
@@ -917,6 +918,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Confidence: verified by running, with an un-narrowed control.
 - Suggested change: code. Widen at the start of =org-canvas--submissions-display=.
 - Related: =S= while narrowed sends only the visible student and reports "Pushed 1 grade(s)" without saying others were left (lisp/org-canvas-submissions-push.el:460, verified by running). Widen there too, since =s= already exists for one student.
+- Status: fixed: every command that reads or rewrites a grading file, and the final grade overrides sync, works on the whole file however it is narrowed, and a refresh shows the whole file again.
 
 *** C-F4 Final grade overrides can never be sent from the keyboard
 :PROPERTIES:
@@ -929,6 +931,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: blocker for the final-grade step. The counts come before the parenthesis, so the message can be read as success just before a registrar deadline.
 - Confidence: verified by running, =call-interactively= against a direct call.
 - Suggested change: code. Use =(interactive "P")=. In the same change add a question that names how many will be set and how many cleared: once it does send, a student with no row is cleared with no warning, and today nothing asks.
+- Status: fixed: the plain command sends and =C-u= previews, and it first lists by name every override it will set and clear and asks.
 
 *** C-F5 Nothing says whether students can see what was just pushed
 :PROPERTIES:
@@ -941,6 +944,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major.
 - Confidence: verified by running for the messages, in code for the summary view. What Canvas shows a student is taken from the manual.
 - Suggested change: code, wording only. End the question and the result with the state: "hidden until posted", "visible to students now", or "N already posted, visible now". Say "sent" for comments and keep "post" for releasing. Add Pushed and Posted columns to the summary view.
+- Status: fixed: the push's question and closing message say what students see of it, comments are "sent" and grades "posted", and the summary views have Pushed and Posted columns.
 
 *** C-F6 The list of changes cannot be read when the question is asked
 :PROPERTIES:
@@ -953,6 +957,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major.
 - Confidence: verified by running in a terminal Emacs.
 - Suggested change: code. Show the list in a window while the question is open.
+- Status: fixed: the list of changes, with the rows held back apart, stays in a window while the question is open.
 
 *** C-F7 "Grades posted" is said before Canvas has posted them
 :PROPERTIES:
@@ -965,6 +970,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major.
 - Confidence: verified by running for the message. How often such a job fails is unknown.
 - Suggested change: code. Wait for the job as the push does, name the column, and end with "g shows who can see them".
+- Status: fixed: posting waits for Canvas's job, names the column, and reports a failed or unfinished job as such.
 
 *** C-F8 A TA limited to grading can release grades and set final grades
 :PROPERTIES:
@@ -977,6 +983,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major. Together with C-F2, a TA typing a comment can release the column.
 - Confidence: verified in code; the effect on people is judgement.
 - Suggested change: docs first, naming overrides in workflows.org and stating that the word includes release. Then a second word, such as =posting=, that posting and overrides require.
+- Status: fixed: posting grades and sending final grade overrides need a second allowlist word, =posting=, and an allowlist without it gets no offer to post.
 
 *** C-F9 Step 3 of the Final Grade Check describes things that do not happen
 :PROPERTIES:
@@ -989,6 +996,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major. It is the last step before final grades, and the menu that would explain the letters does not open (C-F1).
 - Confidence: verified in code.
 - Suggested change: docs. Say =M-x org-canvas-open-submissions=, then =S= and =P=, and add =M-x org-canvas-submissions-push-preview= as the check for scores typed and never pushed. Later, make the assignment names in the queue links.
+- Status: fixed: the workflow names =org-canvas-submissions-push-preview=, =org-canvas-open-submissions= and the keys =S= and =P=; the queue's names are still not links.
 
 *** C-F10 Followed in order, "Clean Up Canvas" empties next semester's course
 :PROPERTIES:
@@ -1014,6 +1022,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: major where the repository is shared, as the multi-instructor workflow recommends.
 - Confidence: verified in code; the weight given to it is judgement.
 - Suggested change: docs. Use =git add -u= (tracked files only) in the archive step, and add one sentence at workflows.org:116 naming the three files and the =#id= form. Then a validate note when such a row holds a name.
+- Status: fixed: the archive step uses =git add -u= and the workflow names the three files and the =#id= form; no validate note was added.
 
 *** C-F12 Scores typed and never pushed look like work not done
 :PROPERTIES:
@@ -1026,6 +1035,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: minor. The scores are safe in the file and opening it settles the question.
 - Confidence: verified in code.
 - Suggested change: docs, one sentence under "Finding What Needs Work" naming the preview.
+- Status: fixed: the queue's legend and the workflow say that typed scores not yet pushed still read as grade, and name the preview that lists them.
 
 ** Works well (group C)
 - Conflicts: the refresh and the push both name the student and the reason, and the push message names the two keys that resolve it. The typed grade survives either choice.

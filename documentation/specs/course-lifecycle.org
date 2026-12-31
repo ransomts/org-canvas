@@ -166,7 +166,7 @@ Activating a course must leave =org-canvas-read-only= as it was unless the loade
 :CUSTOM_ID: life-12
 :END:
 
-An entry of =org-canvas-write-allowlist= must name an Org file by its basename, or a feature by its word (="submissions"= for grading); a symbol entry must read as its name; an empty or absent list must scope nothing. With =org-canvas-read-only= set, every write must be refused whatever the allowlist names: the two never combine into an exception. Neither option may ever refuse a read. The refusals themselves are PUSH-41 and PUSH-42; the delete, prune, publish and orphan-delete refusals are LIFE-21, LIFE-26, LIFE-31, LIFE-40 and LIFE-44.
+An entry of =org-canvas-write-allowlist= must name an Org file by its basename, or a feature by its word (="submissions"= for grading, ="posting"= for releasing grades and final grade overrides, [[file:grading.org::#grade-30][GRADE-30]]); a symbol entry must read as its name; an empty or absent list must scope nothing. With =org-canvas-read-only= set, every write must be refused whatever the allowlist names: the two never combine into an exception. Neither option may ever refuse a read. The refusals themselves are PUSH-41 and PUSH-42; the delete, prune, publish and orphan-delete refusals are LIFE-21, LIFE-26, LIFE-31, LIFE-40 and LIFE-44.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "scopes nothing when the allowlist is empty"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--write-scope-refused-p" › "reads a symbol entry as its name"
