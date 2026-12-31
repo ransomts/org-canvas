@@ -721,13 +721,36 @@ made; LABEL names the item in the log."
 (defun org-canvas--conflict-by-content-p (response pom feature label)
   "Return non-nil when RESPONSE is not what the last sync left on Canvas.
 Only FEATURE's that keep a digest are judged, against the one on the
-heading at POM; LABEL names the item in the log (PUSH-59)."
+heading at POM; LABEL names the item in the log.  One that says all
+the heading says is no conflict (PUSH-59)."
   (when-let* (((plist-get feature :digest-fields))
               (changes (org-canvas--digest-changes pom response feature)))
-    (org-canvas--log-warning org-canvas--logger
-      "[Conflict] '%s' was changed on Canvas since the last sync: %s"
-      label (mapconcat #'identity changes ", "))
-    t))
+    (let ((agrees (org-canvas--push-heading-agrees-p feature pom response)))
+      (if agrees
+          (org-canvas--log-info org-canvas--logger
+            "[Conflict] '%s' differs from the last sync but says what its heading says; no conflict"
+            label)
+        (org-canvas--log-warning org-canvas--logger
+          "[Conflict] '%s' was changed on Canvas since the last sync: %s"
+          label (mapconcat #'identity changes ", ")))
+      (not agrees))))
+
+(defun org-canvas--push-heading-agrees-p (feature pom item)
+  "Return non-nil when ITEM and the heading at POM agree in everything.
+FEATURE is the registry entry.  An update that reached Canvas before
+Emacs ended looks like this, and so does a web edit to the same words:
+either way a push overwrites nothing of anybody's."
+  (org-with-point-at pom
+    (let* ((pom (point-marker))
+           (props (org-canvas--diff-find-properties (plist-get feature :name)))
+           (specs (plist-get props :properties))
+           (body (org-canvas--diff-compare-body props pom item))
+           (squeeze (lambda (text) (string-join (split-string (or text "")) " "))))
+      (and props body (null (cdr body))
+           (equal (funcall squeeze (org-get-heading t t t t))
+                  (funcall squeeze (alist-get 'title item)))
+           (not (org-canvas--push-extra-date-p specs pom item))
+           (null (org-canvas--diff-compare-fields specs pom item))))))
 
 (cl-defun org-canvas--conflict-check (request)
   "Compare REQUEST's item with the baseline its heading recorded.

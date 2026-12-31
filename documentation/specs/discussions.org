@@ -327,6 +327,16 @@ Canvas refuses an unpublished announcement with a 400. A push must send nothing 
 - Verified: =test/org-canvas-web-changes-test.el= › "what validation says before such a push" › "calls PUBLISHED: false on an announcement an error"
 - Source: [[file:../sandbox-runs.org][sandbox-runs.org]]
 
+*** DISC-23 A graded discussion is compared by its assignment
+:PROPERTIES:
+:CUSTOM_ID: disc-23
+:END:
+
+The drift report must read a discussion's =POINTS=, =GRADING_TYPE=, =DUE_AT=, =GROUP= and =RUBRIC_LINK= from the assignment inside Canvas's reply, which is the only place Canvas gives them.
+
+- Verified: =test/org-canvas-discussions-test.el= › "a graded discussion against Canvas's reply"
+- Source: [[file:../sandbox-runs.org::#after-the-fixes][sandbox runs, After the Fixes]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

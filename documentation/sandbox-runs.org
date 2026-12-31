@@ -3,7 +3,7 @@
 #+STARTUP: showall
 #+OPTIONS: toc:2 num:nil
 
-What two scripts and two short probes found on a real Canvas course on 2026-12-30, against the branch of #777. The course was an unpublished sandbox; everything the runs made was deleted, and a listing taken before and after was identical. This is a dated record: a finding that has been fixed is marked, not deleted. None is fixed yet.
+What two scripts and two short probes found on a real Canvas course on 2026-12-30, against the branch of #777. The course was an unpublished sandbox; everything the runs made was deleted, and a listing taken before and after was identical. This is a dated record: a finding that has been fixed is marked, not deleted. What was done about each, and how it was checked on Canvas again, is under [[#after-the-fixes][After the Fixes]].
 
 * The Scripts
 
@@ -79,3 +79,41 @@ Not run on Canvas, since they need students. The same stops, with the request fu
 
 - Whether releasing a half-graded column also releases the grades given later (H-G9), and what a group assignment does with one member's score (H-G6). Both need a second test student.
 - What a student sees for a classic quiz question whose text is empty (G-F7 of the walkthroughs). It needs a look in Student View.
+
+* After the Fixes
+:PROPERTIES:
+:CUSTOM_ID: after-the-fixes
+:END:
+
+Run on the same sandbox on 2026-12-31, with the changes of #779 in place. Only items these runs made were written to.
+
+** Every Stop Is Repaired
+
+Each of the twelve syncs was run with every one of its writes refused in turn, and the next plain sync repaired all of them. A refused part now counts as a failure of its heading. Each was also stopped before and after every write, as by a killed Emacs, and an unattended second run repaired those too.
+
+Three of the stops were not repaired at first and led to a fix: a graded discussion and a New Quiz cut off right after their create, which the next run did not know as its own, and a quiz cut off right after an update, which it took for a colleague's edit.
+
+Two stops of the quiz, both at its second question, once left the finished quiz unpublished after the second run. Repeating these two stops never showed it again, and its cause is not known.
+
+** Checked One by One
+
+| What was found above | What happens now |
+|----------------------+------------------|
+| Web edits to announcements, discussions and classic quizzes overwritten | Seen as a conflict, with the heading edited or not; three syncs in a row without a web edit see none |
+| A lost answer makes copies | One POST, one assignment, stamped by the search that follows |
+| A rubric never attaches to a discussion | Attached |
+| A rubric edit loses assessments | Refused when any assessment would be lost; forced and cut off, the next sync puts the rubric back, but the removed scores do not return |
+| Adopting blanks the item | The heading is filled from Canvas, and a sync keeps the text |
+| A copied heading overwrites the original | Refused, naming the other heading |
+| A classic quiz or a page deleted on Canvas takes updates in silence | Counted as gone and named; not made again without a person |
+| A question that failed ends up last | Put back in its place, in classic and New Quizzes |
+
+** Found by These Runs
+
+- Canvas gives a classic question no position. The order is that of the question list, and only a group has a slot of its own. The answer to a reorder is empty.
+- A discussion's points, grading type, due date, group and rubric are in the assignment inside the reply. The drift report looked for them on the topic, and so called every graded discussion changed.
+- The first runs of =scripts/stop-every-step.el= left their pages behind without saying so, and the next run then compared with a module that lacked its page. The script now names what it could not delete.
+
+** Not Checked
+
+- Course settings (the post policy, the syllabus), since that writes to what the course already has.

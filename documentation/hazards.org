@@ -3,7 +3,7 @@
 #+STARTUP: showall
 #+OPTIONS: toc:2 num:nil
 
-What org-canvas could do to a class, worked out from the harm backwards, on 2026-12-30 against the branch of #777. It starts from a harm (a student locked out, a grade shown early, work destroyed), lists every route by which the package could cause it, and asks what stands in the way and when that does not act. This is a dated record: line numbers are those of that day, and a finding that has been fixed is marked, not deleted. None is fixed yet.
+What org-canvas could do to a class, worked out from the harm backwards, on 2026-12-30 against the branch of #777. It starts from a harm (a student locked out, a grade shown early, work destroyed), lists every route by which the package could cause it, and asks what stands in the way and when that does not act. This is a dated record: line numbers are those of that day, and a finding that has been fixed is marked, not deleted. Each finding ends with a Status line saying what was done on 2026-12-31 (#779) and what is left.
 
 * How to Read This File
 
@@ -461,6 +461,7 @@ One student at a time, often one with a documented need, during a timed exam or 
 - How it happens: =DUE_AT: <2030-10-22 Tue>=, which is what Org's own date command writes, is sent as 00:00 at the *start* of October 22. The instructor means the end of the day; students lose the whole day. For =extend=, a date alone takes the clock time at which the command is run: run at 9 in the morning, the new deadline is 9 in the morning.
 - Checked: run (t1.el, t2.el): =<2026-10-22 Thu>= gave =2026-10-22T04:00:00Z= (midnight New York); =extend ... "2030-10-05"= run at 21:50 gave "due 2030-10-05 21:50, lock 2030-10-07 21:50". Validation of a due date without a time: nothing.
 - Smallest fix: a =DUE_AT=, =LOCK_AT= or override date without a time is a validation warning and a push warning naming the time that will be sent; =extend= refuses a DUE with no time, or uses the time of day of the class's due date.
+- Status: fixed on 2026-12-31, a due or lock date without a time means 23:59 that day, everywhere, =extend= included (PUSH-57)
 
 *** H-A7 Deleting LOCK_AT to reopen an assignment does nothing and says "Synced"
 :PROPERTIES:
@@ -472,8 +473,7 @@ One student at a time, often one with a documented need, during a timed exam or 
 - How it happens: students may not submit any more; the instructor deletes the =LOCK_AT= line and pushes. The line is not sent, Canvas keeps the lock, and the reply that still shows the lock is not remarked on. The reverse also holds: =DUE_AT= removed keeps the old due date. On a module the opposite rule applies (H-A11).
 - Checked: run (t7.el): PUT without =lock_at=, Canvas's reply carried one, message "1 success". That absence is no opinion was decided on 2026-12-14 (ASGN-05); the silence was not.
 - Smallest fix: keep the rule; when the reply holds a due, unlock or lock date the heading does not write, print one line: "'Essay': Canvas still locks it on ...; clear it in the web UI".
-- Status: fixed on 2026-12-31, for quizzes and files: a push names the dates Canvas still holds that the heading does not write (QUIZ-09, FILE-48)
-- Status: fixed on 2026-12-31, one line names each date Canvas keeps (assignments and discussions)
+- Status: fixed on 2026-12-31, for quizzes and files: a push names the dates Canvas still holds that the heading does not write (QUIZ-09, FILE-48). Also: fixed on 2026-12-31, one line names each date Canvas keeps (assignments and discussions)
 
 *** H-A8 Editing a web-made override with an empty "Until" brings the class lock back
 :PROPERTIES:
@@ -515,6 +515,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: =:PUBLISHED: no=, =nil=, =draft= or a typo such as =fasle= on "Exam solutions" is anything but "false", so it is true. No warning is logged. The manual says of enum values "a typo never substitutes another value"; for this flag it does, and in the dangerous direction.
 - Checked: run (t1.el): each of =no=, =nil=, =fasle=, =draft= sent ="published": true=, with no line about the value. Only =False=/=false= held it back. Validation reports the value as an error, but the push does not run it.
 - Smallest fix: a =PUBLISHED= that is neither true nor false fails that heading before any request (or is sent as false), with one line naming it.
+- Status: fixed on 2026-12-31, a word that is neither true nor false holds its heading back, and =no= means false (PUSH-56)
 
 *** H-A10 A module that was released cannot be taken down: the next sync publishes it again
 :PROPERTIES:
@@ -688,6 +689,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: =DUE_AT: <2026-10-22 Thu 11:59pm>= typed by hand. Org reads 11:59 and drops the rest. The deadline is twelve hours early, for =LOCK_AT= too; for =PUBLISH_AT= or =UNLOCK_AT= an evening opening happens in the morning.
 - Checked: run (t1.el): =15:59Z=, that is 11:59 New York, for "11:59pm" and "11:59 PM", in drawers and in override cells. Validation of an upcoming due date written so: nothing (t5.el). Impossible dates roll over the same way: =<2026-13-45>= became February 14, 2027.
 - Smallest fix: refuse a timestamp with text between the time and the closing bracket that is not a repeater or a delay, and one whose parts do not come back unchanged after encoding; same check in validation.
+- Status: fixed on 2026-12-31, =11:59pm= is read as written, and a date that does not exist holds its heading back (PUSH-57)
 
 *** H-A23 A settings file with no text under the heading blanks the syllabus
 :PROPERTIES:
@@ -795,6 +797,7 @@ Students lose submissions, replies, group membership or a copy of the item they 
 - Checked: run. With =plz= stubbed to time out, or to answer 502, one request became four POSTs. A whole announcement sync against a fake course where every POST landed left four announcements (ids 100 to 103), stamped 103, and reported "1 success, 0 failed". That a timed-out POST lands on the real Canvas was not tested; the package's own timeout recovery (PUSH-27, PUSH-34) assumes it can.
 - Smallest fix: Do not retry a POST on curl 28 or 56, or on 502 and 504; let it fail to the caller, whose recovery searches first. Curl 7 (never connected) is safe to retry. GET, PUT of whole items and DELETE can stay as they are, but a PUT that adds something, such as a submission comment, has the same fault.
 - Multi-request?: yes, any create: list, POST, then finalize. The worst stop is after the POST and before the stamp.
+- Status: fixed on 2026-12-31, a POST is sent again only when it never reached Canvas, and a PUT that adds a comment never (PUSH-55)
 
 *** H-L3 Recovery from a deleted item overwrites another heading's item of the same title
 :PROPERTIES:
@@ -942,8 +945,7 @@ The students of another section or term get the wrong content, or a helper chang
 - Checked: run for the prune: the modules sync was refused, and the prune then deleted item 9. Its question names no course and it writes no snapshot. The extension was read: it checks only the read-only mark. Messages are also outside the allowlist, but the decisions file says that is meant.
 - Smallest fix: Add the =org-canvas--check-write-scope= call to both, and the snapshot and course name to the prune.
 - Multi-request?: prune module items: one list per module, one DELETE per item.
-- Status: fixed on 2026-12-31, the prune checks the allowlist first, names the course and writes a snapshot
-- Status: fixed on 2026-12-31, extend checks the allowlist before it writes the row (its part of this finding)
+- Status: fixed on 2026-12-31, the prune checks the allowlist first, names the course and writes a snapshot. Also: fixed on 2026-12-31, extend checks the allowlist before it writes the row (its part of this finding)
 
 ** Commands to stop at every step
 - =org-canvas-sync-rubrics= on a rubric several assignments use: GET rubric, DELETE each association but one, PUT rubric, POST each association back, GET each assignment to restamp. Worst: killed after the deletes, all assignments but one have lost their rubric, and nothing in the Org files says so.

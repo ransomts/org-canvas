@@ -3,7 +3,7 @@
 #+STARTUP: showall
 #+OPTIONS: toc:2 num:nil
 
-Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked again on 2026-12-30, on the branch of #777, after its 57 findings were acted on, together with journeys the first round left out. The persona, the four questions and the severities are those of the first round. This is a dated record: a finding that has been fixed is marked, not deleted. None is fixed yet.
+Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked again on 2026-12-30, on the branch of #777, after its 57 findings were acted on, together with journeys the first round left out. The persona, the four questions and the severities are those of the first round. This is a dated record: a finding that has been fixed is marked, not deleted. Each finding ends with a Status line saying what was done on 2026-12-31 (#779) and what is left.
 
 * How to Read This File
 
@@ -615,6 +615,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - Recovery: the old text is still in Org. Removing the id from the copy and pushing both repairs an announcement, but nothing says so. For an assignment the next sync shows a conflict on HW 5, where =p= turns HW 6 back into HW 5.
 - Checked: run (c1.el, c23.el); pages read
 - Smallest fix: a push refuses a heading whose id an earlier heading in the file also carries ("copied from 'Week 3'? remove its CANVAS_ID and PAYLOAD_HASH to create a new item"), at point as well as in the file sync, and validation makes it an error for every type and id property.
+- Status: fixed on 2026-12-31, both headings are held back, at point too, and validation reports the copy (PUSH-58, VAL-83)
 
 *** F-F2 Adopting an item and then syncing, as the message says, blanks it on Canvas
 :PROPERTIES:

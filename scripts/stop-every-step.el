@@ -345,9 +345,14 @@
                     (org-canvas-api-request
                      'DELETE (if (member kind '("files" "folders"))
                                  (format "%s/api/v1/%s/%s" org-canvas-base-url kind id)
-                               (org-canvas-api-course-endpoint "%s/%s" kind id))
+                               ;; A page goes by its address, which says whose it is.
+                               (org-canvas-api-course-endpoint
+                                "%s/%s" kind
+                                (if (equal kind "pages") (alist-get 'url item) id)))
                      :data (and (equal kind "folders") '((force . t))))
-                  (error nil)))))
+                  ;; Left behind, it would hold the title in a later run.
+                  (error (princ (format "NOT DELETED: %s %s, %s\n" kind id
+                                        (stop--name item))))))))
         (error nil)))))
 
 ;;;; One run

@@ -785,13 +785,15 @@ Read.
               :not :to-equal (org-canvas--new-quiz-item-digest (funcall item "b"))))))
 
 (describe "org-canvas--new-quiz-push-to-api"
+  (test-org-canvas-specs-in-org-buffer)
   (it "uses POST for new quizzes"
-    (with-test-api
-      (let* ((data (list :title "New Quiz" :canvas-id nil :pom (point-marker)))
-             (payload (make-hash-table :test 'equal)))
-        (puthash "title" "New Quiz" payload)
-        (org-canvas--new-quiz-push-to-api data payload)
-        (expect-api-called 'POST "quizzes"))))
+    (with-temp-org-buffer "* New Quiz\n"
+      (with-test-api
+        (let* ((data (list :title "New Quiz" :canvas-id nil :pom (point-marker)))
+               (payload (make-hash-table :test 'equal)))
+          (puthash "title" "New Quiz" payload)
+          (org-canvas--new-quiz-push-to-api data payload)
+          (expect-api-called 'POST "quizzes")))))
 
   (it "wraps payload under quiz key"
     (with-org-canvas-test-config
@@ -800,7 +802,7 @@ Read.
                    (lambda (_method _url &rest args)
                      (setq sent-data (plist-get args :data))
                      '((assignment_id . 1)))))
-          (let* ((data (list :title "Wrap Test" :canvas-id nil :pom (point-marker)))
+          (let* ((data (list :title "Wrap Test" :canvas-id nil))
                  (payload (make-hash-table :test 'equal)))
             (puthash "title" "Wrap Test" payload)
             (org-canvas--new-quiz-push-to-api data payload)
@@ -3764,6 +3766,7 @@ runner pushes it rather than skipping it."
 ;;;; Duplicate guard and twin adoption (issue #179)
 
 (describe "New Quiz duplicate guard (issue #179)"
+  (test-org-canvas-specs-in-org-buffer)
   (defmacro test-org-canvas-179-nq--with-remote (remote &rest body)
     "Run BODY with the course's New Quiz list answering REMOTE.
 `requests' collects (METHOD URL); a PATCH answers with the id in its
@@ -4020,6 +4023,7 @@ URL, a POST with 900."
     (expect (org-canvas--new-quiz-item-remote-title '((id . 1))) :to-equal "")))
 
 (describe "New Quiz duplicate guard answers (issue #179)"
+  (test-org-canvas-specs-in-org-buffer)
   (it "creates anyway when the prompt says so, and says it did"
     (with-org-canvas-test-config
       (let ((noninteractive nil)
@@ -5555,3 +5559,52 @@ many reads were made and the error lines logged."
           (expect once :to-match "No\n\n\\*\\* Next\\?")
           (funcall pull)
           (expect (buffer-string) :to-equal once))))))
+
+(describe "a New Quiz whose create was cut off (PUSH-61)"
+  (defun test-nq--cut-off-run (quiz items &optional mark)
+    "Push a marked heading while Canvas holds QUIZ with ITEMS.
+MARK nil leaves the heading unmarked.  Return the methods sent."
+    (let ((sent nil))
+      (with-test-course (_ :files (list (cons "new-quizzes.org"
+                                              (concat "* Quiz\n:PROPERTIES:\n"
+                                                      (if mark ":CANVAS_CREATING: 2026-12-31T10:00:00Z\n" "")
+                                                      ":TIME_LIMIT: 20\n:END:\nBody.\n"))))
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                   (lambda (_m url &rest _)
+                     (if (string-suffix-p "/items" url) items (list quiz))))
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest _)
+                     (unless (eq method 'GET) (push method sent))
+                     quiz)))
+          (let ((inhibit-message t)) (org-canvas-sync-new-quizzes))))
+      sent))
+  (defvar test-nq--own
+    '((id . "7") (assignment_id . "7") (title . "Quiz") (instructions . "<p>Body.</p>")
+      (quiz_settings . ((has_time_limit . t) (session_time_limit_in_seconds . 1200)))))
+
+  (it "is taken by the next unattended run when it says the same"
+    (expect (test-nq--cut-off-run test-nq--own nil t) :to-contain 'PATCH))
+
+  (it "is left alone without the mark, with questions, or with other words"
+    (expect (test-nq--cut-off-run test-nq--own nil) :to-be nil)
+    (expect (test-nq--cut-off-run test-nq--own '(((id . "1"))) t) :to-be nil)
+    (expect (test-nq--cut-off-run
+             (cons '(instructions . "<p>Hers.</p>") test-nq--own) nil t)
+            :to-be nil))
+
+  (it "is left alone when it cannot be read"
+    (expect (test-nq--cut-off-run test-nq--own '(nonsense) t) :to-be nil))
+
+  (it "marks the file before the create, and not after a refusal"
+    (with-test-course (dir :files '(("new-quizzes.org" . "* Quiz\nBody.\n")))
+      (let ((file (expand-file-name "new-quizzes.org" dir)) (seen nil) (inhibit-message t))
+        (cl-letf (((symbol-function 'org-canvas-api-request-all-pages) #'ignore)
+                  ((symbol-function 'org-canvas-api-request)
+                   (lambda (method &rest _)
+                     (when (eq method 'POST)
+                       (setq seen (with-temp-buffer (insert-file-contents file) (buffer-string)))
+                       (signal 'org-canvas-api-error '("Bad title (HTTP 400)"))))))
+          (org-canvas-sync-new-quizzes))
+        (expect seen :to-match "CANVAS_CREATING")
+        (with-current-buffer (org-canvas--find-file-noselect file)
+          (expect (buffer-string) :not :to-match "CANVAS_CREATING"))))))

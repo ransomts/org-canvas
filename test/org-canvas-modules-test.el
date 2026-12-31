@@ -1748,6 +1748,7 @@ My draft notes.
       (expect text :to-match ":CANVAS_ID: +11\n:END:\n\\*\\* Quiz Day\n"))))
 
 (describe "a module Canvas creates unpublished (issue #751)"
+  (test-org-canvas-specs-in-org-buffer)
   (defun test-modules-751--requests (published answer)
     "Return the steps finalizing a module takes.
 PUBLISHED is the heading's state and ANSWER what Canvas replied."

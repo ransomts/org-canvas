@@ -1629,5 +1629,19 @@ heading is checked as the assignment spec checks it."
 ;; `org-canvas--file-var-registry' (issue #574).
 (require 'test-fixtures)
 
+(defun test-org-canvas-specs-in-org-buffer ()
+  "Run each spec of the surrounding `describe' at a heading in an Org buffer.
+For specs that hand a push a bare position: the push reads properties
+there, and Org errors, or hangs under coverage, in any other buffer."
+  (let (buffer)
+    (before-each
+      (setq buffer (generate-new-buffer " *org-canvas-spec*"))
+      (set-buffer buffer)
+      (insert "* Heading\nText.\n")
+      (delay-mode-hooks (org-mode))
+      (goto-char (point-min)))
+    (after-each
+      (kill-buffer buffer))))
+
 (provide 'test-helper)
 ;;; test-helper.el ends here

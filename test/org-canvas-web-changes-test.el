@@ -15,6 +15,7 @@
 (require 'test-helper)
 (require 'test-fixtures)
 (require 'org-canvas)
+(require 'org-canvas-batch)
 
 (defvar test-web--requests nil "Requests sent, newest first, each (METHOD URL DATA).")
 (defvar test-web--params nil "The query parameters of the request being answered.")

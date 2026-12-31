@@ -600,27 +600,29 @@ Drop by.
 ;;;; Additional Coverage Tests
 
 (describe "org-canvas--calendar-event-push-to-api error handling"
-  (it "re-signals timeout when event not found on Canvas"
-    (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method _url &rest _args)
-                   (signal 'error '("Connection timed out"))))
-                ((symbol-function 'org-canvas--calendar-event-search)
-                 (lambda (_title) nil)))
-        (let ((data '(:title "Missing Event" :canvas-id nil :pom 1)))
-          (expect (org-canvas--calendar-event-push-to-api
-                   data (make-hash-table))
-                  :to-throw 'error)))))
+          (it "re-signals timeout when event not found on Canvas"
+              (with-temp-org-buffer "* Event\n"
+                                    (with-org-canvas-test-config
+                                     (cl-letf (((symbol-function 'org-canvas-api-request)
+                                                (lambda (_method _url &rest _args)
+                                                  (signal 'error '("Connection timed out"))))
+                                               ((symbol-function 'org-canvas--calendar-event-search)
+                                                (lambda (_title) nil)))
+                                       (let ((data '(:title "Missing Event" :canvas-id nil :pom 1)))
+                                         (expect (org-canvas--calendar-event-push-to-api
+                                                  data (make-hash-table))
+                                                 :to-throw 'error))))))
 
-  (it "re-signals generic API error (non-404, non-timeout)"
-    (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method _url &rest _args)
-                   (signal 'error '("500 Internal Server Error")))))
-        (let ((data '(:title "Event" :canvas-id nil :pom 1)))
-          (expect (org-canvas--calendar-event-push-to-api
-                   data (make-hash-table))
-                  :to-throw 'error))))))
+          (it "re-signals generic API error (non-404, non-timeout)"
+              (with-temp-org-buffer "* Event\n"
+                                    (with-org-canvas-test-config
+                                     (cl-letf (((symbol-function 'org-canvas-api-request)
+                                                (lambda (_method _url &rest _args)
+                                                  (signal 'error '("500 Internal Server Error")))))
+                                       (let ((data '(:title "Event" :canvas-id nil :pom 1)))
+                                         (expect (org-canvas--calendar-event-push-to-api
+                                                  data (make-hash-table))
+                                                 :to-throw 'error)))))))
 
 (describe "org-canvas-delete-all-calendar-events"
   (it "deletes events and clears local properties"

@@ -85,6 +85,36 @@
                   is_section_specific assignment_id
                   (assignment points_possible) (assignment grading_type)
                   (assignment due_at) (assignment assignment_group_id)))
+;; What makes a discussion graded is held by its assignment, which a
+;; reply carries inside the topic; the topic itself says nothing of it.
+(defun org-canvas--discussion-remote-field (field item)
+  "Return FIELD of ITEM, a discussion, from its assignment when it has one."
+  (let ((assignment (alist-get 'assignment item)))
+    (or (and (consp assignment)
+             (org-canvas--alist-get-non-null field assignment))
+        (org-canvas--alist-get-non-null field item))))
+
+(defun org-canvas--discussion-remote-grading-type (item)
+  "Return the `grading_type' of the assignment behind ITEM, a discussion."
+  (org-canvas--discussion-remote-field 'grading_type item))
+
+(defun org-canvas--discussion-remote-points (item)
+  "Return the `points_possible' of the assignment behind ITEM, a discussion."
+  (org-canvas--discussion-remote-field 'points_possible item))
+
+(defun org-canvas--discussion-remote-due-at (item)
+  "Return the `due_at' of the assignment behind ITEM, a discussion."
+  (org-canvas--discussion-remote-field 'due_at item))
+
+(defun org-canvas--discussion-remote-group (item)
+  "Return the `assignment_group_id' of the assignment behind ITEM, a discussion."
+  (org-canvas--discussion-remote-field 'assignment_group_id item))
+
+(defun org-canvas--discussion-remote-rubric-id (item)
+  "Return the id of the rubric on the assignment behind ITEM, a discussion."
+  (let ((settings (org-canvas--discussion-remote-field 'rubric_settings item)))
+    (and (consp settings) (org-canvas--alist-get-non-null 'id settings))))
+
 (org-canvas-register-properties "discussions"
   :duplicate-titles t
   ;; The push sends the heading as the title, so the drift report
@@ -105,8 +135,10 @@
      :doc "side_comment, threaded")
     (:org-prop "GRADING_TYPE" :data-key :grading_type :type enum
      :values ,org-canvas--valid-grading-types
+     :remote-fn org-canvas--discussion-remote-grading-type
      :doc "points, percent (for graded)")
     (:org-prop "POINTS" :data-key :points_possible :type number
+     :remote-fn org-canvas--discussion-remote-points
      :doc "Points possible (for graded)")
     (:org-prop "POST_FIRST" :data-key :require_initial_post :type boolean
      :doc "Require post before viewing others")
@@ -115,6 +147,7 @@
     (:org-prop "AVAILABLE_FROM" :data-key :delayed_post_at :type timestamp
      :doc "Hide discussion until this date")
     (:org-prop "DUE_AT" :data-key :due_at :type timestamp
+     :remote-fn org-canvas--discussion-remote-due-at
      :doc "Due date (for graded)")
     (:org-prop "LOCK_AT" :data-key :lock_at :type timestamp
      :doc "Prevent replies after this date")
@@ -127,9 +160,11 @@
     (:org-prop "GROUP_CATEGORY" :data-key :group_category_id :type number
      :doc "Group set ID or link to group-categories.org")
     (:org-prop "GROUP" :data-key :assignment_group_id :type link
+     :remote-fn org-canvas--discussion-remote-group
      :target-file org-canvas-assignment-groups-file :link-id-property "CANVAS_ID"
      :doc "Assignment group (for graded)")
     (:org-prop "RUBRIC_LINK" :data-key :rubric_id :type link
+     :remote-fn org-canvas--discussion-remote-rubric-id
      :target-file org-canvas-rubrics-file :link-id-property "CANVAS_ID"
      :doc "Link to a rubric heading in rubrics.org")
     (:org-prop "CHECKPOINT_TOPIC_POINTS" :data-key :checkpoint_topic_points :type number

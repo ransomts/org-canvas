@@ -1345,3 +1345,36 @@ A POST or PUT answers as topic 900; anything else as an empty list."
               :to-match ":CANVAS_ID: +42"))))
 
 ;;; org-canvas-discussions-test.el ends here
+
+(describe "a graded discussion against Canvas's reply"
+  ;; Seen on the sandbox: the reply holds points, due date, group and
+  ;; rubric in the assignment inside the topic, and nowhere else.
+  (defun test-disc--drift (item)
+    "Return the fields that differ between a graded heading and ITEM."
+    (with-temp-org-buffer "* Talk\n:PROPERTIES:\n:POINTS: 10\n:GRADING_TYPE: points\n:DUE_AT: <2027-03-01 Mon 23:59>\n:END:\n"
+      (let ((org-canvas-time-zone "UTC"))
+        (mapcar #'car (org-canvas--diff-compare-fields
+                       (plist-get (org-canvas--diff-find-properties "Discussions")
+                                  :properties)
+                       (point-min-marker) item)))))
+
+  (it "shows no difference when the assignment agrees"
+    (expect (test-disc--drift
+             '((id . 1) (published . t)
+               (assignment . ((points_possible . 10.0) (grading_type . "points")
+                              (due_at . "2027-03-01T23:59:00Z")))))
+            :to-be nil))
+
+  (it "shows the points when the assignment has others"
+    (expect (test-disc--drift
+             '((id . 1) (published . t)
+               (assignment . ((points_possible . 8.0) (grading_type . "points")
+                              (due_at . "2027-03-01T23:59:00Z")))))
+            :to-equal '("POINTS")))
+
+  (it "reads the group and the rubric there too"
+    (let ((item '((assignment . ((assignment_group_id . 7)
+                                 (rubric_settings . ((id . 9))))))))
+      (expect (org-canvas--discussion-remote-group item) :to-equal 7)
+      (expect (org-canvas--discussion-remote-rubric-id item) :to-equal 9))
+    (expect (org-canvas--discussion-remote-rubric-id '((id . 1))) :to-be nil)))

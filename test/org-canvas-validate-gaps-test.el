@@ -268,5 +268,39 @@
                          :calculation_method)
               :to-equal "highest"))))
 
+(describe "a heading copied with its Canvas id, in validation (F-F1)"
+  (defun test-vg--copies (file text)
+    "Return the id findings of a course whose FILE holds TEXT."
+    (with-test-course (_ :files (list (cons file text)))
+      (cl-remove-if-not
+       (lambda (i) (string-match-p "is also on" (plist-get i :message)))
+       (plist-get (org-canvas--validate-collect t) :issues))))
+
+  (it "is an error on the copy, naming the original and the way out"
+    (let ((found (test-vg--copies
+                  "announcements.org"
+                  "* Week 3\n:PROPERTIES:\n:CANVAS_ID: 101\n:END:\nA\n* Week 8\n:PROPERTIES:\n:CANVAS_ID: 101\n:END:\nB\n")))
+      (expect (length found) :to-equal 1)
+      (expect (plist-get (car found) :severity) :to-be 'error)
+      (expect (plist-get (car found) :heading) :to-equal "Week 8")
+      (expect (plist-get (car found) :message)
+              :to-match "also on 'Week 3' (line 1).*delete CANVAS_ID and PAYLOAD_HASH")))
+
+  (it "is found by a page's address too"
+    (expect (length (test-vg--copies
+                     "pages.org"
+                     "* P\n:PROPERTIES:\n:CANVAS_URL: p\n:END:\n* Q\n:PROPERTIES:\n:CANVAS_URL: p\n:END:\n"))
+            :to-equal 1))
+
+  (it "does not pair a module with an item, or a question with a group"
+    (expect (test-vg--copies
+             "modules.org"
+             "* M\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n** Text\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n")
+            :to-be nil)
+    (expect (test-vg--copies
+             "quizzes.org"
+             "* Quiz\n** Group\n:PROPERTIES:\n:PICK_COUNT: 1\n:CANVAS_ID: 7\n:END:\n** Q\n:PROPERTIES:\n:TYPE: essay_question\n:CANVAS_ID: 7\n:END:\nWhy?\n")
+            :to-be nil)))
+
 (provide 'org-canvas-validate-gaps-test)
 ;;; org-canvas-validate-gaps-test.el ends here

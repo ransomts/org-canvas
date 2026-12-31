@@ -423,7 +423,7 @@ When two or more headings of such a group carry =DUE_AT=, the group must be one 
 :CUSTOM_ID: val-34
 :END:
 
-In any registered file, a heading whose =CANVAS_ID= and title both repeat an earlier heading's at another outline level must be one error, at the later heading, naming both. Two headings at one level, or with different titles, must not be paired by this check.
+In any registered file, a heading whose =CANVAS_ID= and title both repeat an earlier heading's at another outline level must be one error, at the later heading, naming both. Two headings at one level, or with different titles, must not be paired by this check; [[#val-83][VAL-83]] covers those of one type.
 
 - Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "reports a level-1 copy beside its level-2 original"
 - Verified: =test/org-canvas-validate-test.el= › "cross-course links (issue #172)" › "says nothing about two headings at one level sharing an id"
@@ -979,6 +979,16 @@ In an overrides and in an accommodations table, a column title the push does not
 - Verified: =test/org-canvas-validate-grading-test.el= › "override row date order (issue #534)" › "takes a cell that says none for a date taken away"
 - Verified: =test/org-canvas-validate-content-test.el= › "an accommodations table a push refuses (H-A3)"
 - Source: [[file:../hazards.org::#h-a3][hazards, H-A3]] and [[file:../hazards.org::#h-a4][H-A4]]
+
+*** VAL-83 A heading copied with its Canvas id is an error
+:PROPERTIES:
+:CUSTOM_ID: val-83
+:END:
+
+Among the headings of one type in a file, one whose =CANVAS_ID=, =CANVAS_URL=, =CANVAS_ITEM_ID= or =CANVAS_ASSIGNMENT_ID= repeats an earlier heading's must be one error, at the later heading, naming the earlier one and what to delete. A question and a question group are not compared with each other.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "a heading copied with its Canvas id, in validation (F-F1)"
+- Source: [[file:push-pipeline.org::#push-58][PUSH-58]]; [[file:../cognitive-walkthroughs-2.org::#f-f1][cognitive walkthroughs 2, F-F1]]
 
 * Left Open
 

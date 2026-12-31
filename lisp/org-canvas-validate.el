@@ -177,6 +177,39 @@ per file, like the cross-course scan."
         (push entry seen)))
     (nreverse issues)))
 
+;; A heading copied with its drawer keeps the id of the original, and
+;; its push rewrites that item (PUSH-58 and PUSH-80 hold both back).
+
+(defconst org-canvas--validate-id-properties
+  '("CANVAS_ID" "CANVAS_URL" "CANVAS_ITEM_ID" "CANVAS_ASSIGNMENT_ID")
+  "Properties that name one item on Canvas.")
+
+(defun org-canvas--validate-copied-ids (file markers)
+  "Report the headings at MARKERS in FILE that repeat an earlier one's id.
+MARKERS are the headings of one type.  Of those only a quiz's children
+are of two kinds, questions and groups, whose ids may meet by chance."
+  (let ((seen nil) (issues nil))
+    (dolist (marker markers)
+      (goto-char marker)
+      (cl-loop
+       for property in org-canvas--validate-id-properties
+       for id = (org-entry-get (point) property)
+       for key = (list property id (and (org-entry-get (point) "PICK_COUNT") t))
+       for first = (and id (assoc key seen))
+       when first
+       do (push (org-canvas--validate-make-issue
+                 'error
+                 (list :file file :line (line-number-at-pos)
+                       :heading (org-get-heading t t t t))
+                 property
+                 (format "%s %s is also on '%s' (line %d), so a push of either is held back; in the copy, delete %s and PAYLOAD_HASH to create a new item"
+                         property id (nth 1 first) (nth 2 first) property))
+                issues)
+       and return nil
+       when id
+       do (push (list key (org-get-heading t t t t) (line-number-at-pos)) seen)))
+    (nreverse issues)))
+
 ;;;; 2. Cross-Course Links (issue #172)
 
 (defun org-canvas--validate-canvas-host ()
@@ -724,6 +757,8 @@ headings the query selected (issue #164)."
               (setq issues (nconc issues
                                   (org-canvas--validate-entry-at-marker
                                    props date-order structural-fn file))))
+            (setq issues (nconc issues
+                                (org-canvas--validate-copied-ids file markers)))
             (dolist (m markers) (set-marker m nil)))
           (when duplicate-titles
             (goto-char (point-min))

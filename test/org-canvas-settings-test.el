@@ -1378,6 +1378,7 @@ Syllabus text.
       (expect (gethash "image_url" course nil) :to-be nil))))
 
 (describe "org-canvas--settings-resolve-course-image"
+  (test-org-canvas-specs-in-org-buffer)
   (it "uploads file and adds :course-image-id"
     (cl-letf (((symbol-function 'org-canvas--upload-file)
                (lambda (_path &optional _url _name)
@@ -1751,6 +1752,7 @@ Some text.
 ;;;; Coverage: image upload error (Lines 444-446)
 
 (describe "org-canvas--settings-resolve-course-image (upload error)"
+  (test-org-canvas-specs-in-org-buffer)
   (it "logs warning and returns data unchanged when upload raises error"
     (let* ((temp-file (make-temp-file "img-test" nil ".png"))
            (warning-logged nil))

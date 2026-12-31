@@ -553,6 +553,31 @@ One.
                 :ctx (org-canvas--sync-make-ctx :feature-name "pages")))
               :to-be nil))))
 
+(describe "an item changed to what the heading says (PUSH-59)"
+  (it "is no conflict, as after an update that Emacs did not live to stamp"
+    (test-content--with "announcements.org"
+        "* News\n:PROPERTIES:\n:ALLOW_COMMENTS: true\n:END:\nWeek 3.\n" nil
+      (org-canvas-sync-announcements)
+      (test-content--edit "Week 3." "Week 4.")
+      (test-content--web-edit "900" 'message "<p>Week 4.</p>")
+      (let ((org-canvas--sync-in-progress nil))
+        (expect (plist-get (test-content--counters #'org-canvas-sync-announcements)
+                           :success)
+                :to-equal 1))
+      (expect (test-content--logged-p "says what its heading says") :to-be-truthy)))
+
+  (it "is one when anything else differs too"
+    (test-content--with "announcements.org"
+        "* News\n:PROPERTIES:\n:ALLOW_COMMENTS: true\n:END:\nWeek 3.\n" nil
+      (org-canvas-sync-announcements)
+      (test-content--edit "Week 3." "Week 4.")
+      (test-content--web-edit "900" 'message "<p>Week 4.</p>")
+      (test-content--web-edit "900" 'title "Old news")
+      (let ((org-canvas--sync-in-progress nil))
+        (expect (plist-get (test-content--counters #'org-canvas-sync-announcements)
+                           :conflict)
+                :to-equal 1)))))
+
 (describe "a create that was cut off (PUSH-61)"
   (defun test-content--cut-off ()
     "Create the news, and end Emacs before the answer is in."

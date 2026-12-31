@@ -488,10 +488,11 @@ what a push would send.  Returns \"\" for a quiz with no text."
 
 ;;;; Quiz Push to API
 
-(defun org-canvas--new-quiz-find-all-by-title (title)
+(defun org-canvas--new-quiz-find-all-by-title (title &optional unread)
   "Return every New Quiz on Canvas under TITLE, in list order.
 One list request; a failed read is logged and counts as no match, so a
-create goes ahead as it did before the lookup existed."
+create goes ahead as it did before the lookup existed.  It returns
+UNREAD, for a caller to whom the two are not the same."
   (condition-case err
       (cl-remove-if-not (lambda (quiz)
                           (and (consp quiz) (consp (car quiz))
@@ -503,7 +504,7 @@ create goes ahead as it did before the lookup existed."
      (org-canvas--log-warning org-canvas--logger
        "[New Quiz API] Could not list the course's New Quizzes (%s); '%s' is created without the duplicate check"
        (error-message-string err) title)
-     nil)))
+     unread)))
 
 (defun org-canvas--new-quiz-find-by-title (title)
   "Return the first New Quiz on Canvas under TITLE, or nil.
@@ -528,6 +529,34 @@ feature (PUSH-28, issue #692)."
         'skip)
     action))
 
+;; The mark of PUSH-61, for the one top-level push with a create of its own.
+
+(defun org-canvas--new-quiz-mark-creating (pom)
+  "Record in the file that a create of the quiz at POM is about to be sent."
+  (when pom
+    (org-canvas-org-set-property pom org-canvas--prop-creating
+                                 (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t))
+    (org-canvas--finalize-save-stamp pom)))
+
+(defun org-canvas--new-quiz-own-create-p (pom twins title)
+  "Return non-nil when TWINS is the one quiz a cut-off create of POM made.
+The heading must carry the mark, and the quiz must say what the heading
+does and hold no question yet.  TITLE is for the log."
+  (when (and pom (null (cdr twins))
+             (org-entry-get pom org-canvas--prop-creating))
+    (condition-case err
+        (let ((copy (org-canvas--new-quiz-read-copy
+                     (org-canvas--new-quiz-remote-id (car twins))))
+              (marker (org-with-point-at pom (point-marker))))
+          (and (null (cdr copy))
+               (org-canvas--push-same-content-p
+                (org-canvas--diff-find-feature "New Quizzes") marker (car copy))))
+      (error
+       (org-canvas--log-warning org-canvas--logger
+         "[Duplicate] Could not tell whether '%s' on Canvas is this heading's own (%s)"
+         title (error-message-string err))
+       nil))))
+
 (defun org-canvas--new-quiz-guard-duplicate (data title ctx)
   "Before creating TITLE, ask whether it is already on Canvas.
 The counterpart of `org-canvas--push-guard-duplicate' for the one
@@ -542,12 +571,18 @@ is the run context, whose capital answer applies."
   (unless (or (plist-get data :canvas-id)
               org-canvas--dry-run
               (eq org-canvas-duplicate-title-strategy 'create))
-    (let ((twins (org-canvas--new-quiz-find-all-by-title title)))
-      (when twins
+    (let ((twins (org-canvas--new-quiz-find-all-by-title title 'unread)))
+      (unless twins
+        (org-canvas--new-quiz-mark-creating (plist-get data :pom)))
+      (when (consp twins)
         (let* ((ids (mapcar #'org-canvas--new-quiz-remote-id twins))
                (id (mapconcat #'identity ids ", "))
-               (action (org-canvas--new-quiz-duplicate-action
-                        title ids (org-canvas--resolve-duplicate title ids ctx))))
+               (action (if (org-canvas--new-quiz-own-create-p
+                            (plist-get data :pom) twins title)
+                           'adopt
+                         (org-canvas--new-quiz-duplicate-action
+                          title ids
+                          (org-canvas--resolve-duplicate title ids ctx)))))
           (pcase action
             ('adopt
              (or (org-canvas--adopt-fill-for-push
@@ -750,13 +785,21 @@ Returns response with assignment_id, or under a dry run the sentinel
       (error
        (org-canvas--log-error org-canvas--logger "[New Quiz API] Failed: %s"
          (error-message-string err))
-       (cond
-        ;; 404 on PATCH -> update the title's twin, else retry as POST
-        ((and (eq method 'PATCH)
-              (org-canvas--404-error-p err))
-         (org-canvas--new-quiz-recover-404
-          title wrapped ctx (plist-get data :pom)))
-        (t (signal (car err) (cdr err))))))))
+       (org-canvas--new-quiz-recover data err wrapped ctx)))))
+
+(defun org-canvas--new-quiz-recover (data err wrapped ctx)
+  "Recover from ERR, which the push of DATA's New Quiz signaled, or signal it.
+A PATCH that 404ed updates the title's twin, else is sent as a POST of
+WRAPPED; a refused POST takes the mark of its create back.  CTX is the
+run context."
+  (let ((id (plist-get data :canvas-id)))
+    (unless id
+      (org-canvas--push-unmark-refused
+       (org-canvas--push-options :data data) err))
+    (if (and id (org-canvas--404-error-p err))
+        (org-canvas--new-quiz-recover-404
+         (plist-get data :title) wrapped ctx (plist-get data :pom))
+      (signal (car err) (cdr err)))))
 
 ;;;; Quiz Finalize
 

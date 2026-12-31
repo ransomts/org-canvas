@@ -990,6 +990,7 @@
      (expect (org-canvas--conflict-baseline (point)) :to-be nil))))
 
 (describe "org-canvas--sync-remote-drifted-p"
+  (test-org-canvas-specs-in-org-buffer)
   (let ((baseline (encode-time (org-parse-time-string "[2026-08-19 Wed 12:00]"))))
 
     (it "flags an item Canvas updated after the baseline"
@@ -1622,6 +1623,7 @@ Write about chapter one.
         (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-be nil)))))
 
 (describe "org-canvas--push-guard-duplicate (issue #85)"
+  (test-org-canvas-specs-in-org-buffer)
   (defun test-dup-85--titles (&rest items)
     "Return a title index holding ITEMS under R11."
     (let ((titles (make-hash-table :test 'equal)))
