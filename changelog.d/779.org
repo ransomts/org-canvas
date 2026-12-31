@@ -1,0 +1,10 @@
+* Added
+- #779 =scripts/sandbox-compare.el= runs the push simulation beside a real sandbox course, and =scripts/stop-every-step.el= stops every sync at each of its writes and checks what the next run repairs. Their results, a hazard analysis and a second round of walkthroughs are in =documentation/=.
+* Changed
+- #779 A property value that cannot be read (a boolean that is neither true nor false, a number that is no number, a date that does not exist, a word outside its list) now holds its heading back: nothing is sent for it and it counts as failed. Before, a guess was sent, or the field was left out.
+- #779 A due or lock date written without a time now means 23:59 of that day. It was sent as 00:00, so the work closed a day early. Such headings move once on their next push.
+* Fixed
+- #779 =PUBLISHED: no= no longer publishes, and =11:59pm= is no longer read as 11:59 in the morning.
+- #779 A heading copied with its =CANVAS_ID= no longer overwrites the item of the heading it was copied from; both are held back until the copy gives the id up.
+- #779 A create or message whose answer is lost is no longer sent again by the transport; one new assignment on a slow Canvas had become four.
+- #779 A create saves its id before the requests that follow it, so an Emacs that ends among them leaves a file that knows the item.
