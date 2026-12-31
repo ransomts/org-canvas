@@ -448,17 +448,16 @@ Add an =OUTCOME= property to the rubric criterion linking to =outcomes.org=:
 M-x org-canvas-pull-submissions
 #+end_src
 
-Select an assignment.  The submissions are written to a grading file, one heading per student, saved under =submissions/= in the course directory.  Edit each student's =:SCORE:=, then use the file's keys.  They work with point at the start of a heading line; anywhere else they insert their letter:
+Select an assignment.  The submissions are written to a grading file, one heading per student, saved under =submissions/= in the course directory.  Edit each student's =:SCORE:=, then use the file's keys.  =C-c C-s= and =C-c C-v= work anywhere in it; the single letters work with point at the start of a heading line and insert their letter anywhere else:
 
-| Key | Action                                          |
-|-----+-------------------------------------------------|
-| =v=   | Toggle the grading file and a summary table     |
-| =c=   | Send a comment now                              |
-| =d=   | Download the attachments of the student at point |
-| =D=   | Download every student's attachments            |
-| =S=   | Push changed grades to Canvas                   |
-| =P=   | Post grades to students (asks first)            |
-| =g=   | Refresh from Canvas                             |
+| Key         | Action                                           |
+|-------------+--------------------------------------------------|
+| =v=         | Toggle the grading file and a summary table      |
+| =C-c C-v c= | Send a comment now                               |
+| =d=         | Download the attachments of the student at point |
+| =D=         | Download every student's attachments             |
+| =C-c C-s=   | Push changed grades to Canvas                    |
+| =g=         | Refresh from Canvas                              |
 
 See the [[file:workflows.org::*Grading Workflow][grading workflow]] for the rest, and [[file:manual.org::*Grading Submissions][Grading Submissions]] in the manual for every property.
 
@@ -468,15 +467,15 @@ See the [[file:workflows.org::*Grading Workflow][grading workflow]] for the rest
 
 ** How do I download all submissions for an assignment?
 
-Press =D= in the grading file.  Every student's attachments are saved under =files/<assignment>/<student>/= beside it.
+Press =D= in the grading file.  Every student's attachments are saved under =files/<assignment>/<student>-<USER_ID>/= beside it.
 
 ** How do I leave feedback?
 
-Write it under the student's =Comment to post= heading and press =S= at the start of a heading; it goes out with the grades.  For a comment right away, press =c= on the student's heading.  Comments you reuse can live in the file's =* Comment Bank= section, which =S= saves to your SpeedGrader comment library.
+Write it under the student's =Comment to post= heading and press =C-c C-s=; it goes out with the grades.  For a comment right away, press =C-c C-v c= under the student.  Comments you reuse can live in the file's =* Comment Bank= section, which =C-c C-s= saves to your SpeedGrader comment library.
 
 ** How do I mark a submission late, missing or excused?
 
-Set =:LATE_STATUS:= on the student's heading to =late=, =missing=, =extended= or =none=, or =:SCORE: EX= to excuse, and press =S=.
+Set =:LATE_STATUS:= on the student's heading to =late=, =missing=, =extended= or =none=, or =:SCORE: EX= to excuse, and press =C-c C-s=.
 
 ** Can Canvas post the grades at a set time?
 

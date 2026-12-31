@@ -351,6 +351,10 @@ Use to assert request body structure, not merely that a call happened."
   "Return the number of API calls made."
   (length test-org-canvas-api-calls))
 
+(defun test-org-canvas-write-calls ()
+  "Return the API calls made that are not reads."
+  (seq-remove (lambda (call) (eq (car call) 'GET)) test-org-canvas-api-calls))
+
 (defun test-org-canvas-last-api-call ()
   "Return the most recent API call."
   (car test-org-canvas-api-calls))

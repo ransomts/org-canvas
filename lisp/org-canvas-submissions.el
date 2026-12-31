@@ -20,10 +20,10 @@
 ;;    everyone's, into files/<assignment>/<student>/ beside the file.
 ;; 3. Grade.  Edit :SCORE: on each heading, or fill the Score cells of
 ;;    the student's Rubric table and the `- ID :: comment' items under
-;;    it; `c' posts a comment.  :LATE_STATUS: marks a student late,
+;;    it; C-c C-v c posts a comment.  :LATE_STATUS: marks a student late,
 ;;    missing or extended, or none.  :SCORE: none (or -) takes away a
 ;;    grade Canvas holds; an absent SCORE leaves it alone.
-;; 4. `S' pushes every SCORE that differs from its CANVAS_SCORE, the
+;; 4. C-c C-s pushes every SCORE that differs from its CANVAS_SCORE, the
 ;;    score as last pulled or pushed, and every Rubric section whose
 ;;    rows differ from its CANVAS_RUBRIC, the assessment as last pulled
 ;;    or pushed.  When the rubric is used for grading the row total sets
@@ -31,8 +31,8 @@
 ;;    student whose grade or assessment changed there since the pull,
 ;;    or who resubmitted, is skipped and marked :CONFLICT: rather than
 ;;    overwritten (`org-canvas-submissions-check-conflicts').  A
-;;    heading marked :CONFLICT: is never pushed until `t' (take
-;;    Canvas's) or `k' (keep mine) resolves it.  Pushed scores and
+;;    heading marked :CONFLICT: is never pushed until C-c C-v t
+;;    (take Canvas's) or C-c C-v k (keep mine) resolves it.  Pushed scores and
 ;;    assessments become the new baselines and the file is saved.
 ;; 5. `org-canvas-open-submissions' reopens a saved grading file.
 ;;
@@ -44,17 +44,24 @@
 ;;
 ;; KEYS (org-canvas-submissions-mode)
 ;; ===============================
-;; With point at the start of a heading line; anywhere else the letter
-;; is typed.
+;; C-c C-s      push every change in the file, asking first (works
+;;              anywhere; with C-u, the student at point alone)
+;; C-c C-v KEY  the other commands that send or settle something, also
+;;              anywhere: s this student, C edited comments only, c a
+;;              comment now, t take Canvas's grade, k keep mine, x delete
+;;              a saved comment
+;;
+;; Posting grades has no key: it cannot be taken back.  It is in the
+;; menu and on M-x org-canvas-submissions-post-grades.
+;;
+;; With point at the start of a heading line, and anywhere else the
+;; letter is typed:
 ;; g  refresh from Canvas (asks first if edits are unpushed)
 ;; v  summary <-> detail
 ;; d  download attachments for the student at point
 ;; D  download attachments for every student
 ;; u  the text of every downloaded upload, pairs grouped (SAME_AS)
-;; c  post a comment on the student at point
-;; S  push grade changes (and new saved comments)
 ;; B  read the comment bank into the Comment Bank heading
-;; x  delete a saved comment from the bank
 ;;
 ;; PRIVACY
 ;; =======
@@ -152,9 +159,9 @@ per criterion; nil keeps just the line."
   :group 'org-canvas)
 
 (defcustom org-canvas-submissions-comment-template
-  "# Write your comment for this student below these lines.  S posts every
-# drafted comment along with the grade changes; nothing is sent until then.
-# Lines starting with # are never sent.  c posts a one-off comment now."
+  "# Write your comment for this student below these lines.  C-c C-s sends
+# every drafted comment along with the grade changes, after asking; nothing
+# is sent until then.  Lines starting with # are never sent."
   "Text placed under each student's \"Comment to post\" heading at pull time.
 Written as Org comment lines so it is never sent.  Nil omits the heading
 and turns drafted comments off."
@@ -171,9 +178,9 @@ the heading."
 
 (defcustom org-canvas-submissions-comment-bank-template
   "# Saved comments for SpeedGrader's comment library, one list item each.
-# S creates the new ones and B reads the library in; an item labelled
+# C-c C-s creates the new ones and B reads the library in; an item labelled
 # with a number is on Canvas already.  Removing an item here never
-# deletes it there: x on the item does, after asking."
+# deletes it there: C-c C-v x on the item does, after asking."
   "Text placed under a grading file's Comment Bank heading at pull time.
 Written as Org comment lines, so it is never sent.  Nil leaves the
 heading out of a new grading file; one a file already has is kept."
@@ -247,6 +254,12 @@ one's changes after the echo area has moved on (issue #415).")
 ;; outright ran its command in the middle of a sentence, so each key is
 ;; a speed key, as Org's own are: a command where nothing is typed, and
 ;; the letter everywhere else (finding C-F2).
+;;
+;; The start of the next heading is also where a sentence can begin by
+;; mistake, and there "Please cite" released a class's grades (finding
+;; G-F1).  So only commands that send nothing keep a bare letter.  What
+;; sends or settles something is on a C-c key that works anywhere, and
+;; posting, which cannot be taken back, is on none.
 
 (defun org-canvas--submissions-speed-key-p ()
   "Return non-nil when a letter typed at point is a command, not text.
@@ -273,30 +286,40 @@ this, never with a bare `define-key'."
   (define-key map (kbd key)
     `(menu-item "" ,command :filter org-canvas--submissions-speed-command)))
 
+(defvar org-canvas-submissions-command-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map "s" #'org-canvas-submissions-push-at-point)
+    (define-key map "C" #'org-canvas-push-submission-comment-edits)
+    (define-key map "c" #'org-canvas-submissions-add-comment)
+    (define-key map "t" #'org-canvas-submissions-take-canvas)
+    (define-key map "k" #'org-canvas-submissions-keep-mine)
+    (define-key map "x" #'org-canvas-submissions-delete-comment-bank-item)
+    map)
+  "Keys behind a prefix in a grading file: what sends or settles something.
+They work wherever point is, and a sentence cannot type them (finding
+G-F1).  Posting grades is not among them.")
+
 (defvar org-canvas-submissions-mode-map
   (let ((map (make-sparse-keymap)))
     (org-canvas--submissions-bind-key map "g" #'org-canvas-submissions-refresh)
     (org-canvas--submissions-bind-key map "v" #'org-canvas-submissions-toggle-view)
     (org-canvas--submissions-bind-key map "d" #'org-canvas-submissions-download-attachments)
-    (org-canvas--submissions-bind-key map "c" #'org-canvas-submissions-add-comment)
-    (org-canvas--submissions-bind-key map "S" #'org-canvas-submissions-push-grades)
-    (org-canvas--submissions-bind-key map "P" #'org-canvas-submissions-post-grades)
     (org-canvas--submissions-bind-key map "D" #'org-canvas-submissions-download-all-attachments)
     (org-canvas--submissions-bind-key map "B" #'org-canvas-submissions-pull-comment-bank)
-    (org-canvas--submissions-bind-key map "x" #'org-canvas-submissions-delete-comment-bank-item)
-    (org-canvas--submissions-bind-key map "C" #'org-canvas-push-submission-comment-edits)
-    (org-canvas--submissions-bind-key map "t" #'org-canvas-submissions-take-canvas)
-    (org-canvas--submissions-bind-key map "k" #'org-canvas-submissions-keep-mine)
-    (org-canvas--submissions-bind-key map "s" #'org-canvas-submissions-push-at-point)
+    (define-key map (kbd "C-c C-s") #'org-canvas-submissions-push-grades)
+    (define-key map (kbd "C-c C-v") org-canvas-submissions-command-map)
     map)
   "Keymap for `org-canvas-submissions-mode'.
-Each letter runs its command only at the start of a heading line (see
-`org-canvas--submissions-speed-key-p').")
+\\<org-canvas-submissions-mode-map>
+\\[org-canvas-submissions-push-grades] pushes from anywhere in the file, and a prefix starts the keys of `org-canvas-submissions-command-map'.  Each bare letter runs its command
+only at the start of a heading line (see
+`org-canvas--submissions-speed-key-p'), and none of those sends anything.")
 
 (define-minor-mode org-canvas-submissions-mode
   "Minor mode for grading Canvas submissions.
-The keys are speed keys: a letter runs its command with point at the
-start of a heading line, and is typed anywhere else.
+\\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades] pushes every change, after asking.  The bare letters are speed
+keys: each runs its command with point at the start of a heading line,
+and is typed anywhere else.
 \\{org-canvas-submissions-mode-map}"
   :lighter " Submissions"
   :keymap org-canvas-submissions-mode-map)
@@ -326,10 +349,12 @@ point come back afterwards.  Return the value of BODY."
 Replaces problematic characters with underscores."
   (replace-regexp-in-string "[^a-zA-Z0-9._-]" "_" name))
 
-(defun org-canvas--submissions-file-path (assignment-name)
-  "Return the grading file path for ASSIGNMENT-NAME."
+(defun org-canvas--submissions-file-path (assignment-name &optional assignment-id)
+  "Return the grading file path for ASSIGNMENT-NAME.
+With ASSIGNMENT-ID the id is part of the file's name."
   (expand-file-name
-   (format "%s.org" (org-canvas--submissions-sanitize-filename assignment-name))
+   (format "%s%s.org" (org-canvas--submissions-sanitize-filename assignment-name)
+           (if assignment-id (format "-%s" assignment-id) ""))
    (org-canvas--submissions-dir)))
 
 ;;;; Finding a Column's Grading File (issue #431)
@@ -340,6 +365,11 @@ Replaces problematic characters with underscores."
 ;; is looked up by CANVAS_ASSIGNMENT_ID first and by name second, and
 ;; the pull renames a file it found under an old name.  Two files that
 ;; claim one id are named and neither is picked.
+;;
+;; Two columns can make one file name ("Quiz 1" and "Quiz?1", or two of
+;; one name in a copied course).  A file that carries another column's
+;; id is that column's, typed scores and all, so the second column's
+;; file has its id in its name (finding H-G4).
 
 (defvar org-canvas--submissions-id-index nil
   "Hash of assignment id to the grading files claiming it, or nil.
@@ -377,16 +407,28 @@ Only the first part of each file is read; no request is made."
   (or (integerp assignment)
       (and (stringp assignment) (string-match-p "\\`[0-9]+\\'" assignment))))
 
+(defun org-canvas--submissions-free-path (assignment-name assignment-id)
+  "Return the path a file of ASSIGNMENT-NAME (ASSIGNMENT-ID) may be written to.
+The name's own, unless the file there carries another column's id; then
+the one with ASSIGNMENT-ID in its name."
+  (let* ((path (org-canvas--submissions-file-path assignment-name))
+         (owner (and assignment-id (file-exists-p path)
+                     (org-canvas--submissions-file-assignment-id path))))
+    (if (and owner (not (equal owner (format "%s" assignment-id))))
+        (org-canvas--submissions-file-path assignment-name assignment-id)
+      path)))
+
 (defun org-canvas--submissions-locate-file (assignment-name assignment-id)
   "Return the grading file of ASSIGNMENT-NAME (ASSIGNMENT-ID), or a list.
 The file whose header names ASSIGNMENT-ID wins, whatever its name;
-without one the path is the name's, existing or not.  When two or more
+without one the path is `org-canvas--submissions-free-path''s, existing
+or not.  When two or more
 files claim the id the value is their list, for the caller to report."
   (let ((files (and assignment-id
                     (org-canvas--submissions-files-for-id assignment-id))))
     (cond ((cdr files) files)
           (files (car files))
-          (t (org-canvas--submissions-file-path assignment-name)))))
+          (t (org-canvas--submissions-free-path assignment-name assignment-id)))))
 
 (defun org-canvas--submissions-duplicate-error (assignment-id files)
   "Signal a `user-error' naming FILES, which all claim ASSIGNMENT-ID."
@@ -483,10 +525,15 @@ it carries an old name; two files claiming it are a `user-error'
 naming both, and nothing is written."
   (let ((found (org-canvas--submissions-locate-file
                 assignment-name assignment-id))
-        (target (org-canvas--submissions-file-path assignment-name)))
+        (target (org-canvas--submissions-free-path assignment-name assignment-id)))
     (cond ((consp found)
            (org-canvas--submissions-duplicate-error assignment-id found))
           ((org-canvas--submissions-same-file-p found target) target)
+          ;; Named with its id while another column held the name: it
+          ;; keeps that name when the other file goes.
+          ((org-canvas--submissions-same-file-p
+            found (org-canvas--submissions-file-path assignment-name assignment-id))
+           found)
           (t (org-canvas--submissions-rename-grading-file
               found target assignment-name)))))
 
@@ -557,33 +604,6 @@ Return non-nil when found."
     (org-back-to-heading t)
     t))
 
-(defun org-canvas--submissions-pending-count ()
-  "Return how many typed score edits have not been pushed.
-A row the push would refuse counts too (issue #706).  Only the
-summary table asks: a re-pull of the grading file carries
-typed scores, drafted comments, notes and Rubric rows over, and a
-score the rows derive comes back with them (issue #281)."
-  (cl-count-if (lambda (ch)
-                 (or (plist-get ch :refused)
-                     (and (not (plist-get ch :score-derived))
-                          (not (equal (plist-get ch :new-score)
-                                      (plist-get ch :old-score))))))
-               (org-canvas--submissions-collect-grade-changes)))
-
-(defun org-canvas--submissions-guard-unpushed (verb)
-  "Ask before VERB (a capitalized verb) discards unpushed edits.
-Under `noninteractive' there is nobody to ask: the edits are named in
-a message and VERB goes ahead, since a prompt a batch Emacs cannot
-answer would hang it (issue #281)."
-  (let ((pending (org-canvas--submissions-pending-count)))
-    (when (> pending 0)
-      (cond (noninteractive
-             (message "%d unpushed score change(s) lost by %s" pending verb))
-            ((not (y-or-n-p
-                   (format "%d unpushed score change(s) will be lost; %s anyway? "
-                           pending verb)))
-             (user-error "%s cancelled" verb))))))
-
 (defun org-canvas--submissions-entered-score (submission)
   "Return the grader-entered score of SUBMISSION, or nil.
 Canvas reports `entered_score' (what the grader typed) and `score'
@@ -606,6 +626,12 @@ as a number."
         ((org-canvas--submissions-entered-score submission)
          (org-canvas--submissions-format-number
           (org-canvas--submissions-entered-score submission)))))
+
+(defun org-canvas--submissions-posted-at (submission)
+  "Return when SUBMISSION's grade was posted, as the file spells it, or nil."
+  (let ((posted-at (org-canvas--alist-get-non-null 'posted_at submission)))
+    (and (stringp posted-at)
+         (or (org-canvas--iso8601-to-org-timestamp posted-at) posted-at))))
 
 (defun org-canvas--submissions-days-late (submission)
   "Return how many days late SUBMISSION arrived, rounded up, or nil.
@@ -738,11 +764,18 @@ does) and the rubric's Canvas page."
             (or org-link "")
             (org-canvas--submissions-rubric-url rubric-id))))
 
+(defun org-canvas--submissions-group-graded-p (assignment)
+  "Return non-nil when ASSIGNMENT gives each group one grade.
+It has a group category and does not grade its members individually."
+  (and (org-canvas--alist-get-non-null 'group_category_id assignment)
+       (not (eq (alist-get 'grade_group_students_individually assignment) t))))
+
 (defun org-canvas--submissions-render-rubric-properties (assignment)
   "Insert the ASSIGNMENT keywords a reopened file needs: points, policy, rubric.
 POINTS_POSSIBLE feeds the completion rule; POST_POLICY (manual or
 automatic, the assignment's effective grade post policy) tells the push
-whether to offer posting the grades; CANVAS_RUBRIC_ID and
+whether to offer posting the grades; GRADED_BY_GROUP that a grade given
+to one member is given to the whole group; CANVAS_RUBRIC_ID and
 CANVAS_RUBRIC_TITLE rebuild the Rubric: line without a request, and
 CANVAS_RUBRIC_USE_FOR_GRADING tells the push whether a rubric table's
 total sets the score.  Nothing rubric-related is inserted when no
@@ -757,6 +790,8 @@ rubric is attached."
                       (org-canvas--submissions-format-number points))))
     (when policy
       (insert (format "#+PROPERTY: POST_POLICY %s\n" policy)))
+    (when (org-canvas--submissions-group-graded-p assignment)
+      (insert "#+PROPERTY: GRADED_BY_GROUP true\n"))
     (when rubric
       (insert (format "#+PROPERTY: CANVAS_RUBRIC_ID %s\n" (car rubric)))
       (insert (format "#+PROPERTY: CANVAS_RUBRIC_TITLE %s\n" (cdr rubric)))
@@ -891,27 +926,94 @@ by CANVAS_ID with no Canvas request.  Return non-nil when either changed."
 
 ;;;; Attachments on Disk
 
-(defun org-canvas--submissions-attachment-dir (assignment-name student-name)
-  "Return the download directory for STUDENT-NAME's work on ASSIGNMENT-NAME."
+(declare-function org-canvas--submissions-user-sortable-name "org-canvas-submissions-render"
+                  (submission))
+
+;; Every character but a few becomes "_", so two names in another
+;; script, or two students of one name, shared a folder and each was
+;; graded on the other's work (finding H-G10).  The user id keeps them
+;; apart.  A folder written before that is still linked, unless two
+;; students of the column would share it.
+
+(defvar org-canvas--submissions-shared-folders nil
+  "Old-form student folder names that two students of the column share.
+Bound around a render; such a folder's files may be either student's.")
+
+(defun org-canvas--submissions-column-folder (assignment-name)
+  "Return the name of the download folder of ASSIGNMENT-NAME's column.
+In a grading file it is the file's own name, so two columns whose names
+make one file name do not share a folder either."
+  (if (and buffer-file-name
+           (org-canvas--submissions-same-file-p
+            (directory-file-name (file-name-directory buffer-file-name))
+            (directory-file-name (org-canvas--submissions-dir))))
+      (file-name-base buffer-file-name)
+    (org-canvas--submissions-sanitize-filename assignment-name)))
+
+(defun org-canvas--submissions-student-folder (student-name &optional user-id)
+  "Return the name of STUDENT-NAME's download folder, ending in USER-ID.
+Without USER-ID it is the form used before the id was added."
+  (concat (org-canvas--submissions-sanitize-filename student-name)
+          (if user-id (format "-%s" user-id) "")))
+
+(defun org-canvas--submissions-shared-folder-names (submissions)
+  "Return the old-form folder names more than one of SUBMISSIONS' users has."
+  (let ((seen nil) (shared nil))
+    (dolist (sub submissions)
+      (let ((folder (org-canvas--submissions-student-folder
+                     (org-canvas--submissions-user-sortable-name sub))))
+        (if (member folder seen)
+            (cl-pushnew folder shared :test #'equal)
+          (push folder seen))))
+    shared))
+
+(defun org-canvas--submissions-attachment-dir (assignment-name student-name
+                                                               &optional user-id)
+  "Return the download directory for STUDENT-NAME's work on ASSIGNMENT-NAME.
+USER-ID is the student's, and part of the folder's name."
   (expand-file-name
    (format "files/%s/%s/"
-           (org-canvas--submissions-sanitize-filename assignment-name)
-           (org-canvas--submissions-sanitize-filename student-name))
+           (org-canvas--submissions-column-folder assignment-name)
+           (org-canvas--submissions-student-folder student-name user-id))
    (org-canvas--submissions-dir)))
 
+(defun org-canvas--submissions-own-folders ()
+  "Return the names of the download folders of the student at point.
+The current form, with the user id, and the one written before it."
+  (let ((name (org-get-heading t t t t))
+        (user-id (org-entry-get (point) "USER_ID")))
+    (delete-dups
+     (list (org-canvas--submissions-student-folder name user-id)
+           (org-canvas--submissions-student-folder name)))))
+
 (defun org-canvas--submissions-local-attachment (assignment-name student-name filename
-                                                                 &optional attachment)
+                                                                 &optional attachment user-id)
   "Return FILENAME's link path, relative to the grading file, if downloaded.
-Nil otherwise.  ASSIGNMENT-NAME and STUDENT-NAME locate the download
-directory.  With ATTACHMENT, the Canvas attachment an entry lists, a
-copy that is not its download is nil too
-\(`org-canvas--submissions-stale-copy-p')."
+Nil otherwise.  ASSIGNMENT-NAME, STUDENT-NAME and USER-ID locate the
+download directory; one from before the id was in its name counts too,
+unless it is one of `org-canvas--submissions-shared-folders'.  With
+ATTACHMENT, the Canvas attachment an entry lists, a copy that is not its
+download is nil too \(`org-canvas--submissions-stale-copy-p')."
   (when (and assignment-name student-name filename)
-    (let ((path (expand-file-name
-                 filename (org-canvas--submissions-attachment-dir assignment-name student-name))))
-      (when (and (file-exists-p path)
-                 (not (org-canvas--submissions-stale-copy-p path attachment)))
-        (file-relative-name path (org-canvas--submissions-dir))))))
+    (let ((path (cl-find-if
+                 (lambda (path)
+                   (and (file-exists-p path)
+                        (not (org-canvas--submissions-stale-copy-p path attachment))))
+                 (mapcar (lambda (dir) (expand-file-name filename dir))
+                         (org-canvas--submissions-student-dirs
+                          assignment-name student-name user-id)))))
+      (and path (file-relative-name path (org-canvas--submissions-dir))))))
+
+(defun org-canvas--submissions-student-dirs (assignment-name student-name user-id)
+  "Return the directories STUDENT-NAME's downloads may lie in, best first.
+See `org-canvas--submissions-local-attachment' for ASSIGNMENT-NAME and
+USER-ID."
+  (delq nil
+        (list (org-canvas--submissions-attachment-dir assignment-name student-name user-id)
+              (and user-id
+                   (not (member (org-canvas--submissions-student-folder student-name)
+                                org-canvas--submissions-shared-folders))
+                   (org-canvas--submissions-attachment-dir assignment-name student-name)))))
 
 (defun org-canvas--submissions-stale-copy-p (path attachment)
   "Return non-nil when the file at PATH is not the download of ATTACHMENT.
@@ -960,7 +1062,7 @@ also takes a bare `[', as lines written before the escape held.")
         (forward-line 1)
         (cons (point)
               (save-excursion
-                (if (re-search-forward "^\\*\\*" end t) (line-beginning-position) end)))))))
+                (if (re-search-forward "^\\*+ " end t) (line-beginning-position) end)))))))
 
 (defun org-canvas--submissions-attachment-entries ()
   "Return the Attachments entries of the heading at point as plists.
@@ -1006,7 +1108,7 @@ heading has no Attachments list."
         (dolist (e entries)
           (insert (org-canvas--submissions-attachment-line
                    (plist-get e :name) (plist-get e :url) (plist-get e :local))))
-        (when (looking-at "^\\*")
+        (when (looking-at "^\\*+ ")
           (insert "\n"))))))
 
 ;;;; Data Fetching
@@ -1035,7 +1137,8 @@ grading file without its rubric header and left nothing to debug
      nil)))
 
 (defun org-canvas--submissions-fetch-for-assignment (assignment-id)
-  "Fetch all submissions for ASSIGNMENT-ID with comments, rubric, and user info.
+  "Fetch all submissions for ASSIGNMENT-ID.
+Each carries its comments, rubric, user and group.
 Returns a list of submission alists.  Each include travels as its own
 include[] key: Canvas ignores a comma-joined list and returns the bare
 submission, which is how every student rendered as Unknown (#112)."
@@ -1043,7 +1146,8 @@ submission, which is how every student rendered as Unknown (#112)."
    'GET (org-canvas-api-course-endpoint "assignments/%s/submissions" assignment-id)
    '(("include[]" . "submission_comments")
      ("include[]" . "rubric_assessment")
-     ("include[]" . "user"))))
+     ("include[]" . "user")
+     ("include[]" . "group"))))
 
 (provide 'org-canvas-submissions)
 ;;; org-canvas-submissions.el ends here

@@ -131,7 +131,7 @@ heading lies in `org-canvas--submissions-excuse-range'."
      prefix (length excused)
      (if (plist-get result :dry-run) "would be excused" "excused")
      (length (plist-get result :already)) (length (plist-get result :skipped))
-     (if (or (plist-get result :dry-run) (null excused)) "" "; press S to push"))))
+     (if (or (plist-get result :dry-run) (null excused)) "" "; press C-c C-s to push"))))
 
 (defun org-canvas--submissions-excuse-read-scope ()
   "Return the scope an interactive excusal takes: the region, else asked."

@@ -1086,7 +1086,7 @@ gave one student another's grade, message or extension."
           (car (car found))))))
 
 (defun org-canvas--title-or-literal-id (var property value match)
-  "Return what a written table calls the heading whose PROPERTY is VALUE.
+  "Return the name a written table gives the heading whose PROPERTY is VALUE.
 Its title when `org-canvas--resolve-title-or-id' reads that back as
 VALUE, else #VALUE: a person or group without a heading in the file VAR
 names, or one who shares the title with another."

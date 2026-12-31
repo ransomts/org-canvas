@@ -56,7 +56,7 @@
                                    (lambda (p) (equal (car p) "include[]"))
                                    captured))))
             (expect includes :to-have-same-items-as
-                    '("submission_comments" "rubric_assessment" "user"))
+                    '("submission_comments" "rubric_assessment" "user" "group"))
             (expect (cl-some (lambda (v) (string-match-p "," v)) includes)
                     :to-be nil)))))))
 
@@ -77,17 +77,48 @@
               :to-equal #'org-canvas-submissions-toggle-view)
       (expect (test-org-canvas-grading-key "d")
               :to-equal #'org-canvas-submissions-download-attachments)
-      (expect (test-org-canvas-grading-key "c")
-              :to-equal #'org-canvas-submissions-add-comment)
       (expect (test-org-canvas-grading-key "D")
-              :to-equal #'org-canvas-submissions-download-all-attachments))))
+              :to-equal #'org-canvas-submissions-download-all-attachments)))
+
+  (it "gives no bare letter to anything that sends or settles (finding G-F1)"
+    (dolist (key '("P" "S" "s" "C" "c" "t" "k" "x"))
+      (expect (test-org-canvas-grading-key key) :to-be nil))
+    (dolist (pair '(("C-c C-s" . org-canvas-submissions-push-grades)
+                    ("C-c C-v s" . org-canvas-submissions-push-at-point)
+                    ("C-c C-v C" . org-canvas-push-submission-comment-edits)
+                    ("C-c C-v c" . org-canvas-submissions-add-comment)
+                    ("C-c C-v t" . org-canvas-submissions-take-canvas)
+                    ("C-c C-v k" . org-canvas-submissions-keep-mine)
+                    ("C-c C-v x" . org-canvas-submissions-delete-comment-bank-item)))
+      (expect (test-org-canvas-grading-key (car pair)) :to-be (cdr pair)))
+    (expect (where-is-internal #'org-canvas-submissions-post-grades
+                               org-canvas-submissions-mode-map)
+            :to-be nil))
+
+  (it "pushes from inside a comment being written, where no letter does (finding G-F2)"
+    (with-grading-file (concat test-grading-file-header
+                               "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n"
+                               "** Comment to post\nSee me.\n")
+      (goto-char (point-max))
+      (let ((ran nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-push-column)
+                   (lambda () (push 'column ran)))
+                  ((symbol-function 'org-canvas-submissions-push-at-point)
+                   (lambda (&rest _) (interactive) (push 'student ran))))
+          (expect (key-binding (kbd "C-c C-s")) :to-be #'org-canvas-submissions-push-grades)
+          (call-interactively (key-binding (kbd "C-c C-s")))
+          (let ((current-prefix-arg '(4)))
+            (call-interactively (key-binding (kbd "C-c C-s")))))
+        (expect ran :to-equal '(student column))))))
 
 ;;;; Speed Keys (finding C-F2)
 
 (defun test-skeys--keys ()
-  "Return every key of `org-canvas-submissions-mode-map', as strings."
+  "Return every bare letter of `org-canvas-submissions-mode-map'."
   (let ((keys nil))
-    (map-keymap (lambda (event _) (push (single-key-description event) keys))
+    (map-keymap (lambda (event _) 
+                  (when (and (characterp event) (<= ?A event ?z))
+                    (push (single-key-description event) keys)))
                 org-canvas-submissions-mode-map)
     keys))
 
@@ -99,7 +130,7 @@
       (save-window-excursion
         (switch-to-buffer (current-buffer))
         (goto-char (point-max))
-        (expect (length (test-skeys--keys)) :to-be-greater-than 13)
+        (expect (length (test-skeys--keys)) :to-be-greater-than 5)
         (dolist (key (test-skeys--keys))
           (expect (key-binding (kbd key)) :to-be #'org-self-insert-command)
           (execute-kbd-macro (kbd key)))
@@ -132,11 +163,6 @@
       (expect (key-binding (kbd "v")) :to-be #'org-canvas-submissions-toggle-view))))
 
 ;;;; Full Detail Rendering Integration
-
-(describe "submissions grade keybinding"
-  (it "binds S to push-grades"
-    (expect (test-org-canvas-grading-key "S")
-            :to-equal #'org-canvas-submissions-push-grades)))
 
 ;;;; Minor Mode — Writable Buffer
 

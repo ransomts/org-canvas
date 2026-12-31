@@ -404,7 +404,7 @@ and its id must not be in TAKEN, the ids other headings carry."
          (not (time-less-p (date-to-time at) since)))))
 
 (defun org-canvas--message-find-sent (entry started)
-  "Return the conversations Canvas holds of ENTRY, sent at STARTED or later.
+  "Return ENTRY's conversations on Canvas, sent at STARTED or later.
 The token owner's sent conversations of this course are read; STARTED
 is an Org timestamp."
   (let ((since (time-subtract (date-to-time (org-canvas-org-parse-timestamp started)) 60))
@@ -418,7 +418,7 @@ is an Org timestamp."
              nil))))
 
 (defun org-canvas--message-recover (entry target started)
-  "Stamp ENTRY as sent to TARGET when Canvas holds the send begun at STARTED.
+  "Stamp ENTRY as sent to TARGET when the send begun at STARTED is on Canvas.
 Returns non-nil when it does.  The read-back failing counts as not
 found: a message is never sent twice on a guess."
   (let ((found (condition-case err
@@ -474,6 +474,7 @@ otherwise the heading keeps SEND_STARTED and an error says so."
 
 (defun org-canvas--message-resend-p (entry target)
   "Return non-nil when ENTRY, whose earlier send got no answer, may be sent.
+TARGET is where it goes, for the search of the sent conversations.
 Nil when Canvas turns out to hold it, which stamps the heading, and
 when nobody is there to say that it never arrived: batch and
 `org-canvas-assume-yes' leave it and say how to go on."
