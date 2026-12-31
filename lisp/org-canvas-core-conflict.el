@@ -107,6 +107,24 @@ then prompts for an action.  No API calls are made."
                      (kill-buffer buf)))))
     (message "Demo conflict resolved with: %s" choice)))
 
+(defun org-canvas--shown-time (value)
+  "Return VALUE as the course's own files write a time, if it is one.
+Canvas answers in UTC, where the evening deadline of one day belongs to
+the next; the local side is shown in the course's zone.  Anything that
+is not a full time from Canvas is returned as it is."
+  (or (and (stringp value)
+           (string-match-p
+            "\\`[0-9]\\{4\\}-[0-9][0-9]-[0-9][0-9]T[0-9:.]+\\(?:Z\\|[-+][0-9:]+\\)?\\'"
+            value)
+           (org-canvas--iso8601-to-org-timestamp value))
+      value))
+
+(defun org-canvas--conflict-shown-baseline (label)
+  "Return LABEL, a baseline's name and time, with the time in local form."
+  (and label
+       (replace-regexp-in-string "[0-9-]+T[0-9:.]+Z" #'org-canvas--shown-time
+                                 label t t)))
+
 (defun org-canvas--conflict-compare (data remote-response ctx)
   "Compare DATA's heading with REMOTE-RESPONSE as the drift report does.
 Returns (ROWS . BODY): ROWS are the (PROPERTY LOCAL REMOTE) that differ
@@ -126,7 +144,11 @@ conflict must still be asked about."
              (specs (plist-get props :properties))
              (rows (and props (org-canvas--diff-compare-fields
                                specs pom remote-response))))
-        (cons rows (and body (null (cdr body)) 'same)))
+        (cons (mapcar (lambda (row)
+                        (list (nth 0 row) (nth 1 row)
+                              (org-canvas--shown-time (nth 2 row))))
+                      rows)
+              (and body (null (cdr body)) 'same)))
     (error
      (org-canvas--log-warning org-canvas--logger
        "[Conflict] Could not compare the properties of '%s': %s"
@@ -141,14 +163,56 @@ conflict must still be asked about."
       (insert (format "  %s\n    Local:  %s\n    Canvas: %s\n" property local remote)))
     (insert "\n")))
 
+(defun org-canvas--conflict-body-lines (text)
+  "Return TEXT, a body in HTML, as plain text with one paragraph per line.
+The push and Canvas's editor break the lines of the same paragraph
+differently, so comparing the markup marked every one of them.  The
+target of a link is kept beside its words, since a changed target is a
+change."
+  (let ((case-fold-search t))
+    (dolist (edit (append
+                   org-canvas--digest-markup-rewrites
+                   '(("[ \t\n\r]+" . " ")
+                     ("<\\(?:a\\|img\\)\\b[^>]*\\(?:href\\|src\\)=\"\\([^\"]*\\)\"[^>]*>" . "[\\1] ")
+                     ;; Canvas gives a link into the course its host.
+                     ("\\[https?://[^]/]+/courses/" . "[/courses/")
+                     ("</?\\(?:p\\|div\\|li\\|ul\\|ol\\|h[1-6]\\|tr\\|table\\|pre\\|blockquote\\|br\\|hr\\)\\b[^>]*>" . "\n")
+                     ("<[^>]*>" . "")
+                     ("&nbsp;" . " ") ("&lt;" . "<") ("&gt;" . ">")
+                     ("&quot;" . "\"") ("&#39;" . "'") ("&amp;" . "&"))))
+      (setq text (replace-regexp-in-string (car edit) (cdr edit) text t)))
+    (concat (mapconcat #'string-trim (split-string text "\n" t "[ \t]+") "\n")
+            "\n")))
+
+(defun org-canvas--conflict-insert-diff-lines (buffer)
+  "Insert the diff in BUFFER without the lines that name the command."
+  (insert (with-current-buffer buffer
+            (replace-regexp-in-string
+             "^\\(?:diff -u .*\\|Diff finished.*\\)\n?" ""
+             (buffer-substring (point-min) (point-max))))))
+
 (defun org-canvas--conflict-insert-body-diff (local-text remote-text)
-  "Insert the unified diff of LOCAL-TEXT and REMOTE-TEXT."
+  "Insert the unified diff of LOCAL-TEXT and REMOTE-TEXT, as plain text.
+Where only the markup differs, its two versions are compared instead."
+  (let ((local (org-canvas--conflict-body-lines local-text))
+        (remote (org-canvas--conflict-body-lines remote-text)))
+    (if (equal local remote)
+        (progn
+          (insert "The words are the same on both sides; only their formatting differs.\n\n")
+          (org-canvas--conflict-insert-text-diff local-text remote-text))
+      (org-canvas--conflict-insert-text-diff local remote))))
+
+(defun org-canvas--conflict-insert-text-diff (local-text remote-text)
+  "Insert the unified diff of LOCAL-TEXT and REMOTE-TEXT as they are.
+A last line without its line break is given one, or diff remarks on it."
   (let ((local-file (make-temp-file "canvas-local-"))
         (remote-file (make-temp-file "canvas-remote-")))
     (unwind-protect
         (progn
-          (with-temp-file local-file (insert local-text))
-          (with-temp-file remote-file (insert remote-text))
+          (with-temp-file local-file
+            (insert (string-trim-right local-text) "\n"))
+          (with-temp-file remote-file
+            (insert (string-trim-right remote-text) "\n"))
           (insert "--- Body Diff ---\n")
           (insert "  Lines starting with - (red)  = YOUR local Org file\n")
           (insert "  Lines starting with + (green) = Canvas (remote)\n\n")
@@ -156,7 +220,7 @@ conflict must still be asked about."
                                          '("-u" "--label=Local"
                                            "--label=Remote")
                                          'noasync)))
-            (insert-buffer-substring diff-buf)
+            (org-canvas--conflict-insert-diff-lines diff-buf)
             (kill-buffer diff-buf)))
       (delete-file local-file)
       (delete-file remote-file))))
@@ -205,8 +269,11 @@ moved is listed, not only the title and the text."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (insert (format "=== Conflict: %s ===\n\n" (or title "untitled")))
-        (insert (format "  Local baseline:      %s\n" (or baseline "none (first sync)")))
-        (insert (format "  Remote updated_at:   %s\n\n" (or remote-updated "unknown")))
+        (insert (format "  Local baseline:      %s\n" (or (org-canvas--conflict-shown-baseline baseline)
+                            "none (first sync)")))
+        (insert (format "  Remote updated_at:   %s\n\n"
+                        (or (org-canvas--shown-time remote-updated)
+                            "not reported by Canvas; its content was compared")))
         (when (and remote-title title
                    (not (string= title remote-title)))
           (insert (format "--- Title ---\n  Local:  %s\n  Remote: %s\n\n"
@@ -386,6 +453,7 @@ deletes stale PAYLOAD_HASH."
       (let ((updated-at (alist-get 'updated_at remote-response)))
         (when updated-at
           (org-canvas-org-set-property pos "CANVAS_UPDATED_AT" updated-at)))
+      (org-canvas--digest-stamp pos remote-response)
       (org-entry-delete pos org-canvas--prop-payload-hash)
       ;; Canvas answered with the item, so it is not deleted (issue #392).
       (org-entry-delete pos org-canvas--prop-canvas-deleted)

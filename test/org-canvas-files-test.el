@@ -2877,7 +2877,7 @@ MORE is passed on to `org-canvas--sync-make-ctx'."
       (expect (plist-get counters :dry-run-conflict) :to-equal 1)
       (expect (plist-get counters :conflict) :to-equal 1)
       (expect (plist-get counters :pulled) :to-equal 1)
-      (expect (plist-get counters :skip) :to-equal 1)))
+      (expect (plist-get counters :duplicate) :to-equal 1)))
 
   (it "says at point that a dry run would stop at a conflict"
     (let ((dir (make-temp-file "dry-conflict-" t)) (said nil))

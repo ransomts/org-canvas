@@ -1659,6 +1659,7 @@ faked this way clears it as the real ones do."
                   ((symbol-function 'executable-find) (lambda (_) t))
                   ((symbol-function 'y-or-n-p) (lambda (_) nil))
                   ((symbol-function 'file-exists-p) (lambda (_) t))
+                  ((symbol-function 'org-canvas--pull-unpushed) #'ignore)
                   ((symbol-function 'org-canvas--status-count-entries)
                    (lambda (&rest _)
                      (list :synced 5 :pending 0 :legacy 0 :unsaved 0))))

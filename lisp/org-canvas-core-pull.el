@@ -26,6 +26,11 @@
 (declare-function org-canvas--file-pull-download "org-canvas-files-pull"
                   (display-name download-url local-path size))
 
+(declare-function org-canvas--sync-heading-hash "org-canvas-core-heading" (spec))
+(declare-function org-canvas--item-id-value "org-canvas-core-push" (item id-field))
+(defvar org-canvas--sync-file-specs)
+(defvar org-export-exclude-tags)
+
 ;;;; File Header and Pulled Properties
 
 (defun org-canvas--pull-property-already-says-p (pos property text)
@@ -570,11 +575,36 @@ Canvas file URLs in the converted body are rewritten to local
                          (skip-chars-backward " \t\n")
                          (point)))
            (rewritten (unless (string-empty-p body-html)
-                        (org-canvas--html-to-org-with-rewrite body-html))))
+                        (org-canvas--html-to-org-with-rewrite body-html)))
+           (private (org-canvas--pull-private-subtrees body-start body-end)))
       (delete-region body-start body-end)
       (goto-char body-start)
       (insert "\n")
-      (when rewritten (insert rewritten "\n")))))
+      (when rewritten (insert rewritten "\n"))
+      (save-excursion (insert private)))))
+
+(defun org-canvas--pull-private-subtrees (start end)
+  "Return the text of the sub-headings from START to END a push never sends.
+Those carry a tag of `org-export-exclude-tags', `:noexport:', and no id
+of Canvas's.  Canvas has no copy of them, so a pull that replaces the
+text around them writes them back below it.  Empty without any."
+  (save-excursion
+    (goto-char start)
+    (let ((case-fold-search nil)
+          (texts nil))
+      (while (re-search-forward "^\\*+ " end t)
+        (forward-line 0)
+        (if (and (cl-intersection (org-get-tags nil t) org-export-exclude-tags
+                                  :test #'equal)
+                 (not (org-entry-get (point) "CANVAS_ID"))
+                 (not (org-entry-get (point) "CANVAS_ITEM_ID")))
+            (let ((from (point)))
+              (org-end-of-subtree t t)
+              (push (buffer-substring from (min (point) end)) texts))
+          (forward-line 1)))
+      (mapconcat (lambda (text)
+                   (if (string-suffix-p "\n" text) text (concat text "\n")))
+                 (nreverse texts) ""))))
 
 (defun org-canvas--pull-clear-entry-contents ()
   "Delete all text and child headings below the heading at point's metadata.
@@ -1168,16 +1198,191 @@ opposed to everything the Canvas course happens to hold."
   (let ((id (alist-get id-field item)))
     (and id (member (format "%s" id) known-ids) t)))
 
+;;;; Digest of Canvas's Copy
+;;
+;; Canvas reports no time of the last change for a discussion topic or a
+;; classic quiz (probed on a sandbox, 2026-12-31), so the baseline every
+;; other type is judged by does not exist and a web edit was overwritten
+;; unseen.  These types declare the fields a push would overwrite, and a
+;; digest of them stands in for the time.  It holds a few characters per
+;; field, not one sum, so that a field one reply leaves out is not
+;; compared, and the log can name what changed.
+
+(defconst org-canvas--digest-width 3
+  "Characters each field takes in a digest.")
+
+(defconst org-canvas--digest-unknown
+  (make-string org-canvas--digest-width ?-)
+  "What stands in a digest for a field that was not judged.")
+
+(defconst org-canvas--digest-markup-rewrites
+  '(("<link\\b[^>]*>" . "")
+    ("<script\\b[^>]*>[^<]*</script>" . "")
+    (" data-api-[a-z]+=\"[^\"]*\"" . "")
+    ("\\?\\(?:[^\"?]*[&;]\\)?\\(?:X-Amz-[a-z-]+\\|Signature\\|token\\)=[^\"]*" . "")
+    ("\\([?&]\\)\\(?:amp;\\)?verifier=[^&\"]*\\(?:&\\(?:amp;\\)?\\)?" . "\\1")
+    ("[?&]\\(?:amp;\\)?\"" . "\""))
+  "Edits that take out of a text what Canvas changes in it by itself.
+The account's stylesheet and script, the addresses it adds to a link,
+and the signature of a file's address.")
+
+(defconst org-canvas--digest-rewrites
+  (append org-canvas--digest-markup-rewrites
+          '(("[ \t\n\r]+" . " ") ("> " . ">") (" <" . "<")))
+  "Edits that leave of a text what a digest is made of.
+Those of `org-canvas--digest-markup-rewrites', and white space.")
+
+(defun org-canvas--digest-text (value)
+  "Return VALUE, a field of a reply, as the text a digest is made of.
+Null, false and an empty text are one value, since a reply may give
+any of them for a setting that is off; numbers go by their value."
+  (cond
+   ((memq value '(nil :null :json-false)) "")
+   ((numberp value) (number-to-string (float value)))
+   ((stringp value)
+    (let ((case-fold-search t))
+      (string-trim
+       (cl-reduce (lambda (text edit)
+                    (replace-regexp-in-string (car edit) (cdr edit) text t))
+                  org-canvas--digest-rewrites :initial-value value))))
+   (t (format "%S" value))))
+
+(defun org-canvas--digest-held-p (value)
+  "Return non-nil when VALUE is a date at which Canvas acts by itself.
+A date long past is not: an announcement closed to comments carries
+one, and nothing is left to happen then."
+  (and (stringp value) (string-match-p "\\`[2-9]" value)))
+
+(defun org-canvas--digest-part (field item)
+  "Return the part of a digest that FIELD of ITEM gives.
+FIELD is as `org-canvas-register-feature' describes `:digest-fields'."
+  (pcase field
+    (`(:unless ,date ,inner)
+     (if (org-canvas--digest-held-p (alist-get date item))
+         org-canvas--digest-unknown
+       (org-canvas--digest-part inner item)))
+    (_
+     (let ((path (if (consp field) field (list field)))
+           (cell nil))
+       (dolist (key path)
+         (setq cell (and (consp (car-safe item)) (assq key item))
+               item (cdr cell)))
+       (if (null cell)
+           org-canvas--digest-unknown
+         (substring (base64-encode-string
+                     (secure-hash 'md5
+                                  (encode-coding-string
+                                   (org-canvas--digest-text (cdr cell)) 'utf-8)
+                                  nil nil t)
+                     t)
+                    0 org-canvas--digest-width))))))
+
+(defun org-canvas--digest (feature item)
+  "Return the digest of ITEM, Canvas's copy of a FEATURE item, or nil.
+Nil when FEATURE declares no `:digest-fields', or ITEM carries none of
+them.  Each field gives `org-canvas--digest-width' characters, in the
+order declared."
+  (when-let* ((fields (plist-get feature :digest-fields))
+              ((consp (car-safe item)))
+              (parts (mapcar (lambda (field)
+                               (org-canvas--digest-part field item))
+                             fields)))
+    (unless (cl-every (lambda (part) (equal part org-canvas--digest-unknown))
+                      parts)
+      (apply #'concat parts))))
+
+(defun org-canvas--digest-parts (digest)
+  "Return DIGEST split into one part per field."
+  (cl-loop for start from 0 to (- (length digest) org-canvas--digest-width)
+           by org-canvas--digest-width
+           collect (substring digest start (+ start org-canvas--digest-width))))
+
+(defun org-canvas--digest-field-name (field)
+  "Return the name to show for FIELD of a digest."
+  (pcase field
+    (`(:unless ,_ ,inner) (org-canvas--digest-field-name inner))
+    ((pred consp) (mapconcat #'symbol-name field " "))
+    (_ (symbol-name field))))
+
+(defun org-canvas--digest-field-symbol (field)
+  "Return the Canvas field behind FIELD of a digest."
+  (pcase field
+    (`(:unless ,_ ,inner) inner)
+    (_ field)))
+
+(defun org-canvas--digest-differences (feature old new)
+  "Return the names of the fields of FEATURE that differ in OLD and NEW.
+OLD and NEW are digests, or nil; a field either did not judge is left
+out."
+  (cl-loop for field in (plist-get feature :digest-fields)
+           for a in (org-canvas--digest-parts (or old ""))
+           for b in (org-canvas--digest-parts (or new ""))
+           unless (or (equal a b)
+                      (equal a org-canvas--digest-unknown)
+                      (equal b org-canvas--digest-unknown))
+           collect (org-canvas--digest-field-name field)))
+
+(defun org-canvas--digest-feature (pom)
+  "Return the digest-keeping feature of the file POM is in, or nil."
+  (let ((feature (org-canvas--registry-feature-for-file
+                  (buffer-file-name (if (markerp pom) (marker-buffer pom)
+                                      (current-buffer))))))
+    (and (plist-get feature :digest-fields) feature)))
+
+(defun org-canvas--digest-changes (pom item &optional feature)
+  "Return the names of the fields changed on Canvas since the last sync.
+ITEM is Canvas's copy now and POM the heading that holds the digest of
+the copy as the last sync left it; without one nothing is known, and
+nothing is returned.  FEATURE is by default the one of POM's file."
+  (when-let* ((feature (or feature (org-canvas--digest-feature pom)))
+              (stamp (org-entry-get pom org-canvas--prop-remote-hash)))
+    (org-canvas--digest-differences feature stamp
+                                    (org-canvas--digest feature item))))
+
+(defun org-canvas--digest-stamp (pom item &optional feature)
+  "Stamp the heading at POM with the digest of ITEM, Canvas's copy.
+A feature that keeps no digest is left alone, and an ITEM that gives
+none removes an older stamp, which would no longer be true.  FEATURE is
+by default the one of POM's file."
+  (when-let* ((feature (or feature (org-canvas--digest-feature pom)))
+              ((plist-get feature :digest-fields)))
+    (let ((digest (org-canvas--digest feature item)))
+      (if digest
+          (org-canvas-org-set-property pom org-canvas--prop-remote-hash digest)
+        (org-entry-delete pom org-canvas--prop-remote-hash))
+      digest)))
+
+(defun org-canvas--digest-complete (pom item feature &optional fields)
+  "Fill in the parts of the digest at POM from ITEM, and leave the rest.
+Those are the parts no reply has given yet, or with FIELDS exactly the
+parts of these, by name.  FEATURE is the one that keeps the digest."
+  (when-let* ((stamp (org-entry-get pom org-canvas--prop-remote-hash)))
+    (let* ((digest (or (org-canvas--digest feature item) ""))
+           (new (org-canvas--digest-parts digest))
+           (merged
+            (cl-loop for part in (org-canvas--digest-parts stamp)
+                     for field in (plist-get feature :digest-fields)
+                     for seen = (or (pop new) org-canvas--digest-unknown)
+                     concat (if (if fields
+                                    (memq (org-canvas--digest-field-symbol field) fields)
+                                  (equal part org-canvas--digest-unknown))
+                                seen
+                              part))))
+      (unless (equal merged stamp)
+        (org-canvas-org-set-property pom org-canvas--prop-remote-hash merged)))))
+
 (defun org-canvas--pull-stamp-baseline (pos item)
   "Reset the push baseline of the heading at POS to Canvas's ITEM.
 CANVAS_UPDATED_AT is set from ITEM's `updated_at' when it carries
-one, and PAYLOAD_HASH is removed, as a pull of one heading does
+one, CANVAS_HASH from its content where the feature keeps a digest
+\(PUSH-59), and PAYLOAD_HASH is removed, as a pull of one heading does
 \(`org-canvas--conflict-pull-local').  Every whole-file pull stamps each
 heading it writes this way, so the next push raises no conflict about
 a change the file already holds (issue #687)."
   (let ((updated-at (org-canvas--alist-get-non-null 'updated_at item)))
     (when updated-at
       (org-canvas-org-set-property pos "CANVAS_UPDATED_AT" updated-at)))
+  (org-canvas--digest-stamp pos item)
   (org-entry-delete pos org-canvas--prop-payload-hash))
 
 (defvar org-canvas--pull-overwrite-asked nil
@@ -1212,6 +1417,11 @@ under `noninteractive' (issue #155)."
         (org-canvas--pull-summary-print)))
     t))
 
+(defvar org-canvas--pull-left-alone nil
+  "Ids, as strings, of the headings the running pull leaves as they are.
+`org-canvas--pull-confirm-overwrite' sets it, and each pull command
+starts with none (PULL-40).")
+
 (defun org-canvas--pull-run (fn)
   "Call FN as one pull command; return its value.
 The outermost pull starts an empty pull summary and prints it at the
@@ -1219,14 +1429,87 @@ end, whatever FN does, as `org-canvas-pull-all' prints its own; a pull
 inside another adds its records to the outer one's (issue #687).  The
 preflight record of `org-canvas--pull-preflight' is bound here, so one
 command checks once."
-  (if org-canvas--pull-run-owned
-      (funcall fn)
-    (org-canvas--pull-summary-reset)
-    (let ((org-canvas--pull-run-owned t)
-          (org-canvas--preflight-passed org-canvas--preflight-passed))
-      (unwind-protect
-          (funcall fn)
-        (org-canvas--pull-summary-show)))))
+  (let ((org-canvas--pull-left-alone nil))
+    (if org-canvas--pull-run-owned
+        (funcall fn)
+      (org-canvas--pull-summary-reset)
+      (let ((org-canvas--pull-run-owned t)
+            (org-canvas--preflight-passed org-canvas--preflight-passed))
+        (unwind-protect
+            (funcall fn)
+          (org-canvas--pull-summary-show))))))
+
+(defcustom org-canvas-pull-overwrite-unpushed nil
+  "Non-nil lets a pull nobody answers replace headings edited since their push.
+A pull asks once before it writes into a file that exists, and names
+such headings in the question.  Under `noninteractive' or with
+`org-canvas-assume-yes' nobody reads it, and by default those headings
+are left as they are and listed in the pull summary (PULL-40)."
+  :type 'boolean
+  :group 'org-canvas)
+
+(defun org-canvas--pull-unattended-p ()
+  "Return non-nil when `org-canvas--confirm' answers without asking."
+  (or noninteractive org-canvas-assume-yes))
+
+(defun org-canvas--pull-unpushed (file)
+  "Return (ID . TITLE) for each heading of FILE edited since its last push.
+That is one whose stored PAYLOAD_HASH is not the hash its push would
+store now.  A heading without a stored hash, one that was pulled and not
+pushed since, is not known either way and is left out; so is the content
+of a feature whose push keeps no such hash (files, grading schemes)."
+  (when (file-exists-p file)
+    (let ((id-property (or (plist-get (org-canvas--pull-feature-for-file file)
+                                      :id-property)
+                           "CANVAS_ID"))
+          (found nil))
+      (with-current-buffer (org-canvas--find-file-noselect file)
+        (pcase-dolist (`(,_ ,file-fn . ,spec) org-canvas--sync-file-specs)
+          (when (and (not (eq (plist-get spec :hash) 'push))
+                     (file-equal-p file (funcall file-fn)))
+            (org-map-entries
+             (lambda ()
+               (let ((stored (org-entry-get (point) org-canvas--prop-payload-hash))
+                     (id (org-entry-get (point) id-property)))
+                 (when (and stored id
+                            (not (equal stored (org-canvas--sync-heading-hash spec))))
+                   (push (cons id (org-get-heading t t t t)) found))))
+             (plist-get spec :query)))))
+      (nreverse found))))
+
+(defun org-canvas--pull-unpushed-note (unpushed)
+  "Return the words that name UNPUSHED headings in an overwrite question."
+  (if (null unpushed)
+      ""
+    (format ", %d of them edited here and not pushed (%s%s)"
+            (length unpushed)
+            (mapconcat (lambda (entry) (format "'%s'" (cdr entry)))
+                       (seq-take unpushed 5) ", ")
+            (if (nthcdr 5 unpushed) ", ..." ""))))
+
+(defun org-canvas--pull-leave-alone (file unpushed)
+  "Keep the running pull off the UNPUSHED headings of FILE, and say so."
+  (setq org-canvas--pull-left-alone (mapcar #'car unpushed))
+  (dolist (entry unpushed)
+    (org-canvas--log-warning org-canvas--logger
+      "[Pull] '%s' was edited here and not pushed; left as it is" (cdr entry))
+    (org-canvas--pull-summary-record
+     :kind 'unpushed :file (file-name-nondirectory file) :item (cdr entry)
+     :error "push it, or pull it with M-x org-canvas-pull-at-point")))
+
+(defun org-canvas--pull-left-alone-p (id)
+  "Return non-nil when the running pull may not write the heading of ID."
+  (and org-canvas--pull-left-alone
+       (member (format "%s" id) org-canvas--pull-left-alone)
+       t))
+
+(defun org-canvas--pull-to-write (items &optional id-field)
+  "Return those of ITEMS whose heading the running pull may write.
+ID-FIELD, default `id', is read by `org-canvas--item-id-value'."
+  (cl-remove-if (lambda (item)
+                  (org-canvas--pull-left-alone-p
+                   (org-canvas--item-id-value item (or id-field 'id))))
+                items))
 
 (defun org-canvas--pull-confirm-overwrite (file feature-name)
   "Prompt user to confirm overwrite if FILE already has content.
@@ -1234,14 +1517,22 @@ Signals `user-error' with FEATURE-NAME if aborted.  Uses
 `org-canvas--confirm', so a batch run proceeds instead of blocking on a
 prompt that fires for every pull whose file already exists.  Asks
 nothing when the running command already asked
-\(`org-canvas--pull-overwrite-asked')."
-  (when (and (not org-canvas--pull-overwrite-asked)
-             (file-exists-p file)
-             (> (file-attribute-size (file-attributes file)) 0)
-             (not (org-canvas--confirm
-                   (format "%s already exists.  Pull will overwrite headings.  Continue? "
-                           (file-name-nondirectory file)))))
-    (user-error "%s pull aborted" (capitalize feature-name))))
+\(`org-canvas--pull-overwrite-asked').  The question names the headings
+edited since their push; a run nobody answers leaves those alone, unless
+`org-canvas-pull-overwrite-unpushed' says otherwise (PULL-40)."
+  (when (and (file-exists-p file)
+             (> (file-attribute-size (file-attributes file)) 0))
+    (cond
+     ((org-canvas--pull-unattended-p)
+      (unless org-canvas-pull-overwrite-unpushed
+        (org-canvas--pull-leave-alone file (org-canvas--pull-unpushed file))))
+     (org-canvas--pull-overwrite-asked nil)
+     ((not (org-canvas--confirm
+            (format "%s already exists.  Pull will overwrite headings%s.  Continue? "
+                    (file-name-nondirectory file)
+                    (org-canvas--pull-unpushed-note
+                     (org-canvas--pull-unpushed file)))))
+      (user-error "%s pull aborted" (capitalize feature-name))))))
 
 (defun org-canvas--pull-confirm-unsaved (file feature-name)
   "If a buffer visits FILE with unsaved change, save it or abort.
@@ -1642,7 +1933,7 @@ pull summary."
 
 (defun org-canvas--pull-gone-suffix (result)
   "Return the closing line's tail for RESULT, what the unlisted check found.
-Empty when every stamped heading was listed."
+Empty when every stamped heading was listed and none was left alone."
   (let ((gone (plist-get result :gone))
         (kept (plist-get result :kept)))
     (concat
@@ -1654,7 +1945,10 @@ Empty when every stamped heading was listed."
      (when kept
        (format "; %s not listed left unmarked, still on Canvas or unreadable: %s"
                (org-canvas--pull-heading-count kept)
-               (string-join kept "; "))))))
+               (string-join kept "; ")))
+     (when org-canvas--pull-left-alone
+       (format "; %s edited here and not pushed left alone"
+               (org-canvas--pull-heading-count org-canvas--pull-left-alone))))))
 
 (defun org-canvas--pull-file-has-headings-p (file)
   "Return non-nil when FILE exists with an Org heading in it.
@@ -1804,9 +2098,11 @@ headings Canvas no longer lists and writes the file header."
          (with-current-buffer (org-canvas--find-file-noselect file)
            (let ((idless-before
                   (org-canvas--pull-idless-entry-count ,id-property)))
-             (dolist (item (org-canvas--pull-sort-items
-                            remote ,(plist-get spec :secondary-sort-key)
-                            ,(plist-get spec :tertiary-sort-key)))
+             (dolist (item (org-canvas--pull-to-write
+                            (org-canvas--pull-sort-items
+                             remote ,(plist-get spec :secondary-sort-key)
+                             ,(plist-get spec :tertiary-sort-key))
+                            ,id-field))
                (pcase (org-canvas--pull-handle-item
                        item file
                        ,(org-canvas--pull-gen-item-config spec)
@@ -1875,9 +2171,11 @@ Each element is a plist with :kind, :file, :item, :error, :log-line.
 :kind is `error' for a failure that lost content, `skip' for an
 item a module's `:skip-fn' deliberately left out of the local file
 \(issue #81 — a skip with no record is indistinguishable from an item
-that was never on Canvas), and `gone' for a heading kept locally whose
-item Canvas deleted (issue #392).  Newest records are pushed onto the head;
-use `org-canvas--pull-summary-records' to read them in insertion order.")
+that was never on Canvas), `gone' for a heading kept locally whose
+item Canvas deleted (issue #392), and `unpushed' for one left alone
+because it was edited since its push (PULL-40).  Newest records are
+pushed onto the head; use `org-canvas--pull-summary-records' to read
+them in insertion order.")
 
 (defun org-canvas--pull-summary-reset ()
   "Clear the pull summary accumulator."
@@ -1902,7 +2200,7 @@ the reason for a skip record.  It is usually raw
 summary is rendered into a buffer the user is invited to read and
 share, and redaction used to stop at the logger (issue #154).
 LOG-LINE is an optional pointer into the log buffer/file.
-KIND is `error' (default), `skip' or `gone'."
+KIND is `error' (default), `skip', `gone' or `unpushed'."
   (push (list :kind kind :file file :item item
               :error (and error (org-canvas--log-redact error))
               :log-line log-line)
@@ -1957,7 +2255,8 @@ non-fatal pull error."
 (defconst org-canvas--pull-summary-sections
   '((error . "Pull complete with %d non-fatal error%s:\n")
     (skip . "%d item%s skipped — on Canvas, not written locally:\n")
-    (gone . "%d heading%s no longer on Canvas — kept locally, marked CANVAS_DELETED:\n"))
+    (gone . "%d heading%s no longer on Canvas — kept locally, marked CANVAS_DELETED:\n")
+    (unpushed . "%d heading%s edited here and not pushed — left alone:\n"))
   "The pull summary's sections, in order: (KIND . HEADER).
 HEADER is a format taking the count and a plural suffix.")
 
@@ -1980,10 +2279,12 @@ unconditionally in `with-output-to-temp-buffer'."
 
 (defun org-canvas--pull-summary-tally ()
   "Return a short phrase counting the errors and skips recorded this pull.
-Headings found deleted on Canvas are counted too."
+Headings found deleted on Canvas, and those left alone because they were
+edited since their push, are counted too."
   (let ((errors (length (org-canvas--pull-summary-records-of-kind 'error)))
         (skips (length (org-canvas--pull-summary-records-of-kind 'skip)))
-        (gone (length (org-canvas--pull-summary-records-of-kind 'gone))))
+        (gone (length (org-canvas--pull-summary-records-of-kind 'gone)))
+        (unpushed (length (org-canvas--pull-summary-records-of-kind 'unpushed))))
     (mapconcat #'identity
                (delq nil
                      (list (when (> errors 0)
@@ -1991,7 +2292,10 @@ Headings found deleted on Canvas are counted too."
                            (when (> skips 0)
                              (format "%d item(s) skipped" skips))
                            (when (> gone 0)
-                             (format "%d heading(s) no longer on Canvas" gone))))
+                             (format "%d heading(s) no longer on Canvas" gone))
+                           (when (> unpushed 0)
+                             (format "%d heading(s) not pushed, left alone"
+                                     unpushed))))
                ", ")))
 
 (provide 'org-canvas-core-pull)

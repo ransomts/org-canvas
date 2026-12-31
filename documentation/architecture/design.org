@@ -453,6 +453,8 @@ Every synced heading carries these Org properties:
 | =CANVAS_ID=         | Finalize    | POST/PUT decision (absent = new item)   |
 | =LAST_SYNCED=       | Finalize    | When this side last synced (the file's =#+LAST_SYNCED= header is the fallback baseline) |
 | =CANVAS_UPDATED_AT= | Finalize    | The heading's own conflict baseline (Canvas's clock) |
+| =CANVAS_HASH=       | Finalize    | The baseline by content, where Canvas keeps no update time (PUSH-59) |
+| =CANVAS_CREATING=   | Push        | Set before a create, removed after it: a create that was cut off (PUSH-61) |
 | =PAYLOAD_HASH=      | Sync runner | Skip optimization (unchanged = skip)    |
 
 ** Why PAYLOAD_HASH?
@@ -544,7 +546,9 @@ changes.
 Before each PUT, fetch the remote item and compare its =updated_at=
 (or the feature's =:modified-field=) against the heading's
 =CANVAS_UPDATED_AT=, falling back to the file's =#+LAST_SYNCED=
-header. If remote is newer, prompt the user.
+header. If remote is newer, prompt the user. Announcements, discussions
+and classic quizzes carry no such time, so what the item holds is compared
+with the digest in =CANVAS_HASH= ([[file:../specs/push-pipeline.org::#push-59][PUSH-59]]).
 
 ** Why Not Automatic Merge?
 

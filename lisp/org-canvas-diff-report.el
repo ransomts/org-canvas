@@ -137,6 +137,8 @@ A row Canvas dates later than the last sync gives the date; the heading
 may have been edited as well."
   (cond ((plist-get entry :remote-newer)
          (format " (Canvas updated %s)" (plist-get entry :updated)))
+        ((plist-get entry :canvas-changed)
+         " (changed on Canvas since your last sync)")
         ((plist-get entry :canvas-unchanged)
          " (your edit, not pushed: Canvas has not changed since your last sync; a sync sends it)")
         ((plist-get entry :fields) org-canvas--diff-whose-unknown)

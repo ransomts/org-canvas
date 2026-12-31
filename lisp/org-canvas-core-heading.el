@@ -91,6 +91,7 @@ finalizing is logged as a push that landed, then re-signalled."
   (condition-case err
       (progn
         (funcall (org-canvas--ctx-get ctx :finalize-fn) data response ctx)
+        (org-canvas--finalize-digest-late title ctx)
         (when payload-hash
           (org-canvas-org-set-property (point) org-canvas--prop-payload-hash payload-hash))
         (org-canvas--sync-advance-header-from-entry)
@@ -171,6 +172,7 @@ when it returns rather than applied to every later push at point
              stored-hash
              (string= payload-hash stored-hash)
              canvas-id
+             (not org-canvas--force-push)
              ;; A matching hash proves only the local side unchanged;
              ;; Canvas is read, as a sync reads its snapshot (issue #686).
              (not (org-canvas--push-at-point-remote-drifted-p
@@ -189,7 +191,8 @@ when it returns rather than applied to every later push at point
         (cond
          ((memq response '(conflict pulled duplicate fragment dry-run-conflict))
           (plist-put ctx :outcome response)
-          (org-canvas--push-at-point-report-stop feature-name title response))
+          (org-canvas--push-at-point-report-stop
+           feature-name title response ctx))
          ((eq response 'skip)
           (plist-put ctx :outcome 'unchanged)
           (org-canvas--log-info org-canvas--logger "[Skip] '%s' nothing to send" title)
@@ -246,7 +249,8 @@ push built, whether or not it was sent (issue #410)."
       (plist-put ctx :heading-report (funcall fn ctx))
       (org-canvas--save-buffer))))
 
-(defun org-canvas--push-at-point-report-stop (feature-name title outcome)
+(defun org-canvas--push-at-point-report-stop (feature-name title outcome
+                                                           &optional ctx)
   "Say why the single-entry push of TITLE stopped with OUTCOME.
 FEATURE-NAME names the module.  OUTCOME is `conflict', `pulled' or
 `duplicate', the symbols `org-canvas--push-to-api' returns in place
@@ -254,13 +258,15 @@ of a response, `dry-run-conflict', a dry run of a push that previews
 its own writes meeting a conflict (issue #691), or `fragment', a
 create the runtime refused before the push (issue #391); finalizing
 one as if it were a response is a type error, which is how a conflict
-at point used to end in a backtrace."
+at point used to end in a backtrace.  CTX, the run context, says whose
+item a duplicate is (`org-canvas--sync-duplicate-advice')."
   (let ((why (pcase outcome
                ('conflict "not pushed — the remote item was modified since the last sync")
                ('pulled "not pushed — the remote version was pulled instead")
                ('dry-run-conflict "would stop at a conflict — Canvas changed it since the last sync (dry run)")
                ('fragment "not created — it has no CANVAS_ID and looks like a body fragment an older pull left behind; fold it into the item above, or confirm the create")
-               (_ "not pushed — Canvas already holds this title; adopt it with M-x org-canvas-adopt-at-point or rename"))))
+               (_ (format "not pushed — Canvas already holds this title; %s"
+                          (org-canvas--sync-duplicate-advice ctx))))))
     (org-canvas--log-warning org-canvas--logger "[Sync] '%s' %s" title why)
     (message "%s '%s' %s." (capitalize feature-name) title why)))
 
@@ -309,6 +315,17 @@ issue #466).")
   "Record SPEC as the push at point of the feature called SINGULAR.
 A second registration for the same name replaces the first."
   (setf (alist-get singular org-canvas--sync-entry-specs nil nil #'equal) spec))
+
+(defvar org-canvas--sync-file-specs nil
+  "Alist of (FEATURE FILE-FN . SPEC): the sync spec of every synced file.
+FEATURE is the plural name, FILE-FN returns the Org file, and SPEC is as
+in `org-canvas--sync-entry-specs', which lacks a feature whose push at
+point the module writes itself.")
+
+(defun org-canvas--sync-register-file-spec (feature file-fn spec)
+  "Record SPEC as the sync of FEATURE, its file given by FILE-FN."
+  (setf (alist-get feature org-canvas--sync-file-specs nil nil #'equal)
+        (cons file-fn spec)))
 
 (defun org-canvas--sync-heading-hash (spec)
   "Return the payload hash SPEC's push would compare at the heading at point.

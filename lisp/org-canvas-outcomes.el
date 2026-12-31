@@ -351,8 +351,9 @@ ID via `string-to-number'.  Pass-through keys: :canvas-id,
      (org-canvas--log-warning org-canvas--logger "[Stage 3: Search] Failed: %s" (error-message-string err))
      nil)))
 
-(defun org-canvas--outcome-group-push-to-api (data root-group-id)
+(defun org-canvas--outcome-group-push-to-api (data root-group-id &optional ctx)
   "Send outcome group DATA to Canvas API under ROOT-GROUP-ID.
+CTX is the run context.
 An unstamped group adopts the group of its title the parent holds
 \(issue #179); a stamped one is updated, and created again only when
 its id is gone and no twin carries the title."
@@ -366,39 +367,60 @@ its id is gone and no twin carries the title."
        (org-canvas--log-info org-canvas--logger "[Stage 3: Execute] PUT Group '%s'" title)
        (org-canvas-api-request
         'PUT (org-canvas-api-course-endpoint "outcome_groups/%s" group-id) :data payload))
-     (lambda () (org-canvas--outcome-group-create data root-group-id)))))
+     (lambda () (org-canvas--outcome-group-create data root-group-id))
+     ctx)))
 
-(defun org-canvas--outcome-adopt-twin (data label search-fn)
-  "Give unstamped DATA the id of the item found by SEARCH-FN, if any.
+(defun org-canvas--outcome-adopt-twin (data label search-fn &optional lost ctx)
+  "Give DATA, which has no item, the id of the one found by SEARCH-FN, if any.
 LABEL names the kind for the log.  Before an outcome or an outcome
 group is created its title is looked up under its parent, so a heading
 whose stamp was lost updates the item it made instead of creating a
 second (issue #179).  Not consulted when
-`org-canvas-duplicate-title-strategy' is `create'.  Returns the
-adopted id as a string, or nil."
-  (unless (eq org-canvas-duplicate-title-strategy 'create)
-    (let ((twin (funcall search-fn)))
-      (when (and twin (alist-get 'id twin))
-        (let ((id (format "%s" (alist-get 'id twin))))
-          (org-canvas--log-info org-canvas--logger
-            "[Duplicate] %s '%s' has no id yet, but Canvas already holds it as %s — adopting it; updating in place instead of creating a second copy"
-            label (plist-get data :title) id)
-          (plist-put data :canvas-id id)
-          id)))))
+`org-canvas-duplicate-title-strategy' is `create'.  An item another
+heading of the file owns is never taken: with LOST, when DATA's own item
+was deleted, DATA is created again, and otherwise it is left alone.
+With LOST an item nobody owns is taken only on an answer, which CTX may
+hold (`org-canvas--recovery-choose', PUSH-33).  Returns the adopted id
+as a string, `skip', or nil to create."
+  (let* ((title (plist-get data :title))
+         (pom (plist-get data :pom))
+         (twin (and (not (eq org-canvas-duplicate-title-strategy 'create))
+                    (alist-get 'id (funcall search-fn))))
+         (id (and twin (format "%s" twin))))
+    (cond
+     ((null id))
+     (lost
+      (setq id (org-canvas--recovery-choose title (list id) pom "CANVAS_ID" ctx)))
+     ((and pom (org-canvas--push-id-owned-p pom "CANVAS_ID" id))
+      (org-canvas--log-warning org-canvas--logger
+        "[Duplicate] Another heading in this file already owns id %s, so %s '%s' cannot adopt it; rename it"
+        id label title)
+      (setq id 'skip)))
+    (when (stringp id)
+      (org-canvas--log-info org-canvas--logger
+        "[Duplicate] %s '%s' has no item of its own, but Canvas already holds it as %s — adopting it; updating in place instead of creating a second copy"
+        label title id)
+      (plist-put data :canvas-id id))
+    id))
 
-(defun org-canvas--outcome-update-or-create (data label search-fn put-fn create-fn)
+(defun org-canvas--outcome-update-or-create (data label search-fn put-fn create-fn
+                                                  &optional ctx)
   "Push DATA: update its item on Canvas, or create it with CREATE-FN.
 An unstamped DATA first adopts the item SEARCH-FN finds under its
 title (`org-canvas--outcome-adopt-twin'); with an id, PUT-FN is called
 with it.  A 404 on that PUT means the stamped id is gone: the title is
-looked up once, and its twin updated, before CREATE-FN makes a new
-item — a recovery must not be the thing that makes the second copy
-\(issue #179).  LABEL names the kind for the log.  Returns the API
-response."
+looked up once, and its twin updated if that is wanted, before CREATE-FN
+makes a new item — a recovery must not be the thing that makes the
+second copy (issue #179), nor overwrite what is not this heading's.
+LABEL names the kind for the log, and CTX is the run context.  Returns
+the API response, or `duplicate' when the title is on Canvas and is not
+to be taken."
   (let ((adopted (unless (plist-get data :canvas-id)
-                   (org-canvas--outcome-adopt-twin data label search-fn))))
-    (if (not (plist-get data :canvas-id))
-        (funcall create-fn)
+                   (org-canvas--outcome-adopt-twin data label search-fn nil ctx))))
+    (cond
+     ((eq adopted 'skip) 'duplicate)
+     ((not (plist-get data :canvas-id)) (funcall create-fn))
+     (t
       (condition-case err
           (funcall put-fn (plist-get data :canvas-id))
         (error
@@ -408,10 +430,20 @@ response."
            "[Stage 3: Recovery] %s '%s' not found under id %s"
            label (plist-get data :title) (plist-get data :canvas-id))
          (plist-put data :canvas-id nil)
-         (if (and (not adopted)
-                  (org-canvas--outcome-adopt-twin data label search-fn))
-             (funcall put-fn (plist-get data :canvas-id))
-           (funcall create-fn)))))))
+         (org-canvas--outcome-replace-lost
+          (and (not adopted)
+               (org-canvas--outcome-adopt-twin data label search-fn t ctx))
+          put-fn create-fn ctx)))))))
+
+(defun org-canvas--outcome-replace-lost (twin put-fn create-fn ctx)
+  "Send an outcome whose item is gone to TWIN, or create it again.
+TWIN is what `org-canvas--outcome-adopt-twin' answered: an id for
+PUT-FN, nil for CREATE-FN, which CTX then records, or `skip', when
+nothing is sent and `duplicate' returned."
+  (cond ((eq twin 'skip) 'duplicate)
+        (twin (funcall put-fn twin))
+        (t (when ctx (plist-put ctx :recreated t))
+           (funcall create-fn))))
 
 (defun org-canvas--outcome-group-create (data parent-id)
   "Create a new outcome group from DATA under PARENT-ID."
@@ -446,8 +478,8 @@ response."
      (org-canvas--log-warning org-canvas--logger "[Stage 3: Search] Failed: %s" (error-message-string err))
      nil)))
 
-(defun org-canvas--outcome-push-to-api (data)
-  "Send outcome DATA to Canvas API.
+(defun org-canvas--outcome-push-to-api (data &optional ctx)
+  "Send outcome DATA to Canvas API.  CTX is the run context.
 An unstamped outcome adopts the outcome of its title its group holds
 \(issue #179); a stamped one is updated, and created again only when
 its id is gone and no twin carries the title."
@@ -470,7 +502,8 @@ its id is gone and no twin carries the title."
          (setq payload (assq-delete-all 'description (copy-sequence payload))))
        (org-canvas-api-request
         'PUT (format "%s/api/v1/outcomes/%s" org-canvas-base-url outcome-id) :data payload))
-     (lambda () (org-canvas--outcome-create data parent-group-id)))))
+     (lambda () (org-canvas--outcome-create data parent-group-id))
+     ctx)))
 
 (defun org-canvas--outcome-create (data group-id)
   "Create a new outcome from DATA in GROUP-ID."
@@ -556,7 +589,8 @@ is never touched, and a dry run writes nothing (issue #736)."
   :build #'org-canvas--outcome-group-build-payload
   :prepare #'org-canvas--outcome-sync-prepare
   :push (lambda (data _payload &optional ctx)
-          (org-canvas--outcome-group-push-to-api data (org-canvas--ctx-get ctx :prepared)))
+          (org-canvas--outcome-group-push-to-api
+           data (org-canvas--ctx-get ctx :prepared) ctx))
   :finalize #'org-canvas--outcome-group-finalize)
 
 (org-canvas-define-sync outcomes
@@ -564,8 +598,8 @@ is never touched, and a dry run writes nothing (issue #736)."
   :query "LEVEL=2"
   :parse #'org-canvas--outcome-parse-entry
   :build #'org-canvas--outcome-build-payload
-  :push (lambda (data _payload &optional _ctx)
-          (org-canvas--outcome-push-to-api data))
+  :push (lambda (data _payload &optional ctx)
+          (org-canvas--outcome-push-to-api data ctx))
   :finalize #'org-canvas--outcome-finalize
   :first #'org-canvas-sync-outcome-groups)
 
@@ -701,7 +735,11 @@ its zero is not read as a group holding no outcomes (issue #623)."
                ;; or calculation (issue #728).
                (outcomes (org-canvas-api-request-all-pages
                           'GET outcomes-url '(("outcome_style" . "full")))))
-          (dolist (link outcomes)
+          (dolist (link (cl-remove-if
+                         (lambda (link)
+                           (org-canvas--pull-left-alone-p
+                            (alist-get 'id (alist-get 'outcome link))))
+                         outcomes))
             (let* ((outcome (alist-get 'outcome link))
                    (oid (alist-get 'id outcome))
                    (otitle (or (alist-get 'title outcome) "Untitled"))
@@ -762,10 +800,11 @@ its zero is not read as a group holding no outcomes (issue #623)."
                  (pos (org-canvas--pull-upsert-heading file gid gtitle)))
             (message "Outcomes [%d/%d] Pulling group '%s'..." group-count total-groups gtitle)
             (goto-char pos)
-            (when gtitle (org-edit-headline gtitle))
-            (org-canvas-org-save-sync-state pos gid)
-            (org-canvas--pull-stamp-baseline pos group)
-            (org-canvas--outcome-pull-mark-root pos group)
+            (unless (org-canvas--pull-left-alone-p gid)
+              (when gtitle (org-edit-headline gtitle))
+              (org-canvas-org-save-sync-state pos gid)
+              (org-canvas--pull-stamp-baseline pos group)
+              (org-canvas--outcome-pull-mark-root pos group))
             (cl-incf outcome-count
                      (org-canvas--outcome-pull-process-group gid))))
         ;; Groups only: a group's own read answers for it, while an

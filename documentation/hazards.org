@@ -807,6 +807,7 @@ Students lose submissions, replies, group membership or a copy of the item they 
 - Checked: run, push at point, assignments. PUT went to assignment 62 with heading 1's text and 10 points in place of 20, though 62 had been edited on Canvas after heading 2's stamp. Both headings now carry =CANVAS_ID: 62=. The echo area said only "Assignment 'Reflection' synced."; the log has one warning. The outcomes path was read, not run.
 - Smallest fix: In the recovery, skip a twin another heading owns (the check the create guard uses) and create instead; for an unowned twin, go through the duplicate-title question, and skip in batch.
 - Multi-request?: yes: GET, PUT (404), list, PUT or POST, stamp.
+- Status: fixed on 2026-12-31, the recovery never takes an item another heading owns, and asks about any other; a batch run skips it (PUSH-33), in outcomes and New Quizzes too
 
 *** H-L4 Deleting a group set, an ungraded quiz or a rubric says nothing of the students in it
 :PROPERTIES:
@@ -864,6 +865,7 @@ The instructor loses hours of writing; nobody is told, and without git there is 
 - Checked: run, both ways. The body, whose stored hash did not match, was replaced by Canvas's older text, although Canvas had not changed since the stamp. A =:noexport:= sub-heading of private notes, which is never on Canvas, went with it. No backup file was left. The report was "Pages pull complete: 1 items."
 - Smallest fix: Count the headings whose content no longer matches =PAYLOAD_HASH= and put their number and titles in the question. In batch, leave such a heading alone and name it unless a flag says otherwise. Keep =:noexport:= sub-headings.
 - Multi-request?: pull-all: reads only, but the files are written one type at a time.
+- Status: fixed on 2026-12-31, the question names the headings edited since their push, a batch pull leaves them alone and lists them, and :noexport: sub-headings are kept (PULL-40)
 
 *** H-L6 A files pull overwrites a newer local file with Canvas's older copy
 :PROPERTIES:

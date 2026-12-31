@@ -156,7 +156,7 @@ Every question is answered y."
         (expect (plist-get counters :not-yours) :to-equal 1)
         (expect (org-canvas--sync-counters-bad-p counters) :to-be nil)
         (expect (car test-course-sync--said)
-                :to-match "0 failed\\. 1 file(s) not yours to push: assignments\\.org\\.\\'"))))
+                :to-match "0 failed\\. 1 file(s) not yours to push: assignments\\.org\\. 1 warning in \\*canvas-log\\*\\.\\'"))))
 
   (it "warns when such a file holds an edit Canvas does not have"
     (dolist (drawer '("" ":PROPERTIES:\n:CANVAS_ID: 5\n:PAYLOAD_HASH: old\n:END:\n"))

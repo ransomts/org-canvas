@@ -4,6 +4,7 @@ open PushModel
 #print axioms no_create_when_title_held
 #print axioms no_create_when_stamp_live
 #print axioms no_create_after_404_with_twin
+#print axioms lost_item_leaves_twin
 #print axioms skip_keeps_newer_item
 #print axioms synced_means_agreement
 #print axioms skipped_means_agreement

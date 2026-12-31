@@ -570,20 +570,30 @@ is the run context, whose capital answer applies."
                title id)
              nil)))))))
 
-(defun org-canvas--new-quiz-recover-404 (title wrapped &optional ctx)
+(defun org-canvas--new-quiz-recover-404 (title wrapped &optional ctx pom)
   "Recover a New Quiz PATCH that 404ed: update TITLE's twin, or POST WRAPPED.
 The stamped id is gone; when Canvas still holds the title under
-another id that one is updated, so the recovery cannot make a second
-copy (issue #179).  CTX's :recreated is set when it was created again."
-  (let ((twin (unless (eq org-canvas-duplicate-title-strategy 'create)
-                (org-canvas--new-quiz-find-by-title title))))
-    (if twin
-        (let ((id (org-canvas--new-quiz-remote-id twin)))
-          (org-canvas--log-warning org-canvas--logger
-            "[Recovery] New Quiz '%s' is gone under its stamped id, but Canvas holds the title as id %s — updating that one instead of creating a second copy"
-            title id)
-          (org-canvas-api-request
-           'PATCH (org-canvas--new-quiz-api-endpoint "quizzes/%s" id) :data wrapped))
+another id, that one is updated if it is not another heading's and the
+answer is to adopt it (`org-canvas--recovery-choose'), so the recovery
+neither makes a second copy (issue #179) nor overwrites somebody else's
+quiz.  POM is the heading's position.  Returns the reply, or `duplicate'
+when nothing was sent.  CTX's :recreated is set when it was created
+again."
+  (let ((id (unless (eq org-canvas-duplicate-title-strategy 'create)
+              (org-canvas--recovery-choose
+               title
+               (mapcar #'org-canvas--new-quiz-remote-id
+                       (org-canvas--new-quiz-find-all-by-title title))
+               pom "CANVAS_ASSIGNMENT_ID" ctx))))
+    (cond
+     ((eq id 'skip) 'duplicate)
+     (id
+      (org-canvas--log-warning org-canvas--logger
+        "[Recovery] New Quiz '%s' is gone under its stamped id, but Canvas holds the title as id %s — updating that one instead of creating a second copy"
+        title id)
+      (org-canvas-api-request
+       'PATCH (org-canvas--new-quiz-api-endpoint "quizzes/%s" id) :data wrapped))
+     (t
       (org-canvas--log-warning org-canvas--logger
         "[Recovery] Item not found (404). Retrying as POST...")
       (let ((response (org-canvas-api-request
@@ -592,7 +602,7 @@ copy (issue #179).  CTX's :recreated is set when it was created again."
         (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
         (when ctx
           (plist-put ctx :recreated t))
-        response))))
+        response)))))
 
 (defconst org-canvas--new-quiz-digest-fields
   '(title instructions assignment_group_id points_possible due_at lock_at
@@ -744,7 +754,8 @@ Returns response with assignment_id, or under a dry run the sentinel
         ;; 404 on PATCH -> update the title's twin, else retry as POST
         ((and (eq method 'PATCH)
               (org-canvas--404-error-p err))
-         (org-canvas--new-quiz-recover-404 title wrapped ctx))
+         (org-canvas--new-quiz-recover-404
+          title wrapped ctx (plist-get data :pom)))
         (t (signal (car err) (cdr err))))))))
 
 ;;;; Quiz Finalize
@@ -1344,7 +1355,9 @@ CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
       (with-current-buffer (org-canvas--find-file-noselect file)
         (let ((idless-before (org-canvas--pull-idless-entry-count
                               "CANVAS_ASSIGNMENT_ID")))
-          (dolist (quiz (org-canvas--pull-sort-items remote))
+          (dolist (quiz (org-canvas--pull-to-write
+                         (org-canvas--pull-sort-items remote)
+                         '(assignment_id id)))
             (let* ((assignment-id (or (alist-get 'assignment_id quiz)
                                       (alist-get 'id quiz)))
                    (title (alist-get 'title quiz))

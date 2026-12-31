@@ -100,7 +100,19 @@
  :pull-whole-entry t
  ;; A question has no page of its own; browsing one opens its quiz.
  :web-pages '((:level 1 :id-property "CANVAS_ID" :path "quizzes/%s"
-               :edit "quizzes/%s/edit")))
+               :edit "quizzes/%s/edit"))
+ ;; Canvas reports no time of the last change (PUSH-59), and still
+ ;; answers for a quiz that was deleted (PUSH-60).
+ :digest-fields '(title description quiz_type assignment_group_id
+                  time_limit shuffle_answers hide_results
+                  show_correct_answers show_correct_answers_last_attempt
+                  show_correct_answers_at hide_correct_answers_at
+                  allowed_attempts scoring_policy one_question_at_a_time
+                  cant_go_back one_time_results access_code ip_filter
+                  due_at lock_at unlock_at published)
+ :digest-late '(published)
+ :deleted-when 'unlisted
+ :child-stamps '("CANVAS_ID"))
 (org-canvas-register-properties "quizzes"
   :duplicate-titles t
   ;; The push sends the heading as the title, so the drift report
@@ -1798,7 +1810,8 @@ heading, stamps CANVAS_UPDATED_AT and drops PAYLOAD_HASH."
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
       (let ((idless-before (org-canvas--pull-idless-entry-count "CANVAS_ID")))
-        (dolist (quiz (org-canvas--pull-sort-items remote))
+        (dolist (quiz (org-canvas--pull-to-write
+                       (org-canvas--pull-sort-items remote)))
           (let* ((id (alist-get 'id quiz))
                  (title (alist-get 'title quiz))
                  (description (org-canvas--pull-body-field 'description quiz))

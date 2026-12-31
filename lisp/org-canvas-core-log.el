@@ -188,8 +188,15 @@ handler that fails is noted once and never signals to the caller
   "Log on LOGGER at info level using FORMAT-STRING and ARGS."
   (org-canvas--log-dispatch logger 'info format-string args))
 
+(defvar org-canvas--log-warning-count nil
+  "Number of warnings the running command logged, or nil when none counts.
+`org-canvas-sync' binds it to 0, and says the number in its last line.
+A warning counts whatever level the log keeps.")
+
 (defun org-canvas--log-warning (logger format-string &rest args)
   "Log on LOGGER at warning level using FORMAT-STRING and ARGS."
+  (when org-canvas--log-warning-count
+    (setq org-canvas--log-warning-count (1+ org-canvas--log-warning-count)))
   (org-canvas--log-dispatch logger 'warning format-string args))
 
 (defun org-canvas--log-error (logger format-string &rest args)

@@ -56,7 +56,7 @@ Push one heading at a time first, with point on it (=M-x org-canvas-sync-page-at
 
 ** Does org-canvas modify my Org files?
 
-Only to add/update sync properties -- =CANVAS_ID= (=CANVAS_URL= for pages), =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= on the heading, and the file-level =#+LAST_SYNCED= header.  It never modifies your content, headings, or body text (except during a pull, which you explicitly invoke).  Files synced by older versions may still carry a per-entry =LAST_SYNCED=; it is no longer written.
+Only to add/update sync properties -- =CANVAS_ID= (=CANVAS_URL= for pages), =CANVAS_UPDATED_AT=, =CANVAS_HASH= and =PAYLOAD_HASH= on the heading, and the file-level =#+LAST_SYNCED= header.  It never modifies your content, headings, or body text (except during a pull, which you explicitly invoke).  Files synced by older versions may still carry a per-entry =LAST_SYNCED=; it is no longer written.
 
 ** Is there a way to preview changes before syncing?
 
@@ -499,7 +499,7 @@ A conflict is detected when:
 
 1. The item has a =CANVAS_ID= (it's been synced before).
 2. There is a baseline to compare against: the heading's =CANVAS_UPDATED_AT= (recorded at its last push or pull), or failing that the file-level =#+LAST_SYNCED= header.
-3. The remote =updated_at= timestamp is newer than that baseline.
+3. The remote =updated_at= timestamp is newer than that baseline.  Announcements, discussions and classic quizzes have no such timestamp: there, something the heading owns holds another value on Canvas than after the last sync (=CANVAS_HASH=).
 
 The conflict line in the log names which baseline it compared, so you can tell the two cases apart.
 

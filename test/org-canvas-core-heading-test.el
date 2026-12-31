@@ -194,7 +194,7 @@ Content here.
 						       :title-key :title)))
           (expect finalized :to-be nil)
           (expect (car msgs)
-                  :to-equal "Assignment 'R11' not pushed — Canvas already holds this title; adopt it with M-x org-canvas-adopt-at-point or rename.")))))
+                  :to-equal "Assignment 'R11' not pushed — Canvas already holds this title; adopt it with M-x org-canvas-adopt-at-point, or rename the heading.")))))
 
   (it "words a conflict and a pull"
     (let ((msgs nil))

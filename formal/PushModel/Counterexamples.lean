@@ -50,10 +50,12 @@ theorem skip_stops : (push batch calm bothEdited).outcome = .conflict := by
   decide
 
 /-- `no_create_after_404_with_twin` has something to say: the stamped id
-is gone, the title's item is updated and no second one is made. -/
+is gone, and no second item is made.  Under `adopt` the title's item is
+updated; under `skip` it is left alone. -/
 theorem twin_is_updated_after_404 :
     let w := { edited with heading := { edited.heading with stamp := some 4 } }
-    let r := push batch calm w
+    let r := push { batch with onDuplicate := .adopt } calm w
+    (push batch calm w).outcome = .duplicate ∧
     r.outcome = .synced ∧ r.world.heading.stamp = some 1 ∧
     r.world.canvas.items = [⟨1, 0, 1, 1000⟩] := by
   decide
@@ -173,10 +175,11 @@ theorem lost_create_can_take_an_older_item :
     r.world.canvas.byId 1 = some ⟨1, 0, 0, 100⟩ := by
   decide
 
-/-- After a 404, a search that fails counts as one that found nothing. -/
+/-- After a 404, with the list unread too, a search that fails counts as
+one that found nothing. -/
 theorem failed_search_creates_a_second_copy :
     let w := { edited with heading := { edited.heading with stamp := some 4 } }
-    let r := push batch { calm with searchFails := true } w
+    let r := push batch { calm with snapshotFails := true, searchFails := true } w
     r.outcome = .synced ∧ (r.world.canvas.titled 0).length = 2 := by
   decide
 

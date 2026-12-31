@@ -102,6 +102,7 @@ part of a sync.
 |-------------------+---------+-------------------------------------|
 | =CANVAS_ID=         | auto    | Canvas ID (set after sync)          |
 | =CANVAS_UPDATED_AT= | auto    | Remote modification time (conflict baseline) |
+| =CANVAS_HASH=       | auto    | Digest of what Canvas held, for types without that time |
 | =PAYLOAD_HASH=      | auto    | Hash for skip-if-unchanged          |
 | =PUBLISHED=         | boolean | Visible to students (default: =true=) |
 
