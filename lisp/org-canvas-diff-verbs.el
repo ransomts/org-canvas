@@ -484,26 +484,25 @@ item was pulled."
   "Pull the New Quiz of item row ENTRY over its quiz heading.
 An item is part of its quiz, and the quiz pulls whole, its items
 included (issue #322), so the quiz heading of CANVAS_ASSIGNMENT_ID
-:quiz-id is what `org-canvas-pull-at-point' runs on.  Asks first."
+:quiz-id is what `org-canvas-pull-at-point' runs on.  Asks first, and
+returns what it returns: nil on a no."
   (let ((feature (org-canvas--diff-find-feature "New Quizzes")))
     (save-excursion
       (with-current-buffer (org-canvas--diff-goto-heading
                             feature (list :kind 'modified
                                           :id (plist-get entry :quiz-id)
                                           :title (plist-get entry :where)))
-        (org-canvas-pull-at-point)
-        t))))
+        (org-canvas-pull-at-point)))))
 
 (defun org-canvas--diff-pull-heading-of (entry)
   "Pull the assignment heading of override row ENTRY over itself.
 A table is part of its heading, and the heading's pull writes the
 table Canvas holds whole (issue #411), so the heading the row names
 by file and line is what `org-canvas-pull-at-point' runs on.  Asks
-first."
+first, and returns what it returns: nil on a no."
   (save-excursion
     (with-current-buffer (org-canvas--diff-goto-heading nil entry)
-      (org-canvas-pull-at-point)
-      t)))
+      (org-canvas-pull-at-point))))
 
 (defun org-canvas--diff-pulled-line (entry)
   "Return the text to put in place of ENTRY's row once it is pulled."
@@ -523,7 +522,8 @@ an EXTRA row of a feature that pulls whole entries (classic and New
 Quizzes), writes the item as a new heading at the end of its file
 \(issues #295, #313).  On a New Quiz item's CHANGED or EXTRA row,
 pulls the quiz it sits in (issue #322); on an override row, the
-assignment heading whose table it is (issue #411).  Each asks first.
+assignment heading whose table it is (issue #411).  Each asks first,
+and on a no the row stays as it was (walkthrough finding B-F12).
 Under a dry run nothing is pulled; the row is named (issue #694)."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
@@ -543,12 +543,15 @@ Under a dry run nothing is pulled; the row is named (issue #694)."
             (save-excursion
               (with-current-buffer (org-canvas--diff-goto-heading
                                     (org-canvas--diff-row-feature row) entry)
-                (org-canvas-pull-at-point)
-                t)))
+                (org-canvas-pull-at-point))))
            (t (org-canvas--diff-pull-extra (org-canvas--diff-row-feature row)
                                            entry)))))
     (when pulled
-      (org-canvas--diff-rewrite-row (org-canvas--diff-pulled-line entry)))))
+      (org-canvas--diff-rewrite-row
+       (if (eq pulled 'gone)
+           (format "  GONE      %s (Canvas no longer has it; the heading is kept and marked %s)"
+                   (plist-get entry :title) org-canvas--prop-canvas-deleted)
+         (org-canvas--diff-pulled-line entry))))))
 
 ;;;; Adopting a Stamp
 ;;

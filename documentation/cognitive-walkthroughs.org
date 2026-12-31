@@ -672,6 +672,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. Unpushed work is lost, though =p= asks first and git can restore it.
 - Confidence: verified by running for the row and for =A=; that a slip between the two meanings of =p= is likely is judgement.
 - Suggested change (code): append "(not changed on Canvas since your last sync: your edit is unpushed; sync to send it)" to such rows, and have =A= ask on them.
+- Status: fixed: each CHANGED row says whose change it is, or that nothing dates it; =A= asks, naming both values, before it replaces an edit that may be unpushed; the legend and the conflict prompt spell out the direction of =p=, whose keys are unchanged.
 
 *** B-F12 Answering no to a pull still marks the row PULLED
 :PROPERTIES:
@@ -684,6 +685,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. The difference looks settled; =g= brings it back.
 - Confidence: verified by running.
 - Suggested change (code): return the answer from =org-canvas-pull-at-point=.
+- Status: fixed: a no leaves the row as it was, and a pull that finds the item deleted marks the row GONE.
 
 *** B-F13 The closing line of a sync leaves out conflicts
 :PROPERTIES:

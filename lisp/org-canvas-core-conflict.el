@@ -178,8 +178,8 @@ whole sync with it (issue #72)."
   (let* ((pull-keys (when has-pull-fn '(?l ?L)))
          (all-keys (append '(?p ?P) pull-keys '(?s ?S)))
          (prompt (if has-pull-fn
-                     "[p]ush [l]pull [s]kip (capitals = all): "
-                   "[p]ush [s]kip (capitals = all): "))
+                     "[p]ush Org to Canvas  [l]pull Canvas into Org  [s]kip (capitals = all): "
+                   "[p]ush Org to Canvas  [s]kip (capitals = all): "))
          (choice (read-char-choice prompt all-keys)))
     (pcase choice
       (?p 'push) (?P 'push-all)

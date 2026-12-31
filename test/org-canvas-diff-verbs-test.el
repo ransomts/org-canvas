@@ -86,6 +86,21 @@
         (let ((buf (find-buffer-visiting file))) (when buf (kill-buffer buf)))
         (delete-file file))))
 
+  (it "leaves the row as it was on a no, and says when Canvas lost the item"
+    (let ((outcome nil))
+      (with-test-course (dir :files '(("assignments.org" . "* Lab 2\n:PROPERTIES:\n:CANVAS_ID: 61\n:END:\n")))
+        (cl-letf (((symbol-function 'org-canvas-pull-at-point) (lambda () outcome)))
+          (with-current-buffer (test-org-canvas--diff-report-buffer
+                                '((:name "Assignments"
+                                   :divergences ((:kind modified :title "Lab 2" :id "61"
+                                                  :remote-newer t :updated "2026-08-25T00:00:00Z")))))
+            (test-org-canvas--diff-goto-row 'modified)
+            (org-canvas-diff-pull)
+            (expect (thing-at-point 'line t) :to-match "CHANGED   Lab 2")
+            (setq outcome 'gone)
+            (org-canvas-diff-pull)
+            (expect (thing-at-point 'line t) :to-match "GONE      Lab 2 (Canvas no longer has it"))))))
+
   (it "refuses an EXTRA row of a feature that cannot pull into a new heading"
     (with-current-buffer (test-org-canvas--diff-report-buffer
                           '((:name "Assignments" :extra ((:kind extra :title "Surprise" :id "99")))))

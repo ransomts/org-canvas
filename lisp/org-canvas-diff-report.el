@@ -124,6 +124,23 @@ in no container."
     (insert (format "              %-18s org: %-24s canvas: %s\n"
                     (nth 0 field) (nth 1 field) (nth 2 field)))))
 
+(defconst org-canvas--diff-whose-unknown
+  " (your unpushed edit or a change on Canvas: there is no change date to tell)"
+  "What a CHANGED row says when nothing dates the change.")
+
+(defun org-canvas--diff-whose-change (entry)
+  "Return the words of CHANGED ENTRY's row that say whose change it is.
+CHANGED alone read as changed on Canvas, so an unpushed edit was
+adopted away as if it were someone else's (walkthrough finding B-F11).
+A row Canvas dates later than the last sync gives the date; the heading
+may have been edited as well."
+  (cond ((plist-get entry :remote-newer)
+         (format " (Canvas updated %s)" (plist-get entry :updated)))
+        ((plist-get entry :canvas-unchanged)
+         " (your edit, not pushed: Canvas has not changed since your last sync; a sync sends it)")
+        ((plist-get entry :fields) org-canvas--diff-whose-unknown)
+        (t "")))
+
 (defun org-canvas--diff-override-line (entry)
   "Return the report line of override row ENTRY (issue #411)."
   (let ((who (plist-get entry :title))
@@ -141,8 +158,8 @@ in no container."
        (format "  MISSING   %s (row of %s%s; Canvas holds no such override, so the next push of that heading creates it)\n"
                who where (if (string-empty-p dates) "" (concat ", " dates))))
       (_
-       (format "  CHANGED   %s (override id %s of %s)\n"
-               who (plist-get entry :id) where)))))
+       (format "  CHANGED   %s (override id %s of %s)%s\n"
+               who (plist-get entry :id) where org-canvas--diff-whose-unknown)))))
 
 (defun org-canvas--diff-insert-override (entry)
   "Insert the row and fields of override ENTRY (issue #411)."
@@ -190,9 +207,7 @@ in no container."
   (format "  CHANGED   %s%s%s\n"
           (plist-get entry :title)
           (org-canvas--diff-where entry " in")
-          (if (plist-get entry :remote-newer)
-              (format " (Canvas updated %s)" (plist-get entry :updated))
-            "")))
+          (org-canvas--diff-whose-change entry)))
 
 (defun org-canvas--diff-insert-modified-note (entry)
   "Insert the no-field note for MODIFIED ENTRY when one is due.
@@ -458,8 +473,13 @@ between rows."
   (setq-local revert-buffer-function (lambda (&rest _) (org-canvas-diff-refresh))))
 
 (defconst org-canvas--diff-key-legend
-  "RET visit   b/B browse/edit on Canvas   a acknowledge/adopt   k delete   p pull   s/S stamp moved   A adopt drift   = show in full   g refresh   TAB next row\n"
-  "One line naming the report's keys, shown in the interactive buffer only.")
+  (concat
+   "RET visit   b/B browse/edit on Canvas   a acknowledge/adopt   k delete   s/S stamp moved   = show in full   g refresh   TAB next row\n"
+   "Canvas over Org:  p PULL the whole heading   A adopt drift, the listed values only\n"
+   "Org over Canvas:  no key here; sync the heading (p means push only at a sync's conflict prompt)\n")
+  "The report's keys, shown in the interactive buffer only.
+The keys that replace Org text are named by direction, since `p' is
+pull here and push at the conflict prompt.")
 
 (defun org-canvas--diff-row-at-point ()
   "Return the (:feature NAME :entry ENTRY) plist of the row at point.

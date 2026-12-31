@@ -613,13 +613,14 @@ stamped from the remote, and the now-stale PAYLOAD_HASH is dropped so
 the next sync does not see drift that is no longer there.
 
 Local edits to this heading are discarded, which is the point; you are
-asked to confirm first."
+asked to confirm first.  Returns nil when you say no, `pulled', or
+`gone' when Canvas no longer has the item."
   (interactive)
   (org-back-to-heading t)
   (run-hooks 'org-canvas--operation-start-hook)
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))
     (when (org-canvas--confirm
-           (format "Replace '%s' with the version on Canvas? " title))
+           (format "Replace '%s' in Org with the version on Canvas (edits you have not pushed are lost)? " title))
       ;; Its own summary and preflight, as every pull's (issue #687).
       (org-canvas--pull-run
        (lambda ()
