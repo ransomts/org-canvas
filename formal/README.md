@@ -44,6 +44,8 @@ The first version described the code of 1.0.0. It found no fault the simulator h
 
 ## What is assumed
 
+- Canvas gives every item a time of its last change. It does for assignments and pages. It does **not** for announcements, discussions, classic quizzes, modules or groups (measured on 2026-12-30), so `canvas_edit_survives_skip`, `skip_keeps_newer_item` and the part of `synced_means_agreement` about a timed-out update say nothing about those; `no_baseline_loses_the_edit` is what happens to them. The scenarios run the announcement sync because it is the simplest, against a fake that adds the time.
+- One request is sent once. The transport below the model sends a timed-out POST again by itself, so on a slow Canvas `no_create_when_title_held` is not enough to keep a title from being created twice.
 - Canvas's clock never repeats and its ids are fresh. Real timestamps have one-second resolution, so an edit in the same second as a push is outside the proofs.
 - Two different contents never have the same payload hash.
 - Canvas stores what it is sent.

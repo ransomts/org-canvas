@@ -70,6 +70,13 @@
 (defvar sim--conflict nil "`org-canvas-conflict-strategy' of the running step.")
 (defvar sim--consented nil
   "Item ids the running step may overwrite though Canvas changed them.")
+(defvar sim--timeless nil
+  "Non-nil to leave `updated_at' out of every reply.
+Measured on a sandbox course on 2026-12-30 (scripts/sandbox-compare.el):
+Canvas sends one for assignments and pages, and none for announcements,
+discussions, classic quizzes, modules, assignment groups or group
+categories.  The histories run on announcements only because they are the
+simplest feature; with the time in the reply they stand for the first two.")
 (defvar sim--snapshot-read nil "Non-nil once the running step listed the items.")
 
 (defun sim--violate (format-string &rest args)
@@ -99,12 +106,13 @@
 
 (defun sim--reply (item)
   "Return ITEM as Canvas answers it."
-  (list (cons 'id (string-to-number (plist-get item :id)))
-        (cons 'title (plist-get item :title))
-        (cons 'message (plist-get item :message))
-        (cons 'published t)
-        (cons 'locked t)
-        (cons 'updated_at (plist-get item :updated))))
+  (append (list (cons 'id (string-to-number (plist-get item :id)))
+                (cons 'title (plist-get item :title))
+                (cons 'message (plist-get item :message))
+                (cons 'published t)
+                (cons 'locked t))
+          (unless sim--timeless
+            (list (cons 'updated_at (plist-get item :updated))))))
 
 (defun sim--web-edit (item)
   "Change ITEM as someone in the Canvas web UI would."
@@ -524,6 +532,31 @@ FINALLY is as in `sim--run'."
                   (setq sim--fault 'race-lost
                         counters (sim--sync-counters))))
       (expect (seq-take counters 3) :to-equal '(1 0 0)))))
+
+;; The same promises for a feature whose items carry no `updated_at'.
+(describe "push simulation: known limits without an update time"
+  (it "a web edit is overwritten by the next push of an edited heading"
+    (let ((sim--timeless t))
+      (expect (sim--run '((add "Alpha") (sync nil nil nil) (web-edit 0)
+                          (edit 0) (sync nil nil nil)))
+              :to-equal
+              '("a change made in Canvas to 101 was overwritten unasked"))))
+
+  (it "a web edit goes unnoticed at an unchanged heading"
+    (let ((sim--timeless t) counters)
+      (sim--run '((add "Alpha") (sync nil nil nil) (web-edit 0))
+                (lambda () (setq counters (sim--sync-counters))))
+      (expect (seq-take counters 4) :to-equal '(0 1 0 0))))
+
+  (it "an update that landed late is failed, and sent again"
+    (let ((sim--timeless t) first second)
+      (sim--run '((add "Alpha") (sync nil nil nil) (edit 0))
+                (lambda ()
+                  (setq sim--fault 'late-write
+                        first (sim--sync-counters)
+                        second (sim--sync-counters))))
+      (expect (seq-take first 3) :to-equal '(0 0 1))
+      (expect (seq-take second 3) :to-equal '(1 0 0)))))
 
 ;; Known limits until OQ-5, OQ-6 and OQ-7 were decided.
 (describe "push simulation: a request that fails"
