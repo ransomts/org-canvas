@@ -106,6 +106,7 @@ Two stops of the quiz, both at its second question, once left the finished quiz 
 | Adopting blanks the item | The heading is filled from Canvas, and a sync keeps the text |
 | A copied heading overwrites the original | Refused, naming the other heading |
 | A classic quiz or a page deleted on Canvas takes updates in silence | Counted as gone and named; not made again without a person |
+| A settings push blanks the syllabus or resets the post policy (hazard analysis) | One request with the course's name; the syllabus, the late policy, the tabs and every assignment's policy stay as they were |
 | A question that failed ends up last | Put back in its place, in classic and New Quizzes |
 
 ** Found by These Runs
@@ -116,4 +117,4 @@ Two stops of the quiz, both at its second question, once left the finished quiz 
 
 ** Not Checked
 
-- Course settings (the post policy, the syllabus), since that writes to what the course already has.
+- A settings push that changes the course's post policy, since Canvas then rewrites the policy of every assignment. Releasing a half-graded column and group grades still need a second test student.
