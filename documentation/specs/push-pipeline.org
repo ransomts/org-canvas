@@ -362,7 +362,7 @@ When a push writes to Canvas again after the heading's own request (a rubric ass
 :CUSTOM_ID: push-27
 :END:
 
-Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST. In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
+Before any POST, the title must be looked up on Canvas, unless =org-canvas-duplicate-title-strategy= is =create=. When exactly one item carries it, the user must be asked to adopt it, skip the heading, or create anyway; adopt must stamp the heading with the item's id and =CANVAS_UPDATED_AT=, drop =PAYLOAD_HASH=, and send a PUT to that item instead of a POST, unless the heading is bare (PUSH-67). In a file or course sync the lookup uses the run's list of items. When that list could not be read, nothing new may be created in the run: each unstamped heading must count as failed (as refused when the list was a role refusal), a dry run must report it as held back, and updates must go on. The list is read with =org-canvas-detect-conflicts= nil too. An item another heading of the file is stamped with must not be adopted, whatever the strategy says. A new file heading looks in its target folder only and adopts without asking, since creating anyway would overwrite the twin (FILE-22).
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "adopts a single holder"
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--push-guard-duplicate (issue #85)" › "does not look when the strategy is create"
@@ -426,7 +426,7 @@ When the list of a parent's children cannot be read, nothing must be adopted and
 :CUSTOM_ID: push-32
 :END:
 
-The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item and sends no write. No command may recover a lost stamp by creating the item again.
+The way to reconnect a heading whose id was lost to the item Canvas still holds must be =org-canvas-adopt-at-point=, which stamps the heading from the one matching item, fills it when it is bare ([[file:course-lifecycle.org::#life-16][LIFE-16]]) and sends no write. No command may recover a lost stamp by creating the item again.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--adopt-stamp (issue #101)" › "writes nothing for an item with no id"
 - Source: hard rule 20; #101
@@ -779,6 +779,18 @@ When a heading that changed shares its Canvas id with another heading of its fil
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is not pushed by a sync, nor is the heading it came from"
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is refused at point, with the way out"
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is found by a page's address too"
+
+*** PUSH-67 Adopting at the duplicate question fills a bare heading instead of pushing it
+:PROPERTIES:
+:CUSTOM_ID: push-67
+:END:
+
+When the heading being created has nothing under its drawer that a push would send and its title's one item is adopted, by the answer =a= or by the strategy =adopt=, the push must send nothing: it must fill the heading from Canvas as [[file:course-lifecycle.org::#life-16][LIFE-16]] says and report =pulled=. When the item cannot be read, the heading must count as failed and stay unstamped. New Quizzes do the same.
+
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare heading instead of pushing it"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "leaves a bare heading unstamped when its item cannot be read"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "still updates the item from a heading with text"
+- Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare New Quiz too"
 
 * Gaps
 

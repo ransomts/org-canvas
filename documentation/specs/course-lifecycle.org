@@ -193,7 +193,7 @@ An entry of =org-canvas-write-allowlist= must name an Org file by its basename, 
 :CUSTOM_ID: life-13
 :END:
 
-On a heading with no id in a course file, =org-canvas-adopt-at-point= must list the feature's items and, when exactly one adoptable item carries the heading's title (for a =files.org= heading, its link's description), write that item's id to the heading's id property (=CANVAS_URL= for a page), set =CANVAS_UPDATED_AT= from the item's modified field (=modified_at= for a file, =updated_at= otherwise), remove =PAYLOAD_HASH=, and save the file. It must send no write to Canvas. This is the recovery [[file:push-pipeline.org::#push-32][PUSH-32]] names.
+On a heading with no id in a course file, =org-canvas-adopt-at-point= must list the feature's items and, when exactly one adoptable item carries the heading's title (for a =files.org= heading, its link's description), write that item's id to the heading's id property (=CANVAS_URL= for a page), set =CANVAS_UPDATED_AT= from the item's modified field (=modified_at= for a file, =updated_at= otherwise), remove =PAYLOAD_HASH=, and save the file. It must send no write to Canvas. For a heading with text of its own the message must say that the next sync sends it over Canvas's version and name =org-canvas-diff-at-point=. This is the recovery [[file:push-pipeline.org::#push-32][PUSH-32]] names.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps the id and CANVAS_UPDATED_AT of the one item sharing the title, and drops the hash"
 - Verified: =test/org-canvas-test.el= › "org-canvas-adopt-at-point (issue #101)" › "stamps CANVAS_URL for pages and reads modified_at for files"
@@ -224,18 +224,22 @@ An item the feature's skip rule holds back (the front page, a quiz's assignment)
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "does not adopt an id another heading already claims"
 - Source: #101, #297
 
-*** LIFE-16 Adopting into an empty quiz heading fills it from Canvas
+*** LIFE-16 Adopting into an empty heading fills it from Canvas, or adopts nothing
 :PROPERTIES:
 :CUSTOM_ID: life-16
 :END:
 
-For a classic quiz or a New Quiz, a heading with nothing below its drawer (no text, no child heading) must, once adopted, be filled from the adopted item as a pull of that one heading fills it, questions or items included. A heading with text or children of its own must keep them, and nothing may be pulled over it.
+For every content type but files, a heading with nothing below its drawer that a push would send (no text, no child heading; an =overrides= or =accommodations= table and a comment line do not count) must be filled from the item it adopts as a pull of that one heading fills it: properties, body, and a quiz's questions or items. The item must be read before anything is written, and when it cannot be read, or writing it fails, the heading must stay as it was, unstamped, so no later sync can send its emptiness over the item. A property the heading already wrote must keep its value and be named in the message, and its tables and comments must stay. A heading with text or children of its own must keep them, and nothing may be pulled over it. A =files.org= heading is only stamped: its content is the file it links.
 
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "fills its text and settings from Canvas and sends nothing"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "fills a page, whose text the list leaves out"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "keeps what the heading writes: its properties, its tables and its comments"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "adopts nothing when the item cannot be read, and says so"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a bare heading" › "puts the heading back when the fill fails half way"
+- Verified: =test/org-canvas-adopt-test.el= › "adopting a heading with text of its own" › "keeps it, and says the next sync sends it"
 - Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "fills a stub it adopts from Canvas"
-- Verified: =test/org-canvas-quizzes-test.el= › "org-canvas-adopt-at-point on a classic quiz (issue #295)" › "stamps a heading with content of its own and pulls nothing over it"
 - Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "fills a stub it adopts from the quiz service"
-- Verified: =test/org-canvas-new-quizzes-test.el= › "org-canvas-adopt-at-point on a New Quiz (issue #297)" › "stamps a heading with content of its own and pulls nothing over it"
-- Source: #295, #297; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
+- Source: #295, #297; hazard F-F2, seen on a sandbox on 2026-12-30; [[file:../architecture/decisions/quizzes.org::*A Classic Quiz Pulls Whole, Into One Heading (issue #295)][quiz decisions, "A Classic Quiz Pulls Whole, Into One Heading"]]
 
 ** Starting a New Semester
 

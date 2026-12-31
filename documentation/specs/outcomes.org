@@ -77,7 +77,7 @@ The body of a group's create or update must be a JSON object carrying =title= an
 :CUSTOM_ID: out-04
 :END:
 
-The body of an outcome's create or update must carry =title= and =description=: the description of OUT-02 exported to HTML by the shared body exporter, links resolved as in every other body and Org markup never sent as it is written, or the empty string when the entry has none. =CALCULATION_METHOD= must be sent as =calculation_method= only when the heading writes it, so a heading silent on it leaves Canvas's method as it is. =MASTERY_POINTS= must be sent as the number =mastery_points= only when written, and the ratings of OUT-02 as =ratings= (each with =points= and =description=) only when there is at least one.
+The body of an outcome's create or update must carry =title= and =description=: the description of OUT-02 exported to HTML by the shared body exporter, links resolved as in every other body and Org markup never sent as it is written, or, when the entry has none, the empty string in a create and no =description= at all in an update, so a bare heading that took over an outcome by title does not blank its text. =CALCULATION_METHOD= must be sent as =calculation_method= only when the heading writes it, so a heading silent on it leaves Canvas's method as it is. =MASTERY_POINTS= must be sent as the number =mastery_points= only when written, and the ratings of OUT-02 as =ratings= (each with =points= and =description=) only when there is at least one.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes description"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-build-payload" › "includes calculation_method"
@@ -91,6 +91,7 @@ The body of an outcome's create or update must carry =title= and =description=: 
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas--outcome-parse-entry" › "parses custom calculation_method"
 - Verified: =test/org-canvas-outcomes-test.el= › "org-canvas-sync-outcomes integration (mocked)" › "posts an outcome create body reflecting the org input"
 - Verified: =test/org-canvas-outcomes-test.el= › "an outcome's description is exported to HTML (issue #728)" › "sends Org markup as HTML, never as Org text"
+- Verified: =test/org-canvas-outcomes-test.el= › "outcome twin adoption (issue #179)" › "leaves Canvas's description alone when the adopting heading has no text"
 - Source: #728; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]
 
 *** OUT-05 CALCULATION_INT is sent only beside a method that uses it
@@ -289,7 +290,7 @@ The drift report's =Outcomes= section lists the course's =outcome_groups= and mu
 :CUSTOM_ID: out-19
 :END:
 
-Pushing =outcomes.org= right after a pull must send each outcome back as Canvas holds it: the same title, a description holding the same text, the same =calculation_method=, =calculation_int= and =mastery_points=, and the same ratings in the same order. It must create nothing, delete nothing, and send nothing to the root group.
+Pushing =outcomes.org= right after a pull must send each outcome back as Canvas holds it: the same title, a description holding the same text (none sent where Canvas has none), the same =calculation_method=, =calculation_int= and =mastery_points=, and the same ratings in the same order. It must create nothing, delete nothing, and send nothing to the root group.
 
 - Verified: =test/org-canvas-outcomes-test.el= › "a pulled outcome pushes back as Canvas holds it (issue #728)" › "sends every outcome's title, description, calculation and ratings unchanged, and never the root group"
 - Source: #728; [[file:../architecture/decisions/pulls-and-batch.org::*A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked (issue #728)][pull decisions, "A Pulled Outcome Pushes Back Unchanged, and the Root Group Is Marked"]]

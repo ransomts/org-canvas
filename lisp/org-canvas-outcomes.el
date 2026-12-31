@@ -457,6 +457,10 @@ its id is gone and no twin carries the title."
      (lambda () (org-canvas--outcome-search-by-title title parent-group-id))
      (lambda (outcome-id)
        (org-canvas--log-info org-canvas--logger "[Stage 3: Execute] PUT Outcome '%s'" title)
+       ;; A heading with no text has nothing to say about Canvas's: one
+       ;; just adopted by title would blank it (F-F2).
+       (when (string-blank-p (or (plist-get data :description) ""))
+         (setq payload (assq-delete-all 'description (copy-sequence payload))))
        (org-canvas-api-request
         'PUT (format "%s/api/v1/outcomes/%s" org-canvas-base-url outcome-id) :data payload))
      (lambda () (org-canvas--outcome-create data parent-group-id)))))

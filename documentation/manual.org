@@ -3789,6 +3789,8 @@ a hit it asks:
 
 - *Adopt* stamps the heading with the existing id and its =updated_at=, then
   updates that item instead of creating a second.  This is the usual answer.
+  A heading with nothing under its drawer is filled from Canvas instead, and
+  nothing is sent.
 - *Skip* leaves the heading alone; it is named among the skipped in the sync
   summary so the number of pushes does not quietly shrink.
 - *Create anyway* does what the sync used to do.  Titles are not unique on
@@ -5603,11 +5605,7 @@ item to adopt -- and the message names the candidates, including any held
 back because the feature does not manage them (a classic quiz's shadow
 assignment, the front page) or because another heading already claims the id.
 
-A classic quiz or New Quiz heading with nothing under its drawer -- a stub
-written to claim a quiz built in the web UI -- is also filled from the quiz it
-adopts, questions and all, as =org-canvas-pull-at-point= would fill it: pushing the
-empty stub would otherwise send its emptiness over the quiz.  A heading with
-text or questions of its own keeps them.
+A heading with nothing under its drawer -- a stub written to claim an item built in the web UI -- is also filled from the item it adopts, a quiz's questions included, as =org-canvas-pull-at-point= would fill it: pushing the empty stub would otherwise send its emptiness over the item.  A property you had already written keeps your value, and the message names it.  When Canvas cannot be read, nothing is adopted and the file is left as it was.  A heading with text or questions of its own keeps them, and the next sync sends them over Canvas's version; =M-x org-canvas-diff-at-point= shows the difference first.  A =files.org= heading is only stamped.
 
 This is the same act the duplicate-title guard offers at the moment it blocks
 a create (see [[*Duplicate Titles][Duplicate Titles]]); the command is for
@@ -6374,7 +6372,7 @@ Never part of a sync; see [[*messages.org][messages.org]].
 | =org-canvas-show-headings=        | The same for headings named by title or Canvas id (Lisp and batch) |
 | =org-canvas-verify-announcements= | Read pushed announcements back and compare them with their headings, writing nothing (see [[*Verifying an Announcement][Verifying an Announcement]]) |
 | =org-canvas-verify-headings= | Read pushed assignments, rubrics, modules and files back and compare them with their headings, writing nothing (see [[*Verifying Assignments, Rubrics, Modules and Files][Verifying Assignments, Rubrics, Modules and Files]]) |
-| =org-canvas-adopt-at-point=       | Stamp the heading at point with the Canvas item of the same title (local write only) |
+| =org-canvas-adopt-at-point=       | Stamp the heading at point with the Canvas item of the same title, and fill it when it is empty (local write only) |
 | =org-canvas-validate=             | Validate all Org files offline (no API calls) |
 | =org-canvas-validate-batch=       | As above, exiting non-zero when there are errors (Lisp and batch) |
 | =org-canvas-validate-all=         | Validate without suppressing push-only findings on a read-only course |

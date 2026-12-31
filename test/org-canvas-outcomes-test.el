@@ -1780,6 +1780,25 @@ id is 999 404s, any other PUT answers with its id, a POST with 900."
           (expect (test-org-canvas-179-o--request requests 'PUT "outcome_groups/5$") :to-be-truthy)
           (expect (test-org-canvas-179-o--request requests 'POST ".") :to-be nil)))))
 
+  (it "leaves Canvas's description alone when the adopting heading has no text"
+    (with-org-canvas-test-config
+      (let ((sent nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method _url &rest args)
+                     (if (eq method 'GET)
+                         [((outcome . ((id . 8) (title . "Writing")
+                                       (description . "<p>Theirs</p>"))))]
+                       (push (cons method (plist-get args :data)) sent)
+                       '((id . 8))))))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id nil :parent-group-id 100 :description ""))
+          (org-canvas--outcome-push-to-api
+           (list :title "Writing" :canvas-id "8" :parent-group-id 100
+                 :description "<p>Mine</p>")))
+        (expect (mapcar #'car sent) :to-equal '(PUT PUT))
+        (expect (assq 'description (cdr (nth 1 sent))) :to-be nil)
+        (expect (alist-get 'description (cdr (nth 0 sent))) :to-equal "<p>Mine</p>"))))
+
   (it "adopts the outcome of its title in its group"
     (with-org-canvas-test-config
       (test-org-canvas-179-o--with-remote [] [((outcome . ((id . 8) (title . "Writing"))))]
@@ -1958,7 +1977,7 @@ for `outcome_style' full; otherwise abbreviated, as Canvas answers."
                        (ratings (append (alist-get 'ratings payload) nil)))
                   (expect put :to-be-truthy)
                   (expect (alist-get 'title payload) :to-equal (alist-get 'title canvas))
-                  (expect (test-outcome-728--text (alist-get 'description payload))
+                  (expect (test-outcome-728--text (or (alist-get 'description payload) ""))
                           :to-equal (test-outcome-728--text (alist-get 'description canvas)))
                   (expect (alist-get 'calculation_method payload)
                           :to-equal (alist-get 'calculation_method canvas))

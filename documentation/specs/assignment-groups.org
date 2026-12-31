@@ -118,9 +118,9 @@ A push that creates a group, or adopts its twin (AGRP-06), from a heading writin
 :CUSTOM_ID: agrp-06
 :END:
 
-A push of a heading without =CANVAS_ID=, at point as in a whole-file sync, must look for a group Canvas holds under the heading's name, and when one is found update it by PUT to =assignment_groups/ID= and stamp its id, sending no POST ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-30][PUSH-30]]). The adopted group's PUT carries no =rules=, since the payload was built for a create (AGRP-03), and is counted a deferral like a create (AGRP-05).
+A push of a heading without =CANVAS_ID=, at point as in a whole-file sync, must look for a group Canvas holds under the heading's name, and when one is found adopt it, sending no POST ([[file:push-pipeline.org::#push-27][PUSH-27]], [[file:push-pipeline.org::#push-30][PUSH-30]]). A group has no text, so its heading is bare and is filled from Canvas instead of pushed ([[file:push-pipeline.org::#push-67][PUSH-67]]): Canvas's weight and rules are written where the heading is silent, what it writes stays, and the next sync sends it. A heading with text under its drawer is sent by PUT to =assignment_groups/ID= instead, without =rules=, since the payload was built for a create (AGRP-03), and is counted a deferral like a create (AGRP-05).
 
-- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync-assignment-group-at-point duplicate guard (issue #179)" › "adopts the item Canvas holds under the title instead of creating a second"
+- Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas-sync-assignment-group-at-point duplicate guard (issue #179)" › "adopts and pulls the group Canvas holds under the title instead of creating a second"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group push-to-api (mocked)"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "assignment-group finalize"
 - Source: #179; hard rule 20

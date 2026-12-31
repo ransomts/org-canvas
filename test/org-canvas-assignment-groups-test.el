@@ -649,7 +649,7 @@
 ;;;; The at-point push consults the search (issue #179)
 
 (describe "org-canvas-sync-assignment-group-at-point duplicate guard (issue #179)"
-  (it "adopts the item Canvas holds under the title instead of creating a second"
+  (it "adopts and pulls the group Canvas holds under the title instead of creating a second"
     (with-org-canvas-test-config
       (let ((requests nil)
             (errors nil)
@@ -661,12 +661,12 @@
                   ((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest _)
                      (push (list method url) requests)
-                     (pcase method
-                       ('GET [((id . 77) (title . "Homework") (name . "Homework")
-                               (updated_at . "2026-01-01T00:00:00Z"))])
-                       ('PUT '((id . 77) (title . "Homework") (name . "Homework")
-                               (updated_at . "2026-01-02T00:00:00Z")))
-                       (_ '((id . 900) (title . "Homework") (name . "Homework"))))))
+                     (cond
+                      ((not (eq method 'GET)) '((id . 900) (name . "Homework")))
+                      ((string-match-p "assignment_groups/77$" url)
+                       '((id . 77) (name . "Homework") (group_weight . 30)
+                         (rules . ((drop_lowest . 2)))))
+                      (t [((id . 77) (name . "Homework"))]))))
                   ((symbol-function 'display-buffer) #'ignore))
           (with-temp-org-buffer "* Groups\n** Homework\n:PROPERTIES:\n:WEIGHT: 20\n:END:\n"
             (goto-char (point-min))
@@ -674,14 +674,14 @@
             (org-back-to-heading t)
             (org-canvas-sync-assignment-group-at-point)
             (expect errors :to-be nil)
-            (expect (cl-some (lambda (r) (eq (car r) 'POST)) requests) :to-be nil)
-            (expect (cl-some (lambda (r) (and (eq (car r) 'PUT)
-                                              (string-match-p "assignment_groups/77$" (cadr r))))
-                             requests)
-                    :to-be-truthy)
+            ;; A group has no text, so its heading is always bare: Canvas's
+            ;; rules come down, and the weight written here stays to be sent.
+            (expect (cl-remove 'GET requests :key #'car) :to-be nil)
             (goto-char (point-min))
             (search-forward "Homework")
             (org-back-to-heading t)
+            (expect (org-entry-get (point) "WEIGHT") :to-equal "20")
+            (expect (org-entry-get (point) "DROP_LOWEST") :to-equal "2")
             (expect (org-entry-get (point) "CANVAS_ID") :to-equal "77")))))))
 
 ;;;; Decided spec changes (issue #733)

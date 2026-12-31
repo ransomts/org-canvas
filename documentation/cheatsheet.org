@@ -22,7 +22,7 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 | =p=   | =org-canvas-pull-all=         | Import entire Canvas course                   |
 | =P=   | /pull-single submenu/         | Pull one content type                         |
 | =u=   | =org-canvas-pull-at-point=    | Replace the heading at point with Canvas's version |
-| =A=   | =org-canvas-adopt-at-point=   | Stamp the heading with the Canvas item of its title |
+| =A=   | =org-canvas-adopt-at-point=   | Link the heading to the Canvas item of its title; fills an empty one |
 
 From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-canvas-pull-assignment=, ...), or =org-canvas-pull-headings= for a list; no prompt, file saved.
 

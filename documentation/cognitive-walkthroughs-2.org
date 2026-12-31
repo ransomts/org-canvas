@@ -609,6 +609,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - Recovery: page history on Canvas; for an assignment or a discussion org-canvas offers nothing.
 - Checked: run (c20.el, c19.el) for page, discussion, assignment, and for =a= at the duplicate prompt with an assignment. That real Canvas accepts the empty text was not tested
 - Smallest fix: fill every adopted heading that has nothing under its drawer, as quizzes are filled, after the prompt's =a= as well. Until then change the message to "pull it to bring its content into Org".
+- Status: fixed on 2026-12-31, a bare heading is filled from Canvas as it is adopted, at the prompt's =a= too, and stays unstamped when Canvas cannot be read
 
 *** F-F3 Force push leaves the very edits it promises to overwrite
 :PROPERTIES:
@@ -1304,6 +1305,7 @@ Questions asked: 0.
 - What happens: the warning needs a =LAST_SYNCED= property on the heading. Today's files carry it in the file header only, as pitfalls.org says. A heading that lost its id gets "'Essay 1' already exists on Canvas (id 1). [a]dopt [s]kip [c]reate anyway", and the section never mentions adopting. Its second remedy, "treat it as a new item", leads to that same question.
 - Checked: run (both kinds of file)
 - Smallest fix: describe the question that does come, and recommend =a= or =M-x org-canvas-adopt-at-point=.
+- Status: fixed on 2026-12-31, the section describes the adopt question and =M-x org-canvas-adopt-at-point=
 
 *** HW-F14 The delete and force-push questions still differ in what they say
 :PROPERTIES:

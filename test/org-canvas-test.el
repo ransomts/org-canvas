@@ -2565,7 +2565,7 @@ and a heading with no stamp.")
         (test-org-canvas--adopt-cleanup temp))))
 
   (it "stamps CANVAS_URL for pages and reads modified_at for files"
-    (let ((temp (test-org-canvas--adopt-fixture "* Welcome\n")))
+    (let ((temp (test-org-canvas--adopt-fixture "* Welcome\n\nMy text.\n")))
       (unwind-protect
           (let ((org-canvas-pages-file temp))
             (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
