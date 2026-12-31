@@ -635,6 +635,7 @@ If some TAs only use the Canvas web UI:
 - Enable conflict detection (on by default).
 - Before syncing, be aware that their changes will show as conflicts.
 - Use =pull= to accept their changes, or =push= to overwrite.
+- A deletion is no conflict. If they deleted an item whose heading you have not edited, the sync skips it, creates nothing and ends with "1 no longer on Canvas"; delete the heading to agree, or remove its =CANVAS_ID= to create the item again. If you had edited the heading, the sync creates the item again and says so.
 - To take one of their edits without syncing anything, run =M-x org-canvas-pull-at-point= on the heading; =M-x org-canvas-diff= lists every item they have changed.
 - Consider having Canvas-only TAs restrict their edits to areas you don't manage in Org (e.g., they grade, you manage content).
 - Do not answer yes to =M-x org-canvas-cleanup-orphans= or a prune without reading the list: everything they made in the web UI is in it, since no Org heading carries its id.  Both hold back items with student work and items whose heading only lost its id, but a new page or an assignment nobody has submitted to is not.

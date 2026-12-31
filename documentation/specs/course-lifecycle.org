@@ -689,7 +689,7 @@ The status buffer must hold one row for every content-type file a feature or pul
 :CUSTOM_ID: life-47
 :END:
 
-For each existing file, the row must count the headings the type's own heading query selects (=org-canvas--feature-heading-query=, as LIFE-42 reads them), leaving out the headings the type's registration declares containers (=:container-heading-p=; the folder headings of =files.org=, told apart by the files module's own folder test), so a fully synced assignment groups file must never show its groups as missing and a fully synced =files.org= must show =Not yet created= 0 and as many =On Canvas= as it holds files: =On Canvas= those carrying the id property, edited since their last push or not, =Not yet created= those without; =Legacy= the ones on Canvas when the file has no =#+LAST_SYNCED= header; =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than those two, must not be shown.
+For each existing file, the row must count the headings the type's own heading query selects (=org-canvas--feature-heading-query=, as LIFE-42 reads them), leaving out the headings the type's registration declares containers (=:container-heading-p=; the folder headings of =files.org=, told apart by the files module's own folder test), so a fully synced assignment groups file must never show its groups as missing and a fully synced =files.org= must show =Not yet created= 0 and as many =On Canvas= as it holds files: =On Canvas= those carrying the id property, edited since their last push or not, =Not yet created= those without; =Legacy= the ones on Canvas when the file has no =#+LAST_SYNCED= header, left out for the types whose items Canvas sends no change date for, whose pushes never write that header (announcements, assignment groups, discussions, group categories, modules, outcomes, quizzes, rubrics); =Deleted on Canvas= those marked =CANVAS_DELETED=. It must show the file's =#+LAST_SYNCED= as =Last=, and mark =[unsaved]= a file whose buffer has unsaved changes. A count that is zero, other than those two, must not be shown.
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-status" › "reports what is on Canvas and what is not yet created"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-count-entries"
@@ -698,6 +698,7 @@ For each existing file, the row must count the headings the type's own heading q
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the top-level headings only for a level-1 type's status row"
 - Verified: =test/org-canvas-test.el= › "the orphan scan and status read each type's heading query (issue #695)" › "counts the files of a foldered files.org, leaving its folders out"
 - Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved"
+- Verified: =test/org-canvas-test.el= › "org-canvas--status-report-file legacy and unsaved" › "leaves the legacy count out for a type Canvas sends no change date for (F-F12)"
 - Verified: =test/org-canvas-test.el= › "org-canvas-status and headings deleted on Canvas (issue #392)" › "counts and reports them"
 - Source: #392
 

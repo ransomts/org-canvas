@@ -438,7 +438,7 @@ otherwise the last line of the run says nothing is outstanding."
                  (org-canvas--sync-closing-count
                   :dry-run-conflict ", %d would stop at a conflict")
                  (org-canvas--sync-closing-count :fail ", %d failed"))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s"
+      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s%s"
                (if (> (+ (funcall count :fail) (funcall count :conflict)) 0)
                    "WARNING: "
                  "")
@@ -450,6 +450,9 @@ otherwise the last line of the run says nothing is outstanding."
                (org-canvas--sync-closing-count
                 :recreated
                 " %d created again (deleted on Canvas since the last push).")
+               (org-canvas--sync-closing-count
+                :gone
+                " %d no longer on Canvas: delete the heading, or remove its id to create it again.")
                (org-canvas--sync-closing-count
                 :deferred " %d deferred (will apply on a future sync).")
                ;; A role refusal or a disabled feature (issue #686).
@@ -661,6 +664,7 @@ Local edits to this heading are discarded, which is the point; you are
 asked to confirm first.  Returns nil when you say no, `pulled', or
 `gone' when Canvas no longer has the item."
   (interactive)
+  (org-canvas--check-active-course-file "pulling")
   (org-back-to-heading t)
   (run-hooks 'org-canvas--operation-start-hook)
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))

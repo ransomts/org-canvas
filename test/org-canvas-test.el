@@ -1486,6 +1486,23 @@ faked this way clears it as the real ones do."
           (when buf (kill-buffer buf)))
         (delete-file temp-file))))
 
+  (it "leaves the legacy count out for a type Canvas sends no change date for (F-F12)"
+    (with-test-course (dir :files '(("modules.org" . "* Week 1
+:PROPERTIES:
+:CANVAS_ID: 200
+:END:
+")))
+      (with-temp-buffer
+        (org-canvas--status-report-file
+         (current-buffer) "Modules" 'org-canvas-modules-file "CANVAS_ID")
+        (expect (buffer-string) :to-match "On Canvas: 1")
+        (expect (buffer-string) :not :to-match "Legacy"))))
+
+  (it "names every undated type as the status table does"
+    (let ((labels (mapcar #'car (org-canvas--status-content-types))))
+      (dolist (label org-canvas--status-undated-types)
+        (expect labels :to-contain label))))
+
   (it "shows [unsaved] marker for modified buffers"
     (let ((temp-file (make-temp-file "status-unsaved" nil ".org")))
       (unwind-protect

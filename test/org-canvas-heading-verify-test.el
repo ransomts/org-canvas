@@ -154,7 +154,7 @@ stubbed."
         (expect (test-hver--differences results) :to-equal '(0 0 1 0))
         (expect text :to-match "^#\\+TITLE: Heading verification")
         (expect text :to-match "^\\* Assignments: Essay (CANVAS_ID 1001): 0 difference(s)")
-        (expect text :to-match "ok +due_at +:: Org <2026-11-06 Fri 23:59>; Canvas 2026-11-06T23:59:00Z")
+        (expect text :to-match "ok +due_at +:: Org <2026-11-06 Fri 23:59>; Canvas <2026-11-06 Fri 23:59>")
         (expect text :to-match "ok +points +:: Org 10; Canvas 10.0")
         (expect text :to-match "ok +published +:: Org (unset: true); Canvas true")
         (expect text :to-match "ok +item 1 +:: Org \"Friday\" at 1, published; Canvas \"Friday\" at 1, published")
@@ -261,8 +261,8 @@ stubbed."
         (expect text :to-match "DIFFERS title +:: Org \"Essay\"; Canvas \"Essay (edited)\"")
         (expect text :to-match "DIFFERS published +:: Org (unset: true); Canvas false")
         (expect text :to-match "DIFFERS points +:: Org 10; Canvas 12")
-        (expect text :to-match "DIFFERS due_at +:: Org <2026-11-06 Fri 23:59>; Canvas 2026-11-07")
-        (expect text :to-match "DIFFERS lock_at +:: Org (unset); Canvas 2026-11-10"))))
+        (expect text :to-match "DIFFERS due_at +:: Org <2026-11-06 Fri 23:59>; Canvas <2026-11-07")
+        (expect text :to-match "DIFFERS lock_at +:: Org (unset); Canvas <2026-11-10"))))
 
   (it "leaves POINTS out when the heading does not write it"
     (test-hver--with-course

@@ -380,7 +380,7 @@ In =*canvas-diff*= (=M-x org-canvas-diff=):
 |-----------+-----------------------------------------------------------------|
 | =RET=       | Visit the heading, or open the Canvas object of an EXTRA/MOVED row |
 | =b= / =B=   | Open the Canvas page / edit page                                |
-| =a=         | Acknowledge an EXTRA/UNCLAIMED/MOVED row; adopt the stamp of a CHANGED row with nothing to compare |
+| =a=         | Acknowledge an EXTRA/MOVED row; adopt an UNCLAIMED row's item; adopt the stamp of a CHANGED row with nothing to compare |
 | =k=         | Delete the remote object (asks; JSON snapshot saved first)      |
 | =p=         | Pull the Canvas version (CHANGED; EXTRA quizzes and New Quizzes) |
 | =s=         | Stamp a MOVED row's item id on its paired heading               |

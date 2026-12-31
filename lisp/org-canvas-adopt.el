@@ -187,7 +187,7 @@ What the fill left in place is not written twice."
         (insert (string-trim-right aside) "\n\n")))))
 
 (defun org-canvas--adopt-read-item (feature item title)
-  "Return FEATURE's ITEM as Canvas holds it whole, or signal.
+  "Read the whole of FEATURE's ITEM from Canvas, or signal.
 A list leaves out what a fill writes, a page's text for one.  TITLE is
 for the refusal: a heading whose item cannot be read is not adopted,
 since it would be left bare for a sync to send."
@@ -239,7 +239,7 @@ returns the names of the properties that kept the heading's value."
       (set-marker end nil))))
 
 (defun org-canvas--adopt-filled-note (kept)
-  "Say what a filled heading holds, KEPT naming what stayed as written."
+  "Describe a filled heading, KEPT naming what stayed as written."
   (if kept
       (format "filled from Canvas, except %s, which you had written: sync again to send %s"
               (string-join kept ", ") (if (cdr kept) "them" "it"))

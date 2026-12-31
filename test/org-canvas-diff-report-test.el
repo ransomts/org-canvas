@@ -121,7 +121,7 @@
       (expect (lookup-key org-canvas-diff-mode-map (kbd "k")) :to-be #'org-canvas-diff-delete)
       (expect (lookup-key org-canvas-diff-mode-map (kbd "p")) :to-be #'org-canvas-diff-pull)
       (expect (lookup-key org-canvas-diff-mode-map (kbd "g")) :to-be #'org-canvas-diff-refresh)
-      (expect (buffer-string) :to-match "RET visit   b/B browse/edit on Canvas   a acknowledge/adopt")))
+      (expect (buffer-string) :to-match "RET visit   b/B browse/edit on Canvas   a hide an EXTRA, adopt an UNCLAIMED or a stamp")))
 
   (it "carries each row's feature and entry as a text property, and none off a row"
     (with-current-buffer (test-org-canvas--diff-report-buffer
@@ -358,6 +358,37 @@
           (expect (thing-at-point 'line t) :to-match "DROPPED   acknowledgment of id 1")))
       (expect org-canvas-diff-known-extras :to-equal '(("Pages" "2" nil)))
       (expect saved :to-equal '(("Pages" "2" nil)))))
+
+  (it "adopts an UNCLAIMED row's item at its heading instead of hiding it (F-F11)"
+    (with-test-course (dir :files '(("pages.org" . "* Other\n* Lab 9\nMine.\n")))
+      (let ((org-canvas-diff-known-extras nil)
+            (adopted nil))
+        (cl-letf (((symbol-function 'org-canvas-adopt-at-point)
+                   (lambda () (push (org-get-heading t t t t) adopted))))
+          (with-current-buffer
+              (test-org-canvas--diff-report-buffer
+               '((:name "Pages" :extra ((:kind unclaimed :title "Lab 9" :id "lab-9"
+                                         :property "CANVAS_URL")))))
+            (test-org-canvas--diff-goto-row 'unclaimed)
+            (let ((org-canvas--dry-run t)) (org-canvas-diff-acknowledge))
+            (expect adopted :to-be nil)
+            (expect (thing-at-point 'line t) :to-match "DRY-RUN   Lab 9 (would adopt id lab-9)")
+            (org-canvas-diff-acknowledge)
+            (expect (thing-at-point 'line t) :to-match "ADOPTED   Lab 9 (id lab-9; nothing sent)")))
+        (expect adopted :to-equal '("Lab 9"))
+        (expect org-canvas-diff-known-extras :to-be nil))))
+
+  (it "refuses an UNCLAIMED module item, which the next sync adopts (F-F11)"
+    (let ((org-canvas-diff-known-extras nil))
+      (with-current-buffer
+          (test-org-canvas--diff-report-buffer
+           '((:name "Modules"
+              :children (:name "Module Items"
+                         :extra ((:kind unclaimed :title "Readings" :id "502"
+                                  :module-id "7" :where "Week 5"))))))
+        (test-org-canvas--diff-goto-row 'unclaimed)
+        (expect (org-canvas-diff-acknowledge) :to-throw 'user-error))
+      (expect org-canvas-diff-known-extras :to-be nil)))
 
   (it "refuses a row that is not an extra"
     (with-current-buffer (test-org-canvas--diff-report-buffer

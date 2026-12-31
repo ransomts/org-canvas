@@ -1033,7 +1033,7 @@ set the run's mode; LIST-FAILS refuses the course-wide read.  Return
       (expect (length (nth 0 run)) :to-equal 1)
       (let ((prompt (car (nth 0 run))))
         (expect prompt :to-match "Canvas holds 2 override(s) the tables lack")
-        (expect prompt :to-match "'Essay 1': Students: Adams, Alice due 2026-02-20")
+        (expect prompt :to-match "'Essay 1': Students: Adams, Alice due <2026-02-20 Fri")
         (expect prompt :to-match "'Lab 2': Students: #5002"))
       (expect (nth 1 run) :to-equal nil)
       (expect (nth 2 run) :to-match "0 deleted, 2 kept that the tables lack")))
@@ -2262,7 +2262,7 @@ step returned, the prompt it asked or nil, and the API calls made."
     (let ((run (test-ovr411-delete t t)))
       (expect (nth 0 run) :to-equal '(1 . 0))
       (expect (nth 1 run) :to-match "1 override(s)")
-      (expect (nth 1 run) :to-match "Students: #279871 due 2026-09-29T18:00:00Z")
+      (expect (nth 1 run) :to-match "Students: #279871 due <2026-09-29 Tue 1[0-9]:00>")
       (expect (cl-find-if (lambda (c) (eq (car c) 'DELETE)) (nth 2 run))
               :to-be-truthy)))
 

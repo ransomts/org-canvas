@@ -75,11 +75,15 @@ but a push could clear (issue #176)."
       (_ (equal local (and remote (format "%s" remote)))))))
 
 (defun org-canvas--diff-format-remote (type remote)
-  "Return a printable form of REMOTE for TYPE."
+  "Return a printable form of REMOTE for TYPE.
+A date is spelled as a pull writes it, in the course's time zone: beside
+an Org date, Canvas's UTC made two different days look the same."
   (let ((remote (org-canvas--diff-normalize-remote remote)))
     (pcase type
       ('boolean (if remote "true" "false"))
       ('csv-enum (mapconcat #'identity (org-canvas--diff-remote-list remote) ","))
+      ((and 'timestamp (guard (stringp remote)))
+       (or (org-canvas--iso8601-to-org-timestamp remote) remote))
       (_ (if remote (format "%s" remote) "(unset)")))))
 
 (defun org-canvas--diff-observed-spec (spec specs)

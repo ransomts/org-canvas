@@ -304,6 +304,7 @@ Old text.
     (test-recovery--with test-recovery--news #'ignore
       (let ((counters (test-recovery--resync nil #'test-recovery--404)))
         (expect (plist-get counters :skip) :to-equal 1)
+        (expect (plist-get counters :gone) :to-equal 1)
         (expect (car (plist-get counters :skipped-titles))
                 :to-match "News (no longer on Canvas"))
       (expect (test-recovery--writes) :to-be nil)
@@ -530,6 +531,10 @@ Week 8.
       (expect line :to-match "2 not pushed: changed on Canvas too")
       (expect line :to-match "3 pulled from Canvas")
       (expect line :to-match "1 created again")))
+
+  (it "says what to do about an item no longer on Canvas (HW-F16)"
+    (expect (test-recovery--closing :skip 3 :gone 1)
+            :to-match "3 skipped, 0 failed\\. 1 no longer on Canvas: delete the heading, or remove its id"))
 
   (it "stays short when nothing is outstanding"
     (expect (test-recovery--closing :success 4)

@@ -711,7 +711,9 @@ groups.org and sections.org, and by id when no heading is found."
                (format "%s%s"
                        (org-canvas--override-who item)
                        (if (alist-get 'due_at item)
-                           (format " due %s" (alist-get 'due_at item))
+                           ;; The course's time, as the table writes it.
+                           (format " due %s" (org-canvas--override-format-cell
+                                              (alist-get 'due_at item)))
                          "")))
              items "; "))
 

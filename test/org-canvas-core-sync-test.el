@@ -2251,6 +2251,10 @@ LOG is a list of (LEVEL . LINE), the lines the run logged."
                            '((:success 8 :refused 3))))
             :to-equal '("Success" "Skipped" "Failed" "Deferred" "Refused")))
 
+  (it "adds a Gone column only when an item was no longer on Canvas (HW-F16)"
+    (expect (mapcar #'car (org-canvas--sync-summary-columns '((:skip 3 :gone 1))))
+            :to-equal '("Success" "Skipped" "Failed" "Deferred" "Gone")))
+
   (it "names the refused count in the type's own summary"
     (let ((temp-file (make-temp-file "sync-summary-" nil ".org"))
           (logged nil) (said nil))
@@ -2347,7 +2351,7 @@ lists (which are names, not counts) left out."
 
   (it "holds every counter PUSH-52 names"
     (dolist (key '(:success :skip :fail :deferred :dry-run :dry-run-conflict
-                   :conflict :pulled :refused))
+                   :conflict :pulled :refused :recreated :gone))
       (expect (cons key (and (memq key org-canvas--sync-stat-keys) t))
               :to-equal (cons key t)))))
 

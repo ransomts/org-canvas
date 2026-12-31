@@ -115,6 +115,7 @@ For the settings only the web interface can change: a document
 processor, anything behind LTI deep linking (issue #292).  Sends
 nothing to Canvas.  Returns the address opened."
   (interactive "P")
+  (org-canvas--check-active-course-file "opening its page")
   (let ((entry (org-canvas--browse-entry-here)))
     (when (org-before-first-heading-p)
       (user-error "Move point to a heading first"))

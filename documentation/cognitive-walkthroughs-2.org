@@ -388,6 +388,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the push names both directories and the command to switch. The others say "pages.org is not one of this course's Canvas files", or, for publish, "pages.org is not a file whose headings publish one at a time (assignments, quizzes, discussions and pages)", which contradicts itself.
 - Checked: run.
 - Smallest fix: call =org-canvas--check-active-course-file= first in each.
+- Status: fixed on 2026-12-31, every at-point command but publish checks the active course first
 
 *** E-F17 Setting the announcements aside breaks module items that link to one
 :PROPERTIES:
@@ -643,6 +644,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: A due date moved from Wednesday to Thursday shows as "DUE_AT org: <2027-09-16 Thu 23:59> canvas: 2027-09-16T03:59:00Z". Both say the 16th; Canvas holds Wednesday the 15th, 23:59. =A= asks "Replace it with Canvas's value (DUE_AT: <2027-09-16 Thu 23:59> -> 2027-09-16T03:59:00Z)?". The conflict screen and the override question do the same ("due 2027-09-30T03:59:00Z" is the 29th). Every 23:59 deadline is hit, in any zone west of UTC, on the screens the first round's fixes added so that dates could be compared. The EXTRA rows already show local time.
 - Checked: run (b4.el, b9.el, b10.el)
 - Smallest fix: format Canvas's date as the pull writes it, in all four places.
+- Status: fixed on 2026-12-31, the report, the A question, the verification and the override questions write Canvas's dates as a pull does, in the course's zone
 
 *** F-F6 The conflict screen marks every paragraph as changed
 :PROPERTIES:
@@ -698,6 +700,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: On a heading with no edits of its own, =A= asks only "Replace the body of 'HW 6' with Canvas's ...?". After a no, the due date was replaced and the row read "PARTIAL HW 6 (DUE_AT written; DESCRIPTION held: not asked; adopt it with --body (A asks) ...". It was asked, and =--body= is a shell flag.
 - Checked: run (b10.el)
 - Smallest fix: "Write DUE_AT from Canvas; replace the body too?", and "held: you said no".
+- Status: fixed on 2026-12-31, the question names what is written either way, and a no reads "held: you said no"
 
 *** F-F11 The key labelled "acknowledge/adopt" hides the item you wanted to adopt
 :PROPERTIES:
@@ -709,6 +712,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: On an EXTRA or UNCLAIMED row, =a= asks "Note for Assignments 'Lab 9' (optional):" and says "Acknowledged Assignments 500." From then on no report shows it, not even when a heading with its title waits for adoption: that heading is neither UNCLAIMED nor PENDING. An UNCLAIMED row itself says "adopt it", so =a= is the natural key. The one trace is "Acknowledged extras: 1 (org-canvas-diff-known-extras)", and the way back is to edit that variable. A push still meets the duplicate question.
 - Checked: run (c19.el)
 - Smallest fix: on an UNCLAIMED row let =a= run the adoption; word the legend "a hide an extra / adopt the stamp of a CHANGED row"; keep showing an acknowledged item when a heading has its title.
+- Status: fixed on 2026-12-31, a adopts an UNCLAIMED row's item, the legend says so, and an acknowledged item shows again when a heading has its title
 
 *** F-F12 Status calls new modules, quizzes and announcements "Legacy"
 :PROPERTIES:
@@ -720,6 +724,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: Right after the first sync of a new course: "Modules: On Canvas: 1 Not yet created: 0 Legacy: 1 (synced before change tracking)". Canvas sends no change date for these types, so the file header is never written by a push. The manual does not explain the word.
 - Checked: run (c21.el) for modules, quizzes, discussions, announcements; b1.el for rubrics and assignment groups
 - Smallest fix: leave the count out for types without a change date.
+- Status: fixed on 2026-12-31, the count is left out for the types without a change date
 
 *** F-F13 Validation counts "not pushed yet" as warnings
 :PROPERTIES:
@@ -1173,6 +1178,7 @@ Questions asked: 0.
 - What happens: "Outcome 'Control Flow' unchanged — skipped, but Canvas no longer has it: delete the heading, or remove its id to create it again." The check reads =outcome_groups/909=, but 909 is the outcome's id, not a group's, so the answer is a 404. =M-x org-canvas-diff-at-point= says "MISSING (id 909 is not in this course)" for the same reason. It happens for every unchanged outcome pushed at point. The whole-file sync is right: its check leaves this type out on purpose. Removing the id is harmless, since the push then finds the outcome by title; deleting the heading loses the text.
 - Checked: run, with the requests recorded. That Canvas answers 404 there is judgement.
 - Smallest fix: skip the check when the feature has a =:list-query= and the heading is not one of its headings, as =org-canvas--sync-item-gone-p= does; or give level-2 headings their own item URL, =outcomes/ID=. The same in =org-canvas-diff-at-point=.
+- Status: fixed on 2026-12-31, the drift check, show and pull at point refuse an outcome by name instead of reading a group of its id
 
 *** HW-F2 Prune deletes what the orphan cleanup holds back, and the workflow says it does not
 :PROPERTIES:
@@ -1196,6 +1202,7 @@ Questions asked: 0.
 - What happens: the TA moved a deadline from 23:59 to 18:59 on the same day. The screen shows "Local: <2027-01-05 Tue 23:59>" and "Canvas: 2027-01-05T23:59:00Z". They look the same and are five hours apart. The user concludes that nothing changed and presses =p=, which is what D-F5 was about. For an evening deadline the Canvas day is also one ahead. EXTRA rows of the same report do show local time.
 - Checked: run, in New York time
 - Smallest fix: print a timestamp property's Canvas value as an Org timestamp in the course's zone, as the EXTRA rows do.
+- Status: fixed on 2026-12-31, the drift report shows Canvas's dates in the course's zone, see F-F5
 
 *** HW-F4 A rubric on a discussion never attaches, and the sync counts the discussion as synced
 :PROPERTIES:
@@ -1341,6 +1348,7 @@ Questions asked: 0.
 - What happens: the section says their changes "will show as conflicts"; a deletion does not. For an unchanged heading the full sync says "SKIPPED: 'Essay 3' (no longer on Canvas)" in one line, and the closing line counts it with the unchanged ones, so it goes unseen at every sync. The way out (delete the heading, or remove its id) is said at point and in the log only.
 - Checked: run and read
 - Smallest fix: one bullet on deletions, and "1 no longer on Canvas" in the closing line.
+- Status: fixed on 2026-12-31, a bullet on deletions, and "N no longer on Canvas" in the closing line
 
 ** Works well (group D)
 - =--dry-run= before or after the command is safe for every command tried, and a wrong option is refused with the right place for it.

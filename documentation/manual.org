@@ -4319,7 +4319,7 @@ and the table after it the detail:
 | CHANGED   | visit heading  | page, edit page | adopt the stamp        | —                         | pull over the heading        | write Canvas's fields in     | show Canvas's version   | —                       |
 | MISSING   | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | EXTRA     | open the object | page, edit page | acknowledge the id    | delete it (asks)          | quizzes only (see below)     | —                            | —                       | —                       |
-| UNCLAIMED | visit heading  | page, edit page | acknowledge the id     | delete it (asks)          | —                            | —                            | —                       | —                       |
+| UNCLAIMED | visit heading  | page, edit page | adopt it               | delete it (asks)          | —                            | —                            | —                       | —                       |
 | PENDING   | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | RELOCATE  | visit heading  | —              | —                      | —                         | —                            | —                            | —                       | —                       |
 | MOVED     | open the object | —             | acknowledge the id     | delete the old copy       | —                            | —                            | —                       | stamp the id            |
@@ -4350,7 +4350,8 @@ The detail, key by key:
 | =RET=     | CHANGED, MISSING, UNCLAIMED, PENDING, RELOCATE | Open the course file with point on the heading |
 | =RET=     | EXTRA, MOVED            | Open the Canvas object in a browser: where the API said it lives, or else the page its module names |
 | =b= / =B= | CHANGED, EXTRA, UNCLAIMED | Open the Canvas object's page / edit page in a browser (see [[*Opening a Heading on Canvas][Opening a Heading on Canvas]]) |
-| =a=       | EXTRA, UNCLAIMED, MOVED | Acknowledge the id in =org-canvas-diff-known-extras=, with an optional note |
+| =a=       | EXTRA, MOVED            | Acknowledge the id in =org-canvas-diff-known-extras=, with an optional note, so later reports leave it out |
+| =a=       | UNCLAIMED               | Adopt the item for the heading of its title (=org-canvas-adopt-at-point=); refused on a module item or New Quiz item, which the next sync adopts itself |
 | =a=       | STALE-ACK               | Drop the acknowledgment                                             |
 | =a=       | CHANGED, no compared property differing | Adopt the Canvas timestamp as the heading's baseline (=org-canvas-diff-adopt-stamp=); refused when a property differs |
 | =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names the course and what the students would lose (an assignment's submissions and scores, a discussion's replies, a group category's groups), or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
@@ -4418,7 +4419,7 @@ nothing else:
   cleared is removed;
 - the heading's title, when Canvas renamed the item (a link to the old
   title elsewhere needs updating; =org-canvas-validate= lists them);
-- the body, only if you answer yes when =A= asks.  Only the heading's
+- the body, only if you answer yes when =A= asks (the question names the other fields, which are written either way).  Only the heading's
   own text is replaced, from the end of its drawer to its first
   sub-heading; its =overrides= and =accommodations= tables are kept as
   they are and written first.  A quiz's description, a New Quiz item's
