@@ -1427,10 +1427,43 @@ The flag is cleared before and after the call, so it means this post-fn
 and no other."
   (let ((ctx (org-canvas--restamp-options-ctx restamp)))
     (plist-put ctx :remote-touched nil)
-    (funcall post-fn data response ctx)
-    (when (org-canvas--ctx-get ctx :remote-touched)
-      (org-canvas--finalize-restamp-updated restamp))
-    (plist-put ctx :remote-touched nil)))
+    ;; Also when POST-FN signals: what it had written by then would
+    ;; otherwise look like somebody else's change on the next push.
+    (unwind-protect
+        (funcall post-fn data response ctx)
+      (when (org-canvas--ctx-get ctx :remote-touched)
+        (org-canvas--finalize-restamp-updated restamp))
+      (plist-put ctx :remote-touched nil))))
+
+(defun org-canvas--warn-kept-dates (title dates)
+  "Say which of DATES Canvas keeps on TITLE although the heading has none.
+Each of DATES is (KIND CANVAS-DATE WRITTEN): KIND is `due', `unlock' or
+`lock', CANVAS-DATE what the reply to the push carries, and WRITTEN
+non-nil when the heading writes one.  A push does not send a date that
+was removed from the drawer, so the reply is where it shows (H-A7).  An
+unlock date in the past restrains nobody and is passed over.  Return
+the line, or nil."
+  (when-let* ((phrases
+               (delq nil
+                     (mapcar
+                      (pcase-lambda (`(,kind ,held ,written))
+                        (when-let* (((not written))
+                                    ((stringp held))
+                                    (shown (org-canvas--iso8601-to-org-timestamp held))
+                                    ((not (and (eq kind 'unlock)
+                                               (time-less-p (date-to-time held) nil)))))
+                          (format "%s %s"
+                                  (pcase kind
+                                    ('due "has it due on")
+                                    ('unlock "opens it on")
+                                    (_ "locks it on"))
+                                  (substring shown 1 -1))))
+                      dates)))
+              (text (format "'%s': Canvas still %s, which the heading does not write; clear it on the Canvas website"
+                            title (string-join phrases " and "))))
+    (org-canvas--log-warning org-canvas--logger "[Verify] %s" text)
+    (org-canvas--user-message "%s" text)
+    text))
 
 ;;;; Finalize Failure
 

@@ -35,6 +35,8 @@
 ;;; Code:
 (require 'org-canvas-core)
 (require 'ox-html)
+(declare-function org-canvas--validate-make-issue "org-canvas-validate-issue")
+(declare-function org-canvas--validate-section-names "org-canvas-discussions")
 
 ;;;; Configuration
 
@@ -101,7 +103,23 @@ skips the announcement as unchanged.")
      :doc "Announcement author display name (read-only)")
     (:org-prop "ALLOW_COMMENTS" :data-key :allow_discussion_comments :type boolean
      :remote-fn org-canvas--announcement-remote-allow-comments
-     :doc "Allow student replies")))
+     :doc "Allow student replies"))
+  :structural-fn #'org-canvas--validate-announcement-structure)
+
+(defconst org-canvas--announcement-unpublished
+  "possible on an announcement: Canvas refuses it.  Remove the line, and write DELAYED_POST_AT to post it later"
+  "What is wrong with PUBLISHED: false on an announcement.")
+
+(defun org-canvas--validate-announcement-structure (loc)
+  "Check the sections and the PUBLISHED line of the announcement at point.
+LOC is a (:file :line :heading) plist."
+  (nconc
+   (org-canvas--validate-section-names loc)
+   (when (eq (org-canvas--boolean-word (org-entry-get (point) "PUBLISHED")) 'false)
+     (list (org-canvas--validate-make-issue
+            'error loc "PUBLISHED"
+            (format "PUBLISHED: false is not %s; a push holds the heading back"
+                    org-canvas--announcement-unpublished))))))
 
 ;;;; 1. Stage: Extraction
 
@@ -120,6 +138,8 @@ skips the announcement as unchanged.")
 (defun org-canvas--announcement-post-build (data payload)
   "Apply announcement-specific payload transformations.
 DATA is the parsed plist, PAYLOAD is the alist so far."
+  (when (and org-canvas--strict-values (not (plist-get data :published)))
+    (org-canvas--bad-value "false" "PUBLISHED" org-canvas--announcement-unpublished))
   ;; Lock comments when ALLOW_COMMENTS is false/nil.  The timestamp is a
   ;; constant so the payload hash stays stable between syncs (issue #629).
   ;; ALLOW_COMMENTS: true sends `lock_at' null, which clears a lock left

@@ -1205,6 +1205,7 @@ Questions asked: 0.
 - What happens: Canvas always answers this with a 500 (measured). The user gets one line, "WARNING: Rubric association failed for 905: ...", with an id and no title, then "Synced 'With rubric'" and "6 success, 0 failed". The hash is stored, so the next sync says "unchanged" and does not try again. A failed checkpoint in the same place fails the heading and is retried.
 - Checked: run, with the 500 stubbed
 - Smallest fix: attach the rubric to the discussion's assignment (its =assignment_id=) with type Assignment, and check that on the sandbox. Until then fail the heading as checkpoints do, and have validate say that a discussion's rubric must be attached by hand. Add =RUBRIC_LINK= and =PUBLISHED= to the manual's discussion table.
+- Status: fixed on 2026-12-31, the rubric goes on the discussion's assignment, and a refusal fails the heading
 
 *** HW-F5 A discussion with a due date but no points is posted ungraded, with no word said
 :PROPERTIES:
@@ -1216,6 +1217,7 @@ Questions asked: 0.
 - What happens: a heading with =GRADING_TYPE: points=, =DUE_AT= and =GROUP= but no =POINTS= is sent with none of the three. It is published, "Synced", validate has no finding, and students see no deadline and no grade.
 - Checked: run (payload and validate)
 - Smallest fix: a validate error, and a push warning, when =DUE_AT=, =GROUP= or =GRADING_TYPE= stands on a discussion with neither =POINTS= nor checkpoints.
+- Status: fixed on 2026-12-31, held back, and a validation error
 
 *** HW-F6 Every sync after the first asks two questions about a pull the user did not ask for
 :PROPERTIES:
@@ -1293,6 +1295,7 @@ Questions asked: 0.
 - What happens: with =POINTS=, =DUE_AT= and =GROUP= removed, the PUT has no =assignment= part. With the =CHECKPOINT_= properties replaced by =POINTS= and =DUE_AT=, no checkpoint request goes out. Canvas presumably keeps what it had. This is the pattern of H-A7.
 - Checked: run (requests); the effect on Canvas is judgement
 - Smallest fix: compare with the topic Canvas returns, and warn when it is still graded or checkpointed and the heading is not.
+- Status: fixed on 2026-12-31, one line names the grading or checkpoints Canvas keeps
 
 *** HW-F13 "Checking for Stale Headings" describes a warning that no longer comes
 :PROPERTIES:

@@ -1,0 +1,488 @@
+;;; org-canvas-web-changes-test.el --- What a push must not undo or hide -*- lexical-binding: t; -*-
+
+;;; Commentary:
+
+;; Work done on the Canvas website, or given to one student, that a push
+;; used to undo without a word, and requests Canvas refused that were
+;; counted as done (documentation/hazards.org, sandbox-runs of
+;; 2026-12-30).  Every spec runs a whole push of a small course against
+;; a stub Canvas and looks at the requests it sent.
+
+;;; Code:
+
+(require 'buttercup)
+(require 'cl-lib)
+(require 'test-helper)
+(require 'test-fixtures)
+(require 'org-canvas)
+
+(defvar test-web--requests nil "Requests sent, newest first, each (METHOD URL DATA).")
+(defvar test-web--params nil "The query parameters of the request being answered.")
+(defvar test-web--said nil "Lines shown to the user or logged as a warning or error.")
+
+(defun test-web--answer (routes method url)
+  "Return what ROUTES answer to METHOD on URL.
+Each route is (METHOD REGEXP REPLY); a REPLY that is a string is
+signalled as a failed request, one that is a function is called."
+  (let ((reply (nth 2 (cl-find-if (lambda (route)
+                                    (and (eq (car route) method)
+                                         (string-match-p (nth 1 route) url)))
+                                  routes))))
+    (cond ((stringp reply) (signal 'org-canvas-api-error (list reply)))
+          ((functionp reply) (funcall reply))
+          (reply reply)
+          ((eq method 'GET) (if (string-match-p "/[0-9]+\\'" url) '((id . 61)) []))
+          (t '((id . 61) (updated_at . "2026-01-01T00:00:00Z"))))))
+
+(defmacro test-web--with (files routes &rest body)
+  "Run BODY in a course of FILES against a Canvas answering by ROUTES."
+  (declare (indent 2))
+  `(with-test-course (dir :files ,files)
+     (setq test-web--requests nil test-web--said nil)
+     (with-org-canvas-test-config
+       (with-sync-test-env
+         (let ((org-canvas-time-zone "UTC")
+               (routes ,routes)
+               (note (lambda (_ fmt &rest args)
+                       (push (apply #'format fmt args) test-web--said))))
+           (cl-letf (((symbol-function 'org-canvas-api-request)
+                      (lambda (method url &rest args)
+                        (push (list method url (plist-get args :data)) test-web--requests)
+                        (let ((test-web--params (plist-get args :params)))
+                          (test-web--answer routes method url))))
+                     ((symbol-function 'org-canvas--log-warning) note)
+                     ((symbol-function 'org-canvas--log-error) note)
+                     ((symbol-function 'message)
+                      (lambda (fmt &rest args)
+                        (push (if fmt (apply #'format fmt args) "") test-web--said))))
+             ,@body))))))
+
+(defun test-web--sent (method &optional regexp)
+  "Return the requests with METHOD whose URL matches REGEXP, oldest first."
+  (reverse (cl-remove-if-not
+            (lambda (r) (and (eq (car r) method)
+                             (string-match-p (or regexp "") (nth 1 r))))
+            test-web--requests)))
+
+(defun test-web--writes ()
+  "Return the requests that wrote, oldest first."
+  (reverse (cl-remove 'GET test-web--requests :key #'car)))
+
+(defun test-web--said-p (regexp)
+  "Return non-nil when a line matching REGEXP was shown or logged."
+  (cl-some (lambda (line) (string-match-p regexp line)) test-web--said))
+
+(defun test-web--text (file)
+  "Return the text of FILE of the course as saved on disk."
+  (with-temp-buffer
+    (insert-file-contents (expand-file-name file org-canvas-directory))
+    (buffer-string)))
+
+(defmacro test-web--refusal (&rest body)
+  "Run BODY and return the message of the error it signals, or nil."
+  `(condition-case err (progn ,@body nil) (error (error-message-string err))))
+
+;;;; Rubrics
+
+(defconst test-web--rubric
+  "* Essay Rubric\n:PROPERTIES:\n:CANVAS_ID: 77\n:PAYLOAD_HASH: old\n:END:\n** Thesis (5 pts)\n:PROPERTIES:\n:POINTS: 5\n:END:\n"
+  "A rubric already on Canvas.")
+
+(defun test-web--rubric-files ()
+  "Return a course with that rubric and its two assignments."
+  (list (cons "rubrics.org" test-web--rubric)
+        '("assignments.org" . "* Essay\n:PROPERTIES:\n:CANVAS_ID: 501\n:END:\n* Report\n:PROPERTIES:\n:CANVAS_ID: 502\n:END:\n")))
+
+(defun test-web--rubric-live (&rest assocs)
+  "Return rubric 77 with ASSOCS, each (ID ASSIGNMENT-ID)."
+  `((id . 77) (title . "Essay Rubric") (data . [])
+    (associations . ,(vconcat (mapcar (lambda (a)
+                                        `((id . ,(car a)) (association_id . ,(cadr a))
+                                          (association_type . "Assignment")
+                                          (purpose . "grading") (use_for_grading . t)))
+                                      assocs)))))
+
+(defun test-web--rubric-routes (assessed &rest more)
+  "Return routes for rubric 77 on assignments 501 and 502.
+ASSESSED are the association ids assessments name, or a string to
+fail that read; MORE routes come first."
+  (append
+   more
+   `((GET "rubrics/77"
+          ,(lambda ()
+             (cond ((not (rassoc "assessments" test-web--params))
+                    (test-web--rubric-live '(901 501) '(902 502)))
+                   ((stringp assessed) (signal 'org-canvas-api-error (list assessed)))
+                   (t `((id . 77)
+                        (assessments . ,(vconcat (mapcar (lambda (id)
+                                                           `((rubric_association_id . ,id)))
+                                                         assessed))))))))
+     (GET "assignments/50" ((id . 501) (name . "Essay")))
+     (PUT "rubrics/77" ((rubric . ((id . 77))))))))
+
+(describe "a rubric students were already graded with"
+  (it "is left alone when two of its assignments were graded"
+    (test-web--with (test-web--rubric-files)
+        (test-web--rubric-routes '(901 902))
+      (let ((counts (org-canvas-sync-rubrics)))
+        (expect (test-web--writes) :to-be nil)
+        (expect counts :not :to-be 'success)
+        (expect (test-web--said-p "left alone: students were graded with it on 'Essay', 'Report'") :to-be-truthy)
+        (expect (test-web--said-p "0 success.*1 fail") :to-be-truthy)
+        (expect (test-web--text "rubrics.org") :to-match "PAYLOAD_HASH: old"))))
+
+  (it "is left alone when the assessments cannot be read"
+    (test-web--with (test-web--rubric-files)
+        (test-web--rubric-routes "HTTP 502")
+      (org-canvas-sync-rubrics)
+      (expect (test-web--writes) :to-be nil)
+      (expect (test-web--said-p "students may have been graded") :to-be-truthy)))
+
+  (it "keeps the graded association on and takes the other off"
+    (test-web--with (test-web--rubric-files)
+        (test-web--rubric-routes '(902))
+      (org-canvas-sync-rubrics)
+      (expect (mapcar #'cadr (test-web--sent 'DELETE)) :to-equal
+              (list (org-canvas-api-course-endpoint "rubric_associations/901")))
+      (expect (length (test-web--sent 'PUT "rubrics/77")) :to-equal 1)
+      (expect (length (test-web--sent 'POST "rubric_associations")) :to-equal 1)
+      (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")))
+
+  (it "is updated by the force command once the user says yes, and not after no"
+    (dolist (case '((t 1) (nil 0)))
+      (test-web--with (test-web--rubric-files)
+          (test-web--rubric-routes '(901 902))
+        (let ((noninteractive nil) (asked nil))
+          (cl-letf (((symbol-function 'yes-or-no-p)
+                     (lambda (q) (push q asked) (car case))))
+            (with-current-buffer (org-canvas--find-file-noselect org-canvas-rubrics-file)
+              (goto-char (point-min))
+              (ignore-errors (org-canvas-force-sync-rubric-at-point))))
+          (expect (length asked) :to-equal 1)
+          (expect (car asked) :to-match "graded with rubric 'Essay Rubric' on 'Essay', 'Report'")
+          (expect (length (test-web--sent 'PUT "rubrics/77")) :to-equal (cadr case))))))
+
+  (it "is never forced unattended"
+    (test-web--with (test-web--rubric-files) nil
+      (expect (org-canvas-force-sync-rubric-at-point) :to-throw 'user-error)
+      (expect test-web--requests :to-be nil))))
+
+(describe "a rubric update that is cut short"
+  (it "is not sent when an assignment could not be taken off, and what was off goes back"
+    (test-web--with (test-web--rubric-files)
+        (test-web--rubric-routes nil '(DELETE "rubric_associations/902" "HTTP 403"))
+      (org-canvas-sync-rubrics)
+      (expect (test-web--sent 'PUT) :to-be nil)
+      (expect (test-web--said-p "could not be taken off 'Report' first") :to-be-truthy)
+      (expect (test-web--text "rubrics.org") :not :to-match "PAYLOAD_HASH")
+      (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")))
+
+  (it "has what is off on disk before the first request that takes it off"
+    (let ((seen nil))
+      (test-web--with (test-web--rubric-files)
+          (test-web--rubric-routes
+           nil (list 'DELETE "rubric_associations"
+                     (lambda () (setq seen (test-web--text "rubrics.org")) '((id . 1)))))
+        (org-canvas-sync-rubrics)
+        (expect seen :to-match "CANVAS_RUBRIC_OFF: +\\[{.*\"association_id\":502")
+        (expect seen :not :to-match "PAYLOAD_HASH"))))
+
+  (it "fails the heading and keeps the record when an assignment would not go back"
+    (test-web--with (test-web--rubric-files)
+        (test-web--rubric-routes nil '(POST "rubric_associations" "HTTP 500"))
+      (org-canvas-sync-rubrics)
+      (expect (test-web--said-p "0 success.*1 fail") :to-be-truthy)
+      (expect (test-web--text "rubrics.org") :to-match "CANVAS_RUBRIC_OFF")
+      (expect (test-web--text "rubrics.org") :not :to-match "PAYLOAD_HASH")))
+
+  (it "is put right by the next push before anything else is sent"
+    (test-web--with
+        (list (cons "rubrics.org"
+                    (replace-regexp-in-string
+                     ":PAYLOAD_HASH: old"
+                     ":CANVAS_RUBRIC_OFF: [{\"association_id\":502,\"association_type\":\"Assignment\",\"use_for_grading\":true}]"
+                     test-web--rubric)))
+        (list (list 'GET "rubrics/77" (test-web--rubric-live '(901 501)))
+              '(PUT "rubrics/77" ((rubric . ((id . 77))))))
+      (org-canvas-sync-rubrics)
+      (expect (mapcar #'car (test-web--writes)) :to-equal '(POST PUT))
+      (let ((sent (gethash "rubric_association" (nth 2 (car (test-web--writes))))))
+        (expect (gethash "association_id" sent) :to-equal 502))
+      (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")))
+
+  (it "forgets the record of an assignment that is on again"
+    (test-web--with
+        (list (cons "rubrics.org"
+                    (replace-regexp-in-string
+                     ":PAYLOAD_HASH: old" ":CANVAS_RUBRIC_OFF: [{\"association_id\":501}]"
+                     test-web--rubric)))
+        (list (list 'GET "rubrics/77" (test-web--rubric-live '(901 501)))
+              '(PUT "rubrics/77" ((rubric . ((id . 77))))))
+      (org-canvas-sync-rubrics)
+      (expect (mapcar #'car (test-web--writes)) :to-equal '(PUT))
+      (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")))
+
+  (it "sends nothing while what an earlier update left off will not go back"
+    (test-web--with
+        (list (cons "rubrics.org"
+                    (replace-regexp-in-string
+                     ":PAYLOAD_HASH: old" ":CANVAS_RUBRIC_OFF: [{\"association_id\":502}]"
+                     test-web--rubric)))
+        (list (list 'GET "rubrics/77" (test-web--rubric-live '(901 501)))
+              '(POST "rubric_associations" "HTTP 500"))
+      (org-canvas-sync-rubrics)
+      (expect (test-web--sent 'PUT) :to-be nil)
+      (expect (test-web--text "rubrics.org") :to-match "CANVAS_RUBRIC_OFF"))))
+
+(describe "the assessments a rubric was used for"
+  (it "count for every association when one names none, or the reply is no rubric"
+    (expect (org-canvas--rubric-graded-among '(((id . 1)) ((id . 2))) '(((id . 9))))
+            :to-equal '(((id . 1)) ((id . 2))))
+    (test-web--with nil '((GET "rubrics/5" ((errors . "x"))))
+      (expect (org-canvas--rubric-assessments 5) :to-be 'unknown)))
+
+  (it "leave a role refusal of the rubric's own read a refusal"
+    (test-web--with nil
+        (list (list 'GET "rubrics/5" (lambda () (signal 'org-canvas-permission-error '("no")))))
+      (expect (org-canvas--rubric-fetch-live 5) :to-throw 'org-canvas-permission-error))))
+
+;;;; A rubric that could not be attached
+
+(defconst test-web--rubrics-file
+  '("rubrics.org" . "* Essay Rubric\n:PROPERTIES:\n:CANVAS_ID: 77\n:END:\n")
+  "The target of a RUBRIC_LINK.")
+
+(describe "a rubric Canvas would not attach"
+  (it "fails the assignment, which the next sync sends again"
+    (test-web--with
+        (list test-web--rubrics-file
+              (cons "assignments.org" "* Essay\n:PROPERTIES:\n:RUBRIC_LINK: [[file:rubrics.org::*Essay Rubric]]\n:END:\nWrite.\n"))
+        '((POST "rubric_associations" "HTTP 500"))
+      (org-canvas-sync-assignments)
+      (expect (test-web--said-p "reached Canvas, but not all of it: .*rubric 77 could not be attached")
+              :to-be-truthy)
+      (expect (test-web--text "assignments.org") :to-match "CANVAS_ID")
+      (expect (test-web--text "assignments.org") :not :to-match "PAYLOAD_HASH")))
+
+  (it "goes on a graded discussion's assignment, not on the topic"
+    (test-web--with
+        (list test-web--rubrics-file
+              (cons "discussions.org" "* Debate\n:PROPERTIES:\n:POINTS: 10\n:RUBRIC_LINK: [[file:rubrics.org::*Essay Rubric]]\n:END:\nTalk.\n"))
+        '((POST "discussion_topics" ((id . 42) (assignment . ((id . 900))))))
+      (org-canvas-sync-discussions)
+      (let ((sent (gethash "rubric_association"
+                           (nth 2 (car (test-web--sent 'POST "rubric_associations"))))))
+        (expect (gethash "association_id" sent) :to-equal 900)
+        (expect (gethash "association_type" sent) :to-equal "Assignment"))
+      (expect (test-web--text "discussions.org") :to-match "PAYLOAD_HASH")))
+
+  (it "fails a discussion for which Canvas names no assignment"
+    (test-web--with
+        (list test-web--rubrics-file
+              (cons "discussions.org" "* Debate\n:PROPERTIES:\n:POINTS: 10\n:RUBRIC_LINK: [[file:rubrics.org::*Essay Rubric]]\n:END:\nTalk.\n"))
+        nil
+      (org-canvas-sync-discussions)
+      (expect (test-web--said-p "names no assignment for the discussion 'Debate'") :to-be-truthy)
+      (expect (test-web--text "discussions.org") :not :to-match "PAYLOAD_HASH")))
+
+  (it "fails a New Quiz after its baseline is restamped"
+    (let ((restamped nil))
+      (test-web--with (list (cons "new-quizzes.org" "* Quiz\n")) nil
+        (cl-letf (((symbol-function 'org-canvas--associate-rubric)
+                   (lambda (&rest _) (signal 'org-canvas-api-error '("rubric refused"))))
+                  ((symbol-function 'org-canvas--new-quiz-restamp)
+                   (lambda (&rest _) (setq restamped t))))
+          (with-current-buffer (org-canvas--find-file-noselect org-canvas-new-quizzes-file)
+            (goto-char (point-min))
+            (expect (test-web--refusal
+                     (org-canvas--new-quiz-finalize
+                      (list :title "Quiz" :rubric-id "77" :pom (point-marker))
+                      '((id . "8") (assignment_id . 8))))
+                    :to-match "rubric refused")))
+        (expect restamped :to-be t)))))
+
+;;;; Links and sections that lead nowhere
+
+(defun test-web--group-push (group-line files)
+  "Push an assignment whose GROUP is GROUP-LINE with FILES; return the writes."
+  (test-web--with
+      (cons (cons "assignments.org"
+                  (format "* Essay\n:PROPERTIES:\n:GROUP: %s\n:END:\nWrite.\n" group-line))
+            files)
+      nil
+    (org-canvas-sync-assignments)
+    (test-web--writes)))
+
+(describe "a link that leads nowhere"
+  (it "holds the assignment back, whichever way it fails"
+    (let ((groups '(("assignment-groups.org" . "* Homework\n"))))
+      (expect (test-web--group-push "[[file:assignment-groups.org::*Homeworks]]" groups) :to-be nil)
+      (expect (test-web--said-p "GROUP: .*Heading 'Homeworks' not found") :to-be-truthy)
+      (expect (test-web--group-push "[[file:assignment-groups.org::*Homework]]" groups) :to-be nil)
+      (expect (test-web--said-p "GROUP: .*push or pull that one first") :to-be-truthy)
+      (expect (test-web--group-push "[[file:nowhere.org::*Homework]]" groups) :to-be nil)
+      (expect (test-web--said-p "GROUP: .*File not found") :to-be-truthy)
+      (expect (test-web--group-push "Homework" groups) :to-be nil)
+      (expect (test-web--said-p "GROUP: .*does not link to a heading") :to-be-truthy)))
+
+  (it "is only warned about in a dry run while its target waits for its own first push"
+    (let ((org-canvas--dry-run t) (org-canvas--strict-values t))
+      (test-web--with '(("assignment-groups.org" . "* Homework\n")) nil
+        (expect (org-canvas--resolve-link-property
+                 "[[file:assignment-groups.org::*Homework]]" "CANVAS_ID"
+                 org-canvas-assignments-file)
+                :to-be nil)))))
+
+(describe "a section name that is not in sections.org"
+  (it "holds the announcement and the discussion back instead of telling everyone"
+    (dolist (case '(("announcements.org" org-canvas-sync-announcements)
+                    ("discussions.org" org-canvas-sync-discussions)))
+      (test-web--with
+          (list '("sections.org" . "* Section 001\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n")
+                (cons (car case) "* Exam room\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Section 001, Section 1\n:END:\nB12.\n"))
+          nil
+        (funcall (cadr case))
+        (expect (test-web--writes) :to-be nil)
+        (expect (test-web--said-p "SPECIFIC_SECTIONS: 'Section 1' is not a section in sections.org")
+                :to-be-truthy))))
+
+  (it "is not asked of the word all"
+    (let ((org-canvas--strict-values t))
+      (test-web--with nil nil
+        (expect (org-canvas--resolve-section-names-to-ids " All ") :to-equal "all")
+        (expect (org-canvas--resolve-section-names-to-ids nil) :to-be nil)))))
+
+(defun test-web--issues (feature text)
+  "Return (SEVERITY PROPERTY MESSAGE) of FEATURE's structural check on TEXT."
+  (with-temp-org-buffer text
+    (org-back-to-heading t)
+    (mapcar (lambda (issue)
+              (list (plist-get issue :severity) (plist-get issue :property)
+                    (plist-get issue :message)))
+            (funcall (plist-get (gethash feature org-canvas--registry) :structural-fn)
+                     '(:file "x.org" :line 1 :heading "x")))))
+
+(describe "what validation says before such a push"
+  (it "calls an unknown section an error on both kinds"
+    (test-web--with '(("sections.org" . "* Section 001\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\n")) nil
+      (dolist (feature '("announcements" "discussions"))
+        (let ((issues (test-web--issues
+                       feature "* A\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Section 1\n:END:\n")))
+          (expect (mapcar #'car issues) :to-equal '(error))
+          (expect (nth 2 (car issues)) :to-match "\\`'Section 1' is not a section in sections.org"))
+        (expect (test-web--issues
+                 feature "* A\n:PROPERTIES:\n:SPECIFIC_SECTIONS: Section 001\n:END:\n")
+                :to-be nil))))
+
+  (it "calls PUBLISHED: false on an announcement an error"
+    (let ((issues (test-web--issues "announcements" "* A\n:PROPERTIES:\n:PUBLISHED: no\n:END:\n")))
+      (expect (mapcar #'cadr issues) :to-equal '("PUBLISHED"))
+      (expect (nth 2 (car issues)) :to-match "write DELAYED_POST_AT")))
+
+  (it "calls grading properties without POINTS an error"
+    (expect (mapcar #'cadr (test-web--issues
+                            "discussions"
+                            "* A\n:PROPERTIES:\n:DUE_AT: <2030-01-01 Tue>\n:GRADING_TYPE: points\n:END:\n"))
+            :to-equal '("DUE_AT" "GRADING_TYPE"))
+    (expect (test-web--issues "discussions" "* A\n:PROPERTIES:\n:POINTS: 0\n:DUE_AT: <2030-01-01 Tue>\n:END:\n")
+            :to-be nil)
+    (expect (test-web--issues "discussions" "* A\n:PROPERTIES:\n:GRADING_TYPE: not_graded\n:END:\n")
+            :to-be nil)))
+
+(describe "a heading that asks for what Canvas will not do"
+  (it "holds an unpublished announcement back"
+    (test-web--with '(("announcements.org" . "* A\n:PROPERTIES:\n:PUBLISHED: false\n:END:\nx\n")) nil
+      (org-canvas-sync-announcements)
+      (expect (test-web--writes) :to-be nil)
+      (expect (test-web--said-p "PUBLISHED: 'false' is not possible on an announcement") :to-be-truthy)))
+
+  (it "holds a discussion with a due date and no points back"
+    (test-web--with '(("discussions.org" . "* A\n:PROPERTIES:\n:DUE_AT: <2030-01-01 Tue 10:00>\n:END:\nx\n")) nil
+      (org-canvas-sync-discussions)
+      (expect (test-web--writes) :to-be nil)
+      (expect (test-web--said-p "DUE_AT is used on a discussion without POINTS") :to-be-truthy))))
+
+;;;; What Canvas keeps although the heading dropped it
+
+(defun test-web--assignment-said (drawer routes)
+  "Push assignment 61 with DRAWER lines against ROUTES."
+  (test-web--with
+      (list (cons "assignments.org"
+                  (format "* Essay\n:PROPERTIES:\n:CANVAS_ID: 61\n%s:END:\nWrite.\n" drawer)))
+      routes
+    (org-canvas-sync-assignments)))
+
+(describe "a date Canvas keeps although the heading has none"
+  (it "is named in one line"
+    (test-web--assignment-said
+     "" '((PUT "assignments/61" ((id . 61) (due_at . "2030-10-01T23:59:00Z") (unlock_at . :null)
+                                 (lock_at . "2030-10-03T23:59:00Z")))))
+    (expect (test-web--said-p
+             "'Essay': Canvas still has it due on 2030-10-01 Tue 23:59 and locks it on 2030-10-03 Thu 23:59")
+            :to-be-truthy))
+
+  (it "is not named when the heading writes it, or when it opened long ago"
+    (test-web--assignment-said
+     ":LOCK_AT: <2030-10-03 Thu 23:59>\n"
+     '((PUT "assignments/61" ((id . 61) (unlock_at . "2020-01-01T00:00:00Z")
+                              (lock_at . "2030-10-03T23:59:00Z")))))
+    (expect (test-web--said-p "Canvas still") :to-be nil))
+
+  (it "is the class's date, not one student's"
+    (test-web--assignment-said
+     "" '((PUT "assignments/61" ((id . 61) (has_overrides . t) (due_at . "2030-12-01T23:59:00Z")))
+          (GET "assignments/61\\'" ((id . 61) (due_at . :null)))))
+    (expect (test-web--said-p "Canvas still") :to-be nil))
+
+  (it "is left unsaid, with a warning, when the class's date cannot be read"
+    (test-web--with nil '((GET "assignments/61" "HTTP 500"))
+      (org-canvas--assignment-warn-kept-dates
+       '(:title "Essay") '((id . 61) (has_overrides . t) (due_at . "2030-12-01T23:59:00Z")))
+      (expect (test-web--said-p "Could not read the dates of 'Essay'") :to-be-truthy)
+      (expect (test-web--said-p "Canvas still") :to-be nil)))
+
+  (it "is named on a discussion that opens later or locks"
+    (test-web--with '(("discussions.org" . "* A\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\nx\n"))
+        '((PUT "discussion_topics/42" ((id . 42) (delayed_post_at . "2099-01-01T00:00:00Z")
+                                       (lock_at . "2099-02-01T00:00:00Z"))))
+      (org-canvas-sync-discussions)
+      (expect (test-web--said-p "'A': Canvas still opens it on 2099-01-01.* and locks it on 2099-02-01")
+              :to-be-truthy))))
+
+(describe "grading Canvas keeps on a discussion"
+  (it "is named when the heading has no points"
+    (test-web--with '(("discussions.org" . "* A\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\nx\n"))
+        '((PUT "discussion_topics/42" ((id . 42) (assignment_id . 900))))
+      (org-canvas-sync-discussions)
+      (expect (test-web--said-p "'A': Canvas still grades it") :to-be-truthy)))
+
+  (it "is named when only the checkpoints went"
+    (cl-letf (((symbol-function 'org-canvas--discussion-remote-checkpoints)
+               (lambda (_) '(:topic-points 5))))
+      (test-web--with '(("discussions.org" . "* A\n:PROPERTIES:\n:CANVAS_ID: 42\n:POINTS: 10\n:END:\nx\n"))
+          '((PUT "discussion_topics/42" ((id . 42) (assignment_id . 900)
+                                         (assignment . ((id . 900) (due_at . "2030-01-01T00:00:00Z"))))))
+        (org-canvas-sync-discussions)
+        (expect (test-web--said-p "'A': Canvas still has checkpoints on it") :to-be-truthy)
+        (expect (test-web--said-p "'A': Canvas still has it due on 2030-01-01") :to-be-truthy)))))
+
+(describe "a push whose later request fails"
+  (it "still ends at the time of what it had written by then"
+    (with-temp-org-buffer "* A\n:PROPERTIES:\n:CANVAS_UPDATED_AT: old\n:END:\n"
+      (org-back-to-heading t)
+      (test-web--with nil '((GET "assignments/61" ((id . 61) (updated_at . "new"))))
+        (let ((ctx (org-canvas--sync-make-ctx)))
+          (expect (test-web--refusal
+                   (org-canvas--finalize-run-post-fn
+                    (lambda (_ _ ctx)
+                      (org-canvas--finalize-note-remote-write ctx)
+                      (error "Refused"))
+                    nil nil
+                    (org-canvas--restamp-options
+                     :pom (point-marker) :endpoint "assignments" :id 61 :ctx ctx)))
+                  :to-equal "Refused")
+          (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "new")
+          (expect (org-canvas--ctx-get ctx :remote-touched) :to-be nil))))))
+
+(provide 'org-canvas-web-changes-test)
+;;; org-canvas-web-changes-test.el ends here

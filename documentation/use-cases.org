@@ -3785,7 +3785,7 @@ User goal: write a rubric in =rubrics.org=, attach it to the work it grades, cha
 The course owner.
 
 *** Stakeholders and interests
-- Course owner: one rubric can grade several assignments, and revising it keeps every link and assessment.
+- Course owner: one rubric can grade several assignments, and revising it keeps every link; a revision that would remove assessments already given is refused.
 - Graders: the assessments already entered stay readable after a revision.
 - Students: points do not move without the owner being told.
 
@@ -3805,8 +3805,8 @@ An assignment, discussion or New Quiz needs a rubric, or a rubric in use needs t
 *** Extensions and alternate flows
 - 1a. The rubric has no criterion heading: validation reports an error and the push fails for that rubric alone.
 - 1b. A criterion has no ratings table: it is sent with Full Marks and No Marks.
-- 4a. Attaching the rubric fails: the system warns, and the item still counts as synced.
-- 5a. Several assignments grade with the rubric: the system takes all but one association off for the update and puts them back afterwards, even when the update fails. One it cannot put back is an error naming the assignment to push again.
+- 4a. Attaching the rubric fails: the item counts as failed, with the reason, and the next sync sends it again.
+- 5a. Several assignments grade with the rubric: the system takes all but one association off for the update and puts them back afterwards, even when the update fails. One it cannot take off stops the update; one it cannot put back fails the rubric, and the next sync puts it back. When students of two or more of these assignments were already graded with the rubric, the system sends nothing and names them: she writes a new rubric, or runs =org-canvas-force-sync-rubric-at-point= and types yes, which removes the rubric scores and comments on all but one.
 - 5b. The new total moves the points of assignments graded by the rubric: the system warns with the old and new totals and changes no =POINTS= in Org.
 - 5c. The rubric was edited in the web UI: a push of a changed heading overwrites it, since Canvas gives no time a rubric last changed.
 - 5d. Canvas answers with a different rubric id: the heading takes it, and a warning says how to move the assignments or go back.
@@ -4032,7 +4032,7 @@ The course needs a discussion, or its points or dates change.
 5. She pushes with =org-canvas-sync-discussions=. The system sends the topic, then sets the checkpoints, and attaches the rubric.
 
 *** Extensions and alternate flows
-- 1a. The discussion is for some sections only: =SPECIFIC_SECTIONS= names them, and a name that does not resolve is left out with a warning.
+- 1a. The discussion is for some sections only: =SPECIFIC_SECTIONS= names them, and a name that does not resolve holds the discussion back.
 - 2a. It has neither points nor checkpoints: it is sent ungraded, with its closing date on the topic.
 - 3a. =POINTS= is left out: the discussion is graded out of the two checkpoints added together.
 - 5a. Canvas refuses the checkpoints, for example because the feature is off: that heading fails with Canvas's message, though the topic itself was sent, and the next sync tries again.

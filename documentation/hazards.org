@@ -447,6 +447,7 @@ One student at a time, often one with a documented need, during a timed exam or 
 - How it happens: students may not submit any more; the instructor deletes the =LOCK_AT= line and pushes. The line is not sent, Canvas keeps the lock, and the reply that still shows the lock is not remarked on. The reverse also holds: =DUE_AT= removed keeps the old due date. On a module the opposite rule applies (H-A11).
 - Checked: run (t7.el): PUT without =lock_at=, Canvas's reply carried one, message "1 success". That absence is no opinion was decided on 2026-12-14 (ASGN-05); the silence was not.
 - Smallest fix: keep the rule; when the reply holds a due, unlock or lock date the heading does not write, print one line: "'Essay': Canvas still locks it on ...; clear it in the web UI".
+- Status: fixed on 2026-12-31, one line names each date Canvas keeps (assignments and discussions)
 
 *** H-A8 Editing a web-made override with an empty "Until" brings the class lock back
 :PROPERTIES:
@@ -544,6 +545,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: =SPECIFIC_SECTIONS: Section 1= where the heading is "Section 001", or sections.org has not been pulled, or a section was renamed. Nothing resolves, so the field is left out, and left out means everyone. Canvas mails it. With two names of which one is wrong, the other section never gets it.
 - Checked: run (t1.el, t7.el): the POST carried no =specific_sections=; the warning scrolls by and the closing line is "1 success". Validation said nothing (the property is not registered for announcements).
 - Smallest fix: any name that does not resolve fails that heading before the request, and is a validation error. DISC-06 has to change with it.
+- Status: fixed on 2026-12-31, a section name that does not resolve holds the heading back, and is a validation error
 
 *** H-A15 A misspelled property name is never noticed, so a scheduled announcement is posted now
 :PROPERTIES:

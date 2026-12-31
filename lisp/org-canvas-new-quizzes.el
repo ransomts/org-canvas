@@ -728,13 +728,18 @@ reported synced and is pushed again (issue #757)."
                       (plist-get data :canvas-id)))
          (marker (point-marker))
          (items (and quiz-id (org-canvas--sync-new-quiz-items marker quiz-id)))
-         (rubric-id (plist-get data :rubric-id)))
-    ;; Associate rubric if RUBRIC_LINK is set
-    (when rubric-id
-      (org-canvas--associate-rubric
-       (alist-get 'assignment_id response) rubric-id "Assignment"))
+         (rubric-id (plist-get data :rubric-id))
+         ;; Associate rubric if RUBRIC_LINK is set; a failure waits for
+         ;; the restamp, which the next push compares with.
+         (rubric-error
+          (and rubric-id
+               (condition-case err
+                   (ignore (org-canvas--associate-rubric
+                            (alist-get 'assignment_id response) rubric-id "Assignment"))
+                 (org-canvas-api-error err)))))
     (when (and quiz-id (plist-get data :pom))
       (org-canvas--new-quiz-restamp data quiz-id))
+    (when rubric-error (signal (car rubric-error) (cdr rubric-error)))
     (when (and (consp items) (> (cdr items) 0))
       (org-canvas--signal 'org-canvas-api-error
         "%d question(s) of New Quiz '%s' did not sync; the log names each"

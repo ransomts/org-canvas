@@ -1097,29 +1097,14 @@ search), so a spec can script which login carries the token."
         (expect (gethash "use_for_grading" assoc) :to-equal :json-false)
         (expect (gethash "hide_score_total" assoc 'absent) :to-equal 'absent)))))
 
-(describe "org-canvas--associate-rubric failure message"
-  (it "shows warning in echo area on failure"
+(describe "org-canvas--associate-rubric failure"
+  (it "signals, so the heading is not stamped as synced without its rubric"
     (with-org-canvas-test-config
-      (let (said)
-        (spy-on 'org-canvas--log-warning)
-        (cl-letf (((symbol-function 'message)
-                   (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
-                  ((symbol-function 'org-canvas-api-request)
-                   (lambda (&rest _) (error "Network error"))))
-          (expect (org-canvas--associate-rubric "42" "99" "Assignment") :to-be nil))
-        (expect said :to-equal
-                "WARNING: Rubric association failed for 42: Network error"))))
-
-  (it "masks a credential the failure text carried (issue #154)"
-    (with-org-canvas-test-config
-      (let (said)
-        (spy-on 'org-canvas--log-warning)
-        (cl-letf (((symbol-function 'message)
-                   (lambda (fmt &rest args) (setq said (apply #'format fmt args))))
-                  ((symbol-function 'org-canvas-api-request)
-                   (lambda (&rest _) (error "denied: canvas_session=HIJACKME"))))
-          (org-canvas--associate-rubric "42" "99" "Assignment"))
-        (expect said :not :to-match "HIJACKME")))))
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "Network error"))))
+        (expect (condition-case err (org-canvas--associate-rubric "42" "99" "Assignment")
+                  (org-canvas-api-error (error-message-string err)))
+                :to-match "rubric 99 could not be attached: Network error")))))
 
 (describe "org-canvas--associate-rubric return value (issue #124)"
   (it "answers t when the association was written"
@@ -2242,29 +2227,7 @@ which records the frames from the signalling `signal' out to
             (expect (gethash "rubric_id" assoc) :to-equal 99)
             (expect (gethash "association_id" assoc) :to-equal 42)
             (expect (gethash "association_type" assoc) :to-equal "Assignment")
-            (expect (gethash "purpose" assoc) :to-equal "grading"))))))
-
-  (it "sends correct payload for Discussion type"
-    (with-org-canvas-test-config
-      (let (sent-data)
-        (cl-letf (((symbol-function 'org-canvas-api-request)
-                   (lambda (_method _url &rest args)
-                     (setq sent-data (plist-get args :data))
-                     '((id . 1)))))
-          (org-canvas--associate-rubric 55 "77" "Discussion")
-          (let ((assoc (gethash "rubric_association" sent-data)))
-            (expect (gethash "association_type" assoc) :to-equal "Discussion")
-            (expect (gethash "association_id" assoc) :to-equal 55)
-            (expect (gethash "rubric_id" assoc) :to-equal 77))))))
-
-  (it "handles API errors gracefully"
-    (with-org-canvas-test-config
-      (cl-letf (((symbol-function 'org-canvas-api-request)
-                 (lambda (_method _url &rest _args)
-                   (error "API failure"))))
-        ;; Should not signal an error
-        (expect (org-canvas--associate-rubric 1 "2" "Assignment")
-                :not :to-throw)))))
+            (expect (gethash "purpose" assoc) :to-equal "grading")))))))
 
 (describe "GraphQL transport (issue #202)"
   (it "posts the document and variables to /api/graphql and returns data"

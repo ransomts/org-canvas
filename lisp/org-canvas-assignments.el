@@ -1109,6 +1109,29 @@ which also puts the heading's points back"
         (org-canvas--log-warning org-canvas--logger "[Rubric] %s" text)
         (org-canvas--user-message "Assignment %s" text)))))
 
+(defun org-canvas--assignment-warn-kept-dates (data response)
+  "Say which dates Canvas keeps on DATA's assignment that the heading lacks.
+RESPONSE is the reply to the push.  With overrides its dates may be
+those of one student, so the class's own are read first."
+  (cl-flet ((dates (item)
+              (list (list 'due (alist-get 'due_at item) (plist-get data :due_at))
+                    (list 'unlock (alist-get 'unlock_at item) (plist-get data :unlock_at))
+                    (list 'lock (alist-get 'lock_at item) (plist-get data :lock_at)))))
+    (let ((item response))
+      (when (and (eq (alist-get 'has_overrides response) t)
+                 (cl-some (lambda (date) (and (stringp (nth 1 date)) (not (nth 2 date))))
+                          (dates response)))
+        (setq item (condition-case err
+                       (org-canvas-api-request 'GET
+                         (org-canvas-api-course-endpoint
+                          "assignments/%s" (alist-get 'id response))
+                         :params org-canvas--assignment-read-params)
+                     (org-canvas-api-error
+                      (ignore (org-canvas--log-warning org-canvas--logger
+                                "[Verify] Could not read the dates of '%s' (%s)"
+                                (plist-get data :title) (error-message-string err)))))))
+      (org-canvas--warn-kept-dates (plist-get data :title) (dates item)))))
+
 (defun org-canvas--assignment-post-finalize (data response &optional ctx)
   "Verify assignment properties and associate rubric.
 DATA is the parsed assignment plist, RESPONSE is the Canvas API response,
@@ -1121,21 +1144,23 @@ CTX the run context a remote write is declared on."
       (org-canvas--log-warning org-canvas--logger
         "[Verify] '%s': assignment_group_id mismatch! Expected %s, got %s"
         (plist-get data :title) expected-group actual-group)))
-  ;; Associate rubric, carrying the grading flags so a push keeps them.
-  ;; Canvas touches the assignment for the association, so the write is
-  ;; reported and finalize re-reads updated_at from it (issue #124).
+  (org-canvas--assignment-warn-kept-dates data response)
+  (org-canvas--assignment-warn-kept-rubric data response)
   (let ((rubric-id (plist-get data :rubric-id))
         (assignment-id (alist-get 'id response)))
+    ;; A post policy is GraphQL, not part of the PUT; it touches the
+    ;; assignment too, so it is declared the same way (issue #202).
+    (when (org-canvas--assignment-push-post-policy data assignment-id)
+      (org-canvas--finalize-note-remote-write ctx))
+    ;; Associate rubric, carrying the grading flags so a push keeps them.
+    ;; Canvas touches the assignment for the association, so the write is
+    ;; reported and finalize re-reads updated_at from it (issue #124).
+    ;; Last, since one that Canvas refuses fails the heading.
     (when (and rubric-id
                (org-canvas--assignment-associate-rubric
                 assignment-id rubric-id
                 (list :use-for-grading (plist-get data :rubric-use-for-grading)
                       :hide-score-total (plist-get data :rubric-hide-score-total))))
-      (org-canvas--finalize-note-remote-write ctx))
-    (org-canvas--assignment-warn-kept-rubric data response)
-    ;; A post policy is GraphQL, not part of the PUT; it touches the
-    ;; assignment too, so it is declared the same way (issue #202).
-    (when (org-canvas--assignment-push-post-policy data assignment-id)
       (org-canvas--finalize-note-remote-write ctx))))
 
 ;;;; Main Sync Function

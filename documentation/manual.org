@@ -2157,7 +2157,8 @@ A criterion heading with no table gets the default two ratings: "Full Marks", wo
 
 A rubric heading that carries a =CANVAS_ID= is *updated in place*: the id, the
 assignment associations that point at it, and the rubric assessments already
-recorded against it all survive the push (#123).  A rubric is created only
+recorded against it survive the push (#123), with one exception that is
+refused rather than sent; see the last item below.  A rubric is created only
 when the heading has no id; if Canvas already holds one under the same title,
 the duplicate-title guard offers to adopt it rather than replacing it.
 
@@ -2177,6 +2178,15 @@ Two things Canvas does to an update are handled for you:
   assignment associations off for the duration of the update and puts them
   back, flags included, on the same rubric -- also when the update fails --
   so nothing needs a re-push afterwards.  The log names every step.
+  While an assignment is off, =CANVAS_RUBRIC_OFF= on the heading says so; if
+  Emacs ends in between, the next rubric sync puts it back first.
+- Canvas drops the rubric scores and comments given on an assignment when the
+  rubric is taken off it.  So a rubric that students of two or more
+  assignments were already graded with is *not* updated: the sync counts it as
+  failed and names the assignments.  Write a new rubric for the assignments
+  still to come, or, to change this one all the same, put point on it and run
+  =M-x org-canvas-force-sync-rubric-at-point=, which asks for a typed yes.
+  The grades themselves stay either way.
 
 Because an association marked =RUBRIC_USE_FOR_GRADING= sets its assignment's
 points to the rubric's total, a push that changes the total moves the points
@@ -2308,6 +2318,8 @@ Discussion boards for student interaction.
 | =POINTS=          | number    | Points possible (for graded)          |
 | =DUE_AT=          | timestamp | Due date (for graded)                 |
 | =GROUP=           | link      | Assignment group (for graded)         |
+| =RUBRIC_LINK=     | link      | Rubric in rubrics.org (for graded)    |
+| =PUBLISHED=       | boolean   | Visible to students (default true)    |
 | =ALLOW_RATING=    | boolean   | Allow post rating                     |
 | =ONLY_GRADERS_CAN_RATE= | boolean | Restrict rating to graders     |
 | =SORT_BY_RATING=  | boolean   | Sort posts by rating                  |
@@ -2318,6 +2330,10 @@ Discussion boards for student interaction.
 | =CHECKPOINT_REPLY_POINTS= | number | Points for the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLY_DUE_AT= | timestamp | Due date of the reply-to-entry checkpoint |
 | =CHECKPOINT_REPLIES_REQUIRED= | number | Replies to peers required (default 1) |
+
+The properties marked "for graded" need =POINTS= (0 is allowed) or checkpoints. Without them Canvas makes an ungraded topic with no deadline, so a push holds such a heading back. A push never takes the grading off a discussion again; when =POINTS= is gone from the heading and Canvas still grades it, the push says so.
+
+=SPECIFIC_SECTIONS= must name headings of =sections.org=. A name that is not there holds the heading back, since a missing section would mean everyone.
 
 =PINNED=, =ALLOW_RATING=, =ONLY_GRADERS_CAN_RATE= and =SORT_BY_RATING= are sent as written: =true= turns the setting on and =false= turns it off, so a discussion pinned in the web UI is unpinned by writing =PINNED: false=. A flag left out of the drawer is not sent, and Canvas keeps whatever it holds.
 
@@ -2397,6 +2413,8 @@ Course announcements.
 | =DELAYED_POST_AT= | timestamp | Scheduled post time            |
 | =ALLOW_COMMENTS= | boolean   | Allow student replies          |
 | =SPECIFIC_SECTIONS= | string | Comma-separated section names (resolved to IDs via sections.org) |
+
+A section name that is not a heading of =sections.org= holds the announcement back, since without it Canvas would mail the whole class. =PUBLISHED: false= is not possible on an announcement: Canvas refuses it. To post later, write =DELAYED_POST_AT=.
 
 Replies are closed unless =ALLOW_COMMENTS= is =true=: the push locks the announcement with a fixed lock date in the past. =ALLOW_COMMENTS: true= clears the lock date, so it also reopens replies on an announcement locked by an earlier push or in the web UI.
 
@@ -6271,6 +6289,7 @@ These commands delete the item at the current cursor position:
 | =org-canvas-delete-file-at-point=            | Delete file at point             |
 | =org-canvas-delete-module-at-point=          | Delete module at point           |
 | =org-canvas-delete-rubric-at-point=          | Delete rubric at point; refuses one an assignment grades with unless given a prefix argument |
+| =org-canvas-force-sync-rubric-at-point=      | Push the rubric at point although its assignments were graded with it, after a typed yes |
 | =org-canvas-detach-rubric-at-point=          | Take the rubric off the assignment at point, by its own association, and send its =POINTS= back |
 | =org-canvas-delete-assignment-group-at-point= | Delete assignment group at point |
 | =org-canvas-delete-group-category-at-point=  | Delete group category at point   |

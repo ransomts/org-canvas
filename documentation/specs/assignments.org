@@ -92,7 +92,7 @@ A =GRADING_TYPE= that is not one of Canvas's grading types must log a warning na
 :CUSTOM_ID: asgn-05
 :END:
 
-=POINTS=, =DUE_AT=, =UNLOCK_AT=, =LOCK_AT=, =ALLOWED_EXTENSIONS=, =MAX_ATTEMPTS=, =GROUP=, =GROUP_CATEGORY_ID=, =GRADING_STANDARD_ID= and =POSITION= must each be sent (as =points_possible=, =due_at=, =unlock_at=, =lock_at=, =allowed_extensions=, =allowed_attempts=, =assignment_group_id=, =group_category_id=, =grading_standard_id=, =position=) only when the heading writes a value for it, and left out of the body otherwise. A property removed from the drawer therefore leaves Canvas's value as it was: removing =DUE_AT= does not clear the due date. This is intended (decided 2026-12-14): absence is no opinion, as for every other content type, and a date is cleared in the web UI. Dates are sent as ISO 8601 times; =ALLOWED_EXTENSIONS= is split on commas and white space.
+=POINTS=, =DUE_AT=, =UNLOCK_AT=, =LOCK_AT=, =ALLOWED_EXTENSIONS=, =MAX_ATTEMPTS=, =GROUP=, =GROUP_CATEGORY_ID=, =GRADING_STANDARD_ID= and =POSITION= must each be sent (as =points_possible=, =due_at=, =unlock_at=, =lock_at=, =allowed_extensions=, =allowed_attempts=, =assignment_group_id=, =group_category_id=, =grading_standard_id=, =position=) only when the heading writes a value for it, and left out of the body otherwise. A property removed from the drawer therefore leaves Canvas's value as it was: removing =DUE_AT= does not clear the due date. This is intended (decided 2026-12-14): absence is no opinion, as for every other content type, and a date is cleared in the web UI. A date Canvas keeps so is named after the push ([[file:push-pipeline.org::#push-77][PUSH-77]]). Dates are sent as ISO 8601 times; =ALLOWED_EXTENSIONS= is split on commas and white space.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes points_possible"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-build-payload" › "includes due_at when present"
@@ -165,12 +165,12 @@ When the heading writes =EXTERNAL_TOOL_URL= or =EXTERNAL_TOOL_ID=, the push must
 :CUSTOM_ID: asgn-10
 :END:
 
-=GROUP= must be an Org link to a heading in =assignment-groups.org=, and the push must send that heading's =CANVAS_ID= as =assignment_group_id=. A link that does not resolve to a heading with a =CANVAS_ID= must send no =assignment_group_id=, so Canvas keeps the assignment where it is. =GROUP_CATEGORY_ID= may be a link to =group-categories.org= or a bare id.
+=GROUP= must be an Org link to a heading in =assignment-groups.org=, and the push must send that heading's =CANVAS_ID= as =assignment_group_id=. A =GROUP= that does not resolve to a heading with a =CANVAS_ID= holds the assignment back ([[file:push-pipeline.org::#push-76][PUSH-76]]). =GROUP_CATEGORY_ID= may be a link to =group-categories.org= or a bare id.
 
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "resolves GROUP link to assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-parse-entry with cross-file links" › "returns number for assignment_group_id"
 - Verified: =test/org-canvas-assignments-test.el= › "org-canvas--assignment-resolve-link-id"
-- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment_group_id when the GROUP link does not resolve"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment whose GROUP link does not resolve"
 
 *** ASGN-11 Dates out of order or in the past warn and never stop the push
 :PROPERTIES:
