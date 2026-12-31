@@ -325,6 +325,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (T3): =git status= listed the log, and it held "Would send Adams, A: {"posted_grade":"2"}; comment "This looks copied."".
 - Smallest fix: add =org-canvas.log= to =org-canvas--student-data-files= and call the ignore step when the log is first opened.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the log is on the student-data list and its first line runs the .gitignore step
 
 *** H-G20 The question does not show which student's file is attached, or a score above the maximum
 :PROPERTIES:
@@ -880,6 +881,7 @@ The students of another section or term get the wrong content, or a helper chang
 - Checked: run, with made-up credentials and no token. (a) Activation said "Activated course: New (ID: 2 ...)" while the directory and the pages file were Old's; the batch setup did the same. (b) After the error the session had the third course's files with course id 2 and the name "New". The syncs that would follow were not run.
 - Smallest fix: After loading, compare =org-canvas-directory= with the directory asked for and stop when they differ, naming the line. On an error, restore the directory, address and id that were set before.
 - Multi-request?: no.
+- Status: fixed on 2026-12-31, activation and the batch setup refuse a directory that is not the course's, and a failed load restores the course before
 
 *** H-L11 Two writing commands ignore the allowlist
 :PROPERTIES:

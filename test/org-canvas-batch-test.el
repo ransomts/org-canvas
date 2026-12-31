@@ -267,15 +267,26 @@
             (expect default-directory :to-equal dir)
             (expect find-file-visit-truename :to-be t))))))
 
-  (it "keeps an org-canvas-directory the credentials file sets"
+  (it "keeps a directory below its own that the credentials file sets"
+    (test-batch--with-temp-dir dir
+      (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
+        (insert ";;; -*- lexical-binding: t; -*-\n"
+                (format "(setq org-canvas-directory %S)\n"
+                        (expand-file-name "canvas/" dir))))
+      (with-org-canvas-course-globals
+        (let ((find-file-visit-truename nil) (default-directory "/"))
+          (org-canvas-batch-setup dir)
+          (expect org-canvas-directory
+                  :to-equal (expand-file-name "canvas/" dir))))))
+
+  (it "refuses credentials that name another course's directory"
     (test-batch--with-temp-dir dir
       (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
         (insert ";;; -*- lexical-binding: t; -*-\n"
                 "(setq org-canvas-directory \"/elsewhere/\")\n"))
       (with-org-canvas-course-globals
         (let ((find-file-visit-truename nil) (default-directory "/"))
-          (org-canvas-batch-setup dir)
-          (expect org-canvas-directory :to-equal "/elsewhere/")))))
+          (expect (org-canvas-batch-setup dir) :to-throw 'user-error)))))
 
   (it "uses the current directory and returns nil without a credentials file"
     (test-batch--with-temp-dir dir

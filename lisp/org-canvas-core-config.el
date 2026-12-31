@@ -449,7 +449,45 @@ on without the rest of it.  Return the file loaded, or nil."
                                    file (error-message-string err))
          nil)))))
 
+(defconst org-canvas--course-variables
+  '(org-canvas-directory org-canvas-base-url org-canvas-course-id
+    org-canvas-api-token org-canvas-read-only org-canvas-write-allowlist
+    org-canvas--file-api-token)
+  "The variables that together say which course is loaded, and how.")
+
+(defun org-canvas--check-course-directory (directory file)
+  "Refuse when credentials FILE named a course directory outside DIRECTORY.
+A copied credentials file still names the directory it came from, and
+every command would then work on that course's Org files with this
+course's id.  A directory below DIRECTORY is fine."
+  (unless (and (org-canvas--nonempty-string-p org-canvas-directory)
+               (let ((named (file-name-as-directory
+                             (expand-file-name org-canvas-directory))))
+                 (or (string-prefix-p (file-name-as-directory directory) named)
+                     (file-in-directory-p named directory))))
+    (user-error "%s sets org-canvas-directory to %s, but it is the credentials file of %s; correct the (setq org-canvas-directory ...) line in it, or for a new semester run M-x org-canvas-new-semester there"
+                file org-canvas-directory (directory-file-name directory))))
+
 (defun org-canvas--load-course-credentials (file)
+  "Load credentials FILE and leave the session on its course.
+See `org-canvas--read-course-credentials', which this returns the
+value of.  When FILE cannot be loaded, or names another directory, the
+course loaded before stays loaded whole: a new directory with the last
+course's id is worse than either."
+  (let ((before (mapcar #'symbol-value org-canvas--course-variables))
+        (directory (file-name-directory (expand-file-name file))))
+    (condition-case err
+        (progn
+          ;; What FILE does not say must not come from the last course.
+          (setq org-canvas-directory directory
+                org-canvas-course-id "")
+          (prog1 (org-canvas--read-course-credentials file)
+            (org-canvas--check-course-directory directory file)))
+      (error
+       (cl-mapc #'set org-canvas--course-variables before)
+       (signal (car err) (cdr err))))))
+
+(defun org-canvas--read-course-credentials (file)
   "Load credentials FILE as the only source of this session's course.
 What an earlier course left behind is cleared first: the write
 allowlist, which would refuse this course's files (issue #550), and the
@@ -542,17 +580,34 @@ a buffer that visits no file."
   (car (seq-find (lambda (entry) (file-equal-p (cdr entry) directory))
                  org-canvas-courses)))
 
+(defun org-canvas--courses-set-elsewhere-p ()
+  "Return non-nil when `org-canvas-courses' was set outside Customize.
+A `setq' in an init file wins over the saved list or loses to it,
+depending on which comes last, so a course registered here is gone
+after a restart, or a later edit of the `setq' does nothing."
+  (and org-canvas-courses
+       (not (equal org-canvas-courses
+                   (ignore-errors
+                     (eval (car (get 'org-canvas-courses 'saved-value)) t))))
+       (not (get 'org-canvas-courses 'customized-value))))
+
 (defun org-canvas--offer-register-course (directory)
   "Ask for a name to save DIRECTORY under in `org-canvas-courses'.
 A name given replaces an entry of the same name and becomes the active
-course; an empty answer registers nothing."
-  (let ((name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
+course; an empty answer registers nothing.  Warns when the init file
+sets the list itself, which would hide the course after a restart."
+  (let ((elsewhere (org-canvas--courses-set-elsewhere-p))
+        (name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
     (unless (string-empty-p name)
       (customize-save-variable
        'org-canvas-courses
        (cons (cons name directory)
              (assoc-delete-all name (copy-sequence org-canvas-courses))))
-      (setq org-canvas--active-course-name name))))
+      (setq org-canvas--active-course-name name)
+      (when elsewhere
+        (display-warning
+         'org-canvas
+         "Your init file sets org-canvas-courses itself, and may hide the list just saved through Customize.  Remove that line: its courses are saved in the list too.")))))
 
 (defvar org-canvas--file-var-registry nil
   "Alist of (VARIABLE-SYMBOL . FILENAME) for feature file paths.
@@ -973,15 +1028,16 @@ pinned to whatever fallback `org-canvas--path' picked at load time
 
 (defconst org-canvas--student-data-files
   '("people.org" "groups.org" "gradebook.org" "gradebook-scores.eld"
-    "discussion-replies.org" "submissions/")
+    "discussion-replies.org" "submissions/" "org-canvas.log")
   "The .gitignore lines that keep student data out of a course repository.
 The names are the files a pull fills with student data by default:
 the roster (people.org), the group members (groups.org), the gradebook
-and its scores file, and the discussion replies; the last line is the
+and its scores file, and the discussion replies; then the
 submissions directory, which holds the grading files, the quiz
 attempts and the peer reviews and writes its own .gitignore when
 created (`org-canvas-submissions-write-gitignore'), the line here
-covering the default location when that option is off.  The setup
+covering the default location when that option is off; and the log,
+which holds the names, scores and comments a push sends.  The setup
 wizard offers these lines beside the credentials file, and
 `org-canvas--student-data-ignore' is what a pull runs on the file it
 writes.  coverage.org's covered table is the list's source of truth:
@@ -1385,6 +1441,16 @@ DESTINATION should be one of: buffer, file, both."
   "Return the effective log file path."
   (or org-canvas-log-file
       (org-canvas--path "org-canvas.log")))
+
+(defun org-canvas--log-ignore-new-file (file)
+  "Keep the log FILE just begun out of git, when it is the course's own.
+A log under `org-canvas-log-file' is where the user put it, and is
+left alone."
+  (when (and (null org-canvas-log-file)
+             (org-canvas--nonempty-string-p org-canvas-directory))
+    (org-canvas--student-data-ignore file)))
+
+(setq org-canvas--log-new-file-function #'org-canvas--log-ignore-new-file)
 
 (defvar org-canvas--logger
   (org-canvas--logger-make

@@ -82,11 +82,7 @@ credentials file.
 
 ** Loading a Course Again, and Switching
 
-A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, set the variable in your init file, or load that course's =org-canvas-credentials.el= with =M-x load-file=:
-
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, the command takes its directory instead and asks for a name.  The list is saved through Customize, so do not also set it in your init file.  When a credentials file cannot be loaded, or sets =org-canvas-directory= to another course's directory, the command refuses and the course before stays loaded.
 
 Activating a course takes its token, write allowlist and course from its own credentials file: a token the course before it set is never used for this one.  The read-only mark is the exception.  When the course before was read-only and the new file does not set =org-canvas-read-only=, the session stays read-only, and the message says so; add =(setq org-canvas-read-only nil)= to the file of a course you own and activate it again ([[file:specs/course-lifecycle.org::#life-11][LIFE-11]]).
 
@@ -6833,8 +6829,8 @@ Additional logging variables:
 
 | Variable                        | Description                      |
 |---------------------------------+----------------------------------|
-| =org-canvas-log-level=            | Minimum log level (default: info)|
-| =org-canvas-log-destination=      | Where to log (default: buffer)   |
+| =org-canvas-log-level=            | Minimum log level (default: debug)|
+| =org-canvas-log-destination=      | Where to log (default: both)     |
 | =org-canvas-log-file=             | Log file path                    |
 | =org-canvas-log-request-bodies=   | Log full request/response bodies |
 | =org-canvas-request-timeout=      | API timeout in seconds (default: 15) |

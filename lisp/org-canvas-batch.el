@@ -131,7 +131,7 @@ for (issue #424)."
 DIRECTORY defaults to `default-directory'.  Load the credentials
 file found there, if any, without printing its name or contents,
 after setting `org-canvas-directory' to DIRECTORY, which the file may
-override; then the course settings file there, if any
+move to a directory below it but not elsewhere; then the course settings file there, if any
 \(`org-canvas-load-course-config', issue #499).
 Set `find-file-visit-truename', so a script that opens a course file
 itself gets the buffer org-canvas uses (issue #97).  The
@@ -149,7 +149,8 @@ copy silently.  Return the credentials file loaded, or nil."
     (setq default-directory dir)
     (setq org-canvas-directory dir)
     (when (file-exists-p credentials)
-      (load credentials nil t t))
+      (load credentials nil t t)
+      (org-canvas--check-course-directory dir credentials))
     (org-canvas-load-course-config dir)
     (org-canvas--api-token-forget)
     (org-canvas--time-zone-reset)

@@ -271,6 +271,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the wizard and the rollover save the list in the =custom-set-variables= block. If the =setq= from the guide comes after that block, it wins at the next start: a course registered as "DS 101 Spring" was gone after a restart and only "DS 101 Fall" was offered. If the block comes last, later edits to the =setq= do nothing.
 - Checked: run for the first case (two real Emacs sessions with one init file); the second was read.
 - Smallest fix: in the guides, replace the =setq= with a command that registers the course. =org-canvas-activate-course= could offer to register a directory when the list is empty.
+- Status: fixed on 2026-12-31, the guides no longer show the setq, activation registers the course, and registering warns when the init file sets the list
 
 *** E-F6 Loading a course with load-file keeps the last course's name, token, allowlist and read-only mark
 :PROPERTIES:
@@ -282,6 +283,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: =load-file= runs only the file's own lines. After course X, loading Y's file gave a status screen with "Course: 222" above "Active course: X". X's token stayed in use when Y's file had none, X's read-only mark refused Y's writes with no word on where it came from, and X's allowlist refused Y's =assignments.org=. The fixes for A-F10 and A-F15 are only in =org-canvas-activate-course=. In a fresh Emacs the route is fine.
 - Checked: run.
 - Smallest fix: let =org-canvas-activate-course= take a directory that is not registered, and name that command wherever =load-file= stands now.
+- Status: fixed on 2026-12-31, org-canvas-activate-course takes a directory, and every guide and message names it instead of load-file
 
 *** E-F7 From another course's file, a one-type or full sync pushes the active course and does not say which
 :PROPERTIES:
@@ -382,6 +384,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the readme calls the dry run "(no API calls)", though it reads from Canvas. The readme shows a =LAST_SYNCED= on the heading after a sync; the code writes =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= there and no =LAST_SYNCED=. The FAQ says of a timeout "Nothing is created twice" (see H-L2). The manual gives the log's defaults as buffer and info; the code has both and debug, so a log file appears in the course directory unasked. The FAQ's advice for a stuck sync is to set the level to debug, which it already is.
 - Checked: read; the properties, the log file and the debug lines run.
 - Smallest fix: correct the five places.
+- Status: fixed on 2026-12-31, the five sentences corrected
 
 *** E-F16 Most at-point commands refuse another course's file without saying why
 :PROPERTIES:

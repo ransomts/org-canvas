@@ -92,11 +92,7 @@ Or create =org-canvas-credentials.el= manually in your course directory (not tra
 
 A new Emacs session has no course loaded.  Load yours with =M-x org-canvas-activate-course=, which offers the courses registered in =org-canvas-courses=; that is what the wizard's last question, a name to register the course under, is for.  The same command switches between courses.  Opening one of a course's files does not load the course.
 
-If you skipped that question or wrote the credentials file by hand, register the course in your init file, or load its credentials file with =M-x load-file=:
-
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+If you skipped that question or wrote the credentials file by hand, the same command takes the course's directory instead of a name, and then asks for a name to register it under. The list is saved through Customize; do not also set =org-canvas-courses= in your init file, which would hide the courses registered later.
 
 ** Course Structure
 
@@ -222,7 +218,8 @@ After syncing, org-canvas automatically adds:
 
 #+begin_src org
 :CANVAS_ID: 123456
-:LAST_SYNCED: [2025-02-02 Sun 10:30]
+:CANVAS_UPDATED_AT: 2025-02-02T15:30:00Z
+:PAYLOAD_HASH: 5f1d7a84db00d2fce00b31a7fc73224f
 #+end_src
 
 * Viewing and Grading Submissions

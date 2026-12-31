@@ -132,13 +132,14 @@ After writing the credentials file, =org-canvas-init= must set the session's cou
 :CUSTOM_ID: life-09
 :END:
 
-=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names to choose from, or, when no course is registered, stop with a =user-error= saying how to register one. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
+=org-canvas-activate-course= takes a name in =org-canvas-courses= or a course's directory. It must signal a =user-error= and change nothing when the name is not in the list and is no directory, when the directory does not exist, or when it holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names and a choice that asks for a directory; when no course is registered it must ask for the directory at once, and in batch stop with a =user-error=. A directory that is not registered must be offered for registration once it is loaded. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors on unknown course name"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when directory does not exist"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when credentials file is missing"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "offers completing-read from org-canvas-courses"
-- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says how to register a course when none is"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "refuses in batch when no course is registered and none is named"
+- Verified: =test/org-canvas-multicourse-test.el= › "activating a course nobody registered (E-F6)"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when API token is empty"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when course ID is empty"
 
@@ -733,6 +734,41 @@ With =org-canvas-directory= empty, validation that found no course file, the sta
 - Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "says so, where it used to pass or to miss a file"
 - Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "leaves a validation of an empty course to say only what it read"
 - Source: [[file:../cognitive-walkthroughs-2.org::#e-f4][cognitive walkthroughs 2, E-F4]]
+
+*** LIFE-63 A course that cannot be loaded leaves the last one loaded
+:PROPERTIES:
+:CUSTOM_ID: life-63
+:END:
+
+When the credentials file signals, or leaves =org-canvas-directory= at a directory that is not the one it sits in nor below it, activation must stop with an error and the directory, address, course id, token, read-only mark and allowlist must be what they were before. The error for a wrong directory must name the line to correct and =org-canvas-new-semester=. A file that sets no course id must leave none, never the last course's. The batch entry point must refuse the wrong directory too.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "leaves the course before it loaded, whole"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "names the line to correct when the file names another directory"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "takes no id from the last course when the file sets none"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-setup" › "refuses credentials that name another course's directory"
+- Source: [[file:../hazards.org::#h-l9][hazards, H-L9]]
+
+*** LIFE-64 Registering says when the init file hides the list
+:PROPERTIES:
+:CUSTOM_ID: life-64
+:END:
+
+When =org-canvas-courses= holds a value that is not the one saved through Customize, registering a course must warn that the init file sets the list itself and may hide the course after a restart.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "warns when the list came from a setq"
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "is quiet when the list is the saved one, or empty"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f5][cognitive walkthroughs 2, E-F5]]
+
+*** LIFE-65 The log stays out of git
+:PROPERTIES:
+:CUSTOM_ID: life-65
+:END:
+
+The log in the course directory holds students' names, scores and comments. The first line written to it in a session must run the same step as a student-data pull, which adds it to the =.gitignore= of the work tree it is in. A log placed by =org-canvas-log-file= is left alone.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "keeps the course's log out of git from its first line on"
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "leaves a log the user placed alone"
+- Source: [[file:../hazards.org::#h-g19][hazards, H-G19]]
 
 * Left Open
 

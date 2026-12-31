@@ -299,7 +299,7 @@ Spelled once here for the preflight message and the setup wizard."
             "<course-id>")))
 
 (defconst org-canvas--api-load-course-hint
-  "If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init."
+  "If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init."
   "How to get a course loaded, for the messages of a session without one.")
 
 (defun org-canvas--ensure-credentials ()
