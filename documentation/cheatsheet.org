@@ -14,7 +14,6 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 | =d=   | =org-canvas-sync-dry-run=            | Preview sync (reads, never writes) |
 | =f=   | =org-canvas-force-push=              | Sync all, skip conflicts           |
 | =@=   | /sync-at-point submenu/              | Sync single heading                |
-| =b= / =B= | =org-canvas-browse-at-point= / =-browse-edit-at-point= | Open the heading's Canvas page / edit page |
 
 ** Pull
 
@@ -55,7 +54,8 @@ From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-ca
 | Key | Command                          | Description                         |
 |-----+----------------------------------+-------------------------------------|
 | =i=   | =org-canvas-init=                  | Setup wizard                        |
-| =c=   | =org-canvas-activate-course=       | Switch course                       |
+| =c=   | =org-canvas-activate-course=       | Load a course (after a restart), or switch |
+| =b= / =B= | =org-canvas-browse-at-point= / =-browse-edit-at-point= | Open the heading's Canvas page / edit page |
 | =t=   | =org-canvas-test-connection=       | Test API connection                 |
 | =v=   | =org-canvas-validate=              | Validate offline (no API)           |
 | =V=   | =org-canvas-validate-all=          | Validate, push-only advice included |

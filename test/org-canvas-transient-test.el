@@ -197,7 +197,19 @@
         (expect (gated-p writing) :to-be-truthy))
       (dolist (reading '("Pull" "Tools" "Log"))
         (expect (plist-of reading) :to-be-truthy)
-        (expect (gated-p reading) :to-be nil)))))
+        (expect (gated-p reading) :to-be nil))))
+
+  (it "leaves opening a heading on Canvas to a read-only course"
+    ;; Both commands only open a browser, so they belong to no group a
+    ;; read-only course greys out.
+    (dolist (command '(org-canvas-browse-at-point org-canvas-browse-edit-at-point))
+      (let ((column (cl-find-if
+                     (lambda (col)
+                       (test-org-canvas-transient--column-has-command-p col command))
+                     (test-org-canvas-transient--columns
+                      (get 'org-canvas-dispatch 'transient--layout)))))
+        (expect column :to-be-truthy)
+        (expect (prin1-to-string column) :not :to-match ":inapt-if-not")))))
 
 ;;;; Autoloads
 
