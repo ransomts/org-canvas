@@ -1475,6 +1475,13 @@ REPLY of `fail' signals.  A request that is not a GET signals."
         (expect (org-canvas--delete-item-loss '((id . 3) (assignment_id . :null)))
                 :to-be nil))))
 
+  (it "says so when a graded item's assignment cannot be read"
+    (with-org-canvas-test-config
+      (cl-letf (((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) (error "HTTP 500"))))
+        (expect (org-canvas--delete-item-loss '((id . 3) (assignment_id . 8)))
+                :to-equal "whether it holds student work could not be checked"))))
+
   (it "names the course and the student work in a prune"
     (let ((org-canvas-assignments-file
            (make-temp-file "prune-ask-" nil ".org"
