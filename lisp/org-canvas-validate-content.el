@@ -731,12 +731,10 @@ syllabus holding raw HTML is flagged too
 ;;;; 7. Module Item Ids
 
 (defun org-canvas--validate-module-item-ids (file)
-  "Warn when two module item headings in FILE claim the same CANVAS_ID.
-An item's id belongs to one module.  A block copied under a second
-module with its drawer intact claims an item the first module holds;
-the sync copes — the copy is created fresh where it sits (issue #105)
-— but two headings naming one id is never what was meant, and the
-extra copy is what a move that should have been a cut looks like.
+  "Report two module item headings in FILE that claim the same CANVAS_ID.
+A block copied with its drawer intact claims the item it was copied
+from.  The push sends neither, since the copy would rename that item or
+take it out of its module.
 A heading Canvas deleted, or one under a module it deleted, claims
 nothing: a push skips it (issue #402).
 Returns a list of issues, one per duplicated id."
@@ -758,10 +756,10 @@ Returns a list of issues, one per duplicated id."
       (let ((places (reverse (gethash id seen))))
         (when (cdr places)
           (push (org-canvas--validate-make-issue
-                 'warning
+                 'error
                  (list :file file :line (car (car places)) :heading (cdr (car places)))
                  "CANVAS_ID"
-                 (format "Module item CANVAS_ID %s is claimed by %d headings (lines %s) — an item belongs to one module; drop the id on the copy so it is created fresh"
+                 (format "Module item CANVAS_ID %s is claimed by %d headings (lines %s) — a push sends none of them; delete the CANVAS_ID line from the copy so it is created fresh"
                          id (length places)
                          (mapconcat (lambda (p) (format "%d" (car p))) places ", ")))
                 issues))))

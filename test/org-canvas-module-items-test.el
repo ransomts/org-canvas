@@ -1226,26 +1226,24 @@
            (test-org-canvas-module-item-payload "SubHeader" :json-false)))
         (expect (length calls) :to-equal 1))))
 
-  (it "keeps the created item and warns once when the follow-up PUT fails"
+  (it "keeps the created item and notes the flag that did not land"
     (with-org-canvas-test-config
-      (let ((calls nil) (warnings nil) result)
+      (let ((calls nil) result
+            (data (list :title "Objectives" :type "SubHeader" :canvas-id nil)))
         (cl-letf (((symbol-function 'org-canvas-api-request)
                    (lambda (method url &rest args)
                      (push (list method url (plist-get args :data)) calls)
                      (pcase method
                        ('POST '((id . 4) (title . "Objectives") (published . :json-false)))
-                       ('PUT (signal 'error '("Internal Server Error"))))))
-                  ((symbol-function 'org-canvas--log-warning)
-                   (lambda (_logger fmt &rest args)
-                     (push (apply #'format fmt args) warnings))))
+                       ('PUT (signal 'error '("Internal Server Error")))))))
           (setq result (org-canvas--module-item-push-to-api
-                        7 '(:title "Objectives" :type "SubHeader" :canvas-id nil)
+                        7 data
                         (test-org-canvas-module-item-payload "SubHeader" t))))
         (expect (length calls) :to-equal 2)
         (expect (alist-get 'id result) :to-equal 4)
         (expect (alist-get 'published result) :to-be :json-false)
-        (expect (length warnings) :to-equal 1)
-        (expect (car warnings) :to-match "Objectives.*published flag could not be set.*Internal Server Error"))))
+        (expect (plist-get data :flag-error)
+                :to-match "Objectives.*published flag could not be set.*Internal Server Error"))))
 
   (it "also fixes the flag of a header recreated after a 404"
     (with-org-canvas-test-config

@@ -512,6 +512,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - Checked: run (t5.el): with a remote =unlock_at= and prerequisite 39 in the list the sync had just read, it sent ="unlock_at":null,"prerequisite_module_ids":[]=, "1 success", and validation was clean. Sending the null is intended (#688); doing it over a value the file never held is the hazard.
 - Smallest fix: the run already lists the modules. When Canvas holds an =unlock_at= or prerequisites and the heading writes none and has never written one, warn and leave the field out (or ask).
 - Multi-request?: yes, modules then items
+- Status: fixed on 2026-12-31, a setting the heading never wrote is left alone and named (CANVAS_MODULE_SETTINGS)
 
 *** H-A12 A scheduled release publishes content that says PUBLISHED: false
 :PROPERTIES:

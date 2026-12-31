@@ -58,6 +58,7 @@
 (declare-function org-canvas--module-item-read-props "org-canvas-module-items")
 (declare-function org-canvas--module-pull-replace-items "org-canvas-module-items")
 (declare-function org-canvas--module-pull-item "org-canvas-module-items")
+(declare-function org-canvas--validate-make-issue "org-canvas-validate-issue")
 (declare-function org-canvas--module-sync-items "org-canvas-module-items")
 (declare-function org-canvas--module-item-self-owned-p "org-canvas-module-items")
 ;; The file vars belong to the content modules, which are loaded beside
@@ -107,7 +108,8 @@
     (:org-prop "PREREQUISITE_MODULE_IDS" :data-key :prerequisite_module_ids :type csv-enum
      :doc "Canvas ids of modules that must be completed first (comma separated)")
     (:org-prop "PUBLISH_AT" :data-key :publish_at :type timestamp :local-only t
-     :doc "Release date: sync publishes this module and its contents once passed")))
+     :doc "Release date: sync publishes this module and its contents once passed"))
+  :structural-fn #'org-canvas--validate-module-hidden-items)
 (org-canvas-register-properties "module-items"
   :label "Module Items"
   :file-var 'org-canvas-modules-file
@@ -192,6 +194,105 @@ Accepts comma-separated Canvas module IDs."
   (when prereq-string
     (mapcar #'string-trim (split-string prereq-string "," t))))
 
+;;;; Settings a Heading Never Wrote (H-A11)
+;;
+;; A module's lock date, prerequisites and two flags go out also when
+;; the heading writes none of them, so that removing the line clears the
+;; value on Canvas (issue #688).  Canvas gives modules no `updated_at',
+;; so nothing told a value somebody set on the website from one the
+;; heading used to have, and an item added in Org opened the module.
+;; The heading therefore remembers which settings it has written.
+
+(defconst org-canvas--module-settings-property "CANVAS_MODULE_SETTINGS"
+  "Property naming the module settings the heading wrote when last synced.")
+
+;; A copied course and a deleted module keep no such memory.
+(org-canvas-register-id-property org-canvas--module-settings-property)
+
+(defconst org-canvas--module-settings
+  '(("UNLOCK_AT" . "unlock_at")
+    ("PREREQUISITE_MODULE_IDS" . "prerequisite_module_ids")
+    ("REQUIRE_SEQUENTIAL_PROGRESSION" . "require_sequential_progress")
+    ("PUBLISH_FINAL_GRADE" . "publish_final_grade"))
+  "The module settings sent to clear them, and their Canvas fields.")
+
+(defun org-canvas--module-settings-written (pom)
+  "Return the settings of `org-canvas--module-settings' POM's heading writes."
+  (cl-remove-if-not (lambda (name) (org-entry-get pom name))
+                    (mapcar #'car org-canvas--module-settings)))
+
+(defun org-canvas--module-settings-stamp (pom)
+  "Remember on the module heading at POM which settings it writes now."
+  (let ((written (org-canvas--module-settings-written pom)))
+    (if written
+        (org-canvas-org-set-property pom org-canvas--module-settings-property
+                                     (string-join written " "))
+      (org-entry-delete pom org-canvas--module-settings-property))))
+
+(defun org-canvas--module-settings-not-ours (data)
+  "Return the (PROPERTY . FIELD) settings DATA's heading never wrote."
+  (cl-remove-if (lambda (setting)
+                  (member (car setting) (plist-get data :settings-ours)))
+                org-canvas--module-settings))
+
+(defun org-canvas--module-settings-withhold (data payload)
+  "Take out of PAYLOAD the settings DATA's heading never wrote.
+Sent empty they would clear what was set on the Canvas website."
+  (when-let* ((module (and payload (gethash "module" payload))))
+    (dolist (setting (org-canvas--module-settings-not-ours data))
+      (remhash (cdr setting) module))))
+
+(defun org-canvas--module-settings-tell (data response)
+  "Name in one line the settings RESPONSE holds that DATA never wrote."
+  (let ((held (cl-remove-if-not
+               (lambda (setting)
+                 (let ((value (org-canvas--registry-normalize-remote
+                               (alist-get (intern (cdr setting)) response))))
+                   (and value (not (equal value []))
+                        (not (equal value "")))))
+               (org-canvas--module-settings-not-ours data))))
+    (when held
+      (let ((text (format "'%s': %s set on the Canvas website, not by the heading, and left as it is; write it in modules.org to manage it here"
+                          (plist-get data :title)
+                          (mapconcat #'car held " and "))))
+        (org-canvas--log-warning org-canvas--logger "[Verify] %s" text)
+        (org-canvas--user-message "Module %s" text)))))
+
+;;;; A Hidden Module Whose Content Is Public (F-F7)
+
+(defun org-canvas--module-item-public-title (marker dir)
+  "Return the title of the item at MARKER when its content is published.
+Nil for a header, an external URL, a link that leads nowhere and
+unpublished content.  DIR resolves the link."
+  (org-with-point-at marker
+    (let* ((link (and (looking-at org-complex-heading-regexp)
+                      (match-string-no-properties 4)))
+           (target (and (not (org-canvas--module-item-self-owned-p))
+                        (org-canvas--module-item-target link dir))))
+      (when (and target
+                 (with-current-buffer (org-canvas--find-file-noselect (car target))
+                   (org-canvas--interpret-boolean
+                    (org-canvas--published-raw (cdr target)) t)))
+        (org-canvas--module-item-display-title link (org-get-heading t t t t))))))
+
+(defun org-canvas--validate-module-hidden-items (loc)
+  "Note a module at point that is hidden while its content is public.
+LOC is a (:file :line :heading) plist.  Canvas keeps the two apart: the
+page of an unpublished module is still found under Pages."
+  (when (eq (org-canvas--boolean-word (org-entry-get (point) "PUBLISHED")) 'false)
+    (let* ((markers (org-canvas--module-collect-item-markers (point)))
+           (dir (file-name-directory (expand-file-name org-canvas-modules-file)))
+           (public (delq nil (mapcar (lambda (m)
+                                       (org-canvas--module-item-public-title m dir))
+                                     markers))))
+      (dolist (m markers) (set-marker m nil))
+      (when public
+        (list (org-canvas--validate-make-issue
+               'note loc "PUBLISHED"
+               (format "'%s' is unpublished but %d of its items are public outside Modules (%s); M-x org-canvas-unpublish-module hides them too"
+                       (org-get-heading t t t t) (length public)
+                       (string-join public ", "))))))))
+
 ;;;; 1. Stage: Extraction - Module
 
 (defun org-canvas--module-read-props (pom)
@@ -203,7 +304,12 @@ Accepts comma-separated Canvas module IDs."
         :unlock-at-raw (org-entry-get pom "UNLOCK_AT")
         :prerequisite-module-ids (org-entry-get pom "PREREQUISITE_MODULE_IDS")
         :require-sequential-raw (org-entry-get pom "REQUIRE_SEQUENTIAL_PROGRESSION")
-        :publish-final-grade-raw (org-entry-get pom "PUBLISH_FINAL_GRADE")))
+        :publish-final-grade-raw (org-entry-get pom "PUBLISH_FINAL_GRADE")
+        :settings-ours (append
+                        (org-canvas--module-settings-written pom)
+                        (split-string
+                         (or (org-entry-get pom org-canvas--module-settings-property) "")
+                         " " t))))
 
 (defun org-canvas--module-transform-props (raw)
   "Transform raw property strings RAW into typed module data.
@@ -220,7 +326,8 @@ Pure function — no buffer access."
           :require-sequential-progress (org-canvas--interpret-boolean
                                         (plist-get raw :require-sequential-raw))
           :publish-final-grade (org-canvas--interpret-boolean
-                                (plist-get raw :publish-final-grade-raw)))))
+                                (plist-get raw :publish-final-grade-raw))
+          :settings-ours (plist-get raw :settings-ours))))
 
 (defun org-canvas--module-parse-entry ()
   "Extract module data from the module heading at point or above it.
@@ -311,7 +418,10 @@ so a push at point there pushes that module with its items (issue
      nil)))
 
 (defun org-canvas--module-push-to-api (data payload &optional ctx)
-  "Send module PAYLOAD to Canvas API based on DATA in run context CTX."
+  "Send module PAYLOAD to Canvas API based on DATA in run context CTX.
+Without the settings the heading never wrote; what is left out here is
+still in the payload's hash, so a heading's hash does not depend on it."
+  (org-canvas--module-settings-withhold data payload)
   (org-canvas--push-to-api data payload
                            (org-canvas--push-options
                             :ctx ctx
@@ -341,13 +451,28 @@ is the run context the write is declared on."
 (defun org-canvas--module-sync-children (data response &optional ctx)
   "Sync the items of the module DATA and RESPONSE describe, then publish it.
 CTX is the run context the items record their moves and skips in.  The
-module is published last, so students never see it half filled."
+module is published last, so students never see it half filled.  An item
+that did not go out fails the module, whose hash is dropped: counted as
+synced, the module was skipped as unchanged ever after."
+  (org-canvas--module-settings-tell data response)
+  (org-canvas--module-settings-stamp (plist-get data :pom))
   (let ((module-id (alist-get 'id response))
         (modules-file-dir (file-name-directory
                            (expand-file-name org-canvas-modules-file))))
     (when module-id
       (org-canvas--log-info org-canvas--logger "[Module Items] Syncing items for module %s..." module-id)
-      (org-canvas--module-sync-items module-id (point) modules-file-dir ctx)
+      (let* ((counts (org-canvas--module-sync-items
+                      module-id (point) modules-file-dir ctx))
+             (unsent (+ (or (nth 2 counts) 0)
+                        (cl-count-if
+                         (lambda (entry)
+                           (and (plist-get entry :unread)
+                                (equal (plist-get entry :module-id) module-id)))
+                         (org-canvas--ctx-get ctx :module-items-pending)))))
+        (when (> unsent 0)
+          (org-entry-delete (plist-get data :pom) org-canvas--prop-payload-hash)
+          (org-canvas--signal 'org-canvas-api-error
+            "%d of its items did not go out (each is named above)" unsent)))
       (org-canvas--module-publish-created data response ctx))))
 
 (defun org-canvas--module-dry-run-items (data ctx)
@@ -905,6 +1030,7 @@ keeps its module-item links resolving (#435)."
           ;; them, so a mirror keeps a module Canvas holds unpublished
           ;; unpublished on the next push (issue #688).
           (org-canvas--pull-item-from-registry "modules" mod pos)
+          (org-canvas--module-settings-stamp pos)
           (cl-incf mod-count)
           (goto-char pos)
           (setq item-count (+ item-count

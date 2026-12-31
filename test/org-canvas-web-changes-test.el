@@ -466,6 +466,117 @@ fail that read; MORE routes come first."
         (expect (test-web--said-p "'A': Canvas still has checkpoints on it") :to-be-truthy)
         (expect (test-web--said-p "'A': Canvas still has it due on 2030-01-01") :to-be-truthy)))))
 
+;;;; Modules and their items
+
+(defconst test-web--week
+  "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 40\n:PAYLOAD_HASH: old\n:END:\n** Read\n:PROPERTIES:\n:ITEM_TYPE: SubHeader\n:END:\n"
+  "A module on Canvas with a header that is not.")
+
+(describe "a module item that did not go out"
+  (it "fails the module, whose hash goes, so the next sync sends it"
+    (test-web--with (list (cons "modules.org" test-web--week))
+        '((POST "modules/40/items" "HTTP 500") (PUT "modules/40\\'" ((id . 40))))
+      (org-canvas-sync-modules)
+      (expect (test-web--said-p "'Week 1' reached Canvas, but not all of it: .*1 of its items did not go out")
+              :to-be-truthy)
+      (expect (test-web--text "modules.org") :not :to-match "PAYLOAD_HASH")))
+
+  (it "leaves a new module hidden, since it is published after its items"
+    (test-web--with '(("modules.org" . "* Week 1\n** Read\n:PROPERTIES:\n:ITEM_TYPE: SubHeader\n:END:\n"))
+        '((POST "modules/40/items" "HTTP 500")
+          (POST "modules\\'" ((id . 40) (published . :json-false))))
+      (org-canvas-sync-modules)
+      (expect (test-web--sent 'PUT) :to-be nil)
+      (expect (test-web--text "modules.org") :to-match "CANVAS_ID: +40")))
+
+  (it "fails the module when its publish flag was refused, with the item's id kept"
+    (test-web--with (list (cons "modules.org" test-web--week))
+        '((POST "modules/40/items" ((id . 9) (title . "Read") (published . :json-false)))
+          (PUT "modules/40/items/9" "HTTP 500") (PUT "modules/40\\'" ((id . 40))))
+      (org-canvas-sync-modules)
+      (expect (test-web--said-p "Item 'Read' (id 9) was created but its published flag could not be set")
+              :to-be-truthy)
+      (expect (test-web--text "modules.org") :to-match "CANVAS_ID: +9")
+      (expect (test-web--text "modules.org") :not :to-match "PAYLOAD_HASH")))
+
+  (it "fails the module when its item list could not be read"
+    (test-web--with (list (cons "modules.org" test-web--week)) '((PUT "modules/40\\'" ((id . 40))))
+      (cl-letf (((symbol-function 'org-canvas--module-remote-items) (lambda (_) 'unknown)))
+        (org-canvas-sync-modules))
+      (expect (test-web--sent 'POST) :to-be nil)
+      (expect (test-web--text "modules.org") :not :to-match "PAYLOAD_HASH"))))
+
+(describe "a module item heading copied with its Canvas id"
+  (it "is not sent, nor is the item it came from, in one module or in two"
+    (dolist (between '("" "* Week 2\n"))
+      (test-web--with
+          (list (cons "modules.org"
+                      (concat "* Week 1\n:PROPERTIES:\n:CANVAS_ID: 40\n:END:\n"
+                              "** Read\n:PROPERTIES:\n:CANVAS_ID: 9\n:ITEM_TYPE: SubHeader\n:END:\n"
+                              between
+                              "** Write\n:PROPERTIES:\n:CANVAS_ID: 9\n:ITEM_TYPE: SubHeader\n:END:\n")))
+          '((PUT "modules/40\\'" ((id . 40))))
+        (org-canvas-sync-modules)
+        (expect (cl-remove-if-not (lambda (r) (string-match-p "items" (nth 1 r)))
+                                  (test-web--writes))
+                :to-be nil)
+        (expect (test-web--said-p "'Read': two item headings carry CANVAS_ID 9") :to-be-truthy)
+        (expect (test-web--said-p "'Write': two item headings carry CANVAS_ID 9") :to-be-truthy)))))
+
+(defun test-web--module-sent (drawer reply)
+  "Push module 40 with DRAWER lines, Canvas answering REPLY; return the fields sent."
+  (test-web--with
+      (list (cons "modules.org"
+                  (format "* Exam week\n:PROPERTIES:\n:CANVAS_ID: 40\n%s:END:\n" drawer)))
+      (list (list 'PUT "modules/40\\'" (append '((id . 40)) reply)))
+    (org-canvas-sync-modules)
+    (push (test-web--text "modules.org") test-web--said)
+    (gethash "module" (nth 2 (car (test-web--sent 'PUT "modules/40\\'"))))))
+
+(describe "a module setting made on the Canvas website"
+  (it "is left alone and named when the heading never wrote it"
+    (let ((sent (test-web--module-sent
+                 "" '((unlock_at . "2030-12-10T00:00:00Z") (prerequisite_module_ids . [39])
+                      (require_sequential_progress . :json-false)))))
+      (dolist (field '("unlock_at" "prerequisite_module_ids" "require_sequential_progress"
+                       "publish_final_grade"))
+        (expect (gethash field sent 'absent) :to-be 'absent))
+      (expect (test-web--said-p "'Exam week': UNLOCK_AT and PREREQUISITE_MODULE_IDS set on the Canvas website")
+              :to-be-truthy)))
+
+  (it "is cleared when the heading had written it and dropped it"
+    (let ((sent (test-web--module-sent ":CANVAS_MODULE_SETTINGS: UNLOCK_AT\n" '((unlock_at . nil)))))
+      (expect (gethash "unlock_at" sent 'absent) :to-be nil)
+      (expect (gethash "prerequisite_module_ids" sent 'absent) :to-be 'absent)
+      (expect (test-web--said-p "CANVAS_MODULE_SETTINGS") :to-be nil)))
+
+  (it "is remembered once the heading writes it, also by a pull"
+    (test-web--module-sent ":UNLOCK_AT: <2030-12-10 Tue 08:00>\n" nil)
+    (expect (test-web--said-p ":CANVAS_MODULE_SETTINGS: UNLOCK_AT") :to-be-truthy)
+    (test-web--with '(("modules.org" . "")) nil
+      (cl-letf (((symbol-function 'org-canvas-api-request-all-pages)
+                 (lambda (&rest _)
+                   '(((id . 40) (name . "Exam week") (published . t) (items . [])
+                      (unlock_at . "2030-12-10T08:00:00Z"))))))
+        (org-canvas-pull-modules))
+      (expect (test-web--text "modules.org") :to-match "CANVAS_MODULE_SETTINGS: +UNLOCK_AT"))))
+
+(describe "a hidden module whose content is public"
+  (it "is a note that names the content and the command"
+    (test-web--with
+        '(("pages.org" . "* Notes\n* Draft\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n"))
+        nil
+      (let ((week (concat "* Week 5\n:PROPERTIES:\n:PUBLISHED: %s\n:END:\n"
+                          "** [[file:pages.org::*Notes][Notes]]\n** [[file:pages.org::*Draft][Draft]]\n"
+                          "** Header\n:PROPERTIES:\n:ITEM_TYPE: SubHeader\n:END:\n")))
+        (let ((issues (test-web--issues "modules" (format week "false"))))
+          (expect (mapcar #'car issues) :to-equal '(note))
+          (expect (nth 2 (car issues))
+                  :to-match "'Week 5' is unpublished but 1 of its items are public outside Modules (Notes); M-x org-canvas-unpublish-module"))
+        (expect (test-web--issues "modules" (format week "true")) :to-be nil)
+        (expect (test-web--issues "modules" "* W\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n")
+                :to-be nil)))))
+
 (describe "a push whose later request fails"
   (it "still ends at the time of what it had written by then"
     (with-temp-org-buffer "* A\n:PROPERTIES:\n:CANVAS_UPDATED_AT: old\n:END:\n"

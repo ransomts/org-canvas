@@ -1901,7 +1901,7 @@ Course navigation structure with ordered content.
 | =REQUIRE_SEQUENTIAL_PROGRESSION= | boolean   | Force items to be completed in order |
 | =PREREQUISITE_MODULE_IDS=        | string    | Comma-separated module IDs required  |
 
-A push sends every one of these on each module it pushes, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list); left unsent, Canvas kept the old value. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
+A push sends each of these that the heading writes, or wrote at the last sync, so a property set to =false= or removed clears the setting on Canvas (=UNLOCK_AT= goes as null, =PREREQUISITE_MODULE_IDS= as an empty list). A setting made on the Canvas website that the heading never wrote is left alone, and the push names it; =CANVAS_MODULE_SETTINGS= in the drawer is how the heading remembers what it wrote. =org-canvas-pull-modules= writes them, and the module's =PUBLISHED=, from Canvas's copy, as a pull of one module does, so a module Canvas holds unpublished stays unpublished after the next push; a module's =PUBLISH_AT= is never overwritten (#688).
 
 =org-canvas-sync-module-at-point= with point on an item heading pushes the module that holds it, items included.
 
@@ -1996,10 +1996,12 @@ run says so and falls back to updating by id, reconciling nothing; an item headi
 
 A dry run (=org-canvas-sync-dry-run=, or a push at point under it) of a module it would push reads that module's items and walks them as a push would, sending nothing: the log names each item it would create or update, with the completion requirement it would send, each twin it would adopt, each move and delete, and each item left in place or pending.  A module not on Canvas yet has no items to read, and the log says they would be created with it (#688).
 
-=org-canvas-validate= warns when two item headings claim the same
-=CANVAS_ID=: a block that was copied rather than cut.  The sync copes (the
-copy is created fresh where it sits), but the extra heading is rarely what
-was meant.
+=org-canvas-validate= reports an error when two item headings claim the same
+=CANVAS_ID=: a block that was copied rather than cut.  A sync sends neither
+of them, since the copy would rename the item it came from or take it out of
+its module.  Delete the =CANVAS_ID= line from the copy.
+
+A module whose item did not go out counts as failed and is sent again by the next sync.
 
 *** File Item Links
 
@@ -3953,6 +3955,7 @@ Until its date a module goes to Canvas unpublished, and so does each assignment,
 - A heading that writes =PUBLISHED: true= is published at once, whatever the date.  If a module is already live and you add a =PUBLISH_AT= ahead of now, the next sync takes it and its content down unless they say =PUBLISHED: true=.
 - Content that another module already shows stays published.  So does the front page.
 - A New Quiz is not covered: a push never sends its publish state, so check it on Canvas.
+- =PUBLISHED: false= on a module hides the module only; its pages and assignments can still be found outside Modules.  =M-x org-canvas-unpublish-module= hides both, and =org-canvas-validate= notes a hidden module whose content is public.
 
 =M-x org-canvas-apply-scheduled-releases= runs the same pass on its own.
 

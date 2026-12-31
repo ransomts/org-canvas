@@ -548,8 +548,9 @@ alone to the item under MODULE-ID and return the PUT's reply, so what
 is stamped and logged is the item as it is.  Any other RESPONSE is
 returned as it came: an item of a foreign type has no flag of its own
 to fix, and a reply without a flag or an id says nothing.  A failed
-PUT is one warning, not a failure: the item exists and its id must be
-stamped, and the next sync updates it with the flag."
+PUT is noted in DATA as :flag-error: the item exists and its id must be
+stamped, after which `org-canvas--module-item-finalize' fails it, so
+that the next sync sends the flag."
   (let ((wanted (org-canvas--module-item-wanted-published payload))
         (got (and (listp response) (alist-get 'published response)))
         (id (and (listp response) (alist-get 'id response)))
@@ -570,9 +571,9 @@ stamped, and the next sync updates it with the flag."
              'PUT (org-canvas-api-course-endpoint "modules/%s/items/%s" module-id id)
              :data body))
         (error
-         (org-canvas--log-warning org-canvas--logger
-           "[Stage 3: Execute] Item '%s' (id %s) was created but its published flag could not be set: %s"
-           title id (error-message-string err))
+         (plist-put data :flag-error
+                    (format "Item '%s' (id %s) was created but its published flag could not be set: %s"
+                            title id (error-message-string err)))
          response)))))
 
 (defun org-canvas--module-item-push-to-api (module-id data payload)
@@ -644,12 +645,15 @@ children, but once the child sync lists the module's items on Canvas
 \(issue #105) it would have asked for the items of a module that does
 not exist, once per item.  A dry run stamps nothing: the push answered
 with the dry-run sentinel, and an adopted id (issue #179) is only
-logged."
+logged.  Signals, once the id is saved, when the item's published flag
+was refused."
   (if (org-canvas--dry-run-response-p response)
       (org-canvas--log-info org-canvas--logger
         "[DRY-RUN] Would stamp CANVAS_ID %s on item '%s'"
         (or (plist-get data :canvas-id) "(new)") (plist-get data :title))
-    (org-canvas--finalize-item data response)))
+    (org-canvas--finalize-item data response)
+    (when-let* ((why (plist-get data :flag-error)))
+      (org-canvas--signal 'org-canvas-api-error "%s" why))))
 
 ;;;; Cross-Module Moves
 ;;
@@ -1195,8 +1199,9 @@ issue #688)."
 (defun org-canvas--module-item-hold (data module-id marker reason dir ctx)
   "Leave the item DATA at MARKER in MODULE-ID pending for REASON.
 It is logged, and remembered in CTX's :module-items-pending for the
-end-of-run retry pass, which resolves its link against DIR.  Returns
-the title as the summary names it."
+end-of-run retry pass, which resolves its link against DIR; :unread
+there says that only the module's list was missing, which the next sync
+may read.  Returns the title as the summary names it."
   (let ((title (plist-get data :title)))
     (org-canvas--log-warning org-canvas--logger "[Module Item] Skipping '%s': %s"
       title reason)
@@ -1204,8 +1209,32 @@ the title as the summary names it."
                           (list :module-id module-id
                                 :marker (copy-marker marker)
                                 :title title
-                                :dir dir))
+                                :dir dir
+                                :unread (not (org-canvas--module-item-unresolved-p
+                                              data))))
     (format "%s (%s)" title reason)))
+
+(defun org-canvas--module-shared-item-ids ()
+  "Return the item ids more than one level-2 heading of this file carries.
+A heading Canvas deleted claims nothing."
+  (let ((seen nil) (shared nil))
+    (org-map-entries
+     (lambda ()
+       (let ((id (org-entry-get (point) "CANVAS_ID")))
+         (when (and id (not (org-canvas--sync-deleted-stamp)))
+           (if (member id seen) (cl-pushnew id shared :test #'equal) (push id seen)))))
+     "LEVEL=2" 'file)
+    shared))
+
+(defun org-canvas--module-item-refuse-copied (data shared)
+  "Signal when DATA's id is in SHARED, the ids two item headings carry.
+A copied heading would rename the item it was copied from, or take it
+out of its module; which one is the copy only the instructor knows."
+  (let ((id (plist-get data :canvas-id)))
+    (when (and id (member id shared))
+      (org-canvas--signal 'org-canvas-validation-error
+        "'%s': two item headings carry CANVAS_ID %s, so neither was sent; delete the CANVAS_ID line from the copy"
+        (plist-get data :title) id))))
 
 (defun org-canvas--module-sync-items (module-id module-pom modules-file-dir
                                                 &optional ctx)
@@ -1236,6 +1265,7 @@ Returns (success-count skip-count fail-count)."
          (success-count 0)
         (skip-count 0)
         (fail-count 0)
+        (shared (org-canvas--module-shared-item-ids))
         (skipped-titles nil)
         (failed-titles nil)
         (position 1))
@@ -1247,6 +1277,7 @@ Returns (success-count skip-count fail-count)."
           (goto-char (marker-position marker))
           (condition-case err
               (let ((data (org-canvas--module-item-parse-entry modules-file-dir)))
+                (org-canvas--module-item-refuse-copied data shared)
                 (org-canvas--module-item-settle-foreign-id
                  data module-id remote position ctx)
                 (let ((adopted (org-canvas--module-item-adopt-twin
@@ -1377,7 +1408,9 @@ the buffer saved; a dry run writes nothing, to Canvas or to the file."
     (unless (org-canvas--dry-run-response-p response)
       (save-excursion
         (goto-char marker)
-        (when (org-up-heading-safe)
+        ;; A module without a hash is one another item failed.
+        (when (and (org-up-heading-safe)
+                   (org-entry-get (point) org-canvas--prop-payload-hash))
           (org-canvas--module-refresh-payload-hash)))
       (org-canvas--save-buffer))))
 
@@ -1827,6 +1860,7 @@ ITEM lacks an `items' key."
       ;; PUBLISH_AT is org-canvas's own schedule and is marked
       ;; `:local-only' there, so Canvas never overwrites it.
       (org-canvas--pull-item-from-registry "modules" item pom)
+      (org-canvas--module-settings-stamp pom)
       ;; Replace child items with the remote list.  Distinguish a
       ;; present-but-empty `items' key (module has no items) from an
       ;; absent one (conflict-check GET omits items — fetch them).

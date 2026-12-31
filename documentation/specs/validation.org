@@ -877,6 +877,16 @@ When the =Group: TITLE= cell of an override row names a level-2 heading of =grou
 - Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a group groups.org marks as deleted on Canvas (issue #736)"
 - Source: #732, #736; [[file:validation.org::#val-39][VAL-39]]
 
+*** VAL-73 A hidden module whose content is public is a note
+:PROPERTIES:
+:CUSTOM_ID: val-73
+:END:
+
+A module heading that writes =PUBLISHED= false and links content whose own heading is published must get one note naming the module, how many of its items are public and which, and =org-canvas-unpublish-module=. A header, an external URL, a link that leads nowhere and content held back for a release date do not count.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a hidden module whose content is public"
+- Source: [[file:../cognitive-walkthroughs-2.org::#f-f7][cognitive walkthroughs, F-F7]]; hard rule 17
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

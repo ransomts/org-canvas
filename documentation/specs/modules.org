@@ -29,7 +29,7 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: mod-01
 :END:
 
-A module push must send the heading's title as =name=, =published= (true unless =PUBLISHED= is =false=, or is not written while =PUBLISH_AT= is still ahead, [[#mod-35][MOD-35]]), and =skip_content_tags= true on every create and update, so the module's publish state never cascades to the content its items point at. It must send =position= only when =POSITION= is a positive number. It must send =unlock_at=, =prerequisite_module_ids= (the Canvas ids in =PREREQUISITE_MODULE_IDS=, comma separated), =require_sequential_progress= and =publish_final_grade= on every create and update, so a property set to =false= or removed is sent as false, null (=unlock_at=) or an empty list (=prerequisite_module_ids=) and Canvas clears what the heading no longer says. =PUBLISH_AT= must never be sent. Canvas ignores =published= on a create, so when the reply to the push says =published= false and the heading is published, the push must send one more PUT, after the module's items, carrying only =published= and =skip_content_tags= true, and note it as a remote write; a failure of that PUT must fail the heading.
+A module push must send the heading's title as =name=, =published= (true unless =PUBLISHED= is =false=, or is not written while =PUBLISH_AT= is still ahead, [[#mod-35][MOD-35]]), and =skip_content_tags= true on every create and update, so the module's publish state never cascades to the content its items point at. It must send =position= only when =POSITION= is a positive number. It must send =unlock_at=, =prerequisite_module_ids= (the Canvas ids in =PREREQUISITE_MODULE_IDS=, comma separated), =require_sequential_progress= and =publish_final_grade= for each of these settings the heading writes, or wrote when it was last synced (MOD-36), so a property set to =false= or removed is sent as false, null (=unlock_at=) or an empty list (=prerequisite_module_ids=) and Canvas clears what the heading no longer says. =PUBLISH_AT= must never be sent. Canvas ignores =published= on a create, so when the reply to the push says =published= false and the heading is published, the push must send one more PUT, after the module's items, carrying only =published= and =skip_content_tags= true, and note it as a remote write; a failure of that PUT must fail the heading.
 
 - Verified: =test/org-canvas-modules-test.el= › "org-canvas--module-build-payload"
 - Verified: =test/org-canvas-modules-test.el= › "a module Canvas creates unpublished (issue #751)"
@@ -188,7 +188,7 @@ An item heading that links a file but cannot be resolved to a Canvas id (the fil
 :CUSTOM_ID: mod-13
 :END:
 
-After every tier of =org-canvas-sync=, each item skipped under MOD-12 or left pending under MOD-20 must be parsed again; one that now resolves must be pushed at its position among its sibling headings, after the twin lookup of MOD-26, stamped, its module's =PAYLOAD_HASH= refreshed and the file saved, and moved in the summary from =:skip= to =:success= (=:dry-run= in a dry run). Those still unresolved must be named in one closing warning that says to sync their targets and re-run =org-canvas-sync-modules=. A one-type =org-canvas-sync-modules= must not retry.
+After every tier of =org-canvas-sync=, each item skipped under MOD-12 or left pending under MOD-20 must be parsed again; one that now resolves must be pushed at its position among its sibling headings, after the twin lookup of MOD-26, stamped, its module's =PAYLOAD_HASH= refreshed (left absent when MOD-37 dropped it) and the file saved, and moved in the summary from =:skip= to =:success= (=:dry-run= in a dry run). Those still unresolved must be named in one closing warning that says to sync their targets and re-run =org-canvas-sync-modules=. A one-type =org-canvas-sync-modules= must not retry.
 
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-single-pending" › "syncs the item when its target now has a CANVAS_ID"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-retry-single-pending" › "refreshes the module PAYLOAD_HASH after healing an item"
@@ -232,7 +232,7 @@ A SubHeader or ExternalUrl item must always send =published=: true unless its he
 :CUSTOM_ID: mod-16
 :END:
 
-When Canvas answers the create of a SubHeader or ExternalUrl (by POST, by the re-POST after a 404, or found after a timeout) with a =published= other than the one sent, the push must PUT that flag alone to the new item and stamp from the PUT's reply. A failed PUT must be one warning, and the created item's id must still be stamped. An item of any other type, or a reply that agrees, must cause no further request; a dry run sends none.
+When Canvas answers the create of a SubHeader or ExternalUrl (by POST, by the re-POST after a 404, or found after a timeout) with a =published= other than the one sent, the push must PUT that flag alone to the new item and stamp from the PUT's reply. When that PUT fails, the created item's id must be stamped and the item counted as failed, so that its module is sent again (MOD-37). An item of any other type, or a reply that agrees, must cause no further request; a dry run sends none.
 
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas--module-item-push-to-api publish flag after POST (issue #279)"
 - Source: #279; [[file:../architecture/decisions/push-and-publish.org::*A New Module Header Is Published by a Second Request (issue #279)][push decisions, "A New Module Header Is Published by a Second Request"]]
@@ -486,6 +486,37 @@ A module, SubHeader or external URL heading whose =PUBLISH_AT= is still ahead an
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "publishes once the date passes or the module's date is taken away"
 - Verified: =test/org-canvas-modules-test.el= › "a release date still ahead with no PUBLISHED written" › "reads silence the same way in a pull and in the drift report"
 - Source: [[file:../cognitive-walkthroughs.org::#b-f7][B-F7]]; hard rule 17
+
+*** MOD-36 A setting made on the website is not cleared by a heading that never wrote it
+:PROPERTIES:
+:CUSTOM_ID: mod-36
+:END:
+
+Canvas gives modules no time of change, so a push cannot tell that somebody set one on the website. The heading must therefore remember, in =CANVAS_MODULE_SETTINGS=, which of =UNLOCK_AT=, =PREREQUISITE_MODULE_IDS=, =REQUIRE_SEQUENTIAL_PROGRESSION= and =PUBLISH_FINAL_GRADE= it wrote when it was last pushed or pulled. A setting that the heading neither writes nor remembers must not be sent, and when Canvas's reply holds a value for it the push must show and log one line naming the module and the property. A copied course and a deleted module keep no such memory.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a module setting made on the Canvas website"
+- Source: [[file:../hazards.org::#h-a11][hazards, H-A11]]; #688
+
+*** MOD-37 A module is synced only when all of its items are
+:PROPERTIES:
+:CUSTOM_ID: mod-37
+:END:
+
+When an item's request fails, or an unstamped item was not sent because the module's list could not be read (MOD-20), the module heading must count as failed with its id stamped and its =PAYLOAD_HASH= removed, so that the next sync sends it again, and a module just created must not be published by that push (MOD-01). An item that waits for its link's target (MOD-12) does not fail its module.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a module item that did not go out"
+- Source: [[file:../sandbox-runs.org][sandbox-runs.org]], "One Refused Request Is Counted as a Success"
+
+*** MOD-38 Two item headings with one Canvas id are both held back
+:PROPERTIES:
+:CUSTOM_ID: mod-38
+:END:
+
+When two level-2 headings of =modules.org=, in one module or in two, carry the same =CANVAS_ID=, neither may be sent, moved or used to move the item; each must count as failed, naming the id and what to do, and validation must call it an error. A heading marked =CANVAS_DELETED= claims nothing. This is [[file:push-pipeline.org::#push-58][PUSH-58]] for items, except that it does not ask whether the heading changed.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a module item heading copied with its Canvas id"
+- Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-ids (issue #105)" › "reports once per item id claimed by more than one heading, naming the lines"
+- Source: [[file:../sandbox-runs.org][sandbox-runs.org]], "Adopting and Copying Headings"; #105
 
 * Left Open
 

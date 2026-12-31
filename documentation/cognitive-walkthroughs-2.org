@@ -664,6 +664,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: Since the fix of B-F7, a module with =PUBLISH_AT= ahead takes its content down with it. A module with =:PUBLISHED: false= does not: the page and the assignment in it were created with =published: true= and can be reached outside Modules. Someone who has seen the first expects the second. Validation says "Validation passed: no issues found".
 - Checked: run (b7.el, c1.el)
 - Smallest fix: a validation note, "'Week 5' is unpublished but 2 of its items are public", and one sentence in the manual naming =org-canvas-unpublish-module=.
+- Status: fixed on 2026-12-31, a validation note, and a sentence in the manual
 
 *** F-F8 After "skip" on a repeated title the message tells you to do what is refused
 :PROPERTIES:
