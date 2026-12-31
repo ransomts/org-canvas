@@ -25,6 +25,9 @@
 ;;   SANDBOX_COURSE=ID SANDBOX_CREDENTIALS=/path/org-canvas-credentials.el \
 ;;     STOP_SCENARIO=modules STOP_SHARE=0/1 eldev exec -f scripts/stop-every-step.el
 ;;
+;; STOP_DUPLICATES=adopt answers the duplicate-title question a person would
+;; be asked on the second run; without it the run is a batch one, which skips.
+;; STOP_HOW names the ways to stop, all three by default.
 ;; STOP_SHARE=K/N runs every Nth stop, from K, so shares can run side by side.
 
 ;;; Code:
@@ -476,7 +479,7 @@ held before the command, at the stop and after the command ran again."
           (dolist (line (plist-get whole :end)) (princ (format "   = %s\n" line))))
         (unless (getenv "STOP_WHOLE_ONLY")
           (cl-loop for at from 1 to (length (plist-get whole :writes)) do
-                   (dolist (how '(before after error))
+                   (dolist (how (mapcar #'intern (split-string (or (getenv "STOP_HOW") "before after error"))))
                      (when (= (car share) (mod (cl-incf n) (cadr share)))
                        (stop--report at how whole (stop--run name at how))))))))))
 
