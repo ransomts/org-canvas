@@ -711,6 +711,22 @@ subtree, the drift report's pull verb takes an EXTRA row into a new
 heading, and `org-canvas-adopt-at-point' fills a stub it adopts.
 Classic quizzes declare it (issue #295).
 
+`:digest-fields' lists what Canvas's copy is compared by where Canvas
+reports no time of the last change: announcements, discussions and
+classic quizzes.  Each is a key of the item, a path of keys, or
+\(:unless DATE FIELD): FIELD is left out while the item carries DATE,
+since Canvas changes it by itself then.  The list may only grow at its
+end: a stamp made before holds one part per field, in this order.
+`:digest-late' names those of the fields that a finalize writes by
+itself, after the reply to the push.  See `org-canvas--digest'.
+
+`:deleted-when' says how a deleted item shows where Canvas still
+answers for it or takes a PUT to it: `unlisted', only the list lacks it
+\(classic quizzes), or `unread', a read of it answers 404 while a PUT
+makes a new item (pages).  `:child-stamps' lists the properties that
+hold ids of the item's own parts on the headings under it, which end
+with the item: they are removed when it is created again.
+
 The entry this creates is one per feature: its `:name' yields the id
 `org-canvas--feature-id' answers, and a later
 `org-canvas-register-properties' by any spelling of that name attaches
@@ -1229,7 +1245,7 @@ the sync had already written (issue #97)."
     :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
     :dry-run-uncompared :dry-run-preview-fn
     :outcome :heading-report :heading-payload :file-links-unsynced
-    :registry-name :recreated :gone)
+    :registry-name :recreated :gone :relisted :twin-owned :stopped)
   "Every key a sync run context may carry, present from creation.
 Static: :feature-name, :feature-upper, :title-key, the pipeline
 functions, :total-count, :hash-extra-fn.  Snapshot: :baseline (the
@@ -1268,7 +1284,11 @@ files tier, issue #477).
 :feature-name is not (a push at point runs under the singular; see
 `org-canvas--ctx-feature').  :recreated is set while a push whose item
 Canvas had lost creates it again, and :gone when a push at point finds
-the item of an unchanged heading gone.
+the item of an unchanged heading gone.  :relisted is the list read a
+second time for an item the first one left out (id to item, or
+`unknown'), and :twin-owned is set when the item a duplicate stopped at
+belongs to another heading of the file.  :stopped is the error that ends
+the run before its other headings (`org-canvas--sync-stop-error-p').
 Every key is present so `plist-put' always mutates the context in
 place and the functions sharing it see one another's writes.")
 
@@ -1549,8 +1569,15 @@ DESTINATION should be one of: buffer, file, both."
 
 (defconst org-canvas--prop-remote-hash "CANVAS_HASH"
   "Property with the digest of Canvas's copy as the last sync left it.
-Stamped on a New Quiz and its questions, whose replies carry no time
-that moves with an edit (issue #759).")
+Stamped where Canvas reports no time that moves with an edit: on a New
+Quiz and its questions (issue #759), and on the features that declare
+`:digest-fields' (`org-canvas--digest').")
+
+(defconst org-canvas--prop-creating "CANVAS_CREATING"
+  "Property with the time a create of the heading was sent to Canvas.
+Written before the request and removed once the answer is in, so one
+that stays says that the last run ended in between, and an item of
+this title may be this heading's own (PUSH-61).")
 
 (defconst org-canvas--prop-canvas-deleted "CANVAS_DELETED"
   "Org property marking a heading whose Canvas item was deleted.

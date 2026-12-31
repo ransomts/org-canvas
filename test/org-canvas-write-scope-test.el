@@ -441,25 +441,36 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
 ;;;; Sync-all and delete-all: skip, do not abort
 
 (describe "org-canvas--safe-sync write scope"
-  (it "skips a refused file with a warning and a skip, not a failure"
-    (let* ((org-canvas--sync-global-counters
-            (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
-           (org-canvas--sync-global-feature-stats nil)
-           (warnings nil))
-      (cl-letf (((symbol-function 'org-canvas--log-warning)
-                 (lambda (_logger fmt &rest args)
-                   (push (apply #'format fmt args) warnings))))
-        (expect (org-canvas--safe-sync
-                 (lambda ()
-                   (org-canvas--signal 'org-canvas-write-scope-error "mocked refusal"))
-                 "Pages")
-                :to-be nil))
-      (expect (plist-get org-canvas--sync-global-counters :skip) :to-equal 1)
-      (expect (plist-get org-canvas--sync-global-counters :fail) :to-equal 0)
-      (expect (car warnings) :to-match "\\[Skip\\] Pages:")
-      (expect (car warnings) :to-match "mocked refusal")
-      (expect (plist-get (car org-canvas--sync-global-feature-stats) :label)
-              :to-equal "Pages"))))
+  (it "counts a refused file as not allowed, not as a skip or a failure"
+    (test-write-scope--with-course-file "pages.org" "* A\n"
+      (let* ((org-canvas-pages-file file)
+             (org-canvas-write-allowlist '("modules.org"))
+             (org-canvas--sync-global-counters
+              (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
+             (org-canvas--sync-global-feature-stats nil)
+             (refused (lambda () (org-canvas--check-write-scope file "a push")))
+             (warnings nil))
+        (cl-letf (((symbol-function 'org-canvas--log-warning)
+                   (lambda (_logger fmt &rest args)
+                     (push (apply #'format fmt args) warnings))))
+          (expect (org-canvas--safe-sync refused "Pages") :to-be nil)
+          ;; Two types in one file are one file.
+          (org-canvas--safe-sync refused "Pages")
+          ;; A file this course does not have is not worth a line.
+          (org-canvas--safe-sync
+           (lambda () (org-canvas--check-write-scope
+                       (expand-file-name "nowhere.org" dir) "a push"))
+           "No Such Type"))
+        (expect (plist-get org-canvas--sync-global-counters :skip) :to-equal 0)
+        (expect (plist-get org-canvas--sync-global-counters :fail) :to-equal 0)
+        (expect (plist-get org-canvas--sync-global-counters :not-allowed) :to-equal 1)
+        (expect (length warnings) :to-equal 1)
+        (expect (car warnings) :to-match "\\[Skip\\] Pages:")
+        (expect (car warnings) :to-match "pages.org is not in it")
+        (expect (org-canvas--sync-closing-files)
+                :to-equal " 1 file not yours to push: pages.org.")
+        (expect (plist-get (car org-canvas--sync-global-feature-stats) :label)
+                :to-equal "Pages")))))
 
 (describe "org-canvas-sync write scope"
   (it "skips a refused file and carries the run on"
@@ -477,7 +488,7 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
             (expect (member 'pages call-order) :to-be nil)
             (expect (member 'settings call-order) :to-be-truthy)
             (expect (member 'modules call-order) :to-be-truthy)
-            (expect (plist-get counters :skip) :to-equal 1))))))
+            (expect (plist-get counters :skip) :to-equal 0))))))
 
   (it "deletes nothing but completes when every file is refused"
     (let ((warnings nil))

@@ -50,7 +50,11 @@
  ;; Canvas serves an announcement at its discussion topic's address.
  :web-pages '((:level 1 :id-property "CANVAS_ID" :path "discussion_topics/%s"
                :edit "discussion_topics/%s/edit"))
- :list-params '(("only_announcements" . "true")))
+ :list-params '(("only_announcements" . "true"))
+ ;; Canvas reports no time of the last change (PUSH-59).
+ :digest-fields '(title message (:unless delayed_post_at published)
+                  delayed_post_at lock_at (:unless lock_at locked)
+                  is_section_specific))
 ;; The two properties Canvas does not hold under a flat key of their own.
 ;; A `:remote-fn' is what the drift report and the registry-driven pull
 ;; both read (issue #135); without one the pull could not write AUTHOR

@@ -241,17 +241,24 @@ LABEL is used for logging (e.g., \"Pages\").  Returns what SYNC-FN
 returns — the run context for a pipeline sync — or nil when it failed."
   (condition-case err
       (funcall sync-fn)
-    ;; A file outside `org-canvas-write-allowlist' is skipped with a
-    ;; warning and counted as a skip, never failed: a scoped
+    ;; A file outside `org-canvas-write-allowlist' is passed over with
+    ;; a warning and a count of its own, never failed: a scoped
     ;; collaborator's sync runs their files and names the rest (issue
     ;; #550).
     (org-canvas-write-scope-error
-     (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s"
+     (org-canvas--sync-count-not-allowed label (error-message-string err))
+     nil)
+    ;; A token that is no longer valid, or a course marked read-only,
+    ;; stops every type alike: say it once, last (PUSH-62).
+    ((org-canvas-credentials-error org-canvas-read-only-error)
+     (org-canvas--log-error org-canvas--logger "[FAILED] %s: %s"
        label (error-message-string err))
-     (org-canvas--sync-record-feature-stats
-      label (list :skip 1
-                  :skipped-titles
-                  '("whole file: not in org-canvas-write-allowlist")))
+     (when (org-canvas--sync-stop-error-p err)
+       (org-canvas--log-error org-canvas--logger
+         ">>> GLOBAL SYNC STOPPED: nothing after %s was sent" label)
+       (org-canvas--sync-log-global-summary)
+       (org-canvas--sync-report-global-counters)
+       (signal (car err) (cdr err)))
      nil)
     (error
      (let ((msg (error-message-string err)))
@@ -261,6 +268,30 @@ returns — the run context for a pipeline sync — or nil when it failed."
              label msg (downcase (replace-regexp-in-string " " "-" label)))
          (org-canvas--log-error org-canvas--logger "[FAILED] %s: %s" label msg))
        nil))))
+
+(defun org-canvas--sync-count-not-allowed (label message)
+  "Count the file of LABEL's type as not to be written, if there is one.
+MESSAGE is the refusal of `org-canvas-write-allowlist', which names the
+file.  Two types may share a file, which counts once, and a file the
+course does not have is not worth a word outside the debug log."
+  (let* ((name (and (string-match "was refused: \\(.+?\\) is not in it" message)
+                    (match-string 1 message)))
+         (file (or (org-canvas--feature-file
+                    (org-canvas--registry-find-feature label))
+                   (and name (org-canvas--path name))))
+         (seen (plist-get org-canvas--sync-global-counters :not-allowed-files)))
+    (cond
+     ((not (and name file (file-exists-p file)))
+      (org-canvas--log-debug org-canvas--logger "[Skip] %s: %s" label message))
+     ((not (member name seen))
+      (org-canvas--log-warning org-canvas--logger "[Skip] %s: %s" label message)
+      (when org-canvas--sync-global-counters
+        (plist-put org-canvas--sync-global-counters :not-allowed-files
+                   (append seen (list name))))
+      (org-canvas--sync-record-feature-stats
+       label (list :not-allowed 1
+                   :skipped-titles
+                   '("whole file: not in org-canvas-write-allowlist")))))))
 
 (defun org-canvas--tier-description (tier)
   "Return a comma-separated string of labels in TIER."
@@ -349,10 +380,13 @@ and :deferred, so a batch caller can set its exit status."
   (interactive)
   (when org-canvas--sync-in-progress
     (user-error "A sync is already in progress.  Please wait for it to finish"))
+  (unless org-canvas--dry-run
+    (org-canvas--check-writable 'PUT "a sync"))
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
   (let ((org-canvas--inhibit-log-clear t)
         (org-canvas--sync-in-progress t)
+        (org-canvas--log-warning-count 0)
         (org-canvas--sync-global-counters
          (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
         (org-canvas--sync-global-feature-stats nil)
@@ -433,19 +467,24 @@ otherwise the last line of the run says nothing is outstanding."
     (if (or org-canvas--dry-run
             (> (funcall count :dry-run) 0)
             (> (funcall count :dry-run-conflict) 0))
-        (message "Dry-run complete: %d would sync, %d skipped%s%s.  See *canvas-log* for details."
+        (message "Dry-run complete: %d would sync, %d skipped%s%s.%s  See *canvas-log* for details."
                  (funcall count :dry-run) (funcall count :skip)
                  (org-canvas--sync-closing-count
                   :dry-run-conflict ", %d would stop at a conflict")
-                 (org-canvas--sync-closing-count :fail ", %d failed"))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s"
-               (if (> (+ (funcall count :fail) (funcall count :conflict)) 0)
+                 (org-canvas--sync-closing-count :fail ", %d failed")
+                 (org-canvas--sync-closing-files))
+      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s%s%s%s"
+               (if (> (+ (funcall count :fail) (funcall count :conflict)
+                         (funcall count :duplicate))
+                      0)
                    "WARNING: "
                  "")
                (funcall count :success) (funcall count :skip)
                (funcall count :fail)
                (org-canvas--sync-closing-count
                 :conflict " %d not pushed: changed on Canvas too.")
+               (org-canvas--sync-closing-count
+                :duplicate " %d not pushed: the title is already on Canvas.")
                (org-canvas--sync-closing-count :pulled " %d pulled from Canvas.")
                (org-canvas--sync-closing-count
                 :recreated
@@ -456,9 +495,23 @@ otherwise the last line of the run says nothing is outstanding."
                (org-canvas--sync-closing-count
                 :refused
                 " %d refused by Canvas (a role refusal or a disabled feature).")
+               (org-canvas--sync-closing-files)
+               (if (> (or org-canvas--log-warning-count 0) 0)
+                   (format " %d warning%s in *canvas-log*."
+                           org-canvas--log-warning-count
+                           (if (= org-canvas--log-warning-count 1) "" "s"))
+                 "")
                (if (> (funcall count :fail) 0)
                    " Check *canvas-log* for error details."
                  "")))))
+
+(defun org-canvas--sync-closing-files ()
+  "Return the closing line's words on the files outside the allowlist."
+  (let ((files (plist-get org-canvas--sync-global-counters :not-allowed-files)))
+    (if files
+        (format " %d file%s not yours to push: %s." (length files)
+                (if (cdr files) "s" "") (string-join files ", "))
+      "")))
 
 ;; Delete in REVERSE dependency order:
 ;;   Tier 2:  Modules (reference all content types)
@@ -614,16 +667,19 @@ reached."
 (defun org-canvas-force-push ()
   "Sync all features, overwriting whatever was changed on Canvas.
 Like `org-canvas-sync' but with `org-canvas-detect-conflicts' set to nil,
-so no edit made on Canvas to a heading being pushed is noticed.  Asks
+so no edit made on Canvas is noticed, and with every heading sent, also
+one that did not change here: what was changed on Canvas alone is
+overwritten too.  A file is still uploaded only when it changed.  Asks
 once, naming the course; batch Emacs and `org-canvas-assume-yes' answer
 yes, and a dry run asks nothing."
   (interactive)
   (unless (or org-canvas--dry-run
               (org-canvas--confirm
-               (format "Force push all of %s, overwriting any edits made on Canvas to the headings it sends? "
+               (format "Force push all of %s, overwriting any edits made on Canvas? "
                        (org-canvas--course-label))))
     (user-error "Aborted; nothing was sent"))
-  (let ((org-canvas-detect-conflicts nil))
+  (let ((org-canvas-detect-conflicts nil)
+        (org-canvas--force-push t))
     (org-canvas-sync)))
 
 ;;;; Dry-Run Preview
@@ -814,12 +870,14 @@ carrying a Canvas id across every content type and names the total.
 Both questions confirm the pull that was asked for, so they go through
 `org-canvas--confirm': batch Emacs and `org-canvas-assume-yes' answer
 yes rather than reading stdin (issue #388).  Overwriting local headings
-with Canvas's copy is what a pull does; it deletes nothing."
+with Canvas's copy is what a pull does; it deletes nothing.  The second
+names the headings edited since their push, which a run nobody answers
+leaves alone (`org-canvas--pull-confirm-overwrite')."
   (unless (executable-find "pandoc")
     (unless (org-canvas--confirm
              "Pandoc not found.  HTML will be stored raw.  Continue? ")
       (user-error "Aborted")))
-  (let ((existing 0))
+  (let ((existing 0) (unpushed nil))
     (dolist (entry (org-canvas--status-content-types))
       (let ((file-var (cadr entry)))
         (when (and (boundp file-var)
@@ -829,10 +887,15 @@ with Canvas's copy is what a pull does; it deletes nothing."
                          (caddr entry)
                          (org-canvas--feature-heading-query (car entry))
                          (org-canvas--feature-container-heading-p (car entry)))))
-            (setq existing (+ existing (plist-get counts :synced)))))))
+            (setq existing (+ existing (plist-get counts :synced))))
+          (unless (org-canvas--pull-unattended-p)
+            (setq unpushed (append unpushed
+                                   (org-canvas--pull-unpushed
+                                    (expand-file-name (symbol-value file-var)))))))))
     (when (> existing 0)
       (unless (org-canvas--confirm
-               (format "Pull will overwrite %d existing local headings.  Continue? " existing))
+               (format "Pull will overwrite %d existing local headings%s.  Continue? "
+                       existing (org-canvas--pull-unpushed-note unpushed)))
         (user-error "Aborted")))))
 
 (defun org-canvas--pull-count-titles (file)

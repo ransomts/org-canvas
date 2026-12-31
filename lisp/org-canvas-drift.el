@@ -264,6 +264,8 @@ field was written."
     (org-back-to-heading t)
     (when stamp
       (org-canvas-org-set-property (point) "CANVAS_UPDATED_AT" stamp))
+    (unless (cdr result)
+      (org-canvas--digest-stamp (point) (plist-get entry :item) feature))
     (org-canvas--drift-restamp-hash spec clean)
     (org-canvas--save-buffer)
     (list :outcome (if (cdr result) 'partial 'adopted)

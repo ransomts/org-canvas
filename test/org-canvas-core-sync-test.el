@@ -1594,7 +1594,9 @@ Returns (COUNTERS . LOG-LINES)."
         (expect (plist-get (car run) :dry-run-conflict) :to-equal 1)
         (expect (plist-get (car run) :dry-run) :to-equal 0)
         (expect (car (cdr run))
-                :to-equal "[DRY-RUN] Would CONFLICT 'Lab 1' (remote updated at 2026-08-25T00:00:00Z; a real sync would ask)"))))
+                :to-equal
+                (format "[DRY-RUN] Would CONFLICT 'Lab 1' (remote updated at %s; a real sync would ask)"
+                        (org-canvas--iso8601-to-org-timestamp "2026-08-25T00:00:00Z"))))))
 
   (it "names the standing conflict strategy"
     (let ((map (make-hash-table :test 'equal))
@@ -1725,7 +1727,7 @@ Returns (COUNTERS . LOG-LINES)."
         (expect (nth 2 lines) :to-match "Assignments +27 +10 +39")))))
 
 (describe "org-canvas--sync-execute-pipeline duplicate outcome (issue #85)"
-  (it "counts a duplicate-title skip among the skipped and names it"
+  (it "counts a duplicate title apart from the skipped and names it"
     (with-temp-org-buffer "* R11\n"
       (org-back-to-heading)
       (let* ((counters (list :success 0 :skip 0 :fail 0 :conflict 0))
@@ -1737,10 +1739,11 @@ Returns (COUNTERS . LOG-LINES)."
                    (lambda (fmt &rest args) (push (apply #'format fmt args) msgs))))
           (org-canvas--sync-execute-pipeline
            (list :title "R11" :canvas-id nil) '((name . "R11")) ctx))
-        (expect (plist-get counters :skip) :to-equal 1)
+        (expect (plist-get counters :duplicate) :to-equal 1)
+        (expect (plist-get counters :skip) :to-equal 0)
         (expect (plist-get counters :success) :to-equal 0)
         (expect (car (plist-get counters :skipped-titles))
-                :to-equal "R11 (already on Canvas; adopt it with org-canvas-adopt-at-point or rename)")
+                :to-equal "R11 (already on Canvas; adopt it with M-x org-canvas-adopt-at-point, or rename the heading)")
         (expect (car msgs) :to-equal "Assignments [1/1] SKIPPED: 'R11' (title already on Canvas)")))))
 
 (describe "org-canvas--sync-run-pipeline title index (issue #85)"

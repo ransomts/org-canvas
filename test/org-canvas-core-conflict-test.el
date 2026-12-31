@@ -631,7 +631,10 @@ Old body.
          (unwind-protect
              (with-current-buffer buf
                (expect (buffer-string)
-                       :to-match "Local baseline: +CANVAS_UPDATED_AT 2026-01-20T10:00:00Z")
+                       :to-match
+                       (concat "Local baseline: +CANVAS_UPDATED_AT "
+                               (regexp-quote (org-canvas--iso8601-to-org-timestamp
+                                              "2026-01-20T10:00:00Z"))))
                (expect (buffer-string) :not :to-match "Local LAST_SYNCED"))
            (when (buffer-live-p buf) (kill-buffer buf)))))))
 

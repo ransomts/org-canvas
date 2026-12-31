@@ -264,19 +264,20 @@ TITLE the heading's.  Only an unpublish is ever refused."
   "Return non-nil when REMOTE changed on Canvas after the heading's baseline.
 FEATURE is the registry entry, whose modified field and scheduled
 dates are compared as a push's conflict check compares them; TITLE
-names the heading in the log.  Never true with
-`org-canvas-detect-conflicts' off."
+names the heading in the log.  An item without a time is compared by its
+content (PUSH-59).  Never true with `org-canvas-detect-conflicts' off."
   (when org-canvas-detect-conflicts
     (let ((local (org-canvas--conflict-baseline (point)))
           (remote-time (org-canvas--parse-iso8601-time
                         (alist-get (org-canvas--feature-modified-field feature)
                                    remote))))
-      (and local remote-time (time-less-p local remote-time)
-           (not (org-canvas--conflict-scheduled-bump
-                 local remote-time
-                 (org-canvas--conflict-scheduled-dates
-                  (org-canvas--feature-scheduled-dates-fn feature)
-                  remote title)))))))
+      (or (and local remote-time (time-less-p local remote-time)
+               (not (org-canvas--conflict-scheduled-bump
+                     local remote-time
+                     (org-canvas--conflict-scheduled-dates
+                      (org-canvas--feature-scheduled-dates-fn feature)
+                      remote title))))
+          (org-canvas--digest-changes (point) remote feature)))))
 
 (defun org-canvas--publish-heading-clean-p (spec)
   "Return non-nil when the heading at point is what its last push sent.
@@ -294,7 +295,8 @@ now (`org-canvas--sync-heading-hash')."
 (defun org-canvas--publish-stamp (target published response keep-hash drifted)
   "Write PUBLISHED into the heading at point, TARGET's, and save.
 RESPONSE is Canvas's reply to the PUT, or nil when nothing was sent;
-its modified field becomes CANVAS_UPDATED_AT, unless DRIFTED says
+its modified field becomes CANVAS_UPDATED_AT, and its state goes into
+the digest of an item without one, unless DRIFTED says
 Canvas had changed the item since the baseline, which is kept so the
 next push still reports that change.  With KEEP-HASH and not DRIFTED,
 PAYLOAD_HASH is restamped for the new state; otherwise it is dropped,
@@ -304,6 +306,9 @@ so the next push sends the whole heading.  Return the new hash, or nil."
     (org-canvas-org-set-property (point) "PUBLISHED" (if published "true" "false"))
     (when (stringp updated)
       (org-canvas-org-set-property (point) "CANVAS_UPDATED_AT" updated))
+    (when (and response (not drifted))
+      (org-canvas--digest-complete
+       (point) response (plist-get target :feature) '(published)))
     (let ((hash (and keep-hash (not drifted)
                      (org-canvas--sync-heading-hash (plist-get target :spec)))))
       (if hash

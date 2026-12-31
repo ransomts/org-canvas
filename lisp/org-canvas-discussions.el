@@ -75,7 +75,15 @@
  :web-pages '((:level 1 :id-property "CANVAS_ID" :path "discussion_topics/%s"
                :edit "discussion_topics/%s/edit"))
  :skip-fn (lambda (item) (eq (alist-get 'is_announcement item) t))
- :skip-reason "announcement, pulled by the announcements module")
+ :skip-reason "announcement, pulled by the announcements module"
+ ;; Canvas reports no time of the last change (PUSH-59).
+ :digest-fields '(title message (:unless delayed_post_at published)
+                  delayed_post_at lock_at discussion_type
+                  require_initial_post pinned allow_rating
+                  only_graders_can_rate sort_by_rating group_category_id
+                  is_section_specific assignment_id
+                  (assignment points_possible) (assignment grading_type)
+                  (assignment due_at) (assignment assignment_group_id)))
 (org-canvas-register-properties "discussions"
   :duplicate-titles t
   ;; The push sends the heading as the title, so the drift report

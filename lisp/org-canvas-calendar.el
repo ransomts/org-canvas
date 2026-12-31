@@ -236,7 +236,7 @@ code — all of them, not only today's (issue #87)."
          file (org-canvas--pull-label-for "calendar-events"))
       (org-canvas--create-file file)
       (with-current-buffer (org-canvas--find-file-noselect file)
-        (dolist (item items)
+        (dolist (item (org-canvas--pull-to-write items))
           (let ((id (alist-get 'id item))
                 (title (or (alist-get 'title item) "(untitled)")))
             (org-canvas--log-info org-canvas--logger "[Pull] Importing calendar event: %s" title)

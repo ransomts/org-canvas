@@ -892,7 +892,8 @@ keeps its module-item links resolving (#435)."
     (org-canvas--pull-confirm-unsaved file "modules")
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
-      (dolist (mod (org-canvas--pull-sort-items remote))
+      (dolist (mod (org-canvas--pull-to-write
+                    (org-canvas--pull-sort-items remote)))
         (let* ((mid (alist-get 'id mod))
                (mname (alist-get 'name mod))
                (items (alist-get 'items mod))

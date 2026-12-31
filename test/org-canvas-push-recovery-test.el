@@ -460,7 +460,7 @@ DETECT nil turns conflict detection off."
               (test-recovery--news-item 9)))
         (expect (plist-get (test-recovery--counters
                             #'org-canvas-sync-announcements)
-                           :skip)
+                           :duplicate)
                 :to-equal 1)
         (expect (test-recovery--writes) :to-be nil)))))
 
@@ -530,6 +530,15 @@ Week 8.
       (expect line :to-match "2 not pushed: changed on Canvas too")
       (expect line :to-match "3 pulled from Canvas")
       (expect line :to-match "1 created again")))
+
+  (it "counts the warnings of the log, and the titles already taken"
+    (let ((org-canvas--log-warning-count 0))
+      (org-canvas--log-warning org-canvas--logger "one")
+      (org-canvas--log-warning org-canvas--logger "two")
+      (expect (test-recovery--closing :success 1 :duplicate 2)
+              :to-match "\\`WARNING: .*2 not pushed: the title is already on Canvas.*2 warnings in \\*canvas-log\\*"))
+    (let ((org-canvas--log-warning-count 1))
+      (expect (test-recovery--closing :success 1) :to-match " 1 warning in ")))
 
   (it "stays short when nothing is outstanding"
     (expect (test-recovery--closing :success 4)
