@@ -648,21 +648,31 @@ A course that writes EST means New York, an hour off half the year.")
                   (and dir (file-regular-p (expand-file-name zone dir))))
                 (cons (getenv "TZDIR") org-canvas--zoneinfo-directories))))
 
+(defun org-canvas--time-zone-read-p (zone)
+  "Return non-nil when this Emacs gives the zone name ZONE its own time.
+A zone file on the system is not enough: an Emacs built apart from it,
+as Nix builds one, does not find the file and takes the name as UTC.
+It then abbreviates the zone by the letters its name starts with."
+  (let ((now (current-time-zone nil zone)))
+    (or (/= 0 (car now))
+        (and (org-canvas--time-zone-file-p zone)
+             (not (equal (cadr now)
+                         (and (string-match "\\`[A-Za-z]+" zone)
+                              (match-string 0 zone))))))))
+
 (defun org-canvas--time-zone-known-p (zone)
   "Return non-nil when Emacs knows the zone name ZONE for what it is.
 The system library takes a name it does not know as UTC and says
 nothing, so a deadline moves by hours.  Known are nil (no zone given),
-a name with a time zone file such as America/New_York, a UTC name, and
+a name Emacs gives its own time, such as America/New_York, a UTC name, and
 a written-out rule such as EST5EDT,M3.2.0,M11.1.0."
   (or (null zone)
       (not (stringp zone))
       (and (not (member zone org-canvas--time-zones-without-summer-time))
            (or (string-match-p "\\`\\(?:[A-Za-z]\\{3,\\}\\|<[^>]+>\\)[-+]?[0-9]" zone)
-               (member zone '("UTC" "GMT" "UCT" "Zulu" "Universal" "Greenwich"))
-               (org-canvas--time-zone-file-p zone)
-               ;; No zone file found where this system keeps them: a
-               ;; name the library does not know gives offset 0.
-               (/= 0 (car (current-time-zone nil zone)))))))
+               (member zone '("UTC" "GMT" "UCT" "Zulu" "Universal" "Greenwich"
+                              "Etc/UTC" "Etc/GMT"))
+               (org-canvas--time-zone-read-p zone)))))
 
 (defun org-canvas--time-zone-problem (zone)
   "Return why ZONE cannot be used, as a sentence, or nil when it can."

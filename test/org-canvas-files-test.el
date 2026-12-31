@@ -1108,8 +1108,9 @@ a heading the parser declines answers :skip, as the runner would count it."
                  (lambda (fid _data) (push (cons 'settings fid) order)))
                 ((symbol-function 'org-canvas-org-set-property)
                  (lambda (&rest _) (push 'hash order))))
-        (org-canvas--file-record-upload
-         '(:display-name "Doc" :published nil) '((id . 42)) "abc123" nil)
+        (with-temp-org-buffer "* Doc\n"
+          (org-canvas--file-record-upload
+           '(:display-name "Doc" :published nil) '((id . 42)) "abc123" nil))
         (expect (nreverse order) :to-equal '(finalize (settings . 42) hash)))))
 
   (it "does not apply settings when the response carries no id"

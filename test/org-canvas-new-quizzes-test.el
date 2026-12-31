@@ -809,11 +809,12 @@ Read.
 
   (it "uses PATCH for existing quizzes"
     (with-test-api
-      (let* ((data (list :title "Existing Quiz" :canvas-id "42" :pom (point-marker)))
-             (payload (make-hash-table :test 'equal)))
-        (puthash "title" "Existing Quiz" payload)
-        (org-canvas--new-quiz-push-to-api data payload)
-        (expect-api-called 'PATCH "quizzes/42"))))
+      (with-temp-org-buffer "* Existing Quiz\n"
+        (let* ((data (list :title "Existing Quiz" :canvas-id "42" :pom (point-marker)))
+               (payload (make-hash-table :test 'equal)))
+          (puthash "title" "Existing Quiz" payload)
+          (org-canvas--new-quiz-push-to-api data payload)
+          (expect-api-called 'PATCH "quizzes/42")))))
 
   (it "returns dry-run response when dry-run active"
     (let ((org-canvas--dry-run t))

@@ -130,7 +130,7 @@
 
 (describe "a time zone Emacs does not know (H-A21)"
   (it "is told from one it knows"
-    (dolist (zone '("America/New_York" "Asia/Kolkata" "UTC" "Etc/UTC" "GMT"
+    (dolist (zone '("UTC" "Etc/UTC" "GMT"
                     "EST5EDT,M3.2.0,M11.1.0" "<+03>-3" nil))
       (expect (list zone (and (org-canvas--time-zone-known-p zone) t))
               :to-equal (list zone t)))
@@ -138,6 +138,14 @@
                     "America" "../etc/passwd" "EST" "MST" "HST"))
       (expect (list zone (org-canvas--time-zone-known-p zone))
               :to-equal (list zone nil))))
+
+  ;; An Emacs that Nix built finds no zone files, though the system has
+  ;; them, and takes every name as UTC.
+  (it "asks this Emacs, not only the system's zone files"
+    (cl-letf (((symbol-function 'org-canvas--time-zone-file-p) (lambda (_) t)))
+      (dolist (case '(((-18000 "EST") . t) ((0 "GMT") . t) ((0 "America") . nil)))
+        (cl-letf (((symbol-function 'current-time-zone) (lambda (&rest _) (car case))))
+          (expect (org-canvas--time-zone-known-p "America/New_York") :to-be (cdr case))))))
 
   (it "refuses a one-type sync and a course sync before any request"
     (test-cl--with-zone "Eastern Time (US & Canada)"
@@ -159,9 +167,9 @@
     (test-cl--with-zone "Eastern"
       (let (warnings)
         (spy-on 'org-canvas-api-request
-                :and-return-value '((name . "C") (time_zone . "America/New_York")))
+                :and-return-value '((name . "C") (time_zone . "EST5EDT,M3.2.0,M11.1.0")))
         (test-cl--with-warnings warnings (org-canvas--pull-preflight))
-        (expect (car warnings) :to-match "Eastern is not.*America/New_York")
+        (expect (car warnings) :to-match "Eastern is not.*EST5EDT")
         (expect (org-canvas--iso8601-to-org-timestamp "2026-10-23T03:59:00Z")
                 :to-equal "<2026-10-22 Thu 23:59>"))))
 
@@ -172,12 +180,12 @@
 
   (it "is replaced by the settings pull, whose own dates are in the new zone"
     (test-cl--with-zone "Eastern"
-      (org-canvas--settings-adopt-time-zone '((time_zone . "America/New_York")))
-      (expect (org-canvas--time-zone) :to-equal "America/New_York"))
-    (test-cl--with-zone "America/Chicago"
-      (let ((org-canvas-time-zone "America/Denver"))
-        (org-canvas--settings-adopt-time-zone '((time_zone . "America/New_York")))
-        (expect (org-canvas--time-zone) :to-equal "America/Denver"))))
+      (org-canvas--settings-adopt-time-zone '((time_zone . "EST5EDT,M3.2.0,M11.1.0")))
+      (expect (org-canvas--time-zone) :to-equal "EST5EDT,M3.2.0,M11.1.0"))
+    (test-cl--with-zone "CST6CDT,M3.2.0,M11.1.0"
+      (let ((org-canvas-time-zone "MST7MDT,M3.2.0,M11.1.0"))
+        (org-canvas--settings-adopt-time-zone '((time_zone . "EST5EDT,M3.2.0,M11.1.0")))
+        (expect (org-canvas--time-zone) :to-equal "MST7MDT,M3.2.0,M11.1.0"))))
 
   (it "is an error in validation, and no zone at all is a note"
     (cl-flet ((found (zone)
@@ -186,7 +194,7 @@
                               (plist-get (org-canvas--validate-collect t) :issues)))))
       (expect (plist-get (found "Eastern") :severity) :to-be 'error)
       (expect (plist-get (found nil) :severity) :to-be 'note)
-      (expect (found "America/New_York") :to-be nil))))
+      (expect (found "EST5EDT,M3.2.0,M11.1.0") :to-be nil))))
 
 (describe "a course with no TIME_ZONE written (H-A21)"
   (defun test-cl--noted (machine course settings)
@@ -202,12 +210,12 @@
       warnings))
 
   (it "warns when this computer's clock is not the course's"
-    (expect (car (test-cl--noted "UTC" "America/New_York" nil))
-            :to-match "write TIME_ZONE: America/New_York"))
+    (expect (car (test-cl--noted "UTC" "EST5EDT,M3.2.0,M11.1.0" nil))
+            :to-match "write TIME_ZONE: EST5EDT"))
 
   (it "is quiet when they agree, or the zone is written"
-    (expect (test-cl--noted "America/New_York" "America/New_York" nil) :to-be nil)
-    (expect (test-cl--noted "UTC" "America/New_York" "America/New_York") :to-be nil)))
+    (expect (test-cl--noted "EST5EDT,M3.2.0,M11.1.0" "EST5EDT,M3.2.0,M11.1.0" nil) :to-be nil)
+    (expect (test-cl--noted "UTC" "EST5EDT,M3.2.0,M11.1.0" "EST5EDT,M3.2.0,M11.1.0") :to-be nil)))
 
 (provide 'org-canvas-course-line-test)
 ;;; org-canvas-course-line-test.el ends here

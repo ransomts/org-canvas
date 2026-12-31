@@ -32,7 +32,7 @@
                              (concat "* Notes\n"
                                      "* Solutions\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n"
                                      "* Draft\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n"))))
-     (let ((,var nil) (org-canvas-time-zone "America/New_York"))
+     (let ((,var nil) (org-canvas-time-zone "EST5EDT,M3.2.0,M11.1.0"))
        (cl-letf (((symbol-function 'org-canvas--log-warning)
                   (lambda (_logger fmt &rest args)
                     (push (apply #'format fmt args) ,var)))
@@ -151,7 +151,7 @@
 
 (describe "how a release date is read (H-A13)"
   (it "is read in the course's zone, not the machine's"
-    (let ((before (getenv "TZ")) (org-canvas-time-zone "America/New_York"))
+    (let ((before (getenv "TZ")) (org-canvas-time-zone "EST5EDT,M3.2.0,M11.1.0"))
       (unwind-protect
           (progn
             (set-time-zone-rule "UTC")
