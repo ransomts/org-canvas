@@ -1102,6 +1102,68 @@
       (expect called :to-be nil)
       (expect (car messages) :to-match "search-dates takes no arguments"))))
 
+(describe "the new-semester command (H-A18)"
+  (defun test-batch--roll (args &optional announcements)
+    "Run new-semester with ARGS on a copy; return (STATUS SAID PUBLISHED ID).
+ANNOUNCEMENTS non-nil puts an old one in the copy.  DIR in ARGS stands
+for the copy."
+    (let ((dir (file-name-as-directory (make-temp-file "roll-" t)))
+          (said nil))
+      (unwind-protect
+          (with-org-canvas-course-globals
+            (write-region "* Week 1\n" nil (expand-file-name "modules.org" dir) nil 'silent)
+            (write-region "(setq org-canvas-course-id \"1\")\n" nil
+                          (expand-file-name "org-canvas-credentials.el" dir) nil 'silent)
+            (when announcements
+              (write-region "* Hello\n" nil (expand-file-name "announcements.org" dir)
+                            nil 'silent))
+            (cl-letf (((symbol-function 'org-canvas-api-request)
+                       (lambda (&rest _) '((name . "New"))))
+                      ((symbol-function 'message)
+                       (lambda (fmt &rest a) (when fmt (push (apply #'format fmt a) said)))))
+              (let* ((standard-output #'ignore)
+                     (status (org-canvas-batch-main
+                              (cons "new-semester"
+                                    (mapcar (lambda (a) (if (eq a 'dir) dir a)) args))))
+                     (text (lambda (name)
+                             (with-temp-buffer
+                               (insert-file-contents (expand-file-name name dir))
+                               (buffer-string)))))
+                (list status (mapconcat #'identity said "\n")
+                      (and (string-match-p "PUBLISHED: +false" (funcall text "modules.org")) t)
+                      (and (string-match-p "course-id \"2\"" (funcall text "org-canvas-credentials.el")) t)
+                      (file-expand-wildcards (expand-file-name "announcements-before*" dir))))))
+        (test-org-canvas-course-cleanup dir))))
+
+  (it "does what each flag says"
+    (expect (seq-take (cddr (test-batch--roll '("--yes" "--unpublish" dir "2"))) 2)
+            :to-equal '(t t))
+    (expect (seq-take (cddr (test-batch--roll '("-y" "--keep-published" dir "2"))) 2)
+            :to-equal '(nil t))
+    (expect (nth 4 (test-batch--roll
+                    '("--yes" "--unpublish" "--announcements-aside" dir "2") t))
+            :to-be-truthy)
+    (let ((kept (test-batch--roll '("--yes" "--unpublish" "--keep-announcements" dir "2") t)))
+      (expect (car kept) :to-equal 0)
+      (expect (nth 4 kept) :to-be nil)))
+
+  (it "refuses to guess, and writes nothing"
+    (dolist (case '((("--unpublish" dir "2") nil "needs --yes")
+                    (("--yes" dir "2") nil "--unpublish.*--keep-published")
+                    (("--yes" "--unpublish" "--keep-published" dir "2") nil "exclude each other")
+                    (("--yes" "--unpublish" dir "2") t "--announcements-aside")
+                    (("--yes" "--unpublish" dir "2" "3") nil "a directory and a course ID")
+                    (("--yes" "--unpublish" "/no/such/dir" "2") nil "No such directory")))
+      (let ((result (test-batch--roll (nth 0 case) (nth 1 case))))
+        (expect (car result) :to-equal 2)
+        (expect (nth 1 result) :to-match (nth 2 case))
+        (expect (nth 3 result) :to-be nil))))
+
+  (it "only reports under a dry run"
+    (let ((result (test-batch--roll '("-n" dir "2") t)))
+      (expect (car result) :to-equal 0)
+      (expect (seq-take (cddr result) 2) :to-equal '(nil nil)))))
+
 (describe "the cleanup-orphans command (issue #554)"
   (it "prints the orphan report and deletes nothing without --yes"
     (let ((deleted nil) (out nil) (status nil))

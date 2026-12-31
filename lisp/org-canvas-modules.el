@@ -692,11 +692,13 @@ through `org-canvas--bad-value', so a push holds the heading back."
 A list (BUFFER TICK LINKS): LINKS holds while BUFFER, visiting the
 modules file, is at modification TICK.")
 
-(defun org-canvas--module-scheduled-link (dir module-published module-time)
+(defun org-canvas--module-scheduled-link (dir module-published module-time
+                                               module-spent)
   "Return the item at point as a scheduled link plist, or nil.
 Nil for an item that links no file and for one Canvas deleted.  DIR
 resolves its link; MODULE-PUBLISHED and MODULE-TIME are its module's
-written PUBLISHED and its release time."
+written PUBLISHED and its release time, MODULE-SPENT whether that date
+has been acted on (`org-canvas--module-date-spent-p')."
   (when-let* ((parts (and (not (org-canvas--sync-deleted-stamp))
                           (org-canvas--module-item-link-parts
                            (org-canvas--sync-heading-text)))))
@@ -709,8 +711,10 @@ written PUBLISHED and its release time."
               :heading (org-canvas--unescape-org-brackets
                         (or (nth 1 parts) (nth 2 parts)))
               :item-time (org-canvas--module-publish-at-time (point))
+              :item-spent (org-canvas--module-date-spent-p (point))
               :module-published module-published
-              :module-time module-time)))))
+              :module-time module-time
+              :module-spent module-spent)))))
 
 (defun org-canvas--module-scheduled-links-1 ()
   "Return a scheduled link plist per linking item of the current buffer.
@@ -719,15 +723,16 @@ Nil when no heading carries a PUBLISH_AT, the common case."
           (goto-char (point-min))
           (re-search-forward "^[ \t]*:PUBLISH_AT:" nil t))
     (let ((dir (file-name-directory (expand-file-name org-canvas-modules-file)))
-          published time)
+          published time spent)
       (delq nil
             (org-map-entries
              (lambda ()
                (if (= (org-outline-level) 1)
                    (progn (setq published (org-entry-get (point) "PUBLISHED")
-                                time (org-canvas--module-publish-at-time (point)))
+                                time (org-canvas--module-publish-at-time (point))
+                                spent (org-canvas--module-date-spent-p (point)))
                           nil)
-                 (org-canvas--module-scheduled-link dir published time)))
+                 (org-canvas--module-scheduled-link dir published time spent)))
              "LEVEL<=2" 'file)))))
 
 (defun org-canvas--module-scheduled-links ()
@@ -751,13 +756,18 @@ See `org-canvas--module-scheduled-links-1'."
 it has passed or none rules it, and nil when its module says
 PUBLISHED: false with no date, which says nothing of the content.  The
 item's own date rules first, then a module that says it is published,
-then the module's date."
+then the module's date.  A date acted on already shows nothing by
+itself: the release wrote PUBLISHED: true, and where that is gone again
+the content waits for another date, as after a rollover."
   (let* ((published (plist-get link :module-published))
          (written (and published (not (string-empty-p (string-trim published)))))
          (state (and written (org-canvas--interpret-boolean published)))
          (time (or (plist-get link :item-time)
-                   (and (not state) (plist-get link :module-time)))))
-    (cond (time (if (time-less-p (current-time) time) 'held 'live))
+                   (and (not state) (plist-get link :module-time))))
+         (spent (if (plist-get link :item-time)
+                    (plist-get link :item-spent)
+                  (and written (plist-get link :module-spent)))))
+    (cond (time (if (or spent (time-less-p (current-time) time)) 'held 'live))
           ((or state (not written)) 'live))))
 
 (defun org-canvas--module-link-here-p (link)

@@ -593,6 +593,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: a release writes =PUBLISHED: true= into the files. By the end of term every module, solution and exam carries it, or a =PUBLISH_AT= in the past. The copied directory keeps both. The first sync publishes all of it in the new course; if students are already enrolled and the course is published they see the solutions. The rollover report warns about announcements and rosters only, and "fix the dates" does not say this.
 - Checked: run for the parts: the report on a course with a released module says only "Week 5: CANVAS_ID" (t5.el), and a module with a past date is released with its content (t4.el). Validation is silent about a =PUBLISH_AT= in the past. The two halves were not run as one journey.
 - Smallest fix: count in the report the headings with =PUBLISHED: true= written by a release and the =PUBLISH_AT= dates that have passed, and offer to remove =PUBLISHED: true= where a module's schedule rules, as is offered for announcements.
+- Status: fixed on 2026-12-31, the rollover asks, yes by default, and the shell command has a flag for each choice
 
 *** H-A19 A quiz edit turns "show correct answers" back on, and republishes a quiz pulled down on the web
 :PROPERTIES:
@@ -849,6 +850,7 @@ The instructor loses hours of writing; nobody is told, and without git there is 
 - Checked: run for the stop: both Org files were stripped and the credentials still said course 1. What a sync does next was read: the duplicate-title guard finds the old items and asks, or skips in batch, so the damage is held for types with that guard.
 - Smallest fix: Rewrite the credentials first, then strip. Stopped there, the copy points at the new, empty course.
 - Multi-request?: no requests; it is a sequence of file writes.
+- Status: fixed on 2026-12-31, the credentials go first, and a half-done rollover is refused by a push and can be run again
 
 ** Harm: A command reaches the wrong course, exceeds someone's permission, or the token leaks
 The students of another section or term get the wrong content, or a helper changes what they were not given.

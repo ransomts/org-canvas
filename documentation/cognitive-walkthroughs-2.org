@@ -318,6 +318,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the wizard proves the connection and prints the course's name; the rollover sends nothing and prints nothing. "111" (the old course), a whole web address and "99 9" were all accepted, with "New semester ready". With the old ID, the next sync asks "'Week 1' already exists on Canvas ... [a]dopt"; the manual calls adopt the usual answer, and it wrote the new text over last semester's page. Correcting the ID means a second rollover, and that one warns that the directory is a registered course and "not a new copy", which the guide says to answer with no.
 - Checked: run.
 - Smallest fix: refuse an ID equal to the one in the copy's credentials file and one that is not a number; read the course and put its name in the question. When the credentials file already names that directory, say "rolled over before" in place of the warning.
+- Status: fixed on 2026-12-31, the ID is checked, the course's name is in the question, and a second rollover is recognised
 
 *** E-F10 After a forced re-upload removed the file's module links, the message is only "Re-uploaded"
 :PROPERTIES:
@@ -407,6 +408,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the whole file is renamed, so a module item for the welcome announcement gives "error: Module item links to missing file: announcements.org". If the user syncs anyway, the item is left out and the last line says only "1 skipped". This comes from the fix for A-F6.
 - Checked: run.
 - Smallest fix: leave an =announcements.org= with the title line behind, and name in the report the module items that link into the old file.
+- Status: fixed on 2026-12-31, an empty announcements.org stays, and the report names the module items
 
 *** E-F18 Warnings are not counted in the last line of a sync
 :PROPERTIES:

@@ -9,6 +9,7 @@
 #   scripts/org-canvas diff [FEATURE:TITLE...]
 #   scripts/org-canvas push-preview [FILE...]
 #   scripts/org-canvas cleanup-orphans [--yes]
+#   scripts/org-canvas new-semester --yes --unpublish|--keep-published DIR COURSE-ID
 #
 # --help lists every command.  --dry-run (-n) may stand anywhere on the
 # line; a command without a dry run refuses it.  push's --conflict sets
