@@ -89,7 +89,8 @@ every item, an unpublish waiting for the next push (issue #487).
 A spec declaring `:always-emit' writes both values too: its default is
 the answer to a question the file exists to record, as an unweighted
 course's APPLY_WEIGHTS: false does (issue #637)."
-  (let* ((spec (org-canvas--registry-find-property property registry-key))
+  (let* ((spec (org-canvas--registry-spec-at
+                (org-canvas--registry-find-property property registry-key) pom))
          (boolean-spec (and spec (eq (plist-get spec :type) 'boolean)
                             (not (plist-get spec :absent-inherits))))
          (normalized (org-canvas--pull-normalize-boolean value))
@@ -1003,7 +1004,8 @@ Canvas should hold and would be erased by the very observation it
 exists to be checked against (issue #293)."
   (unless (or (plist-get spec :local-only) (plist-get spec :intent-of))
     (when (org-canvas--registry-remote-present-p spec item)
-      (let* ((org-prop (plist-get spec :org-prop))
+      (let* ((spec (org-canvas--registry-spec-at spec pos))
+             (org-prop (plist-get spec :org-prop))
              (value (org-canvas--registry-remote-field spec item))
              (text (org-canvas--registry-remote-as-org spec value)))
         (cond

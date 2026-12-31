@@ -969,6 +969,12 @@ A pull then writes both values instead of dropping the default as
 implied, so a reader can tell weighting off from weights never
 pulled (issue #637).
 
+A boolean whose default depends on the heading — PUBLISHED, false
+while a module holds the content for a release date still ahead —
+declares `:default-fn', a function of the heading's position, beside
+the `:default' the manual prints; `org-canvas--registry-spec-at' reads
+it (walkthrough finding B-F7).
+
 A module whose payload carries the heading's body declares
 `:body-api-key', the Canvas field it lands in (\"description\",
 \"body\", \"message\"), so the drift report can compare it — the

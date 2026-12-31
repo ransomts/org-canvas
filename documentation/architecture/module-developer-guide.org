@@ -522,6 +522,7 @@ core-config.el is the authority):
   not send (#167)
 - =:absent-inherits t= for a boolean whose absence is a third state
   (#323)
+- =:default-fn= beside =:default= for a boolean whose default depends on the heading: =PUBLISHED=, false while a release date is ahead
 - =:duplicate-titles t= on the registration of a file that accumulates
   course copies (#164)
 

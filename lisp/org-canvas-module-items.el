@@ -275,7 +275,7 @@ MODULES-FILE-DIR is used to resolve relative file links."
           :min-score-raw (org-entry-get pom "MIN_SCORE")
           :external-url external-url
           :new-tab-raw (org-entry-get pom "NEW_TAB")
-          :published-raw (org-entry-get pom "PUBLISHED")
+          :published-raw (org-canvas--module-published-raw pom)
           :link-info link-info)))
 
 (defun org-canvas--module-item-transform-props (raw)

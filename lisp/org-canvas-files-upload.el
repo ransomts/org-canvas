@@ -84,7 +84,7 @@ Returns a plist with raw values, or nil for folder-only headings."
               :local-path abs-path
               :folder-path folder-path
               :canvas-id (org-entry-get pom "CANVAS_ID")
-              :published-raw (org-entry-get pom "PUBLISHED")
+              :published-raw (org-canvas--published-raw pom)
               :hidden-raw (org-entry-get pom "HIDDEN")
               :unlock-at-raw (org-entry-get pom "UNLOCK_AT")
               :lock-at-raw (org-entry-get pom "LOCK_AT")

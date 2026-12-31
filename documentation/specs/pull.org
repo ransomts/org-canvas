@@ -104,7 +104,7 @@ A whole-file pull must stamp every heading it writes for an item as a pull of on
 :CUSTOM_ID: pull-07
 :END:
 
-For each property a feature registers, a pull must leave the property untouched when the item does not carry its field. When the value is the property's default it must delete the property, unless =org-canvas-emit-defaults= is set (then it writes the default) or the heading already spells that boolean value (then it leaves the line). A value with no Org spelling (a link to a heading the target file lacks) must leave the property unchanged, with a warning. A property org-canvas keeps for itself (=PUBLISH_AT= on modules) or one that declares what Canvas should hold must never be written by a pull.
+For each property a feature registers, a pull must leave the property untouched when the item does not carry its field. When the value is the property's default on that heading (for =PUBLISHED=, false while a release date is ahead, [[file:modules.org::#mod-35][MOD-35]]) it must delete the property, unless =org-canvas-emit-defaults= is set (then it writes the default) or the heading already spells that boolean value (then it leaves the line). A value with no Org spelling (a link to a heading the target file lacks) must leave the property unchanged, with a warning. A property org-canvas keeps for itself (=PUBLISH_AT= on modules) or one that declares what Canvas should hold must never be written by a pull.
 
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "leaves a property alone when the item does not carry its field"
 - Verified: =test/org-canvas-core-pull-test.el= › "org-canvas--pull-apply-spec" › "deletes a property whose remote value is the default"

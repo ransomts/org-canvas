@@ -1116,7 +1116,7 @@ The course owner sets =PUBLISH_AT= on modules or items, runs =org-canvas-sync=, 
 *** Main success scenario
 1. The course owner writes =PUBLISHED= or =PUBLISH_AT= on the headings that own the content, and optionally a separate =PUBLISH_AT= on a module item to stagger its release.
 2. At the start of =org-canvas-sync=, before any content type is pushed, org-canvas applies every release whose date has passed: it sets =PUBLISHED: true= on the module and on the heading that owns each object its items point at, in whichever file owns it, and writes the state back into the Org files.
-3. org-canvas pushes each object's publish state from its own heading; a module's publish state stops at the module and never cascades to its items, and a module item pointing at an object sends no =published= flag.
+3. org-canvas pushes each object's publish state from its own heading; a module's publish state stops at the module and never cascades to its items, and a module item pointing at an object sends no =published= flag. A module whose =PUBLISH_AT= is still ahead, and the content it links, go out unpublished unless a heading writes =PUBLISHED: true= itself.
 4. For a page carrying =PUBLISH_AT=, org-canvas sends =publish_at= as Canvas's schedule and never sends =published=, so Canvas publishes the page at the scheduled time.
 5. org-canvas pushes the remaining content in dependency order, and a later sync sees the applied release as already true and changes nothing.
 6. The course owner reads the summary or the release report, which names any item held back for its own future date or any link that resolved to no heading, and verifies the week on Canvas.

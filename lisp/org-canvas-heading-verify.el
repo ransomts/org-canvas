@@ -116,7 +116,8 @@ PROPS is the feature's property registration.  RULE says what an
 absent PROP stands for: `default' its declared default, a string that
 value, `none' no value on Canvas either, and `written' that it is not
 compared at all."
-  (let* ((spec (org-canvas--heading-verify-spec props prop))
+  (let* ((spec (org-canvas--registry-spec-at
+                (org-canvas--heading-verify-spec props prop) pom))
          (written (org-canvas--heading-verify-written pom prop))
          (local (org-canvas--heading-verify-expected spec written rule))
          (type (plist-get spec :type))

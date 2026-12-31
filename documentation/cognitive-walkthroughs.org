@@ -598,6 +598,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker. Unreleased material becomes visible.
 - Confidence: verified by running for the module; content defaults verified in code.
 - Suggested change (code): send a module with a future =PUBLISH_AT= and no =PUBLISHED= as unpublished, or have validation warn. Docs meanwhile: add =:PUBLISHED: false= to the example on the module and its content, and say that a release needs an =org-canvas-sync= after the date; "release itself" (line 3894) suggests otherwise.
+- Status: fixed: a module, or an item, whose =PUBLISH_AT= is ahead and that writes no =PUBLISHED= goes out unpublished, and so does the content it links; the pull and the drift report read it the same way, and the manual says a release needs a sync after the date.
 
 *** B-F2 The conflict screen shows your own page or announcement as "(none)"
 :PROPERTIES:
