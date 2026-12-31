@@ -1023,6 +1023,22 @@ Only a line of stars followed by a space ends a draft; a line that starts with b
 - Verified: =test/org-canvas-submissions-conflict-test.el= › "a drafted comment with a line in bold (finding H-G3)"
 - Source: [[file:../hazards.org::#h-g3][finding H-G3]]
 
+** Overrides Changed Since the Pull
+
+*** GRADE-75 The overrides table knows what the pull saw, and undoes nobody's change since
+:PROPERTIES:
+:CUSTOM_ID: grade-75
+:END:
+
+The gradebook pull must always write the =final-grade-overrides= table, empty when Canvas holds none, a =#id= in place of a name two people have, and =PULLED_OVERRIDES= on its heading: what Canvas held. The sync must hold back, and name as not sent, each student whose override on Canvas is not the one recorded there, and move the record along with each override it sends. Without the record, a run nobody is asked in must clear nobody for want of a row. An override may be typed with a percent sign.
+
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "leaves an override alone that somebody changed or added on Canvas since the pull"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears nobody for want of a row where nobody is asked and no pull recorded the overrides"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears everybody the last pull listed when the table was emptied"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "takes a percentage with its sign, typed in the empty table a pull wrote"
+- Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "tells two students of one name apart: the pull writes their ids"
+- Source: [[file:../hazards.org::#h-g1][finding H-G1]], [[file:../hazards.org::#h-g12][finding H-G12]], [[file:../cognitive-walkthroughs-2.org::#g-f5][walkthrough finding G-F5]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.
