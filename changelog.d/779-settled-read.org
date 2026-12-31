@@ -1,0 +1,2 @@
+* Fixed
+- #779 =scripts/stop-every-step.el= looks again before it reports that a sync was not repaired, since Canvas's lists can show an item's old state for a moment, and it no longer reports a published quiz as unpublished.

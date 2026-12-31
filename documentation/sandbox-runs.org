@@ -93,7 +93,7 @@ Each of the twelve syncs was run with every one of its writes refused in turn, a
 
 Three of the stops were not repaired at first and led to a fix: a graded discussion and a New Quiz cut off right after their create, which the next run did not know as its own, and a quiz cut off right after an update, which it took for a colleague's edit.
 
-Two stops of the quiz, both at its second question, once left the finished quiz unpublished after the second run. Repeating these two stops never showed it again, and its cause is not known.
+Now and then a stop of the quiz was reported as leaving it unpublished. That was the script reading too early: Canvas had published the quiz and said so when asked for it, while its list still gave the old state. The script now looks again before it reports a difference.
 
 ** Checked One by One
 
