@@ -863,6 +863,14 @@ once the delay list is exhausted."
                                     (status (format "HTTP %s" status))
                                     (t "unknown error")))))))))
 
+(defun org-canvas--api-read-json ()
+  "Return the JSON after point, or nil when only blanks follow.
+Canvas answers some writes with 204 and no body, the reorder of a
+quiz's questions among them.  `json-read' signals there, inside plz's
+process sentinel, and the caller then waits for its timeout."
+  (skip-chars-forward " \t\r\n")
+  (unless (eobp) (json-read)))
+
 (defun org-canvas--api-execute-request (plz-method full-url json-payload actual-timeout
                                                    &optional as)
   "Send one PLZ-METHOD request to FULL-URL and return the parsed JSON.
@@ -883,7 +891,7 @@ and never shows plz's own, whose arguments hold the header."
         (plz plz-method full-url
           :headers (org-canvas--api-request-headers)
           :body json-payload
-          :as (if (eq as 'response) 'response #'json-read)
+          :as (if (eq as 'response) 'response #'org-canvas--api-read-json)
           :timeout actual-timeout)
       (error (signal (car err) (cdr err))))))
 
@@ -1059,7 +1067,7 @@ silently corrupts unrecognized methods into bodyless GETs."
       (with-temp-buffer
         (insert body)
         (goto-char (point-min))
-        (json-read)))))
+        (org-canvas--api-read-json)))))
 
 (defun org-canvas--api-next-page-url (response)
   "Return the URL RESPONSE's Link header names as `next', or nil.

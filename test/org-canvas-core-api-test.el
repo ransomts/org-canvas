@@ -2448,7 +2448,7 @@ which records the frames from the signalling `signal' out to
                    (lambda (_m _u &rest args) (push (plist-get args :as) seen) '((id . 1)))))
           (org-canvas-api-request 'GET "https://x/api" :as 'response)
           (org-canvas-api-request 'GET "https://x/api"))
-        (expect (nreverse seen) :to-equal (list 'response #'json-read)))))
+        (expect (nreverse seen) :to-equal (list 'response #'org-canvas--api-read-json)))))
 
   (it "logs a response's status without decoding it unless bodies are logged"
     (let ((logged nil) (org-canvas-log-request-bodies nil))
@@ -2462,6 +2462,19 @@ which records the frames from the signalling `signal' out to
         (org-canvas--api-log-response (make-plz-response :status 200 :body "[1]")))
       (expect (cl-some (lambda (l) (string-match-p "Response Body" l)) logged) :to-be-truthy))))
 
+
+(describe "org-canvas--api-read-json"
+  (it "reads an empty or blank body as nil, where json-read signals"
+    (dolist (body '("" " \n"))
+      (with-temp-buffer
+        (insert body)
+        (goto-char (point-min))
+        (expect (org-canvas--api-read-json) :to-be nil))))
+  (it "reads JSON as json-read does"
+    (with-temp-buffer
+      (insert "\n{\"id\": 5}")
+      (goto-char (point-min))
+      (expect (org-canvas--api-read-json) :to-equal '((id . 5))))))
 
 (provide 'org-canvas-core-api-test)
 ;;; org-canvas-core-api-test.el ends here

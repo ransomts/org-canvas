@@ -215,12 +215,15 @@ ANSWER is called with the method, the url and the data."
                    (cond
                     ((string-match "/questions/\\([0-9]+\\)\\'" url)
                      (let ((id (string-to-number (match-string 1 url))))
-                       `((id . ,id) (position . ,(cdr (assq id places))))))
+                       `((id . ,id))))
+                    ((and (eq method 'GET) (string-match "/groups/\\([0-9]+\\)\\'" url))
+                     `((position . ,(cdr (assq 'group places)))))
                     ((and (eq method 'GET) (string-match-p "/questions\\'" url))
-                     (vconcat (mapcar (lambda (p) `((id . ,(car p)) (position . ,(cdr p))
-                                                    (question_name . ,(format "Q%s" (car p)))
-                                                    ,@(when (= (car p) 9) '((quiz_group_id . 30)))))
-                                      places)))
+                     (vconcat (cl-loop for p in places
+                                       unless (eq (car p) 'group)
+                                       collect `((id . ,(car p))
+                                                 (question_name . ,(format "Q%s" (car p)))
+                                                 ,@(when (= (car p) 9) '((quiz_group_id . 30)))))))
                     ((eq method 'GET) nil)
                     (t '((id . 5) (published . t))))))
          (order (lambda ()
@@ -228,15 +231,15 @@ ANSWER is called with the method, the url and the data."
                           (append (alist-get 'order (car (test-qs--sent 'POST "/quizzes/5/reorder\\'")))
                                   nil)))))
     (it "is sent when Canvas has them otherwise, the others keeping their places"
-      (setq places '((11 . 1) (13 . 3) (12 . 4) (20 . 2) (21 . nil) (9 . 1)))
+      (setq places '((9) (11) (20) (13) (12) (21) (group . 3)))
       (test-qs--with (test-qs--quiz '("A" . 11) '("B" . 12) '("C" . 13)) answer
         (org-canvas-sync-quizzes)
         (expect (funcall order)
-                :to-equal '(("question" . 11) ("question" . 20) ("question" . 12)
-                            ("question" . 13) ("question" . 21) ("group" . 30)))))
+                :to-equal '(("question" . 11) ("question" . 20) ("group" . 30)
+                            ("question" . 12) ("question" . 13) ("question" . 21)))))
 
     (it "is not sent when it is right already, or unknown"
-      (dolist (known '(((11 . 1) (12 . 2)) ((11 . 1) (12 . nil))))
+      (dolist (known '(((11) (12)) ((9) (12) (11) (group . nil))))
         (setq places known)
         (test-qs--with (test-qs--quiz '("A" . 11) '("B" . 12)) answer
           (org-canvas-sync-quizzes)
@@ -252,12 +255,12 @@ ANSWER is called with the method, the url and the data."
           (org-canvas--quiz-note-place seen "question"
                                        (list :pom (copy-marker 3) :quiz_group_id 2)
                                        '((id . 3) (position . 1))))
-        (setq places nil)
+        (setq places '((1)))
         (test-qs--with '(("quizzes.org" . "")) answer
           (org-canvas--quiz-settle-order 5 "Quiz" (car seen))
           (expect (funcall order) :to-equal '(("group" . 2) ("question" . 1))))))
 
-    (it "is only previewed under a dry run"
+    (it "is neither read nor sent under a dry run"
       (setq places nil)
       (test-qs--with '(("quizzes.org" . "")) answer
         (let ((org-canvas--dry-run t))
@@ -269,7 +272,7 @@ ANSWER is called with the method, the url and the data."
       (test-qs--with '(("quizzes.org" . "")) (lambda (&rest _) (signal 'org-canvas-api-error '("no")))
         (org-canvas--quiz-settle-order
          5 "Quiz" '((1 ("question" . 1) . 2) (9 ("question" . 2) . 1)))
-        (expect (test-qs--said "'Quiz' are not in the order") :to-be-truthy)))))
+        (expect (test-qs--said "'Quiz' may not be in the order") :to-be-truthy)))))
 
 (describe "the order of a New Quiz's questions"
   (let ((items (mapcar (lambda (p) `((id . ,(car p)) (position . ,(cdr p))))

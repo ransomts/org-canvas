@@ -544,63 +544,77 @@ place there, which nothing shows a student: the group draws at random."
                       (alist-get 'position response)))
           (car seen))))
 
+(defun org-canvas--quiz-group-place (quiz-id group-id places)
+  "Return the position of group GROUP-ID in quiz QUIZ-ID, or nil.
+PLACES may hold it, from the reply to the group's push."
+  (or (cdr (assoc (cons "group" group-id) places))
+      (org-canvas--alist-get-non-null
+       'position
+       (org-canvas-api-request
+        'GET (org-canvas-api-course-endpoint
+              "quizzes/%s/groups/%s" quiz-id group-id)))))
+
 (defun org-canvas--quiz-current-order (quiz-id places)
   "Return the children of QUIZ-ID in Canvas's order, each as (TYPE . ID).
-PLACES are those just written, as ((TYPE . ID) . POSITION).  The
-questions only Canvas holds are read, so that they keep their places; a
-group only Canvas holds gives no position there and goes last."
-  (let ((ours (mapcar #'car places)) (loose nil) (groups nil))
+PLACES are those just written, as ((TYPE . ID) . POSITION).  Canvas
+gives a question no position, but lists those outside a group in their
+order; a group is not in that list, and its position is its place among
+all children.  Return nil when a group's place cannot be read."
+  (let ((ours (mapcar #'car places)) (questions nil) (groups nil))
     (dolist (q (append (org-canvas-api-request-all-pages
                         'GET (org-canvas-api-course-endpoint
                               "quizzes/%s/questions" quiz-id))
                        nil))
-      (let* ((group (org-canvas--alist-get-non-null 'quiz_group_id q))
-             (key (if group (cons "group" group)
-                    (cons "question" (alist-get 'id q)))))
-        (cond ((member key ours) nil)
-              (group (cl-pushnew key groups :test #'equal))
-              (t (push (cons key (or (org-canvas--alist-get-non-null 'position q)
-                                     most-positive-fixnum))
-                       loose)))))
-    (append (mapcar #'car (cl-stable-sort (append (reverse places) (nreverse loose))
-                                          #'< :key #'cdr))
-            (nreverse groups))))
+      (let ((group (org-canvas--alist-get-non-null 'quiz_group_id q)))
+        (if group
+            (cl-pushnew (cons "group" group) groups :test #'equal)
+          (push (cons "question" (alist-get 'id q)) questions))))
+    (dolist (child ours)
+      (if (equal (car child) "group")
+          (cl-pushnew child groups :test #'equal)
+        (cl-pushnew child questions :test #'equal)))
+    (let ((order (nreverse questions))
+          (placed (mapcar (lambda (g)
+                            (cons (org-canvas--quiz-group-place quiz-id (cdr g) places) g))
+                          groups)))
+      (when (cl-every #'numberp (mapcar #'car placed))
+        (pcase-dolist (`(,position . ,group) (cl-sort placed #'< :key #'car))
+          (let ((before (max 0 (1- position))))
+            (setq order (append (take before order) (list group)
+                                (nthcdr before order)))))
+        order))))
 
 (defun org-canvas--quiz-send-order (quiz-id title order)
   "Tell Canvas that QUIZ-ID, titled TITLE, has its children in ORDER.
-ORDER lists (TYPE . ID).  Sends nothing under a dry run."
+ORDER lists (TYPE . ID)."
   (org-canvas--log-info org-canvas--logger
-    "%s'%s': putting %d question(s) and group(s) in the order of the headings"
-    (if org-canvas--dry-run "[DRY-RUN] " "[Order] ") title (length order))
-  (unless org-canvas--dry-run
-    ;; The order is stated whole, so sending it twice changes nothing.
-    (let ((org-canvas--request-repeatable t))
-      (org-canvas-api-request
-       'POST (org-canvas-api-course-endpoint "quizzes/%s/reorder" quiz-id)
-       :data `((order . ,(vconcat
-                          (mapcar (lambda (child) `((type . ,(car child))
-                                                    (id . ,(cdr child))))
-                                  order))))))))
+    "[Order] '%s': putting %d question(s) and group(s) in the order of the headings"
+    title (length order))
+  ;; The order is stated whole, so sending it twice changes nothing.
+  (let ((org-canvas--request-repeatable t))
+    (org-canvas-api-request
+     'POST (org-canvas-api-course-endpoint "quizzes/%s/reorder" quiz-id)
+     :data `((order . ,(vconcat
+                        (mapcar (lambda (child) `((type . ,(car child))
+                                                  (id . ,(cdr child))))
+                                order)))))))
 
 (defun org-canvas--quiz-settle-order (quiz-id title seen)
   "Put the questions of QUIZ-ID, titled TITLE, in the order of their headings.
-SEEN is what `org-canvas--quiz-note-place' gathered.  Nothing is read
-or sent when the positions Canvas answered with already rise, or when
-an answer gave none.  A failure is a warning: the questions are there."
+SEEN is what `org-canvas--quiz-note-place' gathered.  Canvas's order is
+read once, and an order is sent only when it differs.  A failure is a
+warning: the questions are there."
   (let* ((places (mapcar #'cdr (cl-sort (copy-sequence seen) #'< :key #'car)))
-         (positions (mapcar #'cdr places)))
-    (when (and (cdr positions)
-               (cl-every #'numberp positions)
-               (not (apply #'< positions)))
+         (ours (mapcar #'car places)))
+    (when (and (cdr ours) (not org-canvas--dry-run))
       (condition-case err
-          (org-canvas--quiz-send-order
-           quiz-id title
-           (org-canvas--child-merge-order
-            (org-canvas--quiz-current-order quiz-id places)
-            (mapcar #'car places)))
+          (let* ((current (org-canvas--quiz-current-order quiz-id places))
+                 (wanted (org-canvas--child-merge-order current ours)))
+            (unless (equal current wanted)
+              (org-canvas--quiz-send-order quiz-id title wanted)))
         (org-canvas-api-error
          (org-canvas--log-warning org-canvas--logger
-           "[Order] The questions of '%s' are not in the order of the headings, and Canvas did not take it (%s); drag them into place there"
+           "[Order] The questions of '%s' may not be in the order of the headings, and Canvas did not take it (%s); drag them into place there"
            title (error-message-string err)))))))
 
 ;;;; Publish Sequencing
