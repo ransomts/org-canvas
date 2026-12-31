@@ -38,11 +38,7 @@ One course is active at a time, and every command works on that one.  Switch wit
 
 ** Emacs says "API token not configured", but it worked yesterday
 
-A new Emacs session has no course loaded.  Run =M-x org-canvas-activate-course= and choose yours.  If it is not offered, it was never registered: load its =org-canvas-credentials.el= with =M-x load-file=, and add it to =org-canvas-courses= in your init file so the command offers it next time:
-
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+A new Emacs session has no course loaded.  Run =M-x org-canvas-activate-course= and choose yours.  If it is not offered, it was never registered: choose "[a directory not registered]", or, when no course is registered yet, answer with the directory straight away, and give the course a name so the command offers it next time.  A =(setq org-canvas-courses ...)= line in your init file hides courses registered this way; delete it once its courses are registered.
 
 ** My own course says it is read-only
 
@@ -529,7 +525,7 @@ This makes every sync a blind push.  Use with caution.
 
 ** What happens if the API times out?
 
-org-canvas asks Canvas whether the write arrived.  If it did, the heading counts as sent; if not, it is reported as failed and your next sync sends it again.  Nothing is created twice.
+org-canvas asks Canvas whether the write arrived.  If it did, the heading counts as sent; if not, it is reported as failed and your next sync sends it again, after looking for an item of that title.  A create is never repeated without looking first.
 
 ** What does the rate limit countdown mean?
 
@@ -556,7 +552,7 @@ A heading synced by an older version of org-canvas has lost its =CANVAS_ID=.  Th
 
 ** My sync seems stuck
 
-Check the echo area for progress messages ("Assignments [3/10]...") and the rate-limit countdown.  If truly stuck, check =M-x org-canvas-set-log-level= (set to =debug=) and review the =*canvas-log*= buffer.
+Check the echo area for progress messages ("Assignments [3/10]...") and the rate-limit countdown.  If truly stuck, review the =*canvas-log*= buffer: its last line names the request being waited for.
 
 ** Pandoc conversion looks wrong
 
@@ -565,8 +561,9 @@ HTML-to-Org conversion isn't perfect for complex formatting.  Review pulled cont
 ** How do I see what API calls are being made?
 
 #+begin_src elisp
-(setq org-canvas-log-level 'debug)
 (setq org-canvas-log-request-bodies t)
 #+end_src
+
+The log already lists every request; this adds what was sent and received.
 
 The log includes curl commands you can copy/paste to a terminal for debugging.

@@ -71,6 +71,21 @@ Output shape: \"[TIMESTAMP] [NAME] [LEVEL] MESSAGE\"."
           (insert formatted)
           (insert "\n"))))))
 
+(defvar org-canvas--log-new-file-function nil
+  "Function called with a log file's name once its first line is written.
+Once per file and session.  The log holds students' names, scores and
+comments, so the course keeps it out of git.")
+
+(defvar org-canvas--log-files-begun nil
+  "The log files `org-canvas--log-new-file-function' has been called with.")
+
+(defun org-canvas--log-begin-file (file)
+  "Run `org-canvas--log-new-file-function' on FILE, the first time only."
+  (unless (member file org-canvas--log-files-begun)
+    (push file org-canvas--log-files-begun)
+    (when org-canvas--log-new-file-function
+      (funcall org-canvas--log-new-file-function file))))
+
 (defun org-canvas--log-write-file (logger formatted)
   "Append FORMATTED to LOGGER's file, creating parent dirs as needed.
 The file is never visited and never locked: `write-region' appends
@@ -85,7 +100,9 @@ batch mode\" from inside a Canvas write (issue #443)."
           (make-directory dir t)))
       (let ((coding-system-for-write 'utf-8)
             (create-lockfiles nil))
-        (write-region (concat formatted "\n") nil file 'append 'silent)))))
+        (write-region (concat formatted "\n") nil file 'append 'silent))
+      ;; After the write: the function may log a line of its own.
+      (org-canvas--log-begin-file file))))
 
 (defvar org-canvas--log-failed-handlers nil
   "The log handlers whose failure has been noted since the file was set.

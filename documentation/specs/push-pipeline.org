@@ -142,9 +142,10 @@ A feature's per-heading follow-up (an assignment's overrides table is the one to
 :CUSTOM_ID: push-10
 :END:
 
-With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). Deletes hold to it too: a delete at point, a delete-all, a prune, the course-wide delete and the orphan scan send no DELETE and write no file or snapshot under a dry run ([[file:course-lifecycle.org::#life-31][LIFE-31]], [[file:course-lifecycle.org::#life-41][LIFE-41]], [[file:course-lifecycle.org::#life-43][LIFE-43]]).
+With =org-canvas--dry-run= bound, every sync entry point must send no request other than GET and must leave every course file byte-identical: no id, hash, timestamp or header is written. This holds for every content type, including those with their own sync loops, and for uploads a body would trigger (an inline image is not uploaded; a cached one may be read). A course sync's own pulls, of the sections and the grading periods, are left out of its dry run and named in the log. Deletes hold to it too: a delete at point, a delete-all, a prune, the course-wide delete and the orphan scan send no DELETE and write no file or snapshot under a dry run ([[file:course-lifecycle.org::#life-31][LIFE-31]], [[file:course-lifecycle.org::#life-41][LIFE-41]], [[file:course-lifecycle.org::#life-43][LIFE-43]]).
 
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run (issue #34)" › "covers every sync entry point"
+- Verified: =test/org-canvas-course-sync-test.el= › "a dry run of a course sync" › "writes no Org file"
 - Verified: =test/org-canvas-dry-run-test.el= › "dry run body resolution (issue #630)" › "does not upload an inline image or create its folder"
 - Verified: =test/org-canvas-dry-run-test.el= › "a New Quiz dry run by heading (issue #692)" › "sends nothing and writes nothing at point, and says dry-run"
 - Verified: =test/org-canvas-dry-run-test.el= › "deletes under a dry run (issue #695)" › "covers every bulk-delete command but the module items prune (MOD-28)"
@@ -504,7 +505,7 @@ A 401 must signal a credentials error (not a per-item API error) whose message s
 :CUSTOM_ID: push-38
 :END:
 
-When one heading's push signals an error other than a refusal (PUSH-40) or a deferral (PUSH-39), the run must count it as =:fail=, name it among the failed titles, write exactly one error-level log line for it (=[FAILED]= and the error), and go on to the next heading. One content type's failure must not stop the next type in a course sync.
+When one heading's push signals an error other than a refusal (PUSH-40) or a deferral (PUSH-39), the run must count it as =:fail=, name it among the failed titles, write exactly one error-level log line for it (=[FAILED]= and the error), and go on to the next heading. One content type's failure must not stop the next type in a course sync, and is counted as [[#push-70][PUSH-70]] says.
 
 - Verified: =test/org-canvas-test.el= › "cascading failure resilience in org-canvas-sync" › "continues after multiple features error in different tiers"
 - Verified: =test/org-canvas-test.el= › "org-canvas--safe-sync" › "does not throw on any error"
@@ -556,10 +557,10 @@ With =org-canvas-read-only= set, every request other than GET must be refused wi
 :CUSTOM_ID: push-42
 :END:
 
-With =org-canvas-write-allowlist= set, a push of a file or feature it does not name must be refused before any request, naming what to add and where. Inside =org-canvas-sync=, a refused file must be a skip with a warning, not a failure, and the run must go on. A buffer visiting no file must be refused while the list is set.
+With =org-canvas-write-allowlist= set, a push of a file or feature it does not name must be refused before any request, naming what to add and where. Inside =org-canvas-sync=, a refused file must get a warning, not count as a failure or as a skip, and the run must go on and name it at the end ([[#push-73][PUSH-73]]). A buffer visiting no file must be refused while the list is set.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--sync-run-pipeline write scope" › "refuses a file outside the allowlist before anything is read"
-- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--safe-sync write scope" › "skips a refused file with a warning and a skip, not a failure"
+- Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--safe-sync write scope" › "skips a refused file with a warning, not a failure"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-scope" › "refuses a buffer that visits no file, and only when scoped"
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas--check-write-feature" › "names the feature and where to grant it"
 - Source: #550; [[file:../architecture/api-interaction.org::*The Write Allowlist (issue #550)][api-interaction.org, "The Write Allowlist"]]
@@ -582,7 +583,7 @@ An object's published state must be sent from its own heading, as declared there
 :CUSTOM_ID: push-44
 :END:
 
-=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
+=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing, and a date is applied once ([[file:modules.org::#mod-36][MOD-36]]). A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "publishes a module whose PUBLISH_AT has passed and no other"
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "is idempotent once the release has been applied"
@@ -679,7 +680,7 @@ Starting a sync while another is running must signal a =user-error= and send not
 :CUSTOM_ID: push-52
 :END:
 
-Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=, =:gone=) must appear in the run's summary; the closing line of a full sync must name the conflicts, pulls and re-creations it had, and the items no longer on Canvas with what to do about them; the Conflicts, Pulled, Refused, Recreated and Gone columns appear only when the run had some.
+Every counter a push records (=:success=, =:skip=, =:fail=, =:deferred=, =:dry-run=, =:dry-run-conflict=, =:conflict=, =:pulled=, =:refused=, =:recreated=, =:gone=, =:not-yours=, =:not-yours-edited=) must appear in the run's summary; the closing line of a full sync must name the conflicts, pulls and re-creations it had, and the items no longer on Canvas with what to do about them; the Conflicts, Pulled, Refused, Recreated and Gone columns appear only when the run had some.
 
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Conflicts column only when the run hit conflicts"
 - Verified: =test/org-canvas-core-sync-test.el= › "org-canvas--sync-summary-columns" › "adds a Pulled column only when something was pulled"
@@ -792,6 +793,86 @@ When the heading being created has nothing under its drawer that a push would se
 - Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "leaves a bare heading unstamped when its item cannot be read"
 - Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "still updates the item from a heading with text"
 - Verified: =test/org-canvas-adopt-test.el= › "the adopt answer at the duplicate prompt" › "fills a bare New Quiz too"
+
+*** PUSH-70 A content type that fails as a whole is a failure of the run
+:PROPERTIES:
+:CUSTOM_ID: push-70
+:END:
+
+When a content type of a course sync stops on an error before or between its headings, the run must count one failure for it, name it among the failed titles as "whole type:" with the error, and show it in the table, the last line and the exit status. Only its own Org file being absent is a skip (PUSH-49).
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a content type that fails as a whole" › "is a failure of the run, named in the table and the last line"
+- Verified: =test/org-canvas-course-sync-test.el= › "a content type that fails as a whole" › "is a failure too when what is missing is not its own file"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f1][cognitive walkthroughs 2, E-F1]]
+
+*** PUSH-71 A course sync asks what it must before its first request
+:PROPERTIES:
+:CUSTOM_ID: push-71
+:END:
+
+=org-canvas-sync= must ask about course files with unsaved changes in one question that names them all, before any request; a no must stop the run with nothing sent. It must not ask whether its own pulls, of the sections and the grading periods, may overwrite headings: they match by id and keep the titles in the file.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "nothing about the files its own pulls rewrite"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "once about every unsaved course file, before the first request"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync asks" › "and sends nothing on a no"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f2][cognitive walkthroughs 2, E-F2]], F-F4, G-F11, HW-F6
+
+*** PUSH-72 A sync says which course it was for
+:PROPERTIES:
+:CUSTOM_ID: push-72
+:END:
+
+The closing line of a one-type sync and of a course sync must name the active course. Started from a buffer whose file lies in another course (the nearest directory above it with a credentials file is not the active one), either must be refused before any request, naming both courses. Batch runs are not checked, since they name their course directory.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "the closing line of a course sync" › "names the course, as a one-type sync's does"
+- Verified: =test/org-canvas-course-sync-test.el= › "a sync started from another course's file" › "is refused before any request, naming both courses"
+- Verified: =test/org-canvas-course-sync-test.el= › "a sync started from another course's file" › "runs from a file of the active course, wherever its credentials stand"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f7][cognitive walkthroughs 2, E-F7]]
+
+*** PUSH-73 An edit that stayed at home is in the last line
+:PROPERTIES:
+:CUSTOM_ID: push-73
+:END:
+
+The last line of a course sync must start with WARNING when anything failed, stopped at a conflict, was held back because Canvas already holds its title, or lies in a file the write allowlist refuses that has edits its last push did not send. It must name the existing files the allowlist refused, each once, apart from the skipped headings; a file that does not exist is not named. Whether a refused file has edits is told by a heading with no Canvas id or with a payload hash that no longer matches; a heading as a pull wrote it carries no hash and counts as unedited.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync under a write allowlist" › "names the files that are not the user's to push, and only those that exist"
+- Verified: =test/org-canvas-course-sync-test.el= › "a course sync under a write allowlist" › "warns when such a file holds an edit Canvas does not have"
+- Verified: =test/org-canvas-course-sync-test.el= › "the closing line of a course sync" › "counts a heading held back as a duplicate, and warns"
+- Source: [[file:../cognitive-walkthroughs-2.org::#hw-f8][cognitive walkthroughs 2, HW-F8]], HW-F11
+
+*** PUSH-74 A file is pushed only to the course it belongs to
+:PROPERTIES:
+:CUSTOM_ID: push-74
+:END:
+
+A pull, and a push Canvas took something from, must write the loaded course's id in the file as =#+CANVAS_COURSE:=, below its title and =#+LAST_SYNCED:=. A dry run must not, and a line naming another course must never be changed. Every sync, push at point, delete and prune of a file whose line names another course than the loaded one must be refused before any request, dry run or not, naming both ids and =org-canvas-new-semester=; =org-canvas-sync= must look at every course file first and send nothing when one differs. A file without the line, or with this course's id, is pushed as before. The line is needed because calendar events, group categories, outcomes and files are addressed on Canvas without a course: under a changed course id their stamps still reach the old course.
+
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is written by a sync that Canvas took something from, below the header"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is not written by a dry run"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is written by a pull, with the header and in an empty file"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "is never changed from one course to another"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "refuses a sync, a push at point and a delete of another course's file"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "stops a course sync before its first request, whichever file it is"
+- Verified: =test/org-canvas-course-line-test.el= › "the course a file belongs to (H-L7)" › "lets a file through that names this course, or none"
+- Source: [[file:../hazards.org::#h-l7][hazards, H-L7]]
+
+*** PUSH-75 Dates are read only in a time zone Emacs knows
+:PROPERTIES:
+:CUSTOM_ID: push-75
+:END:
+
+A push must be refused before its first request when the zone in effect (=org-canvas-time-zone=, else =TIME_ZONE= in =settings.org=) is a name Emacs does not know, since the system reads such a name as UTC, or one of =EST=, =MST= and =HST=, which have no daylight time. The message must name the zone and the setting. Known are a name with a time zone file on the system, the UTC names, and a written-out rule. A pull in the same position must write its dates in the zone Canvas gives for the course and log a warning, or be refused when it has none; the settings pull must write its own dates in the zone it is about to record. With no zone written anywhere, the preflight must warn when this computer's clock and the course's zone differ.
+
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "is told from one it knows"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "refuses a one-type sync and a course sync before any request"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "says what is wrong with EST, and names the option that pins it"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "makes a pull write dates in the course's own zone"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "refuses the pull when Canvas gave no zone to use instead"
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "is replaced by the settings pull, whose own dates are in the new zone"
+- Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "warns when this computer's clock is not the course's"
+- Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "is quiet when they agree, or the zone is written"
+- Source: [[file:../hazards.org::#h-a21][hazards, H-A21]]
 
 *** PUSH-80 A child heading copied with its Canvas id is not pushed over another
 :PROPERTIES:

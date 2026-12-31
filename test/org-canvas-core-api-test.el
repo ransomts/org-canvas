@@ -518,7 +518,7 @@
 ;;;; Preflight Check
 
 (defconst org-canvas-api-test--no-token-message
-  "API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine test.canvas.example.com login 99999 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"
+  "API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine test.canvas.example.com login 99999 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"
   "The preflight message for the test host and course when no token resolves.")
 
 (describe "org-canvas--preflight-check"
@@ -540,7 +540,7 @@
     (let ((org-canvas-api-token "valid-token")
           (org-canvas-course-id ""))
       (expect (org-canvas--preflight-check) :to-throw 'error
-              '("Course ID not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr set org-canvas-course-id in org-canvas-credentials.el"))))
+              '("Course ID not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr set org-canvas-course-id in org-canvas-credentials.el"))))
 
   (it "signals connection error with actionable message"
     (let ((org-canvas-api-token "valid-token")
@@ -683,7 +683,7 @@ search), so a spec can script which login carries the token."
                  (org-canvas-api-test--auth-source-stub calls nil)))
         (expect (org-canvas--preflight-check)
                 :to-throw 'org-canvas-credentials-error
-                '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine canvas.example.edu login 42 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el")))))
+                '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine canvas.example.edu login 42 password <token>\nor set org-canvas-api-token in org-canvas-credentials.el")))))
 
   (it "uses placeholders in the message when host and course are unknown"
     (let ((org-canvas-api-token "")
@@ -691,7 +691,7 @@ search), so a spec can script which login carries the token."
           (org-canvas-course-id ""))
       (expect (org-canvas--ensure-credentials)
               :to-throw 'org-canvas-credentials-error
-              '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine <canvas-host> login <course-id> password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"))))
+              '("API token not configured.  If this course is already set up, load it: M-x org-canvas-activate-course, which also takes the directory of a course you never registered.\nFor a new course, run M-x org-canvas-init.\nOr add a line to ~/.authinfo.gpg:\n  machine <canvas-host> login <course-id> password <token>\nor set org-canvas-api-token in org-canvas-credentials.el"))))
 
   (it "does not search when the base URL names no host"
     (let ((org-canvas-api-token "")

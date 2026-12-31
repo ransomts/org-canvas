@@ -197,19 +197,49 @@ is empty."
     (org-canvas--offer-register-course dir)
     (message "org-canvas initialized!  Use M-x org-canvas-status to see sync state.  An ~/.authinfo.gpg line (%s) can replace the token in the credentials file." (org-canvas--api-authinfo-line))))
 
+(defconst org-canvas--other-directory "[a directory not registered]"
+  "The choice that asks for a course's directory instead of its name.")
+
 (defun org-canvas--read-course-name ()
-  "Prompt for a course name from `org-canvas-courses'."
-  (unless org-canvas-courses
-    (user-error "No course is registered.  Add each as (NAME . DIRECTORY) with M-x customize-variable RET org-canvas-courses, or load one with M-x load-file on its org-canvas-credentials.el"))
-  (completing-read "Course: "
-                   (mapcar #'car org-canvas-courses) nil t))
+  "Prompt for a course from `org-canvas-courses', or for a directory.
+The directory of a course that is not registered is asked for when it
+is chosen from the list, or at once when no course is registered."
+  (when (and noninteractive (null org-canvas-courses))
+    (user-error "No course is registered; give org-canvas-activate-course the course's directory"))
+  (let ((name (if org-canvas-courses
+                  (completing-read "Course: "
+                                   (append (mapcar #'car org-canvas-courses)
+                                           (list org-canvas--other-directory))
+                                   nil t)
+                org-canvas--other-directory)))
+    (if (equal name org-canvas--other-directory)
+        (read-directory-name "Directory of the course (with org-canvas-credentials.el): "
+                             nil nil t)
+      name)))
+
+(defun org-canvas--course-directory (name)
+  "Return the directory of the course NAME, checked, or signal a `user-error'.
+NAME is a name in `org-canvas-courses', or a course's directory."
+  (let ((dir (or (cdr (assoc name org-canvas-courses))
+                 (and (file-name-absolute-p name) name))))
+    (unless dir
+      (user-error "Course '%s' not found in org-canvas-courses" name))
+    (unless (file-directory-p dir)
+      (user-error "Course directory does not exist: %s" dir))
+    (unless (file-exists-p (expand-file-name "org-canvas-credentials.el" dir))
+      (user-error "No org-canvas-credentials.el in %s" dir))
+    dir))
 
 ;;;###autoload
 (defun org-canvas-activate-course (&optional name)
-  "Activate the course named NAME from `org-canvas-courses'.
-If NAME is nil and called interactively, prompt with completion.
-The closing message says when the course is read-only, and when that
-mark was left by the course before it, how to clear it."
+  "Activate the course NAME: a name in `org-canvas-courses', or a directory.
+If NAME is nil and called interactively, prompt with completion.  A
+directory that is not registered is loaded the same way, and a name to
+register it under is then asked for, so the next session offers it.
+When the credentials file cannot be loaded, or names another
+directory, the course loaded before stays loaded.  The closing
+message says when the course is read-only, and when that mark was left
+by the course before it, how to clear it."
   ;; Bare `(interactive)' rather than `(interactive (list ...))'.
   ;; A sexp argument to `interactive' confuses edebug enough that
   ;; undercover stops counting hits inside `unless'/`when' bodies in
@@ -217,28 +247,27 @@ mark was left by the course before it, how to clear it."
   (interactive)
   (unless name
     (setq name (org-canvas--read-course-name)))
-  (let ((dir (cdr (assoc name org-canvas-courses))))
-    (unless dir
-      (user-error "Course '%s' not found in org-canvas-courses" name))
-    (unless (file-directory-p dir)
-      (user-error "Course directory does not exist: %s" dir))
-    (let ((cred-file (expand-file-name "org-canvas-credentials.el" dir)))
-      (unless (file-exists-p cred-file)
-        (user-error "No org-canvas-credentials.el in %s" dir))
-      (let ((carried (org-canvas--load-course-credentials cred-file)))
-        ;; A token rotated in authinfo for the same host and course would
-        ;; otherwise stay cached until Emacs restarts (issue #138).
-        (org-canvas--api-token-forget)
-        ;; The credentials file's `(setq org-canvas-directory ...)' triggers
-        ;; the directory watcher in core-config.el, which recomputes all
-        ;; registered file vars — no explicit `recompute-file-paths' needed.
-        ;; The course zone belongs to the old course; forget it.
-        (org-canvas--time-zone-reset)
-        (org-canvas-clear-log)
-        (setq org-canvas--active-course-name name)
-        (message "Activated course: %s (ID: %s at %s)%s"
-                 name org-canvas-course-id org-canvas-base-url
-                 (org-canvas--read-only-notice carried cred-file))))))
+  (let* ((dir (org-canvas--course-directory name))
+         (registered (if (assoc name org-canvas-courses)
+                         name
+                       (org-canvas--registered-course-name dir)))
+         (cred-file (expand-file-name "org-canvas-credentials.el" dir))
+         (carried (org-canvas--load-course-credentials cred-file)))
+    ;; A token rotated in authinfo for the same host and course would
+    ;; otherwise stay cached until Emacs restarts (issue #138).
+    (org-canvas--api-token-forget)
+    ;; Setting `org-canvas-directory' triggers the directory watcher in
+    ;; core-config.el, which recomputes all registered file vars.  The
+    ;; course zone belongs to the old course; forget it.
+    (org-canvas--time-zone-reset)
+    (org-canvas-clear-log)
+    (setq org-canvas--active-course-name registered)
+    (unless (or registered noninteractive)
+      (org-canvas--offer-register-course (file-name-as-directory dir)))
+    (message "Activated course: %s (ID: %s at %s)%s"
+             (or org-canvas--active-course-name (abbreviate-file-name dir))
+             org-canvas-course-id org-canvas-base-url
+             (org-canvas--read-only-notice carried cred-file))))
 
 (provide 'org-canvas-setup)
 ;;; org-canvas-setup.el ends here

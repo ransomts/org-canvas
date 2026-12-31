@@ -897,7 +897,7 @@ Each finding it lists as push-only, and each it says never is one.")
       (spy-on 'message)
       (org-canvas-validate)
       (expect 'message :to-have-been-called-with
-              "%s" "Validation: 1 error(s), 0 warning(s), 2 link(s) pending first sync")
+              "%s" "Validation: 1 error(s), 0 warning(s), 2 link(s) pending first sync (course 99999)")
       (with-current-buffer "*canvas-validate*"
         (expect (buffer-string)
                 :to-match "1 error(s), 0 warning(s) across .* file(s) (2 pending first sync)")))))

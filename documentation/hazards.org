@@ -343,6 +343,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (T3): =git status= listed the log, and it held "Would send Adams, A: {"posted_grade":"2"}; comment "This looks copied."".
 - Smallest fix: add =org-canvas.log= to =org-canvas--student-data-files= and call the ignore step when the log is first opened.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the log is on the student-data list and its first line runs the .gitignore step
 
 *** H-G20 The question does not show which student's file is attached, or a score above the maximum
 :PROPERTIES:
@@ -519,6 +520,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - Checked: run (t5.el, whole command with yes): messages "Unpublished 'Week 5': 2 heading(s) changed", "Published 'Week 5': 2 heading(s) changed", then =PUT pages/exam-solutions= with ="published": true=, then "Sync complete: 3 synced". The item case is run in t7.el.
 - Smallest fix: a written =PUBLISHED: false= beside a =PUBLISH_AT= that has passed is not released, only named ("held: PUBLISHED: false"); the silence rule already covers modules waiting for their date. Or have unpublish remove or comment the date.
 - Multi-request?: yes, the unpublish edits several files before any request; the course sync sends pages before modules.
+- Status: fixed on 2026-12-31, a release date acts once, recorded in RELEASED_FOR, so an unpublish stays
 
 *** H-A11 A module edit clears the lock date and prerequisites set on the web
 :PROPERTIES:
@@ -542,6 +544,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: a week lists the notes and the solutions, and the solutions page writes =PUBLISHED: false= to stay back. When the week's date passes, every linked object is set to true. The echo line gives a count, no titles. The manual says a heading that writes =PUBLISHED: true= decides for itself; it does not say that false does not.
 - Checked: run (t4.el): the page was rewritten to =PUBLISHED: true=, "Published 'Week 5': 2 heading(s) changed", and validation was clean beforehand.
 - Smallest fix: on a scheduled release leave a written false alone and name it; the by-hand =publish-module= may keep today's behavior if it lists the titles.
+- Status: fixed on 2026-12-31, a scheduled release leaves PUBLISHED: false alone and names it; the command by hand names what it changed
 
 *** H-A13 A release runs in the machine's time zone, and an unreadable date releases at once
 :PROPERTIES:
@@ -553,6 +556,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: every other date is read in the course's zone, this one in the machine's. A nightly or hourly sync on a UTC machine releases a New York module 4 to 5 hours early. Separately, a =PUBLISH_AT= that does not parse ("Dec 10 2027") counts as no schedule, so the module and its content are published on the next sync.
 - Checked: run. t4.el: machine in UTC, course America/New_York, module due in three hours: released now, while =org-canvas-org-parse-timestamp= gave the right later time. t6.el: "Dec 10 2027" sent the solutions page with ="published": true= and no warning from the push; validation does call the date an error.
 - Smallest fix: read the date through =org-canvas-org-parse-timestamp=; an unreadable =PUBLISH_AT= holds the module back and warns.
+- Status: fixed on 2026-12-31, PUBLISH_AT is read in the course's zone, and an unreadable one releases nothing
 
 *** H-A14 An announcement for one section goes to the whole class when the section name is wrong
 :PROPERTIES:
@@ -612,6 +616,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: a release writes =PUBLISHED: true= into the files. By the end of term every module, solution and exam carries it, or a =PUBLISH_AT= in the past. The copied directory keeps both. The first sync publishes all of it in the new course; if students are already enrolled and the course is published they see the solutions. The rollover report warns about announcements and rosters only, and "fix the dates" does not say this.
 - Checked: run for the parts: the report on a course with a released module says only "Week 5: CANVAS_ID" (t5.el), and a module with a past date is released with its content (t4.el). Validation is silent about a =PUBLISH_AT= in the past. The two halves were not run as one journey.
 - Smallest fix: count in the report the headings with =PUBLISHED: true= written by a release and the =PUBLISH_AT= dates that have passed, and offer to remove =PUBLISHED: true= where a module's schedule rules, as is offered for announcements.
+- Status: fixed on 2026-12-31, the rollover asks, yes by default, and the shell command has a flag for each choice
 
 *** H-A19 A quiz edit turns "show correct answers" back on, and republishes a quiz pulled down on the web
 :PROPERTIES:
@@ -662,6 +667,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: =TIME_ZONE: Eastern Time (US & Canada)= (the name Canvas's own menu shows), =Eastern=, =America/New York= with a space. The system library takes an unknown name as UTC and says nothing. =DUE_AT: <2026-10-22 Thu 23:59>= goes out as 19:59 New York time. =EST= is accepted and is wrong for half the year. Separately, with no =TIME_ZONE= anywhere, each machine uses its own: the same file pushed from a laptop and from a UTC server gives two different deadlines, and the second push changes them all.
 - Checked: run (t1.el): those three names gave =2026-10-22T23:59:00Z= instead of =2026-10-23T03:59:00Z=; =EST= gave =04:59Z=. t4.el: no zone, machine New York =03:59Z=, machine UTC =23:59Z=. Validation: clean in both cases. A round trip hides it, because the pull uses the same wrong zone.
 - Smallest fix: preflight and validation refuse a zone that is not a file under the system's zoneinfo (or that gives offset 0 while its name is not UTC-like), and warn when no zone is set. Or compare with the =time_zone= the course read in the preflight can carry.
+- Status: fixed on 2026-12-31, an unknown zone is refused before a push and in validation, a pull uses the course's own zone, and a missing one is warned about
 
 *** H-A22 "11:59pm" is read as 11:59 in the morning
 :PROPERTIES:
@@ -684,6 +690,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: the instructor keeps the syllabus in Canvas and has settings.org only for the zone and the weights. The body is empty, so ="syllabus_body": ""= is sent, first thing in every =org-canvas-sync=, with no question and no conflict check.
 - Checked: run (t5.el): =PUT /courses/99999/= with ="syllabus_body":""=, "Settings sync complete.", validation clean. That a written syllabus wins over the web was decided (SET-06); this is the case where nothing was written.
 - Smallest fix: leave =syllabus_body= out when the body is empty, as every property left out is, and log it once.
+- Status: fixed on 2026-12-31, an empty body leaves syllabus_body out and logs it
 
 *** H-A24 "yes" in the settings means no
 :PROPERTIES:
@@ -695,6 +702,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: =APPLY_WEIGHTS: yes= turns group weights *off* for the whole course, so every student's total changes. =LATE_SUBMISSION_DEDUCTION_ENABLED: yes= turns the late penalty off, =RESTRICT_STUDENT_FUTURE_VIEW: yes= opens the course early.
 - Checked: run (t3.el): sent =false= for all three, no warning, "Settings sync complete." SET-03 states it ("false for any other value written"); SET-04 says the opposite for enums. Validation reports an error.
 - Smallest fix: a boolean that is neither true nor false sends nothing and warns on the screen, here and in every =bool= reader (H-A9 is the same root).
+- Status: fixed on 2026-12-31, "yes" is read as true, and any other word, in every settings property, holds the settings back before a request
 
 *** H-A25 A course-wide POST_POLICY undoes the "manual" of single assignments on every sync
 :PROPERTIES:
@@ -707,6 +715,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - Checked: run (t6.el): second sync sent =setCoursePostPolicy= with =postManually false=, then "CONFLICT: 'Exam'"; no =setAssignmentPostPolicy= followed. What Canvas does with the assignments is the warning's text, not checked here.
 - Smallest fix: read the course's policy first and send the mutation only when it differs; after one is sent, send the policy of every heading that writes its own.
 - Multi-request?: yes, course mutation, then one per assignment
+- Status: fixed on 2026-12-31, the course policy is sent only when the course has another, every heading that writes its own is sent again after it, and later pushes repair one that differs
 
 *** H-A26 A link that does not resolve is dropped and the item still counts as synced
 :PROPERTIES:
@@ -870,6 +879,7 @@ The instructor loses hours of writing; nobody is told, and without git there is 
 - Checked: run for the stop: both Org files were stripped and the credentials still said course 1. What a sync does next was read: the duplicate-title guard finds the old items and asks, or skips in batch, so the damage is held for types with that guard.
 - Smallest fix: Rewrite the credentials first, then strip. Stopped there, the copy points at the new, empty course.
 - Multi-request?: no requests; it is a sequence of file writes.
+- Status: fixed on 2026-12-31, the credentials go first, and a half-done rollover is refused by a push and can be run again
 
 ** Harm: A command reaches the wrong course, exceeds someone's permission, or the token leaks
 The students of another section or term get the wrong content, or a helper changes what they were not given.
@@ -894,6 +904,7 @@ The students of another section or term get the wrong content, or a helper chang
 - Checked: run with an account that can edit both courses. Under course 99999, the sync sent =PUT calendar_events/500=, =PUT group_categories/5=, =PUT outcomes/41= and =DELETE files/700=, all stamps from the old course, and each reported success. The files sync had just listed the new course's files and 700 was not among them. The calendar PUT carries the new course's context code; what Canvas does with that was not tested.
 - Smallest fix: Record the course id in each file (a =#+CANVAS_COURSE:= line written with =#+LAST_SYNCED:=) and refuse a push when it differs, naming =org-canvas-new-semester=. Smaller still for files: never DELETE an id the course's own file list does not hold.
 - Multi-request?: files as in H-L8.
+- Status: fixed on 2026-12-31, every file names its course in #+CANVAS_COURSE, and a push to another course is refused before any request
 
 *** H-L9 The credentials file decides the directory, and nobody checks it is the one asked for
 :PROPERTIES:
@@ -906,6 +917,7 @@ The students of another section or term get the wrong content, or a helper chang
 - Checked: run, with made-up credentials and no token. (a) Activation said "Activated course: New (ID: 2 ...)" while the directory and the pages file were Old's; the batch setup did the same. (b) After the error the session had the third course's files with course id 2 and the name "New". The syncs that would follow were not run.
 - Smallest fix: After loading, compare =org-canvas-directory= with the directory asked for and stop when they differ, naming the line. On an error, restore the directory, address and id that were set before.
 - Multi-request?: no.
+- Status: fixed on 2026-12-31, activation and the batch setup refuse a directory that is not the course's, and a failed load restores the course before
 
 *** H-L11 Two writing commands ignore the allowlist
 :PROPERTIES:

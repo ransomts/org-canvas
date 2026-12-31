@@ -191,7 +191,9 @@ The session's read-only mark is READ-ONLY beforehand."
                                 ("English" . "/tmp/english")))
           (org-canvas-api-token org-canvas-api-token)
           (org-canvas--file-api-token org-canvas--file-api-token)
-          (org-canvas--active-course-name nil))
+          (org-canvas--active-course-name nil)
+          (org-canvas-directory org-canvas-directory)
+          (org-canvas-course-id org-canvas-course-id))
       (spy-on 'completing-read :and-return-value "Math")
       (spy-on 'file-directory-p :and-return-value t)
       (spy-on 'file-exists-p :and-return-value t)
@@ -276,12 +278,127 @@ The session's read-only mark is READ-ONLY beforehand."
           (test-mc--activate "(setq org-canvas-course-id \"2\")\n")
           (expect org-canvas-api-token :to-equal "")))))
 
-  (it "says how to register a course when none is"
+  (it "refuses in batch when no course is registered and none is named"
     (let ((org-canvas-courses nil))
-      (expect (org-canvas-activate-course) :to-throw 'user-error)
-      (expect (condition-case err (org-canvas-activate-course)
+      (expect (org-canvas-activate-course) :to-throw 'user-error))))
+
+(defmacro test-mc--with-course (var credentials &rest body)
+  "Run BODY with VAR a course directory whose file holds CREDENTIALS.
+The session's course is `old', in another directory."
+  (declare (indent 2))
+  `(let ((,var (file-name-as-directory (make-temp-file "course-" t)))
+         (org-canvas--inhibit-log-clear t)
+         (org-canvas--active-course-name "Old"))
+     (unwind-protect
+         (with-org-canvas-course-globals
+           (setq org-canvas-directory "/tmp/old/" org-canvas-course-id "old"
+                 org-canvas-read-only t org-canvas-write-allowlist '(("pages.org")))
+           (with-temp-file (expand-file-name "org-canvas-credentials.el" ,var)
+             (insert ,credentials))
+           ,@body)
+       (delete-directory ,var t))))
+
+(describe "activating a course nobody registered (E-F6)"
+  (it "asks for its directory and offers to register it"
+    (test-mc--with-course dir "(setq org-canvas-course-id \"7\")\n"
+      (let ((org-canvas-courses nil) (noninteractive nil) (offered nil))
+        (cl-letf (((symbol-function 'read-directory-name) (lambda (&rest _) dir))
+                  ((symbol-function 'org-canvas--offer-register-course)
+                   (lambda (d) (setq offered d org-canvas--active-course-name "New"))))
+          (org-canvas-activate-course))
+        (expect org-canvas-course-id :to-equal "7")
+        (expect org-canvas-directory :to-equal dir)
+        (expect offered :to-equal dir)
+        (expect org-canvas--active-course-name :to-equal "New"))))
+
+  (it "offers a directory beside the registered names"
+    (test-mc--with-course dir "(setq org-canvas-course-id \"7\")\n"
+      (let ((org-canvas-courses '(("Math" . "/tmp/math"))))
+        (cl-letf (((symbol-function 'read-directory-name) (lambda (&rest _) dir))
+                  ((symbol-function 'completing-read)
+                   (lambda (_prompt choices &rest _) (car (last choices)))))
+          (org-canvas-activate-course))
+        (expect org-canvas-course-id :to-equal "7")
+        (expect org-canvas--active-course-name :to-be nil))))
+
+  (it "uses the registered name of a directory that has one"
+    (test-mc--with-course dir "(setq org-canvas-course-id \"7\")\n"
+      (let ((org-canvas-courses (list (cons "Seven" dir))) (noninteractive nil))
+        (org-canvas-activate-course dir)
+        (expect org-canvas--active-course-name :to-equal "Seven")))))
+
+(describe "a course whose credentials cannot be loaded (H-L9)"
+  (it "leaves the course before it loaded, whole"
+    (dolist (credentials '("(setq org-canvas-course-id \"7\")\n(error \"broken\")\n"
+                           "(setq org-canvas-course-id \"7\" org-canvas-directory \"/tmp/old/\")\n"))
+      (test-mc--with-course dir credentials
+        (expect (org-canvas-activate-course dir) :to-throw 'error)
+        (expect org-canvas-directory :to-equal "/tmp/old/")
+        (expect org-canvas-course-id :to-equal "old")
+        (expect org-canvas-read-only :to-be t)
+        (expect org-canvas-write-allowlist :to-equal '(("pages.org")))
+        (expect org-canvas--active-course-name :to-equal "Old"))))
+
+  (it "names the line to correct when the file names another directory"
+    (test-mc--with-course dir "(setq org-canvas-directory \"/tmp/old/\")\n"
+      (expect (condition-case err (org-canvas-activate-course dir)
                 (user-error (cadr err)))
-              :to-match "No course is registered.*org-canvas-courses"))))
+              :to-match "sets org-canvas-directory to /tmp/old/.*org-canvas-new-semester")))
+
+  (it "takes no id from the last course when the file sets none"
+    (test-mc--with-course dir ";; nothing\n"
+      (org-canvas-activate-course dir)
+      (expect org-canvas-directory :to-equal dir)
+      (expect org-canvas-course-id :to-equal ""))))
+
+(describe "registering a course the init file would hide (E-F5)"
+  (defun test-mc--register (courses saved)
+    "Register a course with COURSES set and SAVED in Customize; return warnings."
+    (let ((org-canvas-courses courses) (org-canvas--active-course-name nil)
+          (before (get 'org-canvas-courses 'saved-value))
+          (warnings nil))
+      (unwind-protect
+          (progn
+            (put 'org-canvas-courses 'saved-value saved)
+            (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "New"))
+                      ((symbol-function 'customize-save-variable) #'ignore)
+                      ((symbol-function 'display-warning)
+                       (lambda (_type text &rest _) (push text warnings))))
+              (org-canvas--offer-register-course "/tmp/new/")))
+        (put 'org-canvas-courses 'saved-value before))
+      warnings))
+
+  (it "warns when the list came from a setq"
+    (expect (car (test-mc--register '(("Math" . "/tmp/math")) nil))
+            :to-match "init file sets org-canvas-courses"))
+
+  (it "is quiet when the list is the saved one, or empty"
+    (expect (test-mc--register '(("Math" . "/tmp/math"))
+                               '('(("Math" . "/tmp/math"))))
+            :to-be nil)
+    (expect (test-mc--register nil nil) :to-be nil)))
+
+(describe "the log and git (H-G19)"
+  (it "keeps the course's log out of git from its first line on"
+    (let* ((dir (file-name-as-directory (make-temp-file "course-" t)))
+           (org-canvas-directory dir) (org-canvas-log-file nil)
+           (org-canvas--log-files-begun nil)
+           (file (expand-file-name "org-canvas.log" dir))
+           (logger (org-canvas--logger-make :name "t" :handlers '(file) :file file))
+           (ignored nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'org-canvas--student-data-ignore)
+                     (lambda (f) (push (cons f (file-exists-p f)) ignored))))
+            (org-canvas--log-info logger "one")
+            (org-canvas--log-info logger "two")
+            (expect ignored :to-equal (list (cons file t))))
+        (delete-directory dir t))))
+
+  (it "leaves a log the user placed alone"
+    (let ((org-canvas-log-file "/tmp/mine.log") (org-canvas-directory "/tmp/c/"))
+      (spy-on 'org-canvas--student-data-ignore)
+      (org-canvas--log-ignore-new-file "/tmp/mine.log")
+      (expect 'org-canvas--student-data-ignore :not :to-have-been-called))))
 
 ;;;; Backwards Compatibility
 
@@ -405,7 +522,7 @@ The session's read-only mark is READ-ONLY beforehand."
            (org-canvas--pull-tz-cache "America/Chicago")
            (org-canvas--time-zone-resolved t))
       (unwind-protect
-          (progn
+          (with-org-canvas-course-globals
             (with-temp-file cred-file (insert ""))
             (cl-letf (((symbol-function 'load) #'ignore)
                       ((symbol-function 'message) #'ignore))

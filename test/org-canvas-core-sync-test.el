@@ -119,7 +119,8 @@ Content two.
                   ;; Verify CANVAS_URL was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_URL") :to-equal "test-url"))))))
         (delete-directory temp-dir t))))
 
@@ -1680,12 +1681,12 @@ Returns (COUNTERS . LOG-LINES)."
                 '(:success 0 :skip 39 :fail 0 :dry-run 27 :dry-run-conflict 10))))
       (expect (car run) :to-contain "Would sync: 27 | Would conflict: 10 | Skipped: 39")
       (expect (cdr run)
-              :to-equal '("Assignments dry-run: 27 would sync, 10 would conflict, 39 skipped."))))
+              :to-equal '("Assignments (course 99999) dry-run: 27 would sync, 10 would conflict, 39 skipped."))))
 
   (it "stays in dry-run form when every pending entry would conflict"
     (let ((run (test-summary-84--run
                 '(:success 0 :skip 5 :fail 0 :dry-run 0 :dry-run-conflict 3))))
-      (expect (car (cdr run)) :to-equal "Assignments dry-run: 0 would sync, 3 would conflict, 5 skipped."))))
+      (expect (car (cdr run)) :to-equal "Assignments (course 99999) dry-run: 0 would sync, 3 would conflict, 5 skipped."))))
 
 (describe "org-canvas--sync-summary-columns dry-run conflicts (issue #84)"
   (it "adds a Conflicts column to the dry-run table when some entries would"
@@ -1958,6 +1959,7 @@ Returns the :remote-titles of the run context the push received."
         (expect pushed :to-equal 1)
         (with-current-buffer (find-file-noselect file)
           (goto-char (point-min))
+          (re-search-forward "^\\*+ ")
           (org-back-to-heading t)
           (expect (org-entry-get (point) "PAYLOAD_HASH") :to-equal "mine")))))
 

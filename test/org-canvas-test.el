@@ -70,7 +70,8 @@
               (found nil))
           (dolist (call (spy-calls-all-args 'message))
             (when (and (stringp (car call))
-                       (string-match-p "Sync complete:.*synced.*skipped.*failed" (car call)))
+                       (string-match-p "\\`Sync complete (.*): .*synced.*skipped.*failed"
+                                       (apply #'format call)))
               (setq found t)))
           (expect found :to-be-truthy)
           ;; The counters come back for a batch caller's exit status (#416).
@@ -1644,7 +1645,8 @@ faked this way clears it as the real ones do."
           (let ((found nil))
             (dolist (call (spy-calls-all-args 'message))
               (when (and (stringp (car call))
-                         (string-match-p "Dry-run complete:" (car call)))
+                         (string-match-p "\\`Dry-run complete (.*): 3 would sync"
+                                         (apply #'format call)))
                 (setq found t)))
             (expect found :to-be-truthy)))))))
 

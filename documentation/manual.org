@@ -82,11 +82,9 @@ credentials file.
 
 ** Loading a Course Again, and Switching
 
-A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, set the variable in your init file, or load that course's =org-canvas-credentials.el= with =M-x load-file=:
+A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, the command takes its directory instead and asks for a name.  The list is saved through Customize, so do not also set it in your init file.  When a credentials file cannot be loaded, or sets =org-canvas-directory= to another course's directory, the command refuses and the course before stays loaded.
 
-#+begin_src elisp
-(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
-#+end_src
+Each course file names the course its ids belong to, in a =#+CANVAS_COURSE:= line the first pull or push writes below the title.  A push is refused when that is not the loaded course: a directory copied for another section or semester still holds the first course's ids, and some of them would change the first course.  Run =M-x org-canvas-new-semester= in the copy.
 
 Activating a course takes its token, write allowlist and course from its own credentials file: a token the course before it set is never used for this one.  The read-only mark is the exception.  When the course before was read-only and the new file does not set =org-canvas-read-only=, the session stays read-only, and the message says so; add =(setq org-canvas-read-only nil)= to the file of a course you own and activate it again ([[file:specs/course-lifecycle.org::#life-11][LIFE-11]]).
 
@@ -152,8 +150,9 @@ push at point, a delete, a prune, an orphan cleanup, a publish, a
 grading push — with a message naming the file and where to grant it:
 add it to =org-canvas-write-allowlist= in =org-canvas-credentials.el=.
 =M-x org-canvas-sync= skips a refused file with a warning and carries
-the run on, so a scoped collaborator's sync pushes their files and
-names the rest.  Reads are never refused: pull, status, diff, validate
+the run on, so a scoped collaborator's sync pushes their files; its
+last line names the existing files that are not theirs to push, with a
+WARNING when one of them holds an edit no push has sent.  Reads are never refused: pull, status, diff, validate
 and the grading pulls all work unchanged.
 
 An empty or absent list scopes nothing — every write is allowed and
@@ -239,11 +238,12 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =reports [--save]=            | =org-canvas-submissions-reports= (=--save=: also to a dated file) |                    |
 | =pull FEATURE or FEATURE:TITLE...= | a bare feature: its =org-canvas-pull-<feature>=, adopting Canvas-made items; =FEATURE:TITLE=: =org-canvas-pull-headings= | any pull failed |
 | =pull-all=                    | =org-canvas-pull-all=, the summary on stdout       | a type or an item failed |
-| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, or was skipped at a conflict |
+| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, was skipped at a conflict, or was held back because Canvas already holds its title |
 | =publish FEATURE:TITLE...=    | =org-canvas-set-published= for each, sending only the flag | any heading was refused or failed |
 | =unpublish FEATURE:TITLE...=  | the same, unpublishing                             | any heading was refused or failed |
 | =delete --yes FEATURE:TITLE...= | =org-canvas-delete-headings= (=-n=: prints what would go, sends nothing) | any heading failed |
 | =cleanup-orphans [--yes]= | =org-canvas-cleanup-orphans=: the orphan report on stdout; =--yes= deletes what it lists and does not hold back, =-n= or no =--yes= the report alone | a delete failed, or a type could not be read |
+| =new-semester --yes --unpublish DIR COURSE-ID= | =org-canvas-new-semester= on a copied directory: =--unpublish= or =--keep-published=, and with old announcements =--announcements-aside= or =--keep-announcements=; =-n=: the report alone | nothing was written |
 | =push-comments ASSIGNMENT...= | =org-canvas-push-submission-comment-edits= for each | a change not sent  |
 | =push-grades ASSIGNMENT [--only ID,ID]= | =org-canvas-push-submission-grades=, never posting | anything left behind |
 | =push-preview [FILE...]= | =org-canvas-submissions-push-preview=: what a grade push would send from every grading file, or those named; no request, nothing written (#707) |   |
@@ -269,7 +269,7 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =search REGEXP= | =org-canvas-search-live=: every match of REGEXP in the live course's text, with its object, field and context |   |
 | =search-dates= | =org-canvas-search-live-dates=: every date the live course's text and date fields say, by object |   |
 | =validate [--all]=            | =org-canvas-validate= (=--all=: hold nothing back; =--json=: one JSON object) | an error was found (no course file at all exits 3) |
-| =sync=                        | =org-canvas-sync=                                  | any item failed, or was left unpushed at a conflict |
+| =sync=                        | =org-canvas-sync=                                  | an edit did not reach Canvas: a failure, a conflict, a title Canvas already holds, or an edited file outside the allowlist |
 | =check=                       | =org-canvas-connection-info=: reads the token's user and the course, GETs only | a read failed (a 401 exits 3) |
 | =version= (=--version=, =-V=) | the version, commit and directory loaded           |                    |
 
@@ -309,7 +309,7 @@ lists — answering the orphan confirmation and nothing else, and leaving what
 it holds back — and a
 =--dry-run=, or a run without =--yes=, prints the report alone.
 
-=--dry-run= (=-n=) may stand before the command or anywhere after it.  Every command that can send or write something for you takes it and then sends nothing: =sync=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =post=, =push-grades=, =push-comments=, =import-grades=, =import-comments=, =draft-late-notes=, =apply-ruling=, =excuse=, =quiz-regrade= and =adopt=; =--help= marks them.  Any other command given =--dry-run= is refused with exit status 2 rather than run as if it had not been said, and so is any word starting with =-= that the command does not know.  To pass such a word as a name, put =--= before it: every word after =--= is taken as it stands.
+=--dry-run= (=-n=) may stand before the command or anywhere after it.  Every command that can send or write something for you takes it and then sends nothing: =sync=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =post=, =push-grades=, =push-comments=, =import-grades=, =import-comments=, =draft-late-notes=, =apply-ruling=, =excuse=, =quiz-regrade=, =adopt= and =new-semester=; =--help= marks them.  Any other command given =--dry-run= is refused with exit status 2 rather than run as if it had not been said, and so is any word starting with =-= that the command does not know.  To pass such a word as a name, put =--= before it: every word after =--= is taken as it stands.
 
 =push --conflict STRATEGY= (or =--conflict=STRATEGY=, anywhere
 among its arguments) sets =org-canvas-conflict-strategy= for that run
@@ -827,7 +827,7 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
 
-=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+=settings.org= always wins. Every settings push sends every property the heading writes, and the syllabus when there is one, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
 
 A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
 
@@ -869,7 +869,11 @@ A settings push whose late policy or one of whose navigation tabs did not reach 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
+A deduction needs both of its lines: =LATE_SUBMISSION_DEDUCTION= does nothing until =LATE_SUBMISSION_DEDUCTION_ENABLED: true= stands beside it, and the same goes for the minimum percent and for missing work. =org-canvas-validate= warns about an amount without its switch.
+
+A value that cannot be read, such as =APPLY_WEIGHTS: maybe= or a =DEFAULT_VIEW= outside its list, holds the whole settings push back: nothing is sent, the sync counts it as failed and names the property, and =org-canvas-validate= reports it. =yes= and =no= are read as true and false. The same holds for every heading of every content type: a typo never substitutes another value.
+
+=POST_POLICY= is sent only when the course has another policy. Canvas then rewrites the policy of every assignment, so org-canvas sends again the =POST_POLICY= and the posting schedule of each assignment heading that writes its own.
 
 *** Time zone
 
@@ -886,6 +890,8 @@ a zone regardless, set =org-canvas-time-zone= to a TZ rule string:
 #+begin_src elisp
 (setq org-canvas-time-zone "America/New_York")
 #+end_src
+
+Write the zone as Area/City.  A name Emacs does not know, such as =Eastern Time (US & Canada)=, would be read as UTC, so a push is refused until it is corrected, and a pull uses the course's own zone meanwhile.  =EST=, =MST= and =HST= are refused too: they have no daylight time.  With no zone written, a sync warns when this computer and the course are in different zones.
 
 The zone is read once per operation (and again after a settings pull
 or a course activation), so editing =TIME_ZONE= takes effect on the
@@ -911,7 +917,7 @@ Welcome to Data Science 101! This course introduces the fundamentals
 of data analysis with Python.
 #+end_src
 
-The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
+The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  With no text there, the syllabus on Canvas is left as it is.  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
 
 *** Navigation Tabs
 
@@ -3258,7 +3264,9 @@ table, that every cutoff is a number no higher than 100, that the
 rows descend, and that the last row is 0.  When =grading-schemes.org=
 exists, it also warns where =settings.org= or =assignments.org= carry a
 =GRADING_STANDARD_ID= that matches no =CANVAS_ID= in it: the id is
-stale, or the schemes were never pulled.
+stale, or the schemes were never pulled.  A note says when the course
+has a scheme of its own and no =GRADING_STANDARD_ID= names one: until
+then the scheme grades nothing.
 
 ** rubric-results.org
 
@@ -3970,7 +3978,11 @@ Every =org-canvas-sync= applies any release whose date has passed, before the
 first feature syncs -- so the objects it publishes are pushed by that same run.
 The publish is written into the Org files as ordinary =PUBLISHED: true=
 properties, so the files stay the source of truth and re-running changes
-nothing.
+nothing.  =RELEASED_FOR= is written beside the date to record that it has been
+acted on: if you unpublish the week afterwards it stays unpublished.  To release
+it again, write another =PUBLISH_AT=.
+
+The date releases the headings that say nothing about =PUBLISHED=.  One that writes =PUBLISHED: false=, such as a page of solutions, stays unpublished, and the sync names it.  =M-x org-canvas-publish-module= publishes those too, and names every heading it changed.  The date is read in the course's time zone; one that cannot be read releases nothing.
 
 Until its date a module goes to Canvas unpublished, and so does each assignment, classic quiz, discussion, page and file it links, so a whole semester can be authored and synced in August without showing Week 13.  Nothing has to say =PUBLISHED: false=.
 
@@ -6421,7 +6433,7 @@ Never part of a sync; see [[*messages.org][messages.org]].
 | =org-canvas-validate=             | Validate all Org files offline (no API calls) |
 | =org-canvas-validate-batch=       | As above, exiting non-zero when there are errors (Lisp and batch) |
 | =org-canvas-validate-all=         | Validate without suppressing push-only findings on a read-only course |
-| =org-canvas-sync-dry-run=         | Preview what would be synced (no API calls)   |
+| =org-canvas-sync-dry-run=         | Preview what would be synced (reads Canvas, sends nothing) |
 | =org-canvas-cleanup-orphans=      | Find and delete orphaned Canvas items         |
 | =org-canvas-search-live=          | Search the live course's text for a regexp and list every match in context (read-only; see [[*Searching the Live Course][Searching the Live Course]]) |
 | =org-canvas-search-live-dates=    | List every date the live course says, by object (read-only) |
@@ -6541,13 +6553,17 @@ Reusing last semester's Org files for a new section.
 
 1. *Copy the directory.*  Duplicate your course folder, leaving the original as the record of the semester that ended.
 
-2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester=, name the copy's directory and give the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, the credentials retarget, and last semester's announcements and student data that came along — and writes nothing until you confirm.  The question names the directory, and warns when it is a registered course or the one the session is on, which is the original rather than the copy; a directory without Org files is refused.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
+2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester=, name the copy's directory and give the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, the credentials retarget, how much the first sync would show to students, and last semester's announcements and student data that came along — and writes nothing until you confirm.  The ID must be a number other than the old course's, and the new course's name, read from Canvas, stands in the question: check it.  If you gave a wrong ID, run the command again with the right one.  The question names the directory, and warns when it is a registered course or the one the session is on, which is the original rather than the copy; a directory without Org files is refused.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695), and =org-canvas-new-semester-publish= to =unpublish= or =keep=.  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= and =#+CANVAS_COURSE= lines, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
 
    #+begin_src elisp
    M-x org-canvas-new-semester
    #+end_src
 
-   Two questions follow, neither asked in batch.  One offers to set old announcements aside: the strip leaves every announcement looking new, so the first sync posts whatever =announcements.org= still holds to the new course.  A yes renames the file to =announcements-before-<course ID>.org=, which no sync reads; a no leaves it, and the closing message reminds you.  The other asks for a name to register the new course under in =org-canvas-courses=, replacing the old course as the active one; an empty answer registers nothing.
+   Three questions follow.  The first is whether to mark last semester's content unpublished, and RET says yes.  By the end of a term every week and every solution is published, and the first sync would show all of it at once.  On yes, modules and the assignments, quizzes, discussions and pages without a release date say =PUBLISHED: false=; content that a =PUBLISH_AT= in =modules.org= rules waits for the new date you give it; a page's own passed =PUBLISH_AT= is removed and named.  The front page stays as it is, and so does a file no module lists.  Give each module its new =PUBLISH_AT=, or publish a week by hand with =M-x org-canvas-publish-module=.
+
+   The second offers to set old announcements aside: the strip leaves every announcement looking new, so the first sync posts whatever =announcements.org= still holds to the new course.  A yes renames the file to =announcements-before-<course ID>.org=, which no sync reads, and leaves an empty =announcements.org=; a no leaves it, and the closing message reminds you.  The last asks for a name to register the new course under in =org-canvas-courses=, replacing the old course as the active one; an empty answer registers nothing.
+
+   From the shell, =scripts/org-canvas new-semester --yes --unpublish --announcements-aside DIR COURSE-ID= does the same; it stops when a choice is missing rather than guess, and =--dry-run= prints the report.
 
 3. *Clear out last semester.*  Copy any announcement you will reuse back into =announcements.org= with new dates, and delete the student data the copy brought along (=people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org=, =submissions/=); the original keeps it.
 
@@ -6806,7 +6822,7 @@ Set =org-canvas-assume-yes= to =t= to get the same behavior in an interactive Em
 |--------------------------+---------+--------------------------------------------------|
 | =org-canvas-assume-yes=    | =nil=     | Answer yes to non-destructive confirmations      |
 
-This covers prompts that merely confirm the operation you already asked for, such as "sections.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
+This covers prompts that merely confirm the operation you already asked for, such as "pages.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
 
 *** Pushing a Heading from Lisp
 
@@ -6869,8 +6885,8 @@ Additional logging variables:
 
 | Variable                        | Description                      |
 |---------------------------------+----------------------------------|
-| =org-canvas-log-level=            | Minimum log level (default: info)|
-| =org-canvas-log-destination=      | Where to log (default: buffer)   |
+| =org-canvas-log-level=            | Minimum log level (default: debug)|
+| =org-canvas-log-destination=      | Where to log (default: both)     |
 | =org-canvas-log-file=             | Log file path                    |
 | =org-canvas-log-request-bodies=   | Log full request/response bodies |
 | =org-canvas-request-timeout=      | API timeout in seconds (default: 15) |
@@ -7126,6 +7142,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =NEW_TAB= | boolean | true, false |  | Open external URL in new tab |
 | =PUBLISHED= | boolean | true, false |  | Publish state of a SubHeader or external URL item; content items take their object's |
 | =PUBLISH_AT= | timestamp |  |  | Release date for this item; overrides the module's own PUBLISH_AT |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** Modules
 
@@ -7138,6 +7155,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =POSITION= | number |  |  | Position in the module list |
 | =PREREQUISITE_MODULE_IDS= | csv-enum |  |  | Canvas ids of modules that must be completed first (comma separated) |
 | =PUBLISH_AT= | timestamp |  |  | Release date: sync publishes this module and its contents once passed |
+| =RELEASED_FOR= | string |  |  | The PUBLISH_AT already acted on (auto-populated); a new date releases again |
 
 ** New Quiz Items
 

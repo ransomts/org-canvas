@@ -70,7 +70,7 @@ autoloaded-with-core-only case."
 
 ;;;; Naming the Course
 
-(defun org-canvas--course-label ()
+(defun org-canvas--course-question-label ()
   "Return how a question names the active course: by its name and its id.
 A course no `org-canvas-activate-course' named is asked for its title."
   (if org-canvas--active-course-name
@@ -172,6 +172,8 @@ not what Canvas currently holds.  Use `org-canvas-diff' for that."
         (insert (format "Course: %s | %s\n" org-canvas-course-id org-canvas-base-url))
         (when org-canvas--active-course-name
           (insert (format "Active course: %s\n" org-canvas--active-course-name)))
+        (unless (org-canvas--nonempty-string-p org-canvas-directory)
+          (insert (string-trim (org-canvas--no-course-hint)) "\n"))
         (insert (make-string 60 ?=))
         (insert "\n")
         (dolist (entry (org-canvas--status-content-types))

@@ -132,13 +132,14 @@ After writing the credentials file, =org-canvas-init= must set the session's cou
 :CUSTOM_ID: life-09
 :END:
 
-=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names to choose from, or, when no course is registered, stop with a =user-error= saying how to register one. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
+=org-canvas-activate-course= takes a name in =org-canvas-courses= or a course's directory. It must signal a =user-error= and change nothing when the name is not in the list and is no directory, when the directory does not exist, or when it holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names and a choice that asks for a directory; when no course is registered it must ask for the directory at once, and in batch stop with a =user-error=. A directory that is not registered must be offered for registration once it is loaded. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors on unknown course name"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when directory does not exist"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when credentials file is missing"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "offers completing-read from org-canvas-courses"
-- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says how to register a course when none is"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "refuses in batch when no course is registered and none is named"
+- Verified: =test/org-canvas-multicourse-test.el= › "activating a course nobody registered (E-F6)"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when API token is empty"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when course ID is empty"
 
@@ -248,7 +249,7 @@ For every content type but files, a heading with nothing below its drawer that a
 :CUSTOM_ID: life-17
 :END:
 
-=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id, or a directory that holds no Org file, with a =user-error=. The directory prompt must never start in the active course's own directory, which is the original. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip; and it must name how many old announcements and which student-data files came along in the copy. Nothing must be written until the user confirms with a yes-or-no question that names the directory; when that directory is registered in =org-canvas-courses= or is the one the session is on, the report and the question must warn that it is not a new copy; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm.
+=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id, one that cannot be the new course (LIFE-66), or a directory that holds no Org file, with a =user-error=. The directory prompt must never start in the active course's own directory, which is the original. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip; and it must name how many old announcements and which student-data files came along in the copy. Nothing must be written until the user confirms with a yes-or-no question that names the directory; when that directory is registered in =org-canvas-courses= or is the one the session is on, the report and the question must warn that it is not a new copy; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm. When the directory was rolled over before and holds no stamp since, the warning must not be given.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "refuses an empty course id"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "dry run names every heading and the new course ID, writing nothing"
@@ -265,7 +266,7 @@ For every content type but files, a heading with nothing below its drawer that a
 :CUSTOM_ID: life-18
 :END:
 
-On confirmation, from every heading of every =.org= file directly in the directory (never a dotfile, never a file in a subdirectory), the rollover must remove =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, each content type's id property, every companion id stamp a module registers (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=, and any registered later) and =CANVAS_DELETED=, and must drop the file's =#+LAST_SYNCED= header. Every other property, every body, and the ids of pull-only records (=CANVAS_ENTRY_ID= on a discussion reply) must be left as written; a drawer the strip empties disappears. The stamps of =sections.org= go too; the next sections pull adopts each id-less heading that carries a section's name ([[file:pull.org::#pull-03][PULL-03]]), so the headings and the overrides tables' links to them survive.
+On confirmation, from every heading of every =.org= file directly in the directory (never a dotfile, never a file in a subdirectory), the rollover must remove =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the per-heading =LAST_SYNCED=, each content type's id property, every companion id stamp a module registers (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=, and any registered later) and =CANVAS_DELETED=, and must drop the file's =#+LAST_SYNCED= header and =#+CANVAS_COURSE= line. Every other property (but =PUBLISHED= and release dates when the user has them reset, LIFE-68), every body, and the ids of pull-only records (=CANVAS_ENTRY_ID= on a discussion reply) must be left as written; a drawer the strip empties disappears. The stamps of =sections.org= go too; the next sections pull adopts each id-less heading that carries a section's name ([[file:pull.org::#pull-03][PULL-03]]), so the headings and the overrides tables' links to them survive.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-strip-property-names"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas--semester-org-files" › "takes the .org files of the directory, no dotfiles, no recursion"
@@ -278,7 +279,7 @@ On confirmation, from every heading of every =.org= file directly in the directo
 :CUSTOM_ID: life-19
 :END:
 
-The rollover must change only the course id and the course directory in the directory's =org-canvas-credentials.el=, editing the =setq= line of each in place and keeping the token, the base URL, the read-only flag, comments on those lines and every other hand edit; a line the file lacks must be appended. When the directory has no credentials file, none must be created.
+The rollover must change only the course id and the course directory in the directory's =org-canvas-credentials.el=, editing the =setq= line of each in place and keeping the token, the base URL, the read-only flag, comments on those lines and every other hand edit; a line the file lacks must be appended. A comment above the id must record the old course and the new one. When the directory has no credentials file, none must be created.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets the credentials file, keeping token and hand edits"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "appends the setq lines a hand-minimized credentials file lacks"
@@ -291,18 +292,19 @@ The rollover must change only the course id and the course directory in the dire
 :CUSTOM_ID: life-20
 :END:
 
-After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The active course name must be the one the directory is registered under, never the old course's; when it has none the rollover must ask for a name to register it under, as the wizard does (LIFE-08), except in batch, where it asks nothing. The closing message must say when the course is read-only, as activation's does (LIFE-11). The rollover must never send a request to Canvas, and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
+After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The active course name must be the one the directory is registered under, never the old course's; when it has none the rollover must ask for a name to register it under, as the wizard does (LIFE-08), except in batch, where it asks nothing. The closing message must say when the course is read-only, as activation's does (LIFE-11). The rollover must send Canvas nothing but one read of the new course (LIFE-66), and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
 
-The strip leaves every old announcement looking new, so the first sync would post it to students. When =announcements.org= holds any, the rollover must therefore ask, after the confirmation, whether to set the file aside, naming the count and the course. A yes must rename it to =announcements-before-<course id>.org=, which no sync reads, and delete nothing; a no, or a batch run, which is never asked, must leave the file in place and say in the closing message that a sync posts what it holds.
+The strip leaves every old announcement looking new, so the first sync would post it to students. When =announcements.org= holds any, the rollover must therefore ask, after the confirmation, whether to set the file aside, naming the count and the course. A yes must rename it to =announcements-before-<course id>.org=, which no sync reads, leave an =announcements.org= with only its title, so that a module item linking into it is not a broken link, and delete nothing; =org-canvas-new-semester-announcements= answers the question in advance. The report must name the module items that link an announcement. A no, or a batch run, which is never asked, must leave the file in place and say in the closing message that a sync posts what it holds.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "clears the write allowlist before loading the copy's credentials"
-- Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends no request to Canvas while it rolls the course over"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends Canvas nothing but one read of the new course while it rolls over"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover leaves the old course behind"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "sets the old announcements aside when the user says so"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "keeps them when the user declines, and says a sync posts them"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "asks nothing in batch, and leaves announcements.org where it is"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and a module that links an announcement (E-F17)" › "names the item in the report"
 - Source: #547, #550, #695
 
 ** Publishing One Heading
@@ -722,15 +724,114 @@ The numbers start at 60 to leave room for the sections above.
 - Verified: =test/org-canvas-batch-test.el= › "options after the command" › "names in the help every command that has a dry run"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f1][cognitive walkthroughs, D-F1]]; hard rule 1
 
-*** LIFE-61 A course sync that left a conflict unpushed fails from the shell
+*** LIFE-61 A sync or push that left an edit unpushed fails from the shell
 :PROPERTIES:
 :CUSTOM_ID: life-61
 :END:
 
-=scripts/org-canvas sync= must exit 1 when any item failed or was left unpushed at a conflict, as =push= does, and 0 otherwise.
+=scripts/org-canvas sync= must exit 1 when an edit did not reach Canvas, as [[file:push-pipeline.org::#push-73][PUSH-73]] lists the cases, and 0 otherwise. =push= must exit 1 when a named heading failed, stopped at a conflict, was held back because Canvas already holds its title, or was refused as a fragment.
 
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync left a conflict unpushed"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync or push held an edit back for another reason"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f7][cognitive walkthroughs, D-F7]]
+
+*** LIFE-62 A command run with no course loaded says that none is
+:PROPERTIES:
+:CUSTOM_ID: life-62
+:END:
+
+With =org-canvas-directory= empty, validation that found no course file, the status screen and a one-type sync whose file is missing must each say that no course is loaded and name =org-canvas-activate-course=. Validation that read no course file must never report a pass, whatever is loaded.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "says so, where it used to pass or to miss a file"
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "leaves a validation of an empty course to say only what it read"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f4][cognitive walkthroughs 2, E-F4]]
+
+*** LIFE-63 A course that cannot be loaded leaves the last one loaded
+:PROPERTIES:
+:CUSTOM_ID: life-63
+:END:
+
+When the credentials file signals, or leaves =org-canvas-directory= at a directory that is not the one it sits in nor below it, activation must stop with an error and the directory, address, course id, token, read-only mark and allowlist must be what they were before. The error for a wrong directory must name the line to correct and =org-canvas-new-semester=. A file that sets no course id must leave none, never the last course's. The batch entry point must refuse the wrong directory too.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "leaves the course before it loaded, whole"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "names the line to correct when the file names another directory"
+- Verified: =test/org-canvas-multicourse-test.el= › "a course whose credentials cannot be loaded (H-L9)" › "takes no id from the last course when the file sets none"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-setup" › "refuses credentials that name another course's directory"
+- Source: [[file:../hazards.org::#h-l9][hazards, H-L9]]
+
+*** LIFE-64 Registering says when the init file hides the list
+:PROPERTIES:
+:CUSTOM_ID: life-64
+:END:
+
+When =org-canvas-courses= holds a value that is not the one saved through Customize, registering a course must warn that the init file sets the list itself and may hide the course after a restart.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "warns when the list came from a setq"
+- Verified: =test/org-canvas-multicourse-test.el= › "registering a course the init file would hide (E-F5)" › "is quiet when the list is the saved one, or empty"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f5][cognitive walkthroughs 2, E-F5]]
+
+*** LIFE-65 The log stays out of git
+:PROPERTIES:
+:CUSTOM_ID: life-65
+:END:
+
+The log in the course directory holds students' names, scores and comments. The first line written to it in a session must run the same step as a student-data pull, which adds it to the =.gitignore= of the work tree it is in. A log placed by =org-canvas-log-file= is left alone.
+
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "keeps the course's log out of git from its first line on"
+- Verified: =test/org-canvas-multicourse-test.el= › "the log and git (H-G19)" › "leaves a log the user placed alone"
+- Source: [[file:../hazards.org::#h-g19][hazards, H-G19]]
+
+*** LIFE-66 The rollover takes only a new course's id, and shows its name
+:PROPERTIES:
+:CUSTOM_ID: life-66
+:END:
+
+The id must be a number and must not be the course the directory was copied from (the id in its credentials file, or without one the session's); anything else must be a =user-error= with nothing written. The rollover must read the new course once, with the copy's own address and token, and put its name in the report and in the question, or say why it could not be read; the session's course, token and file paths must be as before until the user confirms. A directory rolled over already may be given another id, to correct a wrong one, and the report must say it was rolled over before.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "refuses what is not a number, and the course the copy came from"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "refuses the session's course when the copy has no credentials"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "names the course, read with the copy's own credentials, and leaves the session as it was"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "says when the course could not be read"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "lets a wrong ID be corrected without calling the copy the original"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and the new course's ID (E-F9)" › "warns again once the course has been synced"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f9][cognitive walkthroughs 2, E-F9]]
+
+*** LIFE-67 A rollover stopped halfway sends nothing to either course
+:PROPERTIES:
+:CUSTOM_ID: life-67
+:END:
+
+The rollover must first write the old course's id in every stamped file that names none (PUSH-74), then retarget the credentials, then mark the content (LIFE-68), and only then strip each file. Stopped anywhere between, the files that still hold stamps are refused by a push, and running the rollover again with the same id must finish it.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "a rollover stopped halfway (H-L10)" › "leaves files no sync would push, and finishes when it is run again"
+- Source: [[file:../hazards.org::#h-l10][hazards, H-L10]]
+
+*** LIFE-68 The rollover asks whether last semester's content starts unpublished
+:PROPERTIES:
+:CUSTOM_ID: life-68
+:END:
+
+After the confirmation the rollover must ask whether to mark the content unpublished, an empty answer meaning yes; =org-canvas-new-semester-publish= answers in advance, and in batch without it a confirmed rollover must write nothing and say so. The report must count the headings the first sync would publish. On yes: every module must write =PUBLISHED: false=, and a release date that has passed must be marked as acted on (MOD-36). Content linked by an item that a release date rules, its own or its module's, must lose a written =true= and keep a written =false=, and must be sent unpublished until another date passes or its module is published. Every other assignment, quiz, discussion and page must write =false=; a page's own =PUBLISH_AT= that has passed must be removed, and named, and one ahead kept. The front page, a SubHeader or external URL with no date, and a file no module lists must be left as they are. On no, nothing of this is touched.
+
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "marks every module and every heading unpublished, or lets its date decide"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "shows nothing at the first sync, and each week on its new date"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "asks, and an empty answer marks it unpublished"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "leaves everything as it was when told to keep it"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "says in the report how much the first sync would show"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and what last semester published (H-A18)" › "writes nothing in batch until it is told which"
+- Source: [[file:../hazards.org::#h-a18][hazards, H-A18]]; user decision, 2026-12-31
+
+*** LIFE-69 The shell rollover guesses nothing
+:PROPERTIES:
+:CUSTOM_ID: life-69
+:END:
+
+=scripts/org-canvas new-semester DIR COURSE-ID= must run the rollover on a directory without loading the current one. It must be a usage error, with nothing written, without =--yes=, without one of =--unpublish= and =--keep-published=, or, when the copy holds old announcements, without one of =--announcements-aside= and =--keep-announcements=. =--dry-run= must print the report alone and need none of them.
+
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "does what each flag says"
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "refuses to guess, and writes nothing"
+- Verified: =test/org-canvas-batch-test.el= › "the new-semester command (H-A18)" › "only reports under a dry run"
+- Source: [[file:../hazards.org::#h-a18][hazards, H-A18]]; user decision, 2026-12-31
 
 * Left Open
 

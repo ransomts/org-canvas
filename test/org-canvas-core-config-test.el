@@ -1198,7 +1198,7 @@ collects each (DIRECTORY . ARGS) git was run with."
     (expect org-canvas--student-data-files
             :to-equal '("people.org" "groups.org" "gradebook.org"
                         "gradebook-scores.eld" "discussion-replies.org"
-                        "submissions/"))))
+                        "submissions/" "org-canvas.log"))))
 
 (describe "org-canvas--student-data-ignore"
   (it "adds the file to the .gitignore beside it, creating the file"

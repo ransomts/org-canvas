@@ -527,7 +527,7 @@ Week 8.
   (it "names conflicts, pulls and what was created again"
     (let ((line (test-recovery--closing :success 1 :conflict 2 :pulled 3
                                         :recreated 1)))
-      (expect line :to-match "\\`WARNING: Sync complete: 1 synced")
+      (expect line :to-match "\\`WARNING: Sync complete (course 99999): 1 synced")
       (expect line :to-match "2 not pushed: changed on Canvas too")
       (expect line :to-match "3 pulled from Canvas")
       (expect line :to-match "1 created again")))
@@ -538,11 +538,11 @@ Week 8.
 
   (it "stays short when nothing is outstanding"
     (expect (test-recovery--closing :success 4)
-            :to-equal "Sync complete: 4 synced, 0 skipped, 0 failed."))
+            :to-equal "Sync complete (course 99999): 4 synced, 0 skipped, 0 failed."))
 
   (it "calls a dry run one, though all it met was a conflict"
     (expect (test-recovery--closing :dry-run-conflict 1)
-            :to-match "\\`Dry-run complete: 0 would sync, 0 skipped, 1 would stop at a conflict")))
+            :to-match "\\`Dry-run complete (course 99999): 0 would sync, 0 skipped, 1 would stop at a conflict")))
 
 (describe "the log lines of a generated parse and payload"
   (it "name the item instead of printing their placeholders"

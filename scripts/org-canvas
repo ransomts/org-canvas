@@ -9,6 +9,7 @@
 #   scripts/org-canvas diff [FEATURE:TITLE...]
 #   scripts/org-canvas push-preview [FILE...]
 #   scripts/org-canvas cleanup-orphans [--yes]
+#   scripts/org-canvas new-semester --yes --unpublish|--keep-published DIR COURSE-ID
 #
 # --help lists every command.  --dry-run (-n) may stand anywhere on the
 # line; a command without a dry run refuses it.  push's --conflict sets
@@ -30,9 +31,9 @@
 # org-canvas-batch.el (default: ../lisp beside this script, symlinks
 # followed); ORG_CANVAS_LOAD_PATH extra load-path directories,
 # separated by colons.  The exit status is the command's own: 0 done,
-# 1 drift, validation errors, a failed item or a conflict a sync left
-# unpushed, 2 usage, 3 error
-# (issue #416).
+# 1 drift, validation errors, a failed item, or an edit a push or sync
+# did not send (a conflict, a title Canvas already holds, an edited file
+# outside the allowlist), 2 usage, 3 error (issue #416).
 #
 # The org-canvas that runs is the one in ORG_CANVAS_LISP, ahead of any
 # copy straight or package.el installed, and load-prefer-newer is set

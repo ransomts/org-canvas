@@ -509,21 +509,22 @@ The course owner copies the old course directory and runs =org-canvas-new-semest
 
 *** Main success scenario
 1. The course owner copies the old course directory to a new directory, leaving the original untouched, and opens the copy.
-2. The course owner runs =org-canvas-new-semester=, enters the copied course directory and the new course id, and the system refuses an empty id with a =user-error=.
+2. The course owner runs =org-canvas-new-semester=, enters the copied course directory and the new course id, and the system refuses an id that is no number or is the old course's, and reads the new course's name.
 3. The system shows a dry-run report naming the new course id, what will happen to the credentials file, the old announcements and student-data files that came along in the copy, every heading it would strip together with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or says there is nothing to strip.
-4. Nothing is written until the course owner answers yes to a question naming the directory; the course owner confirms after reading the report, and answers whether to set last semester's announcements aside, since the first sync would post them.
+4. Nothing is written until the course owner answers yes to a question naming the directory; the course owner confirms after reading the report, and answers whether to mark last semester's content unpublished (yes by default), since the first sync would show it at once, and whether to set its announcements aside, since the first sync would post them.
 5. The system removes every registry-known sync stamp and no other property from every heading of every non-dot =.org= file directly in the directory, drops each file's =#+LAST_SYNCED= header, and leaves bodies, other properties and pull-only record ids as written.
 6. The system retargets only the course id and directory lines in =org-canvas-credentials.el= in place, keeping the token, base URL, read-only flag, comments and hand edits, and appends any missing line; it creates no credentials file where none existed.
-7. The system clears any session write allowlist, loads the rewritten credentials file as source, ends the session on the new course id and directory, forgets the cached token and course time zone, and sends no request to Canvas and changes no dates or section names. It asks for a name and registers the new course under it, making it the active one.
+7. The system clears any session write allowlist, loads the rewritten credentials file as source, ends the session on the new course id and directory, forgets the cached token and course time zone, and sends nothing to Canvas and changes no dates or section names. It asks for a name and registers the new course under it, making it the active one.
 8. The course owner updates dates and sections for the new term; validation reports dates still in the past on unstamped headings, and a sections pull adopts each id-less section heading carrying the new section's name rather than doubling it.
 9. The course owner validates and pushes the new course; the next sync creates every item in the new Canvas course rather than updating the old one's.
 10. To work on another course in the same Emacs session, the course owner runs =org-canvas-activate-course= (offered the registered names for completion), or names a course directly; the system checks the name, directory and credentials file, clears the previous course's write allowlist, loads that course's credentials and optional =org-canvas-config.el=, forgets the cached token and resolved time zone, clears the log, recomputes all course file paths, and names the new active course.
 
 *** Extensions and alternate flows
-- *2a. The new course id is empty, or the directory holds no Org file.* The system signals a =user-error= and writes nothing (LIFE-17).
+- *2a. The new course id is empty, no number or the old course's, or the directory holds no Org file.* The system signals a =user-error= and writes nothing (LIFE-17, LIFE-66).
+- *2b. The id was wrong and the rollover is done.* The course owner runs it again with the right id (LIFE-66).
 - *3a. The directory named is a registered course or the one the session is on.* The report and the question warn that it is not a new copy; the course owner answers no and names the copy (LIFE-17).
 - *4a. The course owner answers no to confirmation.* Every file in the directory remains byte-identical (LIFE-17).
-- *4b. Emacs is running noninteractively without =org-canvas-new-semester-confirmed=.* The rollover writes nothing and says how to confirm; =org-canvas-assume-yes= does not answer this question (LIFE-17).
+- *4b. Emacs is running noninteractively without =org-canvas-new-semester-confirmed=.* The rollover writes nothing and says how to confirm; =org-canvas-assume-yes= does not answer this question (LIFE-17). With it, =org-canvas-new-semester-publish= must say what becomes of the content (LIFE-68); the shell command has a flag for each choice (LIFE-69).
 - *4c. The course owner keeps the old announcements, or the run is in batch.* =announcements.org= stays where it is and the closing message says that a sync posts what it holds (LIFE-20).
 - *5a. A file has no sync stamps and no header.* The rollover reports nothing to strip for it and leaves the file byte-identical (LIFE-17, LIFE-18).
 - *6a. The credentials file lacks the course-id or directory line.* The rollover appends the missing =setq= line while keeping the rest (LIFE-19).
@@ -537,10 +538,10 @@ The course owner copies the old course directory and runs =org-canvas-new-semest
 - *10c. A course's credentials file carries a write allowlist.* Activation clears the previous list before loading the file and then applies the loaded file's list, so an unmentioned list cannot be inherited (LIFE-10, LIFE-12).
 - *10d. The next course's credentials file has an unsafe mode or a compiled copy.* Loading follows the credentials rules, loading the =.el= source and never the =.elc= copy (LIFE-05).
 - *10e. The next course keeps its token in authinfo.* Activation drops the token the previous course's file set, so the authinfo entry is used (LIFE-10).
-- *10f. No course is registered.* Activation stops with a =user-error= saying how to register one (LIFE-09).
+- *10f. The course is not registered.* Activation takes its directory and offers to register it (LIFE-09).
 
 *** Success guarantee
-The copied directory holds the same content with every sync stamp and file sync header removed, a retargeted credentials file preserving the token and hand edits, and a session pointing at the new course; the old directory is untouched and no Canvas request was sent. Switching courses leaves the session active on the chosen registered course with paths, token cache, time zone, log and write scope set from that course's files.
+The copied directory holds the same content with every sync stamp and file sync header removed, a retargeted credentials file preserving the token and hand edits, and a session pointing at the new course; the old directory is untouched and Canvas was only read. Switching courses leaves the session active on the chosen registered course with paths, token cache, time zone, log and write scope set from that course's files.
 
 *** Minimal guarantee
 A declined, unconfirmed or invalid rollover leaves every file byte-identical and sends nothing; a failed course activation signals a =user-error= before changing the session, and read-only state is never cleared accidentally.
@@ -553,7 +554,7 @@ A declined, unconfirmed or invalid rollover leaves every file byte-identical and
 
 *** Open questions
 - Dates and section names are deliberately left for the course owner to edit (LIFE-20); no statement covers shifting dates automatically or warns that dates from the old term remain until edited beyond validation's past-date warning on unstamped headings.
-- =org-canvas-courses= is populated by =org-canvas-init= with a supplied name (LIFE-08), and activation only chooses from it (LIFE-09); there is no command for registering an already-existing course directory without running the wizard or the rollover; the manual says how to set the variable by hand.
+- =org-canvas-courses= is populated by =org-canvas-init= with a supplied name (LIFE-08), by the rollover, and by activating a directory that is not in it (LIFE-09).
 - After retargeting the credentials file, the token is carried unchanged; whether a rollover should verify the token still has write access to the new course before the next sync is left to the next push's preflight check (PUSH-50).
 
 * Authoring and validation
@@ -1127,7 +1128,7 @@ The course owner sets =PUBLISH_AT= on modules or items, runs =org-canvas-sync=, 
 *** Extensions and alternate flows
 - 1a. The owner publishes a module by hand with =org-canvas-publish-module= (or takes it down with =org-canvas-unpublish-module=): org-canvas sets =PUBLISHED= on the module and on every owning heading its items link to across files, sets SubHeader and ExternalUrl states on their own headings, names unresolved links without failing, saves every touched file, sends nothing itself, and interactively offers to run =org-canvas-sync=; in batch it does not ask, and if the owner declines the offer the files remain saved for the next sync.
 - 1b. An unknown module name is given to the module publish command: org-canvas signals a user error.
-- 1c. A module item carries its own future =PUBLISH_AT=: publishing its module by hand or by schedule leaves that item alone and names it as held; unpublishing the module takes the whole week down, scheduled items included; an unparsable =PUBLISH_AT= neither holds nor releases anything.
+- 1c. A module item carries its own future =PUBLISH_AT=: publishing its module by hand or by schedule leaves that item alone and names it as held; unpublishing the module takes the whole week down, scheduled items included; an unparsable =PUBLISH_AT= releases nothing, and the module is held back from the push until it is corrected.
 - 1d. A scheduled item's date arrives while its module is still unpublished: org-canvas publishes the item's owning object, warns that students cannot see it until the module is published, and leaves the module unpublished.
 - 2a. The owner runs =org-canvas-apply-scheduled-releases= alone: it performs the same due-release pass without pushing content, and running it twice changes nothing; a dry run does not apply releases.
 - 2b. A module item links a quiz built or a page with its own schedule: the item's heading owns no publish state for that object, so the object's own heading and schedule decide it.
@@ -1711,7 +1712,7 @@ The course directory is open with its credentials loaded and a token that can ma
 The course owner sets a course or assignment post policy, writes a posting schedule, pushes grades under a manual policy, or wants to release grades for a column graded elsewhere or already pushed.
 
 *** Main success scenario
-1. The owner writes =POST_POLICY: automatic= or =manual= in =settings.org= for the course, or on an assignment heading in =assignments.org=, and optionally writes both =POST_GRADES_AT= and =POST_COMMENTS_AT= on the assignment heading; the push sends the policy and schedule by GraphQL after the assignment or course REST write, never in the REST body.
+1. The owner writes =POST_POLICY: automatic= or =manual= in =settings.org= for the course, or on an assignment heading in =assignments.org=, and optionally writes both =POST_GRADES_AT= and =POST_COMMENTS_AT= on the assignment heading; the push sends the policy and schedule by GraphQL after the assignment or course REST write, never in the REST body; the course policy goes only when the course has another, and the headings that write their own are sent again after it (SET-20).
 2. The system refuses an assignment schedule before any request when only one time is written, when =POST_GRADES_AT= is before =POST_COMMENTS_AT=, or when either time sits beside =POST_POLICY: automatic=; both times at one moment under manual posting are accepted.
 3. The system sends a manual posting boolean and both times through the post-policy mutation, warns once when Canvas stores a different schedule, and keeps a schedule Canvas holds when an assignment says manual without writing times; a pull writes back the policy only when it differs from the course and writes or removes the schedule from Canvas.
 4. The owner validates with =org-canvas-validate=, which reports a schedule Canvas cannot keep and the related posting findings before the push.
@@ -3566,7 +3567,7 @@ A scheduled job, a shell script or the course owner runs =scripts/org-canvas= wi
 2. The script runs =emacs --batch= with =load-prefer-newer= set, loads =lisp/org-canvas-batch.el=, loads the course's credentials file without printing it, loads the course config if present, and dispatches the subcommand (PUSH-05, PUSH-06).
 3. For grading work the caller runs =status=, =grades [--download] NAME...=, =pull-queue=, =push-grades ASSIGNMENT [--only ID,ID] [--dry-run]=, =push-comments=, =post=, =verify=, =apply-ruling=, =excuse=, =import-grades=, =import-comments=, =check-comments=, =draft-late-notes= or =quiz-regrade=; targets are ids or exact names and the command sends through the same checks and writers as the interactive flow (GRADE-02, GRADE-22, GRADE-31).
 4. For course content the caller runs =pull FEATURE= or =pull FEATURE:TITLE...=, =push FEATURE:TITLE...=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =sync=, =diff=, =validate=, =adopt=, =show= or =search=, with exact heading titles as =FEATURE:TITLE= or Canvas ids as =FEATURE#ID= (PUSH-05, PUSH-06).
-5. The command writes its report to standard output where the subcommand is a report, saves Org files where its operation changes them, and returns the exit status the command defines: 0 done, 1 drift, validation errors, a failed item or a =sync= that left a conflict unpushed, 2 usage and 3 an error that stopped it or a =validate= that found no course file (DIFF-15, VAL-11, LIFE-61).
+5. The command writes its report to standard output where the subcommand is a report, saves Org files where its operation changes them, and returns the exit status the command defines: 0 done, 1 drift, validation errors, a failed item or an edit a =sync= or =push= did not send, 2 usage and 3 an error that stopped it or a =validate= that found no course file (DIFF-15, VAL-11, LIFE-61).
 6. For =push= in batch, conflicts follow the strategy given by =--conflict push|pull|skip= or =org-canvas-conflict-strategy=, defaulting to skip and naming the skipped heading, with exit status 1; =--prune-overrides= permits deleting overrides the heading's table no longer claims (PUSH-24, GRADE-37).
 7. =push-grades= never posts; =org-canvas-push-submission-grades= posts only when asked, and the shell exposes posting as =post=. =--dry-run= sends nothing for the relevant write commands and names what would change (GRADE-29, GRADE-37, GRADE-38).
 8. Confirmation flags such as =delete --yes= and =cleanup-orphans --yes= answer only their own questions; a delete without =--yes= or =--dry-run=, or an unknown subcommand, is a usage error before any request (LIFE-30, LIFE-43).

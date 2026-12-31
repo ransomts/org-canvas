@@ -102,14 +102,46 @@ course's APPLY_WEIGHTS: false does (issue #637)."
      ((org-canvas--pull-property-already-says-p pom property text))
      (t (org-entry-delete pom property)))))
 
+(defun org-canvas--write-file-course ()
+  "Record the loaded course in the current buffer's #+CANVAS_COURSE line.
+The ids in the file are that course's, and a push to another refuses
+it (`org-canvas--check-file-course').  A line naming another course is
+left for the user to see to.  Does not save."
+  (let ((course (org-canvas--session-course-id))
+        (written (org-canvas--buffer-course-id)))
+    (cond
+     ((null course))
+     ((null written)
+      (org-with-wide-buffer
+       (goto-char (point-min))
+       ;; Only above the first heading: a body may quote such a line.
+       (if (re-search-forward
+            "^#\\+\\(?:LAST_SYNCED\\|TITLE\\):.*$"
+            (save-excursion
+              (and (re-search-forward org-outline-regexp-bol nil t)
+                   (line-beginning-position)))
+            t)
+           (progn (while (progn (forward-line 1)
+                                (looking-at-p "^#\\+LAST_SYNCED:")))
+                  (unless (bolp) (insert "\n"))))
+       ;; Before markers, or point on a heading right below would be
+       ;; left above the new line.
+       (insert-before-markers (format "#+CANVAS_COURSE: %s\n" course))))
+     ((not (equal course written))
+      (org-canvas--log-warning org-canvas--logger
+        "[Course] %s says it belongs to course %s; it was written from course %s, and a push of it will be refused"
+        (buffer-name) written course)))))
+
 (defun org-canvas--pull-write-file-header (&optional time)
   "Write or replace the #+LAST_SYNCED header in the current buffer.
 TIME is the moment to record, defaulting to now.  Push passes an
 explicit time derived from Canvas\\='s own timestamps rather than the
 local clock (see `org-canvas--sync-write-push-header\').
 Idempotent: replaces an existing header in place; otherwise inserts
-after the existing #+TITLE line, or at the top of the buffer."
+after the existing #+TITLE line, or at the top of the buffer.  The
+course line goes in with it (`org-canvas--write-file-course')."
   (let ((timestamp (format-time-string "[%Y-%m-%d %a %H:%M]" time)))
+    (org-canvas--write-file-course)
     (save-excursion
       (goto-char (point-min))
       (cond
@@ -128,6 +160,8 @@ after the existing #+TITLE line, or at the top of the buffer."
   (insert (format "#+TITLE: %s\n" label)
           (format "#+LAST_SYNCED: %s\n"
                   (format-time-string "[%Y-%m-%d %a %H:%M]"))
+          (let ((course (org-canvas--session-course-id)))
+            (if course (format "#+CANVAS_COURSE: %s\n" course) ""))
           "# Canvas returned 0 items at this sync.\n"))
 
 (defun org-canvas--pull-emit-empty-file (path label)
@@ -1164,7 +1198,8 @@ has, and records that it has; `org-canvas--pull-run' and
 ends with the command (issue #687)."
   (unless org-canvas--preflight-passed
     (org-canvas--preflight-check)
-    (setq org-canvas--preflight-passed t)))
+    (setq org-canvas--preflight-passed t))
+  (org-canvas--pull-check-time-zone))
 
 (defun org-canvas--pull-summary-show ()
   "Render the pull summary where its reader can see it; nil when empty.

@@ -131,7 +131,8 @@ for (issue #424)."
 DIRECTORY defaults to `default-directory'.  Load the credentials
 file found there, if any, without printing its name or contents,
 after setting `org-canvas-directory' to DIRECTORY, which the file may
-override; then the course settings file there, if any
+move to a directory below it but not elsewhere; then the course
+settings file there, if any
 \(`org-canvas-load-course-config', issue #499).
 Set `find-file-visit-truename', so a script that opens a course file
 itself gets the buffer org-canvas uses (issue #97).  The
@@ -149,7 +150,8 @@ copy silently.  Return the credentials file loaded, or nil."
     (setq default-directory dir)
     (setq org-canvas-directory dir)
     (when (file-exists-p credentials)
-      (load credentials nil t t))
+      (load credentials nil t t)
+      (org-canvas--check-course-directory dir credentials))
     (org-canvas-load-course-config dir)
     (org-canvas--api-token-forget)
     (org-canvas--time-zone-reset)
@@ -250,9 +252,12 @@ copy silently.  Return the credentials file loaded, or nil."
     ("validate" org-canvas-batch--cmd-validate 0 1 "[--all]"
      "Validate the Org files offline; exit 1 on errors, 3 if there are none." json)
     ("sync" org-canvas-batch--cmd-sync 0 0 ""
-     "Push every enabled feature; exit 1 if an item failed or conflicted." dry-run)
+     "Push every enabled feature; exit 1 if an edit did not reach Canvas." dry-run)
     ("check" org-canvas-batch--cmd-check 0 0 ""
      "Read the token's user and the course; exit 3 on a 401 (#532).")
+    ("new-semester" org-canvas-batch--cmd-new-semester 2 nil
+     "[--yes] --unpublish|--keep-published [--announcements-aside|--keep-announcements] DIR COURSE-ID"
+     "Roll the copied directory DIR over to a new course; nothing is sent." dry-run no-course)
     ("version" org-canvas-batch--cmd-version 0 0 ""
      "Print the version, commit and directory loaded (also --version)."
      no-course))
@@ -306,7 +311,7 @@ options SYNOPSIS spells are the only ones the command is given
    "its exact title (assignment:Essay 1);\n"
    "FEATURE#ID names it by its Canvas id (assignment#2563805).\n"
    "A word after -- is never read as an option (search -- -5).\n"
-   "Exit status: 0 done, 1 drift, errors or a failed item, 2 usage, 3 error.\n"))
+   "Exit status: 0 done, 1 drift, errors or an edit not pushed, 2 usage, 3 error.\n"))
 
 (defun org-canvas-batch--parse-option (arg rest parsed)
   "Read the global option ARG, REST the arguments after it, into PARSED.
@@ -888,7 +893,9 @@ heading is a usage error."
     (cons strategy (cons prune (nreverse headings)))))
 
 (defun org-canvas-batch--cmd-push (parsed)
-  "Push the headings PARSED names; return 1 if any failed or conflicted.
+  "Push the headings PARSED names; return 1 if any did not reach Canvas.
+That is a failure, a conflict, a title Canvas already holds, or a
+fragment left by an old pull.
 A --conflict among the arguments binds `org-canvas-conflict-strategy'
 for this run: push overwrites Canvas, pull the heading, and skip
 leaves the entry alone, as a batch Emacs does without it (#470), and
@@ -904,7 +911,8 @@ otherwise keeps (#566)."
                                          org-canvas--override-prune))
          (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run))))
-    (if (cl-some (lambda (r) (memq (plist-get r :outcome) '(failed conflict)))
+    (if (cl-some (lambda (r) (memq (plist-get r :outcome)
+                                   '(failed conflict duplicate fragment)))
                  (org-canvas-sync-headings entries))
         1 0)))
 
@@ -1003,6 +1011,51 @@ deletes nothing — the report alone.  Return 1 when a delete failed
           (buf (get-buffer "*canvas-orphans*")))
       (when buf (princ (with-current-buffer buf (buffer-string))))
       (if (> failed 0) 1 0))))
+
+(defun org-canvas-batch--one-of (args choices)
+  "Return the value of the one option of CHOICES among ARGS, or nil.
+CHOICES is an alist of (OPTION . VALUE); two of them are a usage error."
+  (let ((given (cl-remove-if-not (lambda (c) (member (car c) args)) choices)))
+    (when (cdr given)
+      (org-canvas-batch--usage "%s and %s exclude each other"
+                               (car (nth 0 given)) (car (nth 1 given))))
+    (cdr (car given))))
+
+(defun org-canvas-batch--cmd-new-semester (parsed)
+  "Roll the copied course directory PARSED names over to a new course.
+The arguments are the directory and the new course id.  Nothing is
+guessed: --yes confirms, --unpublish or --keep-published says what
+becomes of last semester's content, and a copy that brought old
+announcements needs --announcements-aside or --keep-announcements.  A
+missing one is a usage error with nothing written.  A dry run prints
+the report and needs none of them.  Return 1 when nothing was written."
+  (let* ((args (plist-get parsed :args))
+         (words (cl-remove-if (lambda (a) (string-prefix-p "-" a)) args))
+         (dry-run (or org-canvas--dry-run (plist-get parsed :dry-run)))
+         (org-canvas--dry-run dry-run)
+         (org-canvas-new-semester-confirmed
+          (and (or (member "--yes" args) (member "-y" args)) t))
+         (org-canvas-new-semester-publish
+          (org-canvas-batch--one-of args '(("--unpublish" . unpublish)
+                                           ("--keep-published" . keep))))
+         (org-canvas-new-semester-announcements
+          (org-canvas-batch--one-of args '(("--announcements-aside" . aside)
+                                           ("--keep-announcements" . keep)))))
+    (unless (= (length words) 2)
+      (org-canvas-batch--usage "new-semester takes a directory and a course ID"))
+    (let ((directory (file-name-as-directory (expand-file-name (car words)))))
+      (unless (file-directory-p directory)
+        (org-canvas-batch--usage "No such directory: %s" directory))
+      (unless dry-run
+        (unless org-canvas-new-semester-confirmed
+          (org-canvas-batch--usage "new-semester needs --yes to confirm, or --dry-run to see what it would do"))
+        (unless org-canvas-new-semester-publish
+          (org-canvas-batch--usage "Say --unpublish to mark last semester's content unpublished, or --keep-published to let the first sync show it"))
+        (unless (or org-canvas-new-semester-announcements
+                    (zerop (org-canvas--semester-announcement-count directory)))
+          (org-canvas-batch--usage "announcements.org holds old announcements, which the first sync would post: say --announcements-aside or --keep-announcements")))
+      (if (or (cdr (org-canvas--semester-run directory (nth 1 words))) dry-run)
+          0 1))))
 
 (defun org-canvas-batch--cmd-extend (parsed)
   "Give the student PARSED names a new deadline on its assignment.
@@ -1158,16 +1211,13 @@ that read nothing has not passed."
 
 (defun org-canvas-batch--cmd-sync (parsed)
   "Push every enabled feature, a dry run if PARSED asked for --dry-run.
-Return 1 if any item failed or was left unpushed at a conflict, as
-`push' does: nobody watches an unattended run, and its Org edit has
-not reached Canvas."
+Return 1 if an edit did not reach Canvas
+\(`org-canvas--sync-counters-bad-p'), as `push' does: nobody watches an
+unattended run."
   (let* ((org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (counters (org-canvas-sync)))
-    (if (> (+ (or (plist-get counters :fail) 0)
-              (or (plist-get counters :conflict) 0))
-           0)
-        1 0)))
+    (if (org-canvas--sync-counters-bad-p counters) 1 0)))
 
 ;;;; Connection Check
 

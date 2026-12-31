@@ -88,7 +88,7 @@ so it is not written."
   :file-var 'org-canvas-grading-schemes-file
   :query "LEVEL=1"
   :structural-fn #'org-canvas--validate-grading-scheme-structure
-  :file-fn #'org-canvas--validate-grading-standard-ids
+  :file-fn #'org-canvas--validate-grading-schemes-file
   :properties
   '((:org-prop "CONTEXT" :data-key :context :type enum
      :values ("course" "account") :pull-only t
@@ -101,6 +101,51 @@ so it is not written."
      :api-key "scaling_factor"
      :remote-fn org-canvas--grading-scheme-remote-scaling-factor
      :doc "What a points-based scheme is out of, e.g. 4.0; only with POINTS_BASED")))
+
+;;;; Validation
+
+(declare-function org-canvas--validate-grading-standard-ids
+                  "org-canvas-validate-grading" (schemes-file))
+(declare-function org-canvas--validate-make-issue
+                  "org-canvas-validate-issue" (severity loc property message))
+
+(defun org-canvas--validate-grading-schemes-file (file)
+  "Check that the scheme ids in use are in FILE, and that one is used."
+  (append (org-canvas--validate-grading-standard-ids file)
+          (org-canvas--validate-grading-scheme-unused file)))
+
+(defun org-canvas--grading-standard-named-p ()
+  "Return non-nil when settings.org or assignments.org name a scheme."
+  (cl-some (lambda (var)
+             (when-let* ((file (org-canvas--bound-file var)))
+               (with-current-buffer (org-canvas--find-file-noselect file)
+                 (org-with-wide-buffer
+                  (goto-char (point-min))
+                  (re-search-forward
+                   "^[ \t]*:GRADING_STANDARD_ID:[ \t]+[1-9]" nil t)))))
+           '(org-canvas-settings-file org-canvas-assignments-file)))
+
+(defun org-canvas--validate-grading-scheme-unused (file)
+  "Return a note when FILE has a course scheme and nothing names one.
+A scheme grades nothing until a GRADING_STANDARD_ID carries its id."
+  (with-current-buffer (org-canvas--find-file-noselect file)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((scheme (car (delq nil
+                              (org-map-entries
+                               (lambda ()
+                                 (unless (or (equal (org-entry-get (point) "CONTEXT")
+                                                    "account")
+                                             (org-canvas--sync-deleted-stamp))
+                                   (cons (line-number-at-pos)
+                                         (org-get-heading t t t t))))
+                               "LEVEL=1" 'file)))))
+       (when (and scheme (not (org-canvas--grading-standard-named-p)))
+         (list (org-canvas--validate-make-issue
+                'note
+                (list :file file :line (car scheme) :heading (cdr scheme))
+                "scheme"
+                "No GRADING_STANDARD_ID in settings.org or assignments.org names a scheme, so the course grades with Canvas's own: push this one, then copy its CANVAS_ID there")))))))
 
 ;;;; The Scheme Table
 
@@ -329,7 +374,13 @@ dry run answers the dry-run sentinel.  CTX is the run context."
       org-canvas--dry-run-response)
      (t
       (org-canvas--log-info org-canvas--logger "[Execute] POST '%s' to %s" title url)
-      (org-canvas-api-request 'POST url :data payload)))))
+      (let* ((response (org-canvas-api-request 'POST url :data payload))
+             (id (and (consp response) (alist-get 'id response))))
+        (when id
+          (org-canvas--log-warning org-canvas--logger
+            "[Grading scheme] '%s' is on Canvas as id %s and grades nothing yet: write GRADING_STANDARD_ID: %s in settings.org for the course, or on an assignment, and push that"
+            title id id))
+        response)))))
 
 (defun org-canvas--grading-scheme-push (data payload &optional ctx)
   "Push the grading scheme DATA as PAYLOAD; CTX is the run context.

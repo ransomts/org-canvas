@@ -110,7 +110,8 @@ Opens the log buffer and logs a sync header."
     (user-error "A sync is already in progress.  Please wait for it to finish"))
   (unless (and sync-file (file-exists-p sync-file))
     (org-canvas--signal 'org-canvas-config-error
-      "%s file not found: %s" feature-upper sync-file))
+      "%s file not found: %s%s" feature-upper sync-file
+      (org-canvas--no-course-hint)))
   (let ((buf (org-canvas--find-file-noselect sync-file)))
     (when (buffer-modified-p buf)
       (if (org-canvas--confirm
@@ -700,8 +701,8 @@ and :dry-run counts."
         "Would sync: %d | Would conflict: %d | Skipped: %d"
         dry-run-count dry-run-conflicts skip-count)
       (message "%s dry-run: %d would sync, %d would conflict, %d skipped."
-               (capitalize feature-name) dry-run-count dry-run-conflicts
-               skip-count))
+               (org-canvas--with-course (capitalize feature-name))
+               dry-run-count dry-run-conflicts skip-count))
      (t
       (setq extra-counts (+ conflict-count pulled-count))
       (if (> extra-counts 0)
@@ -712,10 +713,11 @@ and :dry-run counts."
           success-count skip-count fail-count))
       (if (> extra-counts 0)
           (message "%s sync: %d success, %d skipped, %d failed, %d conflicts, %d pulled."
-                   (capitalize feature-name) success-count skip-count
-                   fail-count conflict-count pulled-count)
+                   (org-canvas--with-course (capitalize feature-name))
+                   success-count skip-count fail-count conflict-count pulled-count)
         (message "%s sync: %d success, %d skipped, %d failed."
-                 (capitalize feature-name) success-count skip-count fail-count))
+                 (org-canvas--with-course (capitalize feature-name))
+                 success-count skip-count fail-count))
       (when (> deferred-count 0)
         (org-canvas--log-info org-canvas--logger
           "Deferred: %d (will apply on a future sync)" deferred-count))
@@ -751,11 +753,11 @@ refused headings are counted where a reader looks for the failed ones
         "Refused: %d (Canvas refused the role or a disabled feature; not failed)"
         refused)
       (message "%s sync: %d refused by Canvas (a role refusal or a disabled feature)."
-               (capitalize feature-name) refused))))
+               (org-canvas--with-course (capitalize feature-name)) refused))))
 
 (defconst org-canvas--sync-stat-keys
   '(:success :skip :fail :deferred :dry-run :dry-run-conflict :conflict :pulled
-    :refused :recreated :gone)
+    :refused :recreated :gone :not-yours :not-yours-edited)
   "Counter keys carried from a feature's sync into the global summary.
 Every counter a run populates belongs here.  A key left out is
 silently dropped on the way to the table, which is how a dry run with
@@ -1005,6 +1007,15 @@ otherwise vanish; this names it instead."
     (unless (plist-get spec key)
       (error "Sync spec: %s is required" key))))
 
+(defun org-canvas--sync-write-course (sync-file counters)
+  "Record the course in SYNC-FILE when COUNTERS say Canvas took something.
+Not every type's replies carry the date that writes the file's header,
+and the ids of those types are the ones addressed without a course."
+  (when (> (or (plist-get counters :success) 0) 0)
+    (with-current-buffer (org-canvas--find-file-noselect sync-file)
+      (org-canvas--write-file-course)
+      (org-canvas--save-buffer))))
+
 (defun org-canvas--sync-run-pipeline (spec)
   "Run the full sync pipeline described by SPEC.
 SPEC is a sync spec (`org-canvas--sync-spec-keys'): :feature, :file,
@@ -1105,7 +1116,8 @@ collects the module items left pending — without a global."
         (org-canvas--sync-process-entry marker ctx))
       (dolist (m targets) (set-marker m nil))
       (unless org-canvas--dry-run
-        (org-canvas--sync-write-push-header sync-file ctx))
+        (org-canvas--sync-write-push-header sync-file ctx)
+        (org-canvas--sync-write-course sync-file counters))
       (org-canvas--sync-warn-unverified-skips feature-name counters ctx)
       (org-canvas--sync-warn-orphans all-ids-before (car synced-ids) feature-name)
       (when after-sync-fn
