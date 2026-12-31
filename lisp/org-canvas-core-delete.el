@@ -123,7 +123,7 @@ reach; when it cannot be read the label says so."
          "it has grades")))
 
 (defun org-canvas--delete-group-contents (group-id)
-  "Say how many assignments the assignment group GROUP-ID holds, or nil.
+  "Count the assignments in assignment group GROUP-ID, as text, or nil.
 Canvas deletes them with the group."
   (let ((held (append (alist-get 'assignments
                                  (org-canvas-api-request
@@ -323,7 +323,7 @@ nothing (issue #695)."
   0)
 
 (defun org-canvas--delete-all-loss (what)
-  "Return the clause saying what of the students' goes with ALL WHAT, or \"\"."
+  "Return the clause on student work lost in deleting all WHAT, or \"\"."
   (pcase what
     ((or "assignments" "quizzes" "new-quizzes")
      ", with the students' submissions and grades")
@@ -674,7 +674,7 @@ its `:skip-reason' or nil."
       "")))
 
 (defun org-canvas--prune-describe (spec orphans)
-  "Name each of ORPHANS by title, with any student work that goes with it.
+  "Name each of ORPHANS by title, with any student work lost with it.
 SPEC is the prune's filled delete spec."
   (let ((title-field (plist-get spec :title-field))
         (group-p (equal (plist-get spec :endpoint) "assignment_groups")))

@@ -1043,7 +1043,7 @@ warnings individually, as it does there."
   (org-canvas-validate verbose t))
 
 (defun org-canvas--validate-any-file-p ()
-  "Return non-nil when at least one file validation reads exists."
+  "Return non-nil when at least one file for validation to read exists."
   (cl-some (lambda (spec)
              (let ((file (org-canvas--bound-file (plist-get spec :file))))
                (and file (file-exists-p file))))

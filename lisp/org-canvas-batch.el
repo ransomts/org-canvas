@@ -333,8 +333,9 @@ The plist holds :directory, :dry-run, :json, :help, :command (the
 entry of `org-canvas-batch--commands') and :args.  A leading \"--\" is
 dropped.  A --dry-run after the command counts as one before it, and
 any other option the command does not have is refused
-\(`org-canvas-batch--command-args').  --version stands for the version command, whatever
-follows it; --help, or no command at all, asks for the help.
+\(`org-canvas-batch--command-args').  --version stands for the version
+command, whatever follows it; --help, or no command at all, asks for
+the help.
 Anything malformed signals `org-canvas-batch-usage-error'."
   (let ((parsed (list :directory nil :dry-run nil :json nil :help nil
                       :version nil))

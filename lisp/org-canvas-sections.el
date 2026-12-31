@@ -1239,7 +1239,7 @@ the whole-file sync goes on to the next heading (issue #704)."
 ;; and what Canvas holds first, and asks once.
 
 (defun org-canvas--override-entry-unclaimed (entry)
-  "Return the overrides Canvas holds that no row of ENTRY claims.
+  "Return the overrides Canvas has that no row of ENTRY claims.
 ENTRY is what `org-canvas--override-read-entry' returns.  A list that
 cannot be read answers nil: that heading's reconcile meets the same
 failure and reports it, and deletes nothing it was not told to."
@@ -1858,7 +1858,7 @@ sends nothing; a read-only course refuses."
 ;; time, so a stray word given as LOCK once locked a student out at
 ;; once (D-F2 in documentation/cognitive-walkthroughs.org).
 (defun org-canvas--extend-parse-date (text what)
-  "Return the time TEXT names, as `org-read-date' reads it.
+  "Return the time TEXT names, the way `org-read-date' does.
 WHAT, \"DUE\" or \"LOCK\", names the argument in the `user-error' that
 refuses a TEXT holding no date: one whose day `org-read-date' has to
 take from the default."

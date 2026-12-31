@@ -133,7 +133,7 @@ and names it, as a prune refuses (issue #695)."
                    (plist-get feature :id-property))))))
 
 (defun org-canvas--orphan-hold-reason (feature item titles)
-  "Return why the bulk delete leaves ITEM of FEATURE alone, or nil.
+  "Return why the bulk delete must leave ITEM of FEATURE alone, or nil.
 TITLES are the feature's unlinked headings'."
   (let ((title (alist-get (plist-get feature :title-field) item)))
     (if (and title (member (string-trim (format "%s" title)) titles))
@@ -152,13 +152,14 @@ ITEM is the item itself, so it is looked up with `assq'."
                           when reason collect (cons item reason))))
 
 (defun org-canvas--orphan-deletable (all-orphans holds)
-  "Return ALL-ORPHANS without the items HOLDS names, empty types left out."
+  "Return ALL-ORPHANS less the items held back, empty types left out.
+HOLDS is the alist from `org-canvas--orphan-holds'."
   (cl-loop for (feature . items) in all-orphans
            for left = (cl-remove-if (lambda (item) (assq item holds)) items)
            when left collect (cons feature left)))
 
 (defun org-canvas--orphan-count (all-orphans)
-  "Return how many items ALL-ORPHANS holds."
+  "Return how many items are in ALL-ORPHANS."
   (apply #'+ (mapcar (lambda (entry) (length (cdr entry))) all-orphans)))
 
 (defun org-canvas--orphan-skipped-note (skipped)
