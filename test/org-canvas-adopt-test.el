@@ -108,6 +108,18 @@ A read of one item evaluates ITEM; a list holds its id and names only."
       (expect (car test-adopt--messages)
               :to-match "except POINTS, which you had written: sync again to send it")))
 
+  (it "lets the user's table stand over the one the fill wrote"
+    (with-temp-buffer
+      (org-mode)
+      (insert "* Essay\n:PROPERTIES:\n:CANVAS_ID: 61\n:END:\n#+NAME: overrides\n| Section | Due |\n| 002 | theirs |\n\nTheir text.\n")
+      (goto-char (point-min))
+      (org-canvas--adopt-restore-aside "#+NAME: overrides\n| Section | Due |\n| 001 | mine |\n")
+      (expect (test-org-canvas-count-matches "^#\\+NAME: overrides$" (buffer-string))
+              :to-equal 1)
+      (expect (buffer-string) :to-match "| 001 | mine |")
+      (expect (buffer-string) :not :to-match "theirs")
+      (expect (buffer-string) :to-match "Their text\\.")))
+
   (it "adopts nothing when the item cannot be read, and says so"
     (let ((before "* Essay\n:PROPERTIES:\n:POINTS: 50\n:END:\n"))
       (dolist (failure '((org-canvas-api-error "Server Error")

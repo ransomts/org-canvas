@@ -608,9 +608,7 @@ such headings."
                        (org-reduced-level (org-outline-level))))
       (user-error "'%s' cannot be read on its own: only the top-level headings of %s are compared and pulled one at a time.  M-x org-canvas-browse-at-point opens it on Canvas"
                   (org-get-heading t t t t)
-                  (if buffer-file-name
-                      (file-name-nondirectory buffer-file-name)
-                    (plist-get feature :name))))))
+                  (buffer-name)))))
 
 (defun org-canvas--pull-at-point-target ()
   "Return (FEATURE ID TITLE) for the single-item pull of the heading at point.
