@@ -19,7 +19,8 @@ For every world, configuration and combination of the model's faults, unless a h
 - `dryRun_writes_nothing`: a dry run sends no write and changes neither Canvas, the heading nor the file's header.
 - `no_create_when_title_held`: an unstamped heading is never created when the snapshot was read and shows its title, unless the strategy is `create` or the item is deleted in mid-push.
 - `no_create_when_stamp_live`: a stamped heading is never created again while its item exists at the PUT.
-- `no_create_after_404_with_twin`: after a 404 the title's item is updated, not created again, if the search is answered and the strategy is not `create`.
+- `no_create_after_404_with_twin`: after a 404 a title that is still on Canvas is not created again, if the snapshot was read or the search is answered and the strategy is not `create`.
+- `lost_item_leaves_twin`: under `skip`, a heading whose own item is gone changes nothing on Canvas while another item holds its title.
 - `skip_keeps_newer_item`: under `skip`, an item newer than the baseline is left alone, given detection on, a baseline, and an answered check.
 - `unread_list_creates_nothing`: with the snapshot unread, nothing is created, unless the strategy is `create`.
 - `synced_means_agreement`: after `synced`, the stamp names an item with the heading's title and body. When a write timed out this needs two things (`Trusted`): the snapshot was read or no other item carries the title, and a lost update did not coincide with somebody else's edit of the item.
@@ -34,7 +35,7 @@ For every world, configuration and combination of the model's faults, unless a h
 - `lost_put_with_an_edit_lies`: a PUT is lost in the moment somebody edits the item. Their edit makes the item newer, so the push reports synced and the next sync skips the heading.
 - `landed_put_can_fail`: with neither the check nor the snapshot answered, an update that did land is reported failed. The next sync sends it again.
 - `lost_create_can_take_an_older_item`: under `create` with the snapshot unread, a lost POST is taken to have made an item that was there before.
-- `failed_search_creates_a_second_copy`: after a 404, a search that fails lets a second copy through.
+- `failed_search_creates_a_second_copy`: after a 404 with the snapshot unread, a search that fails lets a second copy through.
 - `unsure_deletion_is_skipped`: when the read that would settle a deletion fails, the heading is an ordinary skip.
 - `failed_check_loses_the_edit`, `no_detection_loses_the_edit`, `no_baseline_loses_the_edit`, `header_minute_loses_the_edit`, `unread_snapshot_hides_the_edit`: the rest, most of them stated in the spec.
 
@@ -44,8 +45,8 @@ The first version described the code of 1.0.0. It found no fault the simulator h
 
 ## What is assumed
 
-- Canvas gives every item a time of its last change. It does for assignments and pages. It does **not** for announcements, discussions, classic quizzes, modules or groups (measured on 2026-12-30), so `canvas_edit_survives_skip`, `skip_keeps_newer_item` and the part of `synced_means_agreement` about a timed-out update say nothing about those; `no_baseline_loses_the_edit` is what happens to them. The scenarios run the announcement sync because it is the simplest, against a fake that adds the time.
-- One request is sent once. The transport below the model sends a timed-out POST again by itself, so on a slow Canvas `no_create_when_title_held` is not enough to keep a title from being created twice.
+- Canvas gives every item a time of its last change. It does for assignments and pages. It does **not** for announcements, discussions, classic quizzes, modules or groups (measured on 2026-12-30), so the theorems say nothing directly about those. For announcements, discussions and classic quizzes the package compares the content instead (PUSH-59): a change of the content takes the place of a later time. That comparison is outside the model, and its stand-in is the simulator, whose histories run without a time as well (`test/org-canvas-push-simulation-test.el`). Modules and groups have neither, and `no_baseline_loses_the_edit` is what happens to them. The scenarios run the announcement sync because it is the simplest, against a fake that adds the time.
+- One request is sent once. The transport below the model keeps to that for a POST (PUSH-55).
 - Canvas's clock never repeats and its ids are fresh. Real timestamps have one-second resolution, so an edit in the same second as a push is outside the proofs.
 - Two different contents never have the same payload hash.
 - Canvas stores what it is sent.
