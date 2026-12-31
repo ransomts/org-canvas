@@ -824,7 +824,7 @@ A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= i
 
 Course-level settings such as timezone, homepage view, grading scheme, license, navigation tabs, and course card image.
 
-=settings.org= always wins. Every settings push sends every property the heading writes and the syllabus, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
+=settings.org= always wins. Every settings push sends every property the heading writes, and the syllabus when there is one, with no payload-hash skip and no conflict check, so a value changed in Canvas's web interface since your last pull is overwritten by what the file says; the drift report does not read =settings.org= either. This is intended: Canvas's course object carries no =updated_at= to compare against. To keep a change made in Canvas, run =org-canvas-pull-settings= before the next push.
 
 A settings push whose late policy or one of whose navigation tabs did not reach Canvas is counted as failed in the sync summary, named =Settings (late policy)= or =Settings (tab LABEL)=, or as refused when Canvas refused it for your role; the course's own fields were still sent.
 
@@ -866,7 +866,11 @@ A settings push whose late policy or one of whose navigation tabs did not reach 
 | =MISSING_SUBMISSION_DEDUCTION_ENABLED= | boolean | true, false                                           | Enable missing work penalty    |
 | =COURSE_IMAGE=          | link/URL  | =[[file:images/banner.png]]= or URL                            | Course card image (Dashboard)  |
 
-An enum value that is not one of its allowed values sends nothing for that field, with a warning, so Canvas keeps what it has; =org-canvas-validate= reports the value. The same holds for every enum property of every content type: a typo never substitutes another value.
+A deduction needs both of its lines: =LATE_SUBMISSION_DEDUCTION= does nothing until =LATE_SUBMISSION_DEDUCTION_ENABLED: true= stands beside it, and the same goes for the minimum percent and for missing work. =org-canvas-validate= warns about an amount without its switch.
+
+A value that cannot be read, such as =APPLY_WEIGHTS: maybe= or a =DEFAULT_VIEW= outside its list, holds the whole settings push back: nothing is sent, the sync counts it as failed and names the property, and =org-canvas-validate= reports it. =yes= and =no= are read as true and false. The same holds for every heading of every content type: a typo never substitutes another value.
+
+=POST_POLICY= is sent only when the course has another policy. Canvas then rewrites the policy of every assignment, so org-canvas sends again the =POST_POLICY= and the posting schedule of each assignment heading that writes its own.
 
 *** Time zone
 
@@ -908,7 +912,7 @@ Welcome to Data Science 101! This course introduces the fundamentals
 of data analysis with Python.
 #+end_src
 
-The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
+The body text above the first sub-heading is exported as the course syllabus (visible on the Syllabus page in Canvas).  With no text there, the syllabus on Canvas is left as it is.  A sub-heading under the course heading is structure, not syllabus text: =** Navigation= is the tab list below, and anything else is left behind by the push and reported by =org-canvas-validate=.  A pull writes the syllabus as Org, converted by pandoc with Canvas file links made local, like every other body.  A syllabus pulled before that (issue #459) holds raw HTML tags, which the push would send as escaped text; =org-canvas-validate= warns about it, and pulling settings again converts it.  HTML meant as HTML belongs in a =#+begin_export html= block.
 
 *** Navigation Tabs
 
@@ -3234,7 +3238,9 @@ table, that every cutoff is a number no higher than 100, that the
 rows descend, and that the last row is 0.  When =grading-schemes.org=
 exists, it also warns where =settings.org= or =assignments.org= carry a
 =GRADING_STANDARD_ID= that matches no =CANVAS_ID= in it: the id is
-stale, or the schemes were never pulled.
+stale, or the schemes were never pulled.  A note says when the course
+has a scheme of its own and no =GRADING_STANDARD_ID= names one: until
+then the scheme grades nothing.
 
 ** rubric-results.org
 

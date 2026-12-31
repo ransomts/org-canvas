@@ -659,6 +659,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: the instructor keeps the syllabus in Canvas and has settings.org only for the zone and the weights. The body is empty, so ="syllabus_body": ""= is sent, first thing in every =org-canvas-sync=, with no question and no conflict check.
 - Checked: run (t5.el): =PUT /courses/99999/= with ="syllabus_body":""=, "Settings sync complete.", validation clean. That a written syllabus wins over the web was decided (SET-06); this is the case where nothing was written.
 - Smallest fix: leave =syllabus_body= out when the body is empty, as every property left out is, and log it once.
+- Status: fixed on 2026-12-31, an empty body leaves syllabus_body out and logs it
 
 *** H-A24 "yes" in the settings means no
 :PROPERTIES:
@@ -670,6 +671,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: =APPLY_WEIGHTS: yes= turns group weights *off* for the whole course, so every student's total changes. =LATE_SUBMISSION_DEDUCTION_ENABLED: yes= turns the late penalty off, =RESTRICT_STUDENT_FUTURE_VIEW: yes= opens the course early.
 - Checked: run (t3.el): sent =false= for all three, no warning, "Settings sync complete." SET-03 states it ("false for any other value written"); SET-04 says the opposite for enums. Validation reports an error.
 - Smallest fix: a boolean that is neither true nor false sends nothing and warns on the screen, here and in every =bool= reader (H-A9 is the same root).
+- Status: fixed on 2026-12-31, "yes" is read as true, and any other word, in every settings property, holds the settings back before a request
 
 *** H-A25 A course-wide POST_POLICY undoes the "manual" of single assignments on every sync
 :PROPERTIES:
@@ -682,6 +684,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - Checked: run (t6.el): second sync sent =setCoursePostPolicy= with =postManually false=, then "CONFLICT: 'Exam'"; no =setAssignmentPostPolicy= followed. What Canvas does with the assignments is the warning's text, not checked here.
 - Smallest fix: read the course's policy first and send the mutation only when it differs; after one is sent, send the policy of every heading that writes its own.
 - Multi-request?: yes, course mutation, then one per assignment
+- Status: fixed on 2026-12-31, the course policy is sent only when the course has another, every heading that writes its own is sent again after it, and later pushes repair one that differs
 
 *** H-A26 A link that does not resolve is dropped and the item still counts as synced
 :PROPERTIES:

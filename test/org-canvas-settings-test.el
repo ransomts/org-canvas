@@ -2161,6 +2161,8 @@ Old syllabus.
             (let ((org-canvas-settings-file file))
               (cl-letf (((symbol-function 'org-canvas--settings-push)
                          (lambda (&rest _) (push 'put order) '((id . 1))))
+                        ((symbol-function 'org-canvas--course-post-policy)
+                         (lambda () "automatic"))
                         ((symbol-function 'org-canvas--settings-push-post-policy)
                          (lambda (data) (push (list 'policy (plist-get data :post-policy)) order)))
                         ((symbol-function 'org-canvas--settings-push-late-policy) #'ignore)

@@ -991,6 +991,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: =LATE_SUBMISSION_DEDUCTION: 10= and =MISSING_SUBMISSION_DEDUCTION: 100= alone pass validation, and the sync says all is synced. The request carries the amounts and no =..._enabled= field. Canvas keeps the policy off until it is told otherwise (judgement), so no deduction is made while the syllabus promises one. The table lists the two lines apart and does not say that both are needed.
 - Checked: run for the payload and the validation.
 - Smallest fix: a validation warning when an amount has no =_ENABLED= line, and one sentence in the manual.
+- Status: fixed on 2026-12-31, a validation warning for each amount without its switch, and a paragraph in the manual
 
 *** G-F11 Every sync after the first asks whether a "Pull will overwrite headings"
 :PROPERTIES:
@@ -1025,6 +1026,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: after =M-x org-canvas-sync= the scheme is on Canvas and the course does not use it. Neither the closing line nor validation mentions =GRADING_STANDARD_ID=. After a rollover the old id stays in =settings.org=; validation does warn about that one.
 - Checked: run.
 - Smallest fix: a validation note when =grading-schemes.org= has a course scheme and nothing names one, and a log line with the new id when a scheme is created.
+- Status: fixed on 2026-12-31, a validation note, and a log line with the new id when a scheme is created
 
 ** Works well (group C)
 - The list window at the push and at the overrides: names, old and new values, and rows held back, all on screen with the question.

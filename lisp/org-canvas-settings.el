@@ -40,6 +40,13 @@
 
 (declare-function org-canvas--file-pull-download "org-canvas-files-pull"
                   (display-name download-url local-path size))
+(declare-function org-canvas--assignment-push-post-policy
+                  "org-canvas-assignments" (data assignment-id))
+(declare-function org-canvas--assignment-schedule-wanted
+                  "org-canvas-assignments" (data))
+(declare-function org-canvas--assignment-schedules-forget "org-canvas-assignments")
+(declare-function org-canvas--assignment-schedules-map "org-canvas-assignments")
+(defvar org-canvas-assignments-file)
 (declare-function org-canvas--validate-settings-structure "org-canvas-validate-content")
 
 ;;;; Configuration
@@ -57,7 +64,7 @@
   :file-var 'org-canvas-settings-file
   :query "LEVEL=1"
   :always-on-canvas t
-  :structural-fn #'org-canvas--validate-settings-structure
+  :structural-fn #'org-canvas--validate-settings-heading
   :properties
   `((:org-prop "APPLY_WEIGHTS" :data-key :apply_weights :type boolean
      :always-emit t
@@ -239,6 +246,8 @@ links to files not uploaded yet (issue #477); see
   (let* ((pom (point-marker))
          (raw (org-canvas--settings-read-props pom))
          (transformed (org-canvas--settings-transform-props raw))
+         ;; Before the export, which may upload an inline image.
+         (_ (org-canvas--settings-check-values transformed))
          (syllabus-body (org-canvas--export-subtree-body-to-html
                          nil 'no-children ctx))
          ;; Resolve course image file path relative to buffer
@@ -252,6 +261,34 @@ links to files not uploaded yet (issue #477); see
     (plist-put transformed :syllabus-body syllabus-body)
     (plist-put transformed :course-image-path course-image-path)
     transformed))
+
+;;;; Validation
+
+(declare-function org-canvas--validate-make-issue
+                  "org-canvas-validate-issue" (severity loc property message))
+
+(defun org-canvas--validate-settings-heading (loc)
+  "Check the course heading: its sub-headings and its late policy.
+LOC is a (:file :line :heading) plist."
+  (append (org-canvas--validate-settings-structure loc)
+          (org-canvas--validate-settings-late-policy loc)))
+
+(defun org-canvas--validate-settings-late-policy (loc)
+  "Warn about a late policy amount whose `_ENABLED' line is not written.
+Canvas keeps the policy off until it is told otherwise, so the amount
+alone deducts nothing.  LOC is a (:file :line :heading) plist."
+  (delq nil
+        (mapcar
+         (lambda (property)
+           (let ((switch (concat property "_ENABLED")))
+             (when (and (org-entry-get (point) property)
+                        (not (org-entry-get (point) switch)))
+               (org-canvas--validate-make-issue
+                'warning loc property
+                (format "%s does nothing without %s: true, and nothing sets that; Canvas keeps the policy off until it is told otherwise (write false to say it is meant to be off)"
+                        property switch)))))
+         '("LATE_SUBMISSION_DEDUCTION" "LATE_SUBMISSION_MINIMUM_PERCENT"
+           "MISSING_SUBMISSION_DEDUCTION"))))
 
 ;;;; 2. Build Payload
 
@@ -277,16 +314,31 @@ Returns a hash-table suitable for `json-encode'."
     ;; Course image: image_id (from file upload) or image_url (plain URL)
     (org-canvas--puthash-when course data :course-image-id "image_id")
     (org-canvas--puthash-when course data :course-image-url "image_url")
-    (org-canvas--puthash-when course data :syllabus-body "syllabus_body")
+    (if (string-blank-p (or (plist-get data :syllabus-body) ""))
+        ;; "" would blank the syllabus the instructor keeps on Canvas.
+        (org-canvas--log-info org-canvas--logger
+          "[Settings] settings.org has no syllabus text; the syllabus on Canvas is left as it is")
+      (puthash "syllabus_body" (plist-get data :syllabus-body) course))
     (puthash "course" course payload)
     payload))
+
+(defun org-canvas--settings-check-values (data)
+  "Read every value of DATA as the payloads will, sending nothing.
+Under `org-canvas--strict-values' the first one that cannot be read
+signals, so the settings are held back before any request goes out."
+  (dolist (spec (append org-canvas--settings-field-specs
+                        org-canvas--late-policy-field-specs))
+    (when-let* ((val (plist-get data (org-canvas--settings-transform-key
+                                      (nth 1 spec)))))
+      (org-canvas--settings-convert-field-value val (nth 0 spec) (nth 3 spec)))))
 
 (defun org-canvas--settings-convert-field-value (val org-prop type)
   "Convert the Org string VAL to the Canvas value of ORG-PROP's field.
 TYPE is one of: number, boolean, or anything else (the string as-is)."
   (pcase type
     ('number (org-canvas--safe-string-to-number val org-prop))
-    ('boolean (org-canvas--to-json-boolean (org-canvas--interpret-boolean val)))
+    ('boolean (org-canvas--to-json-boolean
+              (org-canvas--interpret-boolean val nil org-prop)))
     (_ val)))
 
 (defun org-canvas--settings-build-late-policy-payload (data)
@@ -396,6 +448,107 @@ with, which counts the settings push as failed (issue #730)."
   "The GraphQL mutation that sets the course's grade post policy.
 Checked against the Canvas schema by the GraphQL contract test
 \(issue #269), which names it by this symbol.")
+
+(defun org-canvas--settings-own-post-policies ()
+  "Return the assignment headings that write their own post policy.
+A list of (ID . DATA): DATA is what `org-canvas--assignment-push-post-policy'
+reads, :title, :post-policy, :post_grades_at and :post_comments_at.  A
+heading never pushed, or whose values cannot be read, is left to the
+assignments sync."
+  (when-let* ((file (org-canvas--bound-file 'org-canvas-assignments-file)))
+    (with-current-buffer (org-canvas--find-file-noselect file)
+      (org-with-wide-buffer
+       (delq nil (org-map-entries #'org-canvas--settings-own-post-policy
+                                  "LEVEL=1" 'file))))))
+
+(defun org-canvas--settings-own-post-policy ()
+  "Return (ID . DATA) for the assignment heading at point, or nil.
+See `org-canvas--settings-own-post-policies'."
+  (let* ((org-canvas--strict-values nil)
+         (id (org-entry-get (point) "CANVAS_ID"))
+         (time (lambda (property)
+                 (org-canvas-org-parse-timestamp
+                  (org-entry-get (point) property) property)))
+         (data (list :title (org-get-heading t t t t)
+                     :post-policy (org-canvas--post-policy-from-property
+                                   (org-entry-get (point) "POST_POLICY")
+                                   "POST_POLICY")
+                     :post_grades_at (funcall time "POST_GRADES_AT")
+                     :post_comments_at (funcall time "POST_COMMENTS_AT"))))
+    (and id
+         (not (org-entry-get (point) org-canvas--prop-canvas-deleted))
+         (or (plist-get data :post-policy)
+             (org-canvas--assignment-schedule-wanted data))
+         (cons id data))))
+
+(defun org-canvas--settings-policy-wanted (data)
+  "Return the policy the assignment DATA wants, \"manual\" or \"automatic\".
+A schedule means manual posting, POST_POLICY or not."
+  (if (org-canvas--assignment-schedule-wanted data)
+      "manual"
+    (plist-get data :post-policy)))
+
+(defun org-canvas--settings-policies-astray (own)
+  "Return the entries of OWN whose policy Canvas holds is not their own.
+OWN is a list of (ID . DATA).  Reads the course's assignments."
+  (let ((held (mapcar (lambda (item)
+                        (cons (format "%s" (alist-get 'id item))
+                              (org-canvas--post-manually-to-policy
+                               (alist-get 'post_manually item))))
+                      (org-canvas-api-request-all-pages
+                       'GET (org-canvas-api-course-endpoint "assignments")))))
+    (cl-remove-if (lambda (entry)
+                    (let ((policy (cdr (assoc (car entry) held))))
+                      (or (null policy)
+                          (equal policy (org-canvas--settings-policy-wanted
+                                         (cdr entry))))))
+                  own)))
+
+(defun org-canvas--settings-send-own-policies (own)
+  "Send the post policy of each assignment of OWN, a list of (ID . DATA).
+Return a list of (PART . ERR), one for each that failed."
+  (let (failures)
+    (dolist (entry own)
+      (condition-case err
+          (org-canvas--assignment-push-post-policy (cdr entry) (car entry))
+        (error
+         (org-canvas--log-error org-canvas--logger
+           "[Execute] The post policy of '%s' was not set back: %s"
+           (plist-get (cdr entry) :title) (error-message-string err))
+         (push (cons (format "post policy of %s" (plist-get (cdr entry) :title))
+                     err)
+               failures))))
+    (nreverse failures)))
+
+(defun org-canvas--settings-post-policy-differs-p (data)
+  "Return non-nil when DATA's post policy is not the one the course has.
+The course is read again, since the policy may have changed on the web."
+  (when-let* ((policy (plist-get data :post-policy)))
+    (org-canvas--course-post-policy-forget)
+    (not (equal policy (org-canvas--course-post-policy)))))
+
+(defun org-canvas--settings-sync-post-policy (data)
+  "Bring the course to DATA's post policy, keeping each assignment's own.
+The mutation makes Canvas rewrite every assignment's policy, so it is
+sent only when the course has another one, and the policy of every
+heading that writes its own is sent again after it.  When the course
+already agrees, the headings are still compared with Canvas, so a run
+cut off between the two is put right by the next.  Return a list of
+\(PART . ERR), one per part that failed."
+  (when (plist-get data :post-policy)
+    (let ((own (org-canvas--settings-own-post-policies)))
+      ;; Canvas may drop a schedule with the mutation: read it before.
+      (when own
+        (org-canvas--assignment-schedules-forget)
+        (org-canvas--assignment-schedules-map))
+      (cond
+       ((org-canvas--settings-post-policy-differs-p data)
+        (org-canvas--settings-push-post-policy data)
+        (org-canvas--settings-send-own-policies own))
+       ((and own (not (org-canvas--write-scope-refused-p
+                       (file-name-nondirectory org-canvas-assignments-file))))
+        (org-canvas--settings-send-own-policies
+         (org-canvas--settings-policies-astray own)))))))
 
 (defun org-canvas--settings-push-post-policy (data)
   "Set the course grade post policy from DATA's :post-policy, when given.
@@ -679,22 +832,24 @@ about as it is sent."
             "No heading found in settings file"))
         (org-back-to-heading t)
         (condition-case err
-            (let* ((data (org-canvas--settings-parse-entry ctx))
+            (let* ((org-canvas--strict-values t)
+                   (data (org-canvas--settings-parse-entry ctx))
                    (navigation (org-canvas--settings-parse-navigation))
                    ;; Upload course image if local file specified
                    (data (org-canvas--settings-resolve-course-image data))
                    (payload (org-canvas--settings-build-payload data))
                    (late-policy-payload (org-canvas--settings-build-late-policy-payload data))
                    ;; One previewed write per PUT the run would send: the
-                   ;; course settings always, the late policy and the post
-                   ;; policy when the file declares them, and the tab state
+                   ;; course settings always, the late policy when the
+                   ;; file declares it, the post policy when the course
+                   ;; has another, and the tab state
                    ;; as one write (it previews each tab separately).  The
                    ;; table counts items, so this is what "3 would sync"
                    ;; meant for a course with both policies (issue #636).
                    (dry-run-count (and org-canvas--dry-run
                                        (+ 1
                                           (if late-policy-payload 1 0)
-                                          (if (plist-get data :post-policy) 1 0)
+                                          (if (org-canvas--settings-post-policy-differs-p data) 1 0)
                                           (if navigation 1 0))))
                    (response (org-canvas--settings-push data payload))
                    ;; A part that failed after the course PUT counts the
@@ -704,8 +859,8 @@ about as it is sent."
                      (when-let* ((err (org-canvas--settings-push-late-policy
                                        late-policy-payload)))
                        (list (cons "late policy" err)))
-                     (progn (org-canvas--settings-push-post-policy data)
-                            (org-canvas--settings-sync-tabs navigation)))))
+                     (org-canvas--settings-sync-post-policy data)
+                     (org-canvas--settings-sync-tabs navigation))))
               (org-canvas--settings-finalize data response)
               (org-canvas--save-buffer)
               (org-canvas--log-info org-canvas--logger "========================================")

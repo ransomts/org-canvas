@@ -877,6 +877,28 @@ When the =Group: TITLE= cell of an override row names a level-2 heading of =grou
 - Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a group groups.org marks as deleted on Canvas (issue #736)"
 - Source: #732, #736; [[file:validation.org::#val-39][VAL-39]]
 
+*** VAL-73 A late policy amount without its switch is a warning
+:PROPERTIES:
+:CUSTOM_ID: val-73
+:END:
+
+A settings heading that writes =LATE_SUBMISSION_DEDUCTION=, =LATE_SUBMISSION_MINIMUM_PERCENT= or =MISSING_SUBMISSION_DEDUCTION= without the property of the same name ending in =_ENABLED= must be a warning naming both, since Canvas deducts nothing until the policy is switched on. The switch written =false= is a decision and gives none.
+
+- Verified: =test/org-canvas-settings-safety-test.el= › "a late policy amount without its switch (G-F10)" › "is a warning, one for each amount"
+- Verified: =test/org-canvas-settings-safety-test.el= › "a late policy amount without its switch (G-F10)" › "is none when the switch is written, on or off"
+- Source: [[file:../cognitive-walkthroughs-2.org::#g-f10][cognitive walkthroughs 2, G-F10]]
+
+*** VAL-74 A grading scheme nothing names is a note
+:PROPERTIES:
+:CUSTOM_ID: val-74
+:END:
+
+When =grading-schemes.org= holds a scheme of the course's own and no =GRADING_STANDARD_ID= other than =0= stands in =settings.org= or =assignments.org=, validation must give one note, on the first such scheme.
+
+- Verified: =test/org-canvas-settings-safety-test.el= › "a grading scheme nothing names (G-F13)" › "is a note"
+- Verified: =test/org-canvas-settings-safety-test.el= › "a grading scheme nothing names (G-F13)" › "is none when one is named, or every scheme is the account's"
+- Source: [[file:../cognitive-walkthroughs-2.org::#g-f13][cognitive walkthroughs 2, G-F13]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

@@ -1295,9 +1295,14 @@ a GraphQL read degrades to a warning, it never aborts the command)."
 Unlike `org-canvas--validate-property', an unrecognised value falls
 back to nothing rather than to the first allowed value: a typo must not
 quietly flip a gradebook to manual or automatic posting.  PROPERTY-NAME
-is for the warning."
+is for the warning.  A push holds the heading back instead, as for any
+value it cannot read (`org-canvas--bad-value')."
   (cond ((null raw) nil)
         ((member raw org-canvas--valid-post-policies) raw)
+        (org-canvas--strict-values
+         (org-canvas--bad-value
+          raw property-name
+          (format "one of: %s" (string-join org-canvas--valid-post-policies ", "))))
         (t (org-canvas--log-warning org-canvas--logger
              "[Validate] %s: '%s' is not valid (expected: %s); the policy is left as it is"
              property-name raw (string-join org-canvas--valid-post-policies ", "))
