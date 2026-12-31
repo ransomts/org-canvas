@@ -300,7 +300,7 @@
                             temp-dir "https://test.example.com" "t" "1")))
             (with-temp-buffer
               (insert-file-contents cred-file)
-              (expect (buffer-string) :not :to-match "org-canvas-read-only")))
+              (expect (buffer-string) :to-match "(setq org-canvas-read-only nil)")))
         (delete-directory temp-dir t))))
 
   (it "creates skeleton files"
@@ -311,10 +311,13 @@
             (expect (file-exists-p (expand-file-name "assignments.org" temp-dir)) :to-be t)
             (expect (file-exists-p (expand-file-name "pages.org" temp-dir)) :to-be t)
             (expect (file-exists-p (expand-file-name "sections.org" temp-dir)) :to-be t)
+            (dolist (name '("group-categories.org" "calendar.org" "new-quizzes.org"))
+              (expect (file-exists-p (expand-file-name name temp-dir)) :to-be t))
             ;; Check content
             (with-temp-buffer
               (insert-file-contents (expand-file-name "assignments.org" temp-dir))
-              (expect (buffer-string) :to-match "TITLE")))
+              (expect (buffer-string) :to-match "TITLE")
+              (expect (buffer-string) :to-match "https://.*/documentation/manual.org")))
         (delete-directory temp-dir t))))
 
   (it "does not overwrite existing files"
@@ -495,11 +498,29 @@
         (cl-letf (((symbol-function 'read-directory-name)
                    (lambda (&rest _) "/tmp/test/"))
                   ((symbol-function 'read-string)
-                   (lambda (_prompt &optional initial &rest _)
-                     (or initial "")))
+                   (lambda (prompt &rest _)
+                     (if (string-match-p "^Canvas base" prompt)
+                         "https://canvas.example.com" "")))
                   ((symbol-function 'read-passwd)
                    (lambda (&rest _) "")))
-          (expect (org-canvas-init) :to-throw 'user-error))))
+          (expect (org-canvas-init) :to-throw 'user-error
+                  '("API token cannot be empty")))))
+
+  (it "offers no base URL of its own and refuses an empty one"
+      (with-org-canvas-course-globals
+        (let ((offered 'unasked))
+          (cl-letf (((symbol-function 'read-directory-name)
+                     (lambda (&rest _) "/tmp/test/"))
+                    ((symbol-function 'read-string)
+                     (lambda (prompt &optional initial &rest _)
+                       (when (string-match-p "^Canvas base" prompt)
+                         (setq offered initial))
+                       (or initial "")))
+                    ((symbol-function 'read-passwd)
+                     (lambda (&rest _) "token123")))
+            (expect (org-canvas-init) :to-throw 'user-error
+                    '("Canvas base URL cannot be empty"))
+            (expect offered :to-be nil)))))
 
   (it "handles connection failure with user prompt"
       (with-org-canvas-course-globals

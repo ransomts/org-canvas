@@ -105,6 +105,30 @@
 
 ;;;; Course Activation
 
+(defun test-mc--activate (credentials)
+  "Activate a course whose credentials file holds CREDENTIALS."
+  (let* ((dir (make-temp-file "course-" t))
+         (org-canvas-courses `(("Course" . ,dir)))
+         (org-canvas--inhibit-log-clear t))
+    (unwind-protect
+        (progn
+          (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
+            (insert credentials))
+          (org-canvas-activate-course "Course"))
+      (delete-directory dir t))))
+
+(defun test-mc--activate-said (read-only credentials)
+  "Activate a course holding CREDENTIALS, return what activation said.
+The session's read-only mark is READ-ONLY beforehand."
+  (let ((said nil))
+    (with-org-canvas-course-globals
+      (setq org-canvas-read-only read-only)
+      (cl-letf (((symbol-function 'message)
+                 (lambda (fmt &rest args)
+                   (when fmt (push (apply #'format fmt args) said)))))
+        (test-mc--activate credentials)))
+    (cl-find-if (lambda (m) (string-match-p "Activated course" m)) said)))
+
 (describe "org-canvas-activate-course"
   (it "errors on unknown course name"
     (let ((org-canvas-courses '(("Math" . "/tmp/math"))))
@@ -136,6 +160,7 @@
            (org-canvas--active-course-name nil)
            (org-canvas--inhibit-log-clear t)
            (test-mc-var nil)
+           (org-canvas--file-api-token org-canvas--file-api-token)
            ;; Save globals that `load' will overwrite
            (saved-dir org-canvas-directory)
            (saved-url org-canvas-base-url)
@@ -164,6 +189,8 @@
   (it "offers completing-read from org-canvas-courses"
     (let ((org-canvas-courses '(("Math" . "/tmp/math")
                                 ("English" . "/tmp/english")))
+          (org-canvas-api-token org-canvas-api-token)
+          (org-canvas--file-api-token org-canvas--file-api-token)
           (org-canvas--active-course-name nil))
       (spy-on 'completing-read :and-return-value "Math")
       (spy-on 'file-directory-p :and-return-value t)
@@ -207,7 +234,54 @@
             (org-canvas-activate-course "Writable")
             (expect org-canvas-course-id :to-equal "43")
             (expect org-canvas-read-only :to-be t))
-        (delete-directory dir t)))))
+        (delete-directory dir t))))
+
+  (it "says the read-only mark was carried over, and how to clear it"
+    (let ((said (test-mc--activate-said
+                 t "(setq org-canvas-course-id \"43\")\n")))
+      (expect said :to-match "Still read-only: the course before it was")
+      (expect said :to-match (regexp-quote "(setq org-canvas-read-only nil)"))
+      (expect said :to-match "org-canvas-credentials\\.el")))
+
+  (it "says a course marked by its own file is read-only"
+    (let ((said (test-mc--activate-said
+                 t "(setq org-canvas-read-only t)\n")))
+      (expect said :to-match "(read-only: pull, status and diff only)")
+      (expect said :not :to-match "Still read-only")))
+
+  (it "says nothing of read-only for a course whose file clears the mark"
+    (expect (test-mc--activate-said t "(setq org-canvas-read-only nil)\n")
+            :not :to-match "read-only"))
+
+  (it "never keeps the token of the course before for one that sets none"
+    (with-org-canvas-course-globals
+      (let ((org-canvas--file-api-token nil))
+        (setq org-canvas-api-token "from-init-file")
+        (cl-letf (((symbol-function 'featurep) #'ignore))
+          (test-mc--activate "(setq org-canvas-api-token \"token-a\")\n")
+          (expect org-canvas-api-token :to-equal "token-a")
+          (test-mc--activate "(setq org-canvas-course-id \"2\")\n")
+          ;; What an init file set is not course A's, so it is back.
+          (expect org-canvas-api-token :to-equal "from-init-file")
+          (test-mc--activate "(setq org-canvas-course-id \"3\")\n")
+          (expect org-canvas-api-token :to-equal "from-init-file")))))
+
+  (it "never keeps a token a credentials file set before any activation"
+    (with-org-canvas-course-globals
+      (let ((org-canvas--file-api-token nil))
+        (setq org-canvas-api-token "token-a")
+        (cl-letf (((symbol-function 'featurep)
+                   (lambda (feature &rest _)
+                     (eq feature 'org-canvas-credentials))))
+          (test-mc--activate "(setq org-canvas-course-id \"2\")\n")
+          (expect org-canvas-api-token :to-equal "")))))
+
+  (it "says how to register a course when none is"
+    (let ((org-canvas-courses nil))
+      (expect (org-canvas-activate-course) :to-throw 'user-error)
+      (expect (condition-case err (org-canvas-activate-course)
+                (user-error (cadr err)))
+              :to-match "No course is registered.*org-canvas-courses"))))
 
 ;;;; Backwards Compatibility
 
@@ -248,6 +322,34 @@
                 (org-canvas-init)
                 (expect org-canvas--active-course-name :to-equal "My Course")
                 (expect (assoc "My Course" org-canvas-courses) :to-be-truthy))
+            (delete-directory temp-dir t)))))
+
+  (it "drops the name of the course before when none is given"
+      (with-org-canvas-course-globals
+        (let* ((temp-dir (make-temp-file "init-register-" t))
+               (org-canvas-courses '(("Fall" . "/tmp/fall-course/")))
+               (asked nil))
+          (setq org-canvas--active-course-name "Fall")
+          (unwind-protect
+              (cl-letf (((symbol-function 'read-directory-name)
+                         (lambda (&rest _) temp-dir))
+                        ((symbol-function 'read-string)
+                         (lambda (prompt &rest _)
+                           (push prompt asked)
+                           (cond
+                            ((string-match-p "^Canvas base" prompt) "https://canvas.example.com")
+                            ((string-match-p "^Course ID" prompt) "12345")
+                            (t ""))))
+                        ((symbol-function 'read-passwd)
+                         (lambda (&rest _) "valid-token"))
+                        ((symbol-function 'org-canvas-api-request)
+                         (lambda (&rest _) '((name . "Test Course"))))
+                        ((symbol-function 'y-or-n-p) #'ignore))
+                (org-canvas-init)
+                (expect org-canvas--active-course-name :to-be nil)
+                (expect org-canvas-courses :to-equal '(("Fall" . "/tmp/fall-course/")))
+                ;; The question says what registering is for.
+                (expect (car asked) :to-match "activate-course can load it after a restart"))
             (delete-directory temp-dir t))))))
 
 ;;;; org-canvas-status active course display
@@ -298,6 +400,8 @@
            (org-canvas-courses `(("Math" . ,dir)))
            (org-canvas--active-course-name nil)
            (org-canvas--inhibit-log-clear t)
+           (org-canvas-api-token org-canvas-api-token)
+           (org-canvas--file-api-token org-canvas--file-api-token)
            (org-canvas--pull-tz-cache "America/Chicago")
            (org-canvas--time-zone-resolved t))
       (unwind-protect

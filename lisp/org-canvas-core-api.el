@@ -298,18 +298,25 @@ Spelled once here for the preflight message and the setup wizard."
               org-canvas-course-id
             "<course-id>")))
 
+(defconst org-canvas--api-load-course-hint
+  "If this course is already set up, load it: M-x org-canvas-activate-course, or M-x load-file on its org-canvas-credentials.el if you never registered it.\nFor a new course, run M-x org-canvas-init."
+  "How to get a course loaded, for the messages of a session without one.")
+
 (defun org-canvas--ensure-credentials ()
   "Signal an error unless an API token and a course ID are configured.
 The token is whatever `org-canvas--api-token' resolves; the message
 names both places it may come from, with the authinfo line spelled
-out for this host and course."
+out for this host and course.  A fresh Emacs has no course loaded, so
+each message first says how to load one that is already set up."
   (unless (org-canvas--api-token)
     (org-canvas--signal 'org-canvas-credentials-error
-      "API token not configured.  Add a line to ~/.authinfo.gpg:\n  %s\nor set org-canvas-api-token in org-canvas-credentials.el\nRun M-x org-canvas-init for guided setup"
+      "API token not configured.  %s\nOr add a line to ~/.authinfo.gpg:\n  %s\nor set org-canvas-api-token in org-canvas-credentials.el"
+      org-canvas--api-load-course-hint
       (org-canvas--api-authinfo-line)))
   (unless (org-canvas--nonempty-string-p org-canvas-course-id)
     (org-canvas--signal 'org-canvas-credentials-error
-      "Course ID not configured.  Set org-canvas-course-id in org-canvas-credentials.el\nRun M-x org-canvas-init for guided setup")))
+      "Course ID not configured.  %s\nOr set org-canvas-course-id in org-canvas-credentials.el"
+      org-canvas--api-load-course-hint)))
 
 (defconst org-canvas--api-supported-methods '(GET HEAD POST PUT DELETE PATCH)
   "HTTP methods `org-canvas-api-request' can send.
@@ -645,7 +652,8 @@ in [FAILED] lines stays readable."
      ((eql status 401)
       (org-canvas--log-debug org-canvas--logger "[API] 401 body: %S" body)
       (signal 'org-canvas-credentials-error
-        (list "Authentication failed (HTTP 401). Your API token may have expired.\nGenerate a new one at Canvas > Account > Settings > Approved Integrations.")))
+        (list (format "Authentication failed (HTTP 401) at %s.\nCheck that this is the address you use for Canvas (org-canvas-base-url). If it is, your API token may have expired: generate a new one at Canvas > Account > Settings > Approved Integrations."
+                      org-canvas-base-url))))
 
      ;; Forbidden (403, non-rate-limit)
      ((eql status 403)
@@ -900,7 +908,7 @@ Only GET is allowed through; everything else signals
 `org-canvas-read-only-error' before anything is sent."
   (when (and org-canvas-read-only (not (eq method 'GET)))
     (signal 'org-canvas-read-only-error
-            (list (format "This course is marked read-only (org-canvas-read-only is t), so %s was refused.  Pull, status and diff still work; set org-canvas-read-only to nil in org-canvas-credentials.el to allow writes"
+            (list (format "This course is marked read-only (org-canvas-read-only is t), so %s was refused.  Pull, status and diff still work.  To write to a course you own, put the line (setq org-canvas-read-only nil) in its org-canvas-credentials.el, replacing any that sets it to t, and load the course again with M-x org-canvas-activate-course"
                           (or what (format "a %s request" method)))))))
 
 (defun org-canvas--write-scope-refused-p (name)

@@ -1139,7 +1139,8 @@ expired token as `org-canvas-credentials-error' (issue #532)."
        (org-canvas--log-error org-canvas--logger "Connection Failed: %s" msg)
        (cond
         ((string-match-p "401" msg)
-         (message "Connection failed: authentication error (HTTP 401). Regenerate your API token."))
+         (message "Connection failed: authentication error (HTTP 401) at %s. Check that this is the address you use for Canvas; if it is, regenerate your API token."
+                  org-canvas-base-url))
         ((string-match-p "403" msg)
          (message "Connection failed: permission denied (HTTP 403). Check your token scope."))
         ((string-match-p "404" msg)

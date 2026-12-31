@@ -304,7 +304,7 @@ request is built, and before credentials are even resolved, signalling
 Two things follow from it being a defcustom rather than a mode: it
 survives =M-x= from a fresh Emacs, a batch job and a scheduled
 =org-canvas-diff-batch=; and =org-canvas-init= can write it at setup
-time, which it does, asking whether this is a course you own.
+time, which it does either way, asking whether this is a course you own.
 =org-canvas-dispatch= greys its Sync, Files, Delete and Publish groups
 through =:inapt-if-not=, so the menu shows the mode rather than only
 erroring when a command is chosen.
@@ -999,7 +999,7 @@ In =org-canvas-core-config.el=, =org-canvas--load-credentials-file= runs when th
 
 ** Validation
 
-=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. A cached auth-source hit is forgotten when a command starts (=org-canvas--operation-start-hook=) and when the host or course changes, so a rotated token takes effect without restarting Emacs. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
+=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. A cached auth-source hit is forgotten when a command starts (=org-canvas--operation-start-hook=) and when the host or course changes, so a rotated token takes effect without restarting Emacs. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both name =org-canvas-activate-course= first, since a fresh Emacs has no course loaded, and =org-canvas-init= for a new course.
 
 ** Preflight Check
 

@@ -351,6 +351,28 @@ carries on."
                                what (error-message-string err))
      nil)))
 
+(defvar org-canvas--file-api-token nil
+  "The token the last credentials file left, as (TOKEN . BEFORE), or nil.
+TOKEN is the value of `org-canvas-api-token' once the file was loaded,
+BEFORE the value it had without any credentials file, such as one set in
+an init file.  `org-canvas--load-course-credentials' reads it to put
+BEFORE back, so a course that keeps its token in authinfo never sends
+the token of the course loaded before it.")
+
+(defun org-canvas--api-token-without-file ()
+  "Return the `org-canvas-api-token' in effect without a credentials file.
+A token a credentials file set is that course's own, so it is not
+returned.  One found before any file was recorded, with the feature a
+credentials file provides already there, came from such a file too."
+  (cond
+   ((and org-canvas--file-api-token
+         (equal org-canvas-api-token (car org-canvas--file-api-token)))
+    (cdr org-canvas--file-api-token))
+   ((and (null org-canvas--file-api-token)
+         (featurep 'org-canvas-credentials))
+    "")
+   (t org-canvas-api-token)))
+
 (defun org-canvas--credentials-source-file ()
   "Return the org-canvas-credentials.el on `load-path', or nil.
 Locate the source file itself, never whatever `require' would choose.
@@ -381,7 +403,11 @@ it would undo an edit made since the compile (issue #631)."
              "org-canvas: ignoring byte-compiled %s; loading %s"
              compiled file)))
         (condition-case err
-            (progn (load file nil t t) file)
+            (let ((before org-canvas-api-token))
+              (load file nil t t)
+              (setq org-canvas--file-api-token
+                    (cons org-canvas-api-token before))
+              file)
           (error
            (org-canvas--user-message "org-canvas: %s unavailable (%s)"
                                      "the credentials file"
@@ -415,6 +441,42 @@ on without the rest of it.  Return the file loaded, or nil."
                                    file (error-message-string err))
          nil)))))
 
+(defun org-canvas--load-course-credentials (file)
+  "Load credentials FILE as the only source of this session's course.
+What an earlier course left behind is cleared first: the write
+allowlist, which would refuse this course's files (issue #550), and the
+token, which would be sent to this course's Canvas when FILE keeps its
+own in authinfo.  FILE is loaded as source, never a .elc beside it
+\(issue #631), and the settings file next to it after it (issue #499).
+
+`org-canvas-read-only' is the exception: a mark FILE does not mention
+stands, since dropping it would let a write through.  Return `carried'
+in that case, for `org-canvas--read-only-notice', and nil otherwise."
+  (let ((read-only org-canvas-read-only)
+        (token (org-canvas--api-token-without-file)))
+    (setq org-canvas-write-allowlist nil
+          org-canvas-api-token token)
+    ;; A value no file writes, and still non-nil if the load signals.
+    (when read-only (setq org-canvas-read-only 'carried))
+    (load file nil t t)
+    (setq org-canvas--file-api-token (cons org-canvas-api-token token))
+    (org-canvas-load-course-config (file-name-directory file))
+    (when (eq org-canvas-read-only 'carried)
+      (setq org-canvas-read-only read-only)
+      'carried)))
+
+(defun org-canvas--read-only-notice (carried file)
+  "Return the text telling the user the course just loaded is read-only.
+CARRIED is what `org-canvas--load-course-credentials' returned for the
+credentials FILE; when non-nil the mark came from the course before, and
+the text says how to clear it.  The empty string for a writable course."
+  (cond
+   ((not org-canvas-read-only) "")
+   (carried
+    (format ".  Still read-only: the course before it was, and %s does not say.  If you own this course, add the line (setq org-canvas-read-only nil) to that file and activate the course again"
+            file))
+   (t " (read-only: pull, status and diff only)")))
+
 ;;;; 1b. Multi-Course Support
 
 (defcustom org-canvas-courses nil
@@ -425,6 +487,23 @@ Each DIRECTORY must contain an org-canvas-credentials.el file."
 
 (defvar org-canvas--active-course-name nil
   "Name of the currently active course, or nil for single-course mode.")
+
+(defun org-canvas--registered-course-name (directory)
+  "Return the name `org-canvas-courses' gives DIRECTORY, or nil."
+  (car (seq-find (lambda (entry) (file-equal-p (cdr entry) directory))
+                 org-canvas-courses)))
+
+(defun org-canvas--offer-register-course (directory)
+  "Ask for a name to save DIRECTORY under in `org-canvas-courses'.
+A name given replaces an entry of the same name and becomes the active
+course; an empty answer registers nothing."
+  (let ((name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
+    (unless (string-empty-p name)
+      (customize-save-variable
+       'org-canvas-courses
+       (cons (cons name directory)
+             (assoc-delete-all name (copy-sequence org-canvas-courses))))
+      (setq org-canvas--active-course-name name))))
 
 (defvar org-canvas--file-var-registry nil
   "Alist of (VARIABLE-SYMBOL . FILENAME) for feature file paths.
