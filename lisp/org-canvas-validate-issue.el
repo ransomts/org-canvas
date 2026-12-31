@@ -198,7 +198,7 @@ a reason has spaces in it; so each drawer line is read as one value."
 ;; Each returns nil (valid) or an issue plist.
 
 (defun org-canvas--validate-check-boolean (value property loc)
-  "Check that VALUE says true or false, or is absent.
+  "Check that VALUE means true or false, or is absent.
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   (when (and value (org-canvas--boolean-unread-p value))
     (org-canvas--validate-make-issue

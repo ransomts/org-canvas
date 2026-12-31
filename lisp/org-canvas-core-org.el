@@ -41,7 +41,7 @@ it as failed; at any other time it is only warned about.")
        (car (rassoc value (org-entry-properties nil 'standard)))))
 
 (defun org-canvas--bad-value (value property expected)
-  "Refuse VALUE, which PROPERTY cannot hold; EXPECTED says what it can.
+  "Refuse VALUE, which PROPERTY cannot hold; EXPECTED describes a good value.
 PROPERTY is nil when the caller does not know the name; it is then
 looked for in the drawer at point.  Signals under
 `org-canvas--strict-values', else logs a warning and returns nil."
@@ -89,7 +89,7 @@ nil (property not set).  Any other word is refused through
       (eq word 'true))))
 
 (defun org-canvas--interpret-tristate (value &optional property)
-  "Return t when VALUE says true, `:json-false' when it says false, else nil.
+  "Return t for a true VALUE, `:json-false' for a false one, else nil.
 VALUE is a property string, nil when the property is not set.  An
 optional flag reads through this rather than a plain boolean so that
 one written false is sent as false while one left out of the drawer
