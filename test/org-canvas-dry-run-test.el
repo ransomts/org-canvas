@@ -370,10 +370,11 @@ record what it is handed through `org-canvas-dry-run--record'."
 (defun org-canvas-dry-run--delete-stub (method url &rest args)
   "Record METHOD to URL with ARGS; answer a read with one remote item.
 A list read gets a vector of `org-canvas-dry-run--remote-item', and a
-read of one object (the root outcome group) the item itself."
+read of one object (the root outcome group, an assignment an orphan is
+checked by) the item itself."
   (apply #'org-canvas-dry-run--record method url args)
   (when (eq method 'GET)
-    (if (string-match-p "root_outcome_group" url)
+    (if (string-match-p "root_outcome_group\\|/assignments/[0-9]+\\'\\|/assignment_groups/[0-9]+\\'" url)
         org-canvas-dry-run--remote-item
       (vector org-canvas-dry-run--remote-item))))
 

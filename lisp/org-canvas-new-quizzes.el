@@ -1066,7 +1066,7 @@ returns a plist whose :outcome is `pulled', `dry-run' or `deleted'."
 A dry run lists the quizzes and logs what would go, sending nothing
 \(issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "new-quizzes")
+  (org-canvas--delete-all-confirm "new-quizzes" org-canvas-new-quizzes-file)
   ;; A delete is a write on new-quizzes.org, so a scoped identity is
   ;; refused before the list runs (issue #550).
   (org-canvas--check-write-scope org-canvas-new-quizzes-file "a delete-all")

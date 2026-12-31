@@ -567,7 +567,7 @@ Warning: This will remove all learning outcomes from the course.
 A dry run lists the groups and logs what would go, sending nothing
 \(issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "outcomes and outcome groups")
+  (org-canvas--delete-all-confirm "outcomes and outcome groups" org-canvas-outcomes-file)
   ;; A delete is a write on outcomes.org, so a scoped identity is
   ;; refused before the root group is read (issue #550).
   (org-canvas--check-write-scope org-canvas-outcomes-file "a delete-all")

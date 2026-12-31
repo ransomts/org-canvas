@@ -233,25 +233,39 @@ faked this way clears it as the real ones do."
         (expect (org-canvas-delete-all) :to-throw 'user-error)
         (expect delete-called :to-be nil))))
 
-  (it "counts synced items in existing manifest files before confirming"
-    (let* ((tmp-dir (make-temp-file "org-canvas-delete-" t))
-           (assignments-file (expand-file-name "assignments.org" tmp-dir))
-           (count-arg-file nil))
-      (unwind-protect
-          (progn
-            (with-temp-file assignments-file
-              (insert "* A\n:PROPERTIES:\n:CANVAS_ID: 100\n:END:\n"))
-            (let ((org-canvas-assignments-file assignments-file))
-              (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil))
-                        ((symbol-function 'org-canvas--status-count-entries)
-                         (lambda (file &rest _)
-                           (setq count-arg-file file)
-                           (list :synced 7 :pending 0 :legacy 0 :unsaved 0))))
-                (with-sync-test-env
-                  (expect (org-canvas-delete-all) :to-throw 'user-error))))
-            (expect count-arg-file
-                    :to-equal (expand-file-name assignments-file)))
-        (delete-directory tmp-dir t))))
+  (it "names the course by title and id and counts what Canvas holds"
+    (let ((asked nil) (methods nil))
+      (with-org-canvas-test-config
+        (with-sync-test-env
+          (cl-letf (((symbol-function 'yes-or-no-p)
+                     (lambda (prompt) (push prompt asked) (= (length asked) 1)))
+                    ((symbol-function 'org-canvas-api-request)
+                     (lambda (method url &rest _)
+                       (push method methods)
+                       (and (string-match-p "/courses/[0-9]+/?\\'" url)
+                            '((id . 99999) (name . "DS 101 Spring")))))
+                    ((symbol-function 'org-canvas-api-request-all-pages)
+                     (lambda (_method url &rest _)
+                       (cond
+                        ((string-match-p "/modules\\'" url) '(((id . 1)) ((id . 2))))
+                        ((string-match-p "/pages\\'" url)
+                         '(((url . "home") (front_page . t)) ((url . "a"))))
+                        ((string-match-p "/quiz/v1/" url) '(((id . 3))))
+                        ((string-match-p "/files\\'" url) (error "HTTP 500"))
+                        (t nil)))))
+            (expect (org-canvas-delete-all) :to-throw 'user-error))))
+      (expect (length asked) :to-equal 2)
+      (dolist (prompt asked)
+        (expect prompt :to-match "'DS 101 Spring' (id 99999)"))
+      (let ((first (cadr asked)))
+        (expect first :to-match "those made in the web UI included")
+        (expect first :to-match "submissions and grades")
+        ;; The front page is held back, so it is not counted.
+        (expect first :to-match
+                "4 item(s) (Modules 2, New Quizzes 1, Pages 1)")
+        (expect first :to-match "an unknown number of: Files\\."))
+      (expect (car asked) :to-match "cannot be brought back")
+      (expect (delete-dups methods) :to-equal '(GET))))
 
   (it "names the snapshot directory in the completion message (issue #555)"
     (let ((messages nil))
@@ -688,7 +702,8 @@ faked this way clears it as the real ones do."
                                     :title-field name
                                     :list-params nil
                                     :skip-fn nil))))
-                    (expect orphans :to-be nil))))))
+                    ;; Not nil, which would claim there are none
+                    (expect orphans :to-be 'unread))))))
         (let ((buf (find-buffer-visiting test-file)))
           (when buf (kill-buffer buf)))
         (delete-directory temp-dir t)))))
@@ -3006,15 +3021,6 @@ and a heading with no stamp.")
          (current-buffer) "Pages" 'org-canvas-pages-file "CANVAS_URL")
         (expect (buffer-string) :to-match "Synced: 1 +Pending: 0 "))))
 
-  (it "counts the groups in the course-wide delete's first question"
-    (test-org-canvas--with-695-files
-      (let ((asked nil))
-        (cl-letf (((symbol-function 'yes-or-no-p)
-                   (lambda (prompt) (push prompt asked) nil)))
-          (with-sync-test-env
-            (expect (org-canvas-delete-all) :to-throw 'user-error)))
-        (expect (car asked) :to-match "(~3 synced items)"))))
-
   (it "counts the files of a foldered files.org, leaving its folders out"
     (test-org-canvas--with-695-files-org
       (with-temp-buffer
@@ -3405,5 +3411,117 @@ FAKE receives the type's label."
           (expect (car said)
                   :to-equal (format "Orphan cleanup complete: 3 deleted, 0 failed.  Snapshots of what went are under %s."
                                     (expand-file-name snapshot-dir))))))))
+
+;;;; What the orphan cleanup holds back (cognitive walkthrough D-F3, D-F11)
+
+(defconst test-orphan-holds--course
+  '(((id . 1) (name . "Leftover"))
+    ((id . 2) (name . "Essay 1"))
+    ((id . 3) (name . "Colleague's lab") (has_submitted_submissions . t))
+    ((id . 4) (name . "Graded only") (graded_submissions_exist . t)))
+  "Assignments Canvas lists: one plain orphan and three to hold back.")
+
+(defun test-orphan-holds--report ()
+  "Return the orphan report's text, or nil when none was written."
+  (when (get-buffer "*canvas-orphans*")
+    (with-current-buffer "*canvas-orphans*" (buffer-string))))
+
+(defun test-orphan-holds--list (url items fail)
+  "Answer a list read of URL: ITEMS for assignments, an error when in FAIL."
+  (when (cl-some (lambda (re) (string-match-p re url)) fail)
+    (error "HTTP 500"))
+  (and (string-match-p "/assignments\\'" url) items))
+
+(defun test-orphan-holds--clean (dir)
+  "Kill the buffers visiting the course files in DIR and delete it."
+  (dolist (f '("assignments.org" "pages.org"))
+    (let ((buf (find-buffer-visiting (expand-file-name f dir))))
+      (when buf (kill-buffer buf))))
+  (delete-directory dir t))
+
+(cl-defun test-orphan-holds--run (&key confirmed (answer t) batch fail
+                                       (items test-orphan-holds--course))
+  "Run the orphan cleanup over an assignments.org with one unlinked heading.
+CONFIRMED, ANSWER and BATCH set how the question is answered.  FAIL is
+a list of URL patterns whose list request fails, ITEMS what Canvas
+lists for assignments.  Return a plist :status, :deleted, :asked,
+:said and :report."
+  (let ((dir (make-temp-file "orphan-holds-" t))
+        (deleted nil) (asked nil) (said nil) (status nil))
+    (unwind-protect
+        (let ((org-canvas-assignments-file (expand-file-name "assignments.org" dir))
+              (org-canvas-pages-file (expand-file-name "pages.org" dir))
+              (org-canvas-orphans-confirmed confirmed)
+              (noninteractive batch))
+          (with-temp-file org-canvas-assignments-file
+            (insert "* Essay 1\n:PROPERTIES:\n:POINTS: 10\n:END:\n"))
+          (with-temp-file org-canvas-pages-file (insert "#+TITLE: Pages\n"))
+          (with-org-canvas-test-config
+            (with-delete-snapshot-dir
+              (with-sync-test-env
+                (cl-letf (((symbol-function 'org-canvas--feature-entries)
+                           (lambda ()
+                             (list (org-canvas--registry-find-feature "assignments")
+                                   (org-canvas--registry-find-feature "pages"))))
+                          ((symbol-function 'org-canvas-api-request-all-pages)
+                           (lambda (_method url &rest _)
+                             (test-orphan-holds--list url items fail)))
+                          ((symbol-function 'org-canvas-api-request)
+                           (lambda (method url &rest _)
+                             (if (eq method 'DELETE) (progn (push url deleted) nil)
+                               '((id . 99999) (name . "DS 101")))))
+                          ((symbol-function 'yes-or-no-p)
+                           (lambda (prompt) (push prompt asked) answer))
+                          ((symbol-function 'message)
+                           (lambda (fmt &rest args)
+                             (push (apply #'format fmt args) said))))
+                  (when (get-buffer "*canvas-orphans*")
+                    (kill-buffer "*canvas-orphans*"))
+                  (setq status (org-canvas-cleanup-orphans)))))))
+      (test-orphan-holds--clean dir))
+    (list :status status :asked asked :said (car said)
+          :deleted (mapcar #'file-name-nondirectory (nreverse deleted))
+          :report (test-orphan-holds--report))))
+
+(describe "what the orphan cleanup holds back"
+  (it "says in the report what an orphan is and why each item is held back"
+    (let ((report (plist-get (test-orphan-holds--run :answer nil) :report)))
+      (expect report :to-match "a colleague pushed without committing")
+      (expect report :to-match "\\[2\\] Essay 1\n +held back: unlinked, not deleted")
+      (expect report :to-match "org-canvas-adopt-at-point")
+      (expect report :to-match "\\[3\\] Colleague's lab\n +held back: students have submitted")
+      (expect report :to-match "\\[4\\] Graded only\n +held back: it has grades")
+      (expect report :to-match "\\[1\\] Leftover\n  - ")
+      (expect report :to-match "Total orphans: 4, 3 held back")))
+
+  (it "names the course in the question and deletes only what is not held back"
+    (let ((run (test-orphan-holds--run)))
+      (expect (length (plist-get run :asked)) :to-equal 1)
+      (expect (car (plist-get run :asked))
+              :to-match "Found 1 orphan(s) in course 'DS 101' (id 99999).*3 more held back")
+      (expect (plist-get run :deleted) :to-equal '("1"))
+      (expect (plist-get run :said) :to-match "1 deleted, 0 failed, 3 held back")))
+
+  (it "holds them back under the shell's --yes too"
+    (let ((run (test-orphan-holds--run :confirmed t :batch t)))
+      (expect (plist-get run :asked) :to-equal nil)
+      (expect (plist-get run :deleted) :to-equal '("1"))))
+
+  (it "asks nothing when every orphan is held back"
+    (let ((run (test-orphan-holds--run :items (cdr test-orphan-holds--course))))
+      (expect (plist-get run :asked) :to-equal nil)
+      (expect (plist-get run :deleted) :to-equal nil)
+      (expect (plist-get run :status) :to-equal 0)
+      (expect (plist-get run :said) :to-match "3 orphan(s) found, all held back")))
+
+  (it "names a type Canvas did not list, and counts it as a failure"
+    (let ((run (test-orphan-holds--run :answer nil :fail '("/pages\\'"))))
+      (expect (plist-get run :status) :to-equal 1)
+      (expect (plist-get run :report)
+              :to-match "Could not be read, so not checked: Pages\\."))
+    (let ((run (test-orphan-holds--run :fail '("/pages\\'") :items nil)))
+      (expect (plist-get run :status) :to-equal 1)
+      (expect (plist-get run :said)
+              :to-equal "No orphaned items found among the types that could be read.  Could not be read, so not checked: Pages."))))
 
 ;;; org-canvas-test.el ends here

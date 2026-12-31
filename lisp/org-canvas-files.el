@@ -1188,7 +1188,7 @@ correcting one file rather than a course."
 A dry run lists the files and logs what would go, sending nothing
 \(issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "files and folders")
+  (org-canvas--delete-all-confirm "files and folders" org-canvas-files-file)
   ;; A delete is a write on files.org, so a scoped identity is refused
   ;; before the Danger Zone runs (issue #550).
   (org-canvas--check-write-scope org-canvas-files-file "a delete-all")

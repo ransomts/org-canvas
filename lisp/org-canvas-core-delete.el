@@ -34,6 +34,11 @@
 (declare-function org-canvas--delete-heading-feature "org-canvas-core-heading"
                   (singular))
 
+;; What a delete would take with it, as the drift report's `k' says it
+;; (issue #345): the same check, so the two questions agree.
+(declare-function org-canvas--diff-delete-assignments-guard
+                  "org-canvas-diff-verbs" (entry object))
+
 ;;;; 0. Option Bundles
 ;;
 ;; The three runtimes here took the same tail of arguments at every call
@@ -83,6 +88,70 @@ of no arguments returning the request's address, POM the heading whose
 sync properties are cleared.  DELETE-DATA is sent with the DELETE, and
 POST-DELETE-FN runs on POM before the clearing."
   feature-name feature title canvas-id url pom delete-data post-delete-fn)
+
+;;;; What a Delete Takes With It
+;;
+;; Deleting an assignment deletes what students handed in and the grades
+;; on it, and no snapshot holds either.  The delete questions did not
+;; say so, nor name the course by anything but its id (D-F4 in
+;; documentation/cognitive-walkthroughs.org).
+
+(defconst org-canvas--delete-loss-unknown
+  "whether it holds student work could not be checked"
+  "What a delete question says when the check for student work failed.")
+
+(defun org-canvas--delete-course-label ()
+  "Name the configured course for a question: its title and its id.
+The title is read from Canvas, so it is the course the delete would
+reach; when it cannot be read the label says so."
+  (let ((name (condition-case nil
+                  (alist-get 'name (org-canvas-api-request
+                                    'GET (org-canvas-api-course-endpoint "")))
+                (error nil))))
+    (if (stringp name)
+        (format "'%s' (id %s)" name org-canvas-course-id)
+      (format "%s (its title could not be read)" org-canvas-course-id))))
+
+(defun org-canvas--delete-assignment-flagged (assignment)
+  "Say that ASSIGNMENT, as Canvas returned it, has student work, or nil."
+  (cond ((eq (alist-get 'has_submitted_submissions assignment) t)
+         "students have submitted work to it")
+        ((eq (alist-get 'graded_submissions_exist assignment) t)
+         "it has grades")))
+
+(defun org-canvas--delete-group-contents (group-id)
+  "Say how many assignments the assignment group GROUP-ID holds, or nil.
+Canvas deletes them with the group."
+  (let ((held (append (alist-get 'assignments
+                                 (org-canvas-api-request
+                                  'GET (org-canvas-api-course-endpoint
+                                        "assignment_groups/%s" group-id)
+                                  :params '(("include[]" . "assignments"))))
+                      nil)))
+    (when held
+      (format "it holds %d assignment(s), which Canvas deletes with it"
+              (length held)))))
+
+(defun org-canvas--delete-item-loss (item &optional group-p)
+  "Say what of the students' a delete of ITEM would take, or return nil.
+ITEM is the object as Canvas listed it.  An assignment answers from
+its own flags; a quiz or a discussion that is graded from its
+assignment's, read here; a discussion from its replies too; and with
+GROUP-P, an assignment group from the assignments in it.  A read that
+fails says it could not be checked: unknown is never nothing."
+  (let ((assignment-id (alist-get 'assignment_id item))
+        (replies (alist-get 'discussion_subentry_count item)))
+    (condition-case nil
+        (or (and group-p (org-canvas--delete-group-contents (alist-get 'id item)))
+            (org-canvas--delete-assignment-flagged item)
+            (and assignment-id (not (eq assignment-id :null))
+                 (org-canvas--delete-assignment-flagged
+                  (org-canvas-api-request
+                   'GET (org-canvas-api-course-endpoint
+                         "assignments/%s" assignment-id))))
+            (and (numberp replies) (> replies 0)
+                 (format "it has %d repl%s" replies (if (= replies 1) "y" "ies"))))
+      (error org-canvas--delete-loss-unknown))))
 
 (defun org-canvas--delete-log-skipped (items skip-fn title-field
                                              &optional reason)
@@ -250,13 +319,32 @@ nothing (issue #695)."
            (length items) feature-name)
   0)
 
-(defun org-canvas--delete-all-confirm (what)
+(defun org-canvas--delete-all-loss (what)
+  "Return the clause saying what of the students' goes with ALL WHAT, or \"\"."
+  (pcase what
+    ((or "assignments" "quizzes" "new-quizzes")
+     ", with the students' submissions and grades")
+    ("discussions" ", with the students' replies and any grades on them")
+    ("announcements" ", with the replies to them")
+    ("assignment-groups"
+     ", with the assignments in them and their submissions and grades")
+    (_ "")))
+
+(defun org-canvas--delete-all-confirm (what file)
   "Ask whether to delete ALL WHAT in this course; `user-error' on a no.
+A FILE the write allowlist does not name is refused before the
+question, and before the course is read to name it (issue #550).
+The question names the course by title and id, and what of the
+students' work goes with the items.
 Nothing is asked when the course-wide delete has asked already
 \(`org-canvas--inhibit-log-clear'), or under a dry run, which sends
 nothing (issue #695)."
   (unless (or org-canvas--inhibit-log-clear org-canvas--dry-run)
-    (unless (y-or-n-p (format "Delete ALL %s in this course? " what))
+    (org-canvas--check-write-scope file "a delete-all")
+    (unless (y-or-n-p
+             (format "Every one goes, those made in the web UI included%s.  Delete ALL %s in Canvas course %s? "
+                     (org-canvas--delete-all-loss what)
+                     what (org-canvas--delete-course-label)))
       (user-error "Aborted"))))
 
 (defun org-canvas--delete-snapshot-note (snapshot)
@@ -348,12 +436,32 @@ Filled by `org-canvas-define-delete-at-point', and read by
 A second registration for the same name replaces the first."
   (setf (alist-get singular org-canvas--delete-heading-fns nil nil #'equal) fn))
 
-(defun org-canvas--delete-confirm (title)
+(defun org-canvas--delete-named-loss (feature-name canvas-id url)
+  "Say what a delete of the FEATURE-NAME item CANVAS-ID at URL would take.
+Nil when no student has work on it, or for a type that holds none.
+An assignment is checked as the drift report's `k' checks it, its
+submissions and scores counted; a failed read is said."
+  (when (member feature-name
+                '("assignment" "discussion" "announcement" "assignment-group"))
+    (condition-case nil
+        (let ((object (org-canvas-api-request 'GET url)))
+          (if (equal feature-name "assignment")
+              (org-canvas--diff-delete-assignments-guard
+               (list :id canvas-id) object)
+            (org-canvas--delete-item-loss
+             object (equal feature-name "assignment-group"))))
+      (error org-canvas--delete-loss-unknown))))
+
+(defun org-canvas--delete-confirm (title &optional loss-fn)
   "Return non-nil when deleting TITLE from Canvas is confirmed.
 Yes without asking when `org-canvas-delete-confirmed' is non-nil,
-else the answer `y-or-n-p' reads."
+else the answer `y-or-n-p' reads.  LOSS-FN, called with no arguments
+only when the question is asked, returns what of the students' work
+would go, which the question then says, or nil."
   (or org-canvas-delete-confirmed
-      (y-or-n-p (format "Delete '%s' from Canvas? " title))))
+      (let ((loss (and loss-fn (funcall loss-fn))))
+        (y-or-n-p (format "Delete '%s' from Canvas%s? " title
+                          (if loss (format ", although %s" loss) ""))))))
 
 (defun org-canvas--delete-registry-name (singular)
   "Return the feature registry's name for SINGULAR, else SINGULAR itself.
@@ -445,8 +553,9 @@ OPTIONS is an `org-canvas--delete-at-point-options' saying where the
 DELETE goes, which Org property holds the id, what data it carries and
 what cleanup follows.
 
-The delete is confirmed first (`org-canvas--delete-confirm'), after
-the feature's guard, whose reason refuses the delete with a
+The delete is confirmed first (`org-canvas--delete-confirm'), the
+question naming any student work that goes with it, after the
+feature's guard, whose reason refuses the delete with a
 `user-error' (`org-canvas--delete-item-refusal').  A dry run
 \(`org-canvas--dry-run') asks nothing, sends nothing and writes
 nothing.  Return `deleted', `dry-run' or `declined', or nil when the
@@ -463,7 +572,11 @@ delete failed (issue #525)."
               "CANVAS_ID"))
          (pom (point))
          (canvas-id (org-canvas-org-get-property pom id-property))
-         (title (org-get-heading t t t t)))
+         (title (org-get-heading t t t t))
+         (url-fn (lambda ()
+                   (if delete-url-fn
+                       (funcall delete-url-fn canvas-id)
+                     (org-canvas-api-course-endpoint endpoint canvas-id)))))
 
     (unless canvas-id
       (user-error "No %s property found for this heading" id-property))
@@ -482,16 +595,17 @@ delete failed (issue #525)."
         (when reason
           (user-error "Not deleted: %s '%s' stays because %s; a prefix argument deletes it anyway"
                       feature-name title reason))))
-     ((not (org-canvas--delete-confirm title)) 'declined)
+     ((not (org-canvas--delete-confirm
+            title (lambda () (org-canvas--delete-named-loss
+                              feature-name canvas-id (funcall url-fn)))))
+      'declined)
      (t (org-canvas--delete-item-send
          (org-canvas--delete-request
           :feature-name feature-name
           :feature (org-canvas--delete-registry-name feature-name)
           :title title
           :canvas-id canvas-id
-          :url (lambda () (if delete-url-fn
-                               (funcall delete-url-fn canvas-id)
-                             (org-canvas-api-course-endpoint endpoint canvas-id)))
+          :url url-fn
           :pom pom
           :delete-data delete-data
           :post-delete-fn post-delete-fn))))))
@@ -554,6 +668,17 @@ its `:skip-reason' or nil."
                 (if reason (format ": %s" reason) ""))
       "")))
 
+(defun org-canvas--prune-describe (spec orphans)
+  "Name each of ORPHANS by title, with any student work that goes with it.
+SPEC is the prune's filled delete spec."
+  (let ((title-field (plist-get spec :title-field))
+        (group-p (equal (plist-get spec :endpoint) "assignment_groups")))
+    (mapconcat (lambda (item)
+                 (let ((loss (org-canvas--delete-item-loss item group-p)))
+                   (format "'%s'%s" (alist-get title-field item)
+                           (if loss (format ", although %s" loss) ""))))
+               orphans "; ")))
+
 (defun org-canvas--prune-runtime (spec)
   "Delete the Canvas items of SPEC's feature whose ID is absent from its file.
 SPEC is a delete spec (`org-canvas--delete-spec-keys').  Lists the
@@ -608,11 +733,10 @@ it would delete, sending nothing (issue #695)."
         (org-canvas--delete-dry-run-preview
          feature-name orphans id-field title-field))
        ((not (y-or-n-p
-              (format "Prune %d orphaned %s from Canvas (%s)? "
+              (format "Prune %d orphaned %s from Canvas course %s (%s)? "
                       (length orphans) feature-name
-                      (mapconcat (lambda (item)
-                                   (format "'%s'" (alist-get title-field item)))
-                                 orphans ", "))))
+                      (org-canvas--delete-course-label)
+                      (org-canvas--prune-describe spec orphans))))
         (message "Prune aborted.")
         0)
        (t (org-canvas--prune-delete-orphans spec orphans))))))
@@ -678,7 +802,7 @@ explicit confirmation."
        (defun ,fn-name ()
          ,(format "Delete ALL %s in the configured course." feature-name)
          (interactive)
-         (org-canvas--delete-all-confirm ,feature-name)
+         (org-canvas--delete-all-confirm ,feature-name ,file-expr)
          (org-canvas--delete-all-runtime
           (list :feature ,feature-name
                 :endpoint ,endpoint :file ,file-expr
