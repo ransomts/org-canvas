@@ -378,8 +378,18 @@
           (search-forward from)
           (replace-match to t t))))))
 
-(defun stop--run (name at how)
+(defun stop--see-settled (files expected)
+  "Return what Canvas holds of FILES, read again while it is not EXPECTED.
+A list can give an item's old state for seconds after a write that the
+item itself already shows, so one early difference proves nothing."
+  (let ((seen (stop--see files)))
+    (cl-loop repeat 3 until (equal seen expected)
+             do (sleep-for 3) (setq seen (stop--see files)))
+    seen))
+
+(defun stop--run (name at how &optional expected)
   "Run scenario NAME, stopping at write AT in the way HOW.
+EXPECTED is what Canvas should hold at the end, when that is known.
 Return a plist: :writes the trace, :start, :middle and :end what Canvas
 held before the command, at the stop and after the command ran again."
   (let* ((files (stop--get name :files))
@@ -411,7 +421,7 @@ held before the command, at the stop and after the command ran again."
               (stop--restart)
               (sleep-for 1))
             (list :writes writes :again again :start start :middle middle
-                  :end (if at (stop--see files) middle)))
+                  :end (if at (stop--see-settled files expected) middle)))
         (stop--clean)))))
 
 ;;;; Main
@@ -486,7 +496,8 @@ held before the command, at the stop and after the command ran again."
           (cl-loop for at from 1 to (length (plist-get whole :writes)) do
                    (dolist (how (mapcar #'intern (split-string (or (getenv "STOP_HOW") "before after error"))))
                      (when (= (car share) (mod (cl-incf n) (cadr share)))
-                       (stop--report at how whole (stop--run name at how))))))))))
+                       (stop--report at how whole
+                                   (stop--run name at how (plist-get whole :end)))))))))))
 
 (stop--main)
 ;;; stop-every-step.el ends here
