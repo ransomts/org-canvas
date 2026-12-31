@@ -994,7 +994,7 @@ slip through under a hand-written-looking name.")
             (with-org-canvas-test-config
               (cl-letf
                   (((symbol-function 'org-canvas--delete-all-confirm)
-                    (lambda (what) (setq confirmed what)))
+                    (lambda (what _file) (setq confirmed what)))
                    ((symbol-function 'org-canvas--delete-all-runtime)
                     (lambda (spec) (setq delete-seen spec) :deleted))
                    ((symbol-function 'org-canvas--prune-runtime)

@@ -513,7 +513,10 @@ a pull of it refuses until one is left (issue #431)."
   (org-canvas--submissions-status-insert-table columns)
   (insert "\nNext: pull = work is in and no grading file exists;"
           " refresh = submitted since the grading file's PULLED_AT;"
-          " grade = submitted and not scored; post = scored and not posted.\n")
+          " grade = submitted and not scored; post = scored and not posted.\n"
+          "The counts are what Canvas holds: scores typed and not yet pushed"
+          " still read as grade.  M-x org-canvas-submissions-push-preview lists"
+          " those, and M-x org-canvas-open-submissions opens a column's file.\n")
   (when (org-canvas--submissions-status-statistics-p columns)
     (insert "Mean, Median: Canvas's statistics over the scores it holds,"
             " posted or not (- = none graded); a departed student's score"
@@ -660,19 +663,28 @@ standard output.  Return the outcomes, plists of :name, :next,
 ;; students see, so nothing here posts a column it was not given: the
 ;; queue form posts the rows whose Next is post, and only when asked.
 
-(defun org-canvas--submissions-post-one (assignment)
+(defun org-canvas--submissions-post-one (assignment &optional ask)
   "Post the grades of the column ASSIGNMENT names; return its outcome.
 ASSIGNMENT is an id or an exact name, as
 `org-canvas--submissions-resolve-assignment' takes it, nil asking for
-the name.  The outcome is a plist of :id, :name and :state: `posted'
-when Canvas accepted the request, `dry-run' under
-`org-canvas--dry-run', or `failed', with :message saying why
-\(redacted).  A failure is reported and leaves the next column alone."
+the name.  With ASK the column and how many students will newly see a
+grade are named and the post confirmed.  The outcome is a plist of
+:id, :name and :state: `posted' when Canvas has posted them, `dry-run'
+under `org-canvas--dry-run', `declined' on a no, or `failed' or
+`unconfirmed', with :message saying why \(redacted).  A failure is
+reported and leaves the next column alone."
   (condition-case err
       (let* ((selected (org-canvas--submissions-resolve-assignment assignment))
-             (id (format "%s" (alist-get 'id selected))))
-        (list :id id :name (alist-get 'name selected)
-              :state (if (org-canvas--submissions-post-assignment id) 'posted 'dry-run)))
+             (id (format "%s" (alist-get 'id selected)))
+             (name (alist-get 'name selected))
+             (outcome (if (or (not ask) (org-canvas--submissions-confirm-post id name))
+                          (org-canvas--submissions-post-assignment id name)
+                        (list :state 'declined)))
+             (state (plist-get outcome :state)))
+        (append (list :id id :name name
+                      :state (if (eq state 'completed) 'posted state))
+                (when-let* ((why (plist-get outcome :message)))
+                  (list :message (org-canvas--log-redact why)))))
     (error
      (let ((reason (org-canvas--log-redact (error-message-string err))))
        (org-canvas--user-message "Grades of %s not posted: %s" assignment reason)
@@ -680,27 +692,30 @@ when Canvas accepted the request, `dry-run' under
              :message reason)))))
 
 ;;;###autoload
-(defun org-canvas-post-grades (&optional assignments)
+(defun org-canvas-post-grades (&optional assignments ask)
   "Post the grades of ASSIGNMENTS, so their students can see them.
 ASSIGNMENTS is a Canvas assignment id (an integer or a string of
 digits), an assignment's exact name, or a list of them; nil, and an
 interactive call, read one name in the minibuffer.  No grading file is
 needed: this is the gradebook's Post Grades, the GraphQL mutation P
-sends, for a column graded anywhere (issue #495).  Under
+sends, for a column graded anywhere (issue #495).  With ASK, which an
+interactive call sets, each column is confirmed first, by name and
+with how many students will newly see a grade.  Under
 `org-canvas--dry-run' nothing is sent; a course marked read-only is
 refused before anything is read.  Return one plist per column, in
-order, of :id, :name and :state, `posted' when Canvas accepted the
-request, `dry-run', or `failed' with :message; so a script posts the
-two halves of an exam with
+order, of :id, :name and :state: `posted' when Canvas has finished
+posting, `dry-run', `declined', or `failed' or `unconfirmed' with
+:message; so a script posts the two halves of an exam with
 
   (org-canvas-post-grades \\='(\"2499696\" \"2499697\"))"
-  (interactive)
+  ;; A string spec: a sexp `interactive' blanks undercover's line counts.
+  (interactive "i\np")
   (unless org-canvas--dry-run
     (org-canvas--check-writable 'POST "posting grades"))
   ;; Before the column is read: a scoped identity hears the refusal
   ;; once, not per column (issue #550).
-  (org-canvas--check-write-feature 'submissions "posting grades")
-  (mapcar #'org-canvas--submissions-post-one
+  (org-canvas--check-write-feature 'posting "posting grades")
+  (mapcar (lambda (assignment) (org-canvas--submissions-post-one assignment ask))
           (if (and assignments (listp assignments)) assignments (list assignments))))
 
 (defun org-canvas--submissions-post-queue-p (row)
@@ -708,19 +723,20 @@ two halves of an exam with
   (equal (car (plist-get row :next)) "post"))
 
 ;;;###autoload
-(defun org-canvas-submissions-post-queue (&optional rows)
+(defun org-canvas-submissions-post-queue (&optional rows ask)
   "Post, by id, every column whose Next in the grading queue is post.
 ROWS are queue rows as `org-canvas-submissions-status-rows' returns
 them; nil reads them, counts only.  Each column whose Next is post,
 scored and not posted, is posted as `org-canvas-post-grades' posts it
-\(issue #495).  Return the outcomes, as that command does; nil when no
-column has grades to post."
-  (interactive)
+\(issue #495); with ASK, which an interactive call sets, each column is
+confirmed on its own.  Return the outcomes, as that command does; nil
+when no column has grades to post."
+  (interactive "i\np")
   (let ((ids (mapcar (lambda (row) (plist-get row :id))
                      (seq-filter #'org-canvas--submissions-post-queue-p
                                  (or rows (org-canvas-submissions-status-rows t))))))
     (if ids
-        (org-canvas-post-grades ids)
+        (org-canvas-post-grades ids ask)
       (message "Post queue: no column has grades to post")
       nil)))
 
@@ -806,7 +822,7 @@ The keys are :file, :name (the column), :id and :rows; a file that
 cannot be read has :error, its message, in place of the rows.  FILE
 is visited with `org-canvas--find-file-noselect' and read in place."
   (condition-case err
-      (with-current-buffer (org-canvas--submissions-visit-grading-file file)
+      (org-canvas--submissions-in-file (org-canvas--submissions-visit-grading-file file)
         (list :file file
               :name org-canvas-submissions--assignment-name
               :id org-canvas-submissions--assignment-id

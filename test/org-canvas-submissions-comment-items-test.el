@@ -508,6 +508,28 @@ create answers id 9001 and an update its own id."
                     ((symbol-function 'org-canvas--graphql-mutate) (lambda (&rest _) (setq sent t))))
             (org-canvas-submissions-delete-comment-bank-item))
           (expect sent :to-be nil)))))
+  (it "asks which comment when point is on none, as where x is pressed on a heading"
+    (with-org-canvas-test-config
+      (with-grading-file (test-bank--file "- 4821 :: Cite the source.\n- 4822 :: Show your units.\n")
+        (goto-char (point-max))
+        (let ((offered nil) (noninteractive nil))
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (_ choices &rest _)
+                       (setq offered (mapcar #'car choices))
+                       (cadr offered))))
+            (test-bank--run #'org-canvas-submissions-delete-comment-bank-item
+                            (lambda (&rest _)
+                              '((deleteCommentBankItem
+                                 . ((commentBankItemId . "4822") (errors . :null)))))))
+          (expect offered :to-equal '("4821: Cite the source." "4822: Show your units.")))
+        (expect (cdar test-bank--sent) :to-equal '((id . "4822")))
+        (expect (test-bank--section) :not :to-match "4822"))))
+  (it "takes no comment of a bank out of view for the one at point (C-F3)"
+    (with-org-canvas-test-config
+      (with-grading-file (test-bank--file "- 4821 :: Cite the source.\n")
+        (goto-char (point-max))
+        (narrow-to-region (point) (point))
+        (expect (org-canvas--submissions-bank-item-at-point) :to-be nil))))
   (it "refuses off a labelled item, and outside a submissions buffer"
     (with-grading-file (test-bank--file "- New.\n")
       (re-search-forward "New")

@@ -419,34 +419,44 @@ and :deferred, so a batch caller can set its exit status."
     (org-canvas--sync-report-global-counters)
     (copy-sequence org-canvas--sync-global-counters)))
 
+(defun org-canvas--sync-closing-count (key format-string)
+  "Return FORMAT-STRING with the run's KEY count, or \"\" when it is zero."
+  (let ((count (or (plist-get org-canvas--sync-global-counters key) 0)))
+    (if (> count 0) (format format-string count) "")))
+
 (defun org-canvas--sync-report-global-counters ()
-  "Say in the echo area how the run `org-canvas-sync' made came out."
-  (if (> (plist-get org-canvas--sync-global-counters :dry-run) 0)
-      (message "Dry-run complete: %d would sync, %d skipped. See *canvas-log* for details."
-               (plist-get org-canvas--sync-global-counters :dry-run)
-               (plist-get org-canvas--sync-global-counters :skip))
-    (let ((fail-count (plist-get org-canvas--sync-global-counters :fail))
-          (deferred-count (or (plist-get org-canvas--sync-global-counters
-                                         :deferred)
-                              0))
-          (refused-count (or (plist-get org-canvas--sync-global-counters
-                                        :refused)
-                             0)))
-      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s"
-               (if (> fail-count 0) "WARNING: " "")
-               (plist-get org-canvas--sync-global-counters :success)
-               (plist-get org-canvas--sync-global-counters :skip)
-               fail-count
-               (if (> deferred-count 0)
-                   (format " %d deferred (will apply on a future sync)."
-                           deferred-count)
+  "Say in the echo area how the run `org-canvas-sync' made came out.
+A heading held at a conflict is named here as it is in the table:
+otherwise the last line of the run says nothing is outstanding."
+  (let ((count (lambda (key)
+                 (or (plist-get org-canvas--sync-global-counters key) 0))))
+    (if (or org-canvas--dry-run
+            (> (funcall count :dry-run) 0)
+            (> (funcall count :dry-run-conflict) 0))
+        (message "Dry-run complete: %d would sync, %d skipped%s%s.  See *canvas-log* for details."
+                 (funcall count :dry-run) (funcall count :skip)
+                 (org-canvas--sync-closing-count
+                  :dry-run-conflict ", %d would stop at a conflict")
+                 (org-canvas--sync-closing-count :fail ", %d failed"))
+      (message "%sSync complete: %d synced, %d skipped, %d failed.%s%s%s%s%s%s"
+               (if (> (+ (funcall count :fail) (funcall count :conflict)) 0)
+                   "WARNING: "
                  "")
+               (funcall count :success) (funcall count :skip)
+               (funcall count :fail)
+               (org-canvas--sync-closing-count
+                :conflict " %d not pushed: changed on Canvas too.")
+               (org-canvas--sync-closing-count :pulled " %d pulled from Canvas.")
+               (org-canvas--sync-closing-count
+                :recreated
+                " %d created again (deleted on Canvas since the last push).")
+               (org-canvas--sync-closing-count
+                :deferred " %d deferred (will apply on a future sync).")
                ;; A role refusal or a disabled feature (issue #686).
-               (if (> refused-count 0)
-                   (format " %d refused by Canvas (a role refusal or a disabled feature)."
-                           refused-count)
-                 "")
-               (if (> fail-count 0)
+               (org-canvas--sync-closing-count
+                :refused
+                " %d refused by Canvas (a role refusal or a disabled feature).")
+               (if (> (funcall count :fail) 0)
                    " Check *canvas-log* for error details."
                  "")))))
 
@@ -474,7 +484,10 @@ Each tier is a list of (FN LABEL) pairs.")
 ;;;###autoload
 (defun org-canvas-delete-all ()
   "Delete ALL Canvas content for this course.
-This is a destructive operation that removes all synced content from Canvas.
+This is a destructive operation: every item of every type goes, those
+made in the web UI included, and with them the students' submissions
+and grades.  It asks twice, naming the course by title and id and how
+many items Canvas lists.
 Deletion order is reverse of sync order to respect dependencies.  A type
 that fails for any reason but a write-allowlist refusal stops the run,
 and the closing message names it and every type not reached (issue
@@ -492,25 +505,57 @@ the type the run stopped at."
       (org-canvas--delete-all-report stopped)
       (car stopped))))
 
+(defun org-canvas--delete-all-count (label)
+  "Return how many items of the type LABEL Canvas lists, or nil if unread.
+LABEL is a label of `org-canvas--delete-tiers'.  Items the delete
+holds back, the front page above all, are left out."
+  (condition-case nil
+      (let* ((feature (org-canvas--registry-find-feature label))
+             (skip-fn (and feature (car (org-canvas--feature-delete-skip feature))))
+             ;; New Quizzes list at the quiz service and are no feature.
+             (items (if feature
+                        (org-canvas-api-request-all-pages
+                         'GET (org-canvas--feature-list-url feature)
+                         (org-canvas--feature-list-params feature))
+                      (org-canvas-api-request-all-pages
+                       'GET (org-canvas--new-quiz-api-endpoint "quizzes")))))
+        (cl-count-if-not (lambda (item) (and skip-fn (funcall skip-fn item)))
+                         items))
+    (error nil)))
+
+(defun org-canvas--delete-all-inventory ()
+  "Say how many items Canvas lists for a course-wide delete, by type.
+The count is Canvas's, not the Org files': an item made in the web UI
+goes too.  A type that cannot be read is named as not counted."
+  (let ((total 0) (parts nil) (unread nil))
+    (dolist (entry (apply #'append org-canvas--delete-tiers))
+      (let* ((label (cadr entry))
+             (count (org-canvas--delete-all-count label)))
+        (cond ((null count) (push label unread))
+              ((> count 0)
+               (cl-incf total count)
+               (push (format "%s %d" label count) parts)))))
+    (concat (format "%d item(s)" total)
+            (if parts (format " (%s)" (string-join (nreverse parts) ", ")) "")
+            (if unread
+                (format ", and an unknown number of: %s"
+                        (string-join (nreverse unread) ", "))
+              ""))))
+
 (defun org-canvas--delete-all-ask ()
-  "Ask the course-wide delete's two questions; `user-error' on a no."
-  (let ((synced-count 0))
-    (dolist (entry (org-canvas--status-content-types))
-      (let ((file-var (cadr entry))
-            (id-prop (caddr entry)))
-        (when (and (boundp file-var)
-                   (file-exists-p (expand-file-name (symbol-value file-var))))
-          (let ((counts (org-canvas--status-count-entries
-                         (expand-file-name (symbol-value file-var)) id-prop
-                         (org-canvas--feature-heading-query (car entry))
-                         (org-canvas--feature-container-heading-p (car entry)))))
-            (setq synced-count (+ synced-count (plist-get counts :synced)))))))
+  "Ask the course-wide delete's two questions; `user-error' on a no.
+The first names the course by title and id, since after a rollover it
+is the new one, and counts what Canvas holds."
+  (message "Counting what the course holds...")
+  (let ((course (org-canvas--delete-course-label)))
     (unless (yes-or-no-p
-             (format "WARNING: This will DELETE ALL content from Canvas course %s (~%d synced items).  Are you sure? "
-                     org-canvas-course-id synced-count))
-      (user-error "Aborted")))
-  (unless (yes-or-no-p "This cannot be undone.  Do you wish to continue? ")
-    (user-error "Aborted")))
+             (format "WARNING: This will DELETE EVERY item in Canvas course %s, those made in the web UI included, with the students' submissions and grades: %s.  Are you sure? "
+                     course (org-canvas--delete-all-inventory)))
+      (user-error "Aborted"))
+    (unless (yes-or-no-p
+             (format "Submissions and grades cannot be brought back; the snapshots hold the items only.  Empty course %s? "
+                     course))
+      (user-error "Aborted"))))
 
 (defun org-canvas--delete-all-run-types ()
   "Run each delete-all of `org-canvas--delete-tiers', in order.
@@ -567,10 +612,17 @@ reached."
 
 ;;;###autoload
 (defun org-canvas-force-push ()
-  "Sync all features, bypassing conflict detection.
+  "Sync all features, overwriting whatever was changed on Canvas.
 Like `org-canvas-sync' but with `org-canvas-detect-conflicts' set to nil,
-so remote changes are overwritten without warning."
+so no edit made on Canvas to a heading being pushed is noticed.  Asks
+once, naming the course; batch Emacs and `org-canvas-assume-yes' answer
+yes, and a dry run asks nothing."
   (interactive)
+  (unless (or org-canvas--dry-run
+              (org-canvas--confirm
+               (format "Force push all of %s, overwriting any edits made on Canvas to the headings it sends? "
+                       (org-canvas--course-label))))
+    (user-error "Aborted; nothing was sent"))
   (let ((org-canvas-detect-conflicts nil))
     (org-canvas-sync)))
 
@@ -606,13 +658,14 @@ stamped from the remote, and the now-stale PAYLOAD_HASH is dropped so
 the next sync does not see drift that is no longer there.
 
 Local edits to this heading are discarded, which is the point; you are
-asked to confirm first."
+asked to confirm first.  Returns nil when you say no, `pulled', or
+`gone' when Canvas no longer has the item."
   (interactive)
   (org-back-to-heading t)
   (run-hooks 'org-canvas--operation-start-hook)
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))
     (when (org-canvas--confirm
-           (format "Replace '%s' with the version on Canvas? " title))
+           (format "Replace '%s' in Org with the version on Canvas (edits you have not pushed are lost)? " title))
       ;; Its own summary and preflight, as every pull's (issue #687).
       (org-canvas--pull-run
        (lambda ()

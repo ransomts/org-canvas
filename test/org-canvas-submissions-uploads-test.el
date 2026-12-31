@@ -272,7 +272,7 @@ KEYS are doc ids, and a symbol `hash:X' for the file hash X."
       (expect (org-canvas-submissions-upload-text)
               :to-throw 'user-error '("No attachments in HW"))))
   (it "is on u in the grading file"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "u"))
+    (expect (test-org-canvas-grading-key "u")
             :to-be 'org-canvas-submissions-upload-text)))
 
 ;;;; A Copy That Is Not the Attachment (refresh side)

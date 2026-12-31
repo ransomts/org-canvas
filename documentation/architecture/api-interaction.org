@@ -304,7 +304,7 @@ request is built, and before credentials are even resolved, signalling
 Two things follow from it being a defcustom rather than a mode: it
 survives =M-x= from a fresh Emacs, a batch job and a scheduled
 =org-canvas-diff-batch=; and =org-canvas-init= can write it at setup
-time, which it does, asking whether this is a course you own.
+time, which it does either way, asking whether this is a course you own.
 =org-canvas-dispatch= greys its Sync, Files, Delete and Publish groups
 through =:inapt-if-not=, so the menu shows the mode rather than only
 erroring when a command is chosen.
@@ -354,7 +354,7 @@ and its kin write the submission resource of a column (the grade,
 rows, late status, comments the student has received), while
 =org-canvas-sync-assignments= writes the column itself, and the
 allowlist inherits that boundary — ="submissions"= admits the first
-and not the second.  A route-level check could not tell them apart
+and not the second.  Release is a third boundary, ="posting"=: =org-canvas--submissions-post-assignment= and =org-canvas-sync-final-grade-overrides= require it, so a grader can score a column without deciding when, or as what final grade, students see it.  A route-level check could not tell them apart
 without a =/submissions/= path convention, which is exactly the kind
 of coupling the command layer exists to avoid.
 
@@ -548,21 +548,12 @@ The generic push function =org-canvas--push-to-api= (in
 
 Spec: [[file:../specs/push-pipeline.org::#push-34][PUSH-34]]
 
-When a request times out, the item may have been created on Canvas
-despite the timeout. The recovery pattern:
+A request that times out may or may not have reached Canvas, and the two methods need different questions.
 
-#+begin_example
-  Try API call
-    On timeout:
-      IF find-fn provided:
-        Search Canvas for item by title (via org-canvas--search-item)
-        IF found: return item (success — Canvas created it)
-        ELSE: re-signal timeout error
-      ELSE: re-signal timeout error
-#+end_example
+- *A create* (=org-canvas--handle-timeout-recovery=): Canvas is searched for the title through =find-fn=. An item found is the one the POST made, unless its id is among those that already carried the title before the push (=org-canvas--push-known-ids=, from the run's snapshot). Without a =find-fn=, or with nothing new found, the timeout is re-signalled.
+- *An update* (=org-canvas--handle-update-timeout=): the title proves nothing, since the item was there before. The item is read by its own id, and the update is believed only when =updated_at= is later than the time seen before the PUT, by the conflict check or else by the snapshot. Otherwise the heading fails, its hash stays, and the next sync sends it again.
 
-The =find-fn= parameter is a module-specific search function (e.g.,
-search assignments by title). Without it, timeout is unrecoverable.
+Until 2026-12-30 an update was recovered by title like a create, so a lost PUT was recorded as sent and the next sync skipped the heading; with two items of one title it could also move the stamp to the other. One gap is left: an edit made in Canvas in the moment the PUT is lost makes the item newer and is taken for the update (=formal/PushModel/Counterexamples.lean=, =lost_put_with_an_edit_lies=).
 
 =org-canvas--timeout-error-p= detects timeouts with a case-insensitive
 regex matching "Timeout" or "timed out" in both the error message and
@@ -653,17 +644,18 @@ Spec: [[file:../specs/push-pipeline.org::#push-23][PUSH-23]]
 =org-canvas--resolve-conflict= shows an interactive diff buffer:
 
 - Header with title and timestamps (local vs remote)
-- Unified diff of body content (red for local, green for remote)
+- Each compared property that differs, both values (the drift report's comparison)
+- Unified diff of body content (red for local, green for remote), or a line saying the text is the same
 - Action menu:
 
 | Key | Action                              |
 |-----+-------------------------------------|
 | p   | Push this item (overwrite remote)    |
-| P   | Push ALL remaining conflicts         |
+| P   | Push ALL remaining of this type      |
 | l   | Pull this item (accept remote)       |
-| L   | Pull ALL remaining conflicts         |
+| L   | Pull ALL remaining of this type      |
 | s   | Skip this item                       |
-| S   | Skip ALL remaining conflicts         |
+| S   | Skip ALL remaining of this type      |
 
 The batch decisions (P/L/S) are remembered in the run context under
 =:conflict-apply-all=, so subsequent conflicts in the same run are
@@ -999,7 +991,7 @@ In =org-canvas-core-config.el=, =org-canvas--load-credentials-file= runs when th
 
 ** Validation
 
-=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. A cached auth-source hit is forgotten when a command starts (=org-canvas--operation-start-hook=) and when the host or course changes, so a rotated token takes effect without restarting Emacs. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both say "Run M-x org-canvas-init".
+=org-canvas--ensure-credentials= is called at the start of every API request. It checks that a token resolves through =org-canvas--api-token=, which takes a non-empty =org-canvas-api-token= and otherwise looks the token up in =auth-source= under the host of =org-canvas-base-url=, and that =org-canvas-course-id= is a non-empty string. A cached auth-source hit is forgotten when a command starts (=org-canvas--operation-start-hook=) and when the host or course changes, so a rotated token takes effect without restarting Emacs. Either missing signals =org-canvas-credentials-error=; the token message spells out the authinfo line for this host and course beside the =org-canvas-api-token= alternative, and both name =org-canvas-activate-course= first, since a fresh Emacs has no course loaded, and =org-canvas-init= for a new course.
 
 ** Preflight Check
 
@@ -1128,7 +1120,7 @@ Spec: [[file:../specs/course-lifecycle.org::#life-26][LIFE-26]], [[file:../specs
    nothing asked, sent or written (Hard Rule 1, #525)
 3. Ask the feature's =guard-fn=, when it declares one and no prefix argument forced the delete: a reason refuses with a =user-error=, nothing asked or sent (rubrics an assignment grades with, #689)
 4. Confirm through =org-canvas--delete-confirm=: yes without asking when
-   =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=; a no
+   =org-canvas-delete-confirmed= is bound non-nil, else =y-or-n-p=, the question saying what student work would go with the item (=org-canvas--delete-named-loss=, read only when the question is asked); a no
    returns =declined=
 5. Read the item and write its snapshot (=org-canvas--delete-item-snapshot=, #669): a read-only course is refused before anything is read, and an empty reply or a failed snapshot stops the delete
 6. DELETE from Canvas

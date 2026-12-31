@@ -628,21 +628,13 @@ scored 0).  Adams's quiz submission is 501, Bell's 502, Clark's 503."
 (describe "org-canvas-batch--quiz-regrade-args"
   (it "reads the two words and defaults the score to full"
     (expect (org-canvas-batch--quiz-regrade-args '("42" "flawed"))
-            :to-equal '("42" "flawed" "full" nil)))
+            :to-equal '("42" "flawed" "full")))
 
   (it "reads --score with a number, or joined to it"
     (expect (org-canvas-batch--quiz-regrade-args '("42" "flawed" "--score" "3"))
-            :to-equal '("42" "flawed" "3" nil))
+            :to-equal '("42" "flawed" "3"))
     (expect (org-canvas-batch--quiz-regrade-args '("42" "flawed" "--score=2.5"))
-            :to-equal '("42" "flawed" "2.5" nil)))
-
-  (it "reads a dry run spelled either way, anywhere"
-    (expect (org-canvas-batch--quiz-regrade-args
-             '("--dry-run" "42" "flawed"))
-            :to-equal '("42" "flawed" "full" t))
-    (expect (org-canvas-batch--quiz-regrade-args
-             '("42" "-n" "flawed"))
-            :to-equal '("42" "flawed" "full" t)))
+            :to-equal '("42" "flawed" "2.5")))
 
   (it "refuses an option it does not know"
     (expect (org-canvas-batch--quiz-regrade-args '("42" "flawed" "--all"))
@@ -660,15 +652,15 @@ scored 0).  Adams's quiz submission is 501, Bell's 502, Clark's 503."
 
 (describe "org-canvas-batch--cmd-quiz-regrade"
   (it "passes the quiz, the text, the score and the dry run through"
-    (let (seen)
+    (let ((org-canvas--dry-run t) seen)
       (spy-on 'org-canvas-quiz-regrade
               :and-call-fake
               (lambda (quiz fragment score)
                 (setq seen (list quiz fragment score org-canvas--dry-run))
                 '(:failed nil :verified nil)))
       (expect (org-canvas-batch--cmd-quiz-regrade
-               '(:args ("42" "flawed" "--score" "3" "--dry-run")
-                 :dry-run nil))
+               '(:args ("42" "flawed" "--score" "3")
+                 :dry-run t))
               :to-equal 0)
       (expect seen :to-equal '("42" "flawed" "3" t))))
 

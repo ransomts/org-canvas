@@ -10,7 +10,8 @@
 #   scripts/org-canvas push-preview [FILE...]
 #   scripts/org-canvas cleanup-orphans [--yes]
 #
-# --help lists every command.  push's --conflict sets
+# --help lists every command.  --dry-run (-n) may stand anywhere on the
+# line; a command without a dry run refuses it.  push's --conflict sets
 # org-canvas-conflict-strategy for that run (issue #470), and
 # --prune-overrides deletes the overrides a pushed heading's table no
 # longer claims instead of keeping them (issue #566).  delete's
@@ -29,7 +30,8 @@
 # org-canvas-batch.el (default: ../lisp beside this script, symlinks
 # followed); ORG_CANVAS_LOAD_PATH extra load-path directories,
 # separated by colons.  The exit status is the command's own: 0 done,
-# 1 drift, validation errors or a failed item, 2 usage, 3 error
+# 1 drift, validation errors, a failed item or a conflict a sync left
+# unpushed, 2 usage, 3 error
 # (issue #416).
 #
 # The org-canvas that runs is the one in ORG_CANVAS_LISP, ahead of any

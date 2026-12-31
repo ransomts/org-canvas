@@ -1015,6 +1015,43 @@ ask this one question, and used to spell it differently (issue #634)."
   (let ((publish-at (org-entry-get pom "PUBLISH_AT")))
     (and publish-at (not (string-empty-p (string-trim publish-at))))))
 
+(declare-function org-canvas--module-content-held-p "org-canvas-modules")
+
+(defun org-canvas--published-default (pom)
+  "Return what a content heading at POM silent on PUBLISHED stands for.
+Non-nil, published, unless a module links the heading and holds it
+back for a release date still ahead (`org-canvas--module-content-held-p').
+The `:default-fn' of PUBLISHED on every type a module item can link, so
+the push, the pull and the drift report read one silence one way
+\(walkthrough finding B-F7)."
+  ;; Loaded here, not on top: a command autoloaded from one content
+  ;; module would otherwise not know the schedule and publish early.
+  (require 'org-canvas-modules)
+  (not (org-canvas--module-content-held-p pom)))
+
+(defun org-canvas--published-raw (pom)
+  "Return PUBLISHED at POM for a push, a string or nil.
+A blank value counts as none.  With none, a heading held back for a
+release date (`org-canvas--published-default') answers \"false\"."
+  (let ((written (org-entry-get pom "PUBLISHED")))
+    (cond
+     ((and written (not (string-empty-p (string-trim written)))) written)
+     ((org-canvas--published-default pom) nil)
+     (t
+      (org-canvas--log-info org-canvas--logger
+        "[Stage 1: Parse] '%s' stays unpublished until its module's PUBLISH_AT"
+        (org-with-point-at pom (org-get-heading t t t t)))
+      "false"))))
+
+(defun org-canvas--registry-spec-at (spec pom)
+  "Return property SPEC with the default it has on the heading at POM.
+A `:default-fn', a function of the heading's position, is called for it
+and its answer put under `:default'; any other SPEC is returned as is."
+  (let ((default-fn (plist-get spec :default-fn)))
+    (if default-fn
+        (plist-put (copy-sequence spec) :default (funcall default-fn pom))
+      spec)))
+
 (defun org-canvas--heading-link (file heading text)
   "Return an Org link to HEADING in FILE, labelled TEXT.
 HEADING is a heading as `org-get-heading' returns it, brackets
@@ -1139,7 +1176,8 @@ expired token as `org-canvas-credentials-error' (issue #532)."
        (org-canvas--log-error org-canvas--logger "Connection Failed: %s" msg)
        (cond
         ((string-match-p "401" msg)
-         (message "Connection failed: authentication error (HTTP 401). Regenerate your API token."))
+         (message "Connection failed: authentication error (HTTP 401) at %s. Check that this is the address you use for Canvas; if it is, regenerate your API token."
+                  org-canvas-base-url))
         ((string-match-p "403" msg)
          (message "Connection failed: permission denied (HTTP 403). Check your token scope."))
         ((string-match-p "404" msg)

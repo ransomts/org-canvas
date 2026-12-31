@@ -219,7 +219,8 @@ the conflict stands."
      :values ,org-canvas--valid-grading-types
      :doc "How the assignment is graded")
     (:org-prop "PUBLISHED" :data-key :published :type boolean :default t
-     :doc "Whether item is visible (default: true)")
+     :default-fn org-canvas--published-default
+     :doc "Whether item is visible (default: true; false until its module's PUBLISH_AT)")
     ,org-canvas--no-module-property-spec
     ,org-canvas--validate-accept-property-spec
     (:org-prop "POST_POLICY" :data-key :post_policy :type enum
@@ -382,7 +383,7 @@ here since they require file I/O."
           :canvas-id (org-entry-get pom "CANVAS_ID")
           :points-raw (org-entry-get pom "POINTS")
           :grading-type-raw (org-entry-get pom "GRADING_TYPE")
-          :published-raw (org-entry-get pom "PUBLISHED")
+          :published-raw (org-canvas--published-raw pom)
           :due-at-raw (org-entry-get pom "DUE_AT")
           :unlock-at-raw (org-entry-get pom "UNLOCK_AT")
           :lock-at-raw (org-entry-get pom "LOCK_AT")

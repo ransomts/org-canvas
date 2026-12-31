@@ -15,6 +15,7 @@
 
 (require 'org-canvas-core)
 (require 'org-canvas-modules)
+(require 'org-canvas-status)
 
 (declare-function org-canvas-sync "org-canvas")
 
@@ -75,9 +76,13 @@ Returns the result plist from `org-canvas--module-publish-apply'."
       result)))
 
 (defun org-canvas--publish-offer-sync ()
-  "Offer to sync now, unless running non-interactively."
+  "Offer to sync the whole course now, unless running non-interactively.
+The question says it is the whole course: it follows the publish of one
+module, and \"the change\" sent every half-finished edit in the other
+files with it (walkthrough finding B-F9)."
   (when (and (not noninteractive)
-             (y-or-n-p "Push the change to Canvas now? "))
+             (y-or-n-p (format "Sync all of %s to Canvas now, every unpushed edit in every file included? "
+                               (org-canvas--course-label))))
     (org-canvas-sync)))
 
 ;;;###autoload

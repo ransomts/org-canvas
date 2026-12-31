@@ -282,8 +282,8 @@
                      (lambda (fmt &rest args) (push (apply #'format fmt args) messages) nil)))
             (org-canvas-submissions-push-grades))
           (expect (length warnings) :to-equal 1)
-          (expect (car warnings) :to-match "Comment for Adams, Alice not posted")
-          (expect (car messages) :to-match "and 1 comment(s); comment not posted for Adams, Alice")
+          (expect (car warnings) :to-match "Comment to Adams, Alice not sent")
+          (expect (car messages) :to-match "and 1 comment(s); .*; comment not sent to Adams, Alice")
           (org-canvas--submissions-goto-user 5001)
           (expect (org-canvas--submissions-comment-draft) :to-equal "Refused.")
           (expect (org-entry-get (point) "CANVAS_SCORE") :to-equal "95")
@@ -384,9 +384,9 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
             (expect (test-attach--comment-put 5001) :to-be nil)
             (expect (test-attach--comment-put 5002) :to-be nil)
             (expect (length warnings) :to-equal 2)
-            (expect (string-join warnings "\n") :to-match "Adams, Alice not posted: .*outside the course directory")
-            (expect (string-join warnings "\n") :to-match "Beta, Bob not posted: .*returned/gone\\.pdf is missing")
-            (expect (car messages) :to-match "comment not posted for Adams, Alice, Beta, Bob")
+            (expect (string-join warnings "\n") :to-match "Adams, Alice not sent: .*outside the course directory")
+            (expect (string-join warnings "\n") :to-match "Beta, Bob not sent: .*returned/gone\\.pdf is missing")
+            (expect (car messages) :to-match "comment not sent to Adams, Alice, Beta, Bob")
             (expect (length (org-canvas--submissions-collect-comment-drafts)) :to-equal 2)
             (expect (buffer-string) :not :to-match "\\*You\\*"))
         (delete-file elsewhere))))
@@ -396,7 +396,7 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
       (cl-letf (((symbol-function 'org-canvas--upload-file) (lambda (&rest _) '((upload_status . "pending")))))
         (org-canvas-submissions-push-grades))
       (expect (test-attach--comment-put 5001) :to-be nil)
-      (expect (car warnings) :to-match "Adams, Alice not posted: .*no file id for 5001\\.pdf")
+      (expect (car warnings) :to-match "Adams, Alice not sent: .*no file id for 5001\\.pdf")
       (expect (length (org-canvas--submissions-collect-comment-drafts)) :to-equal 1)))
 
   (it "under a dry run names the files and their sizes, and uploads, sends and writes nothing"
@@ -409,7 +409,7 @@ each (PATH NOTIFY-URL) uploaded, `warnings' the warnings logged and
         (expect test-org-canvas-api-calls :to-be nil)
         (expect (buffer-string) :to-equal before)
         (expect (string-join logged "\n")
-                :to-match "Would post a comment for Adams, Alice with 5001\\.pdf (12)")
+                :to-match "Would send a comment to Adams, Alice with 5001\\.pdf (12)")
         (let ((lines (mapcar (lambda (r) (plist-get r :line)) (plist-get result :would-send))))
           (expect lines :to-contain "Adams, Alice: comment \"Your worksheets.\" with 5001.pdf (12)")
           (expect lines :to-contain "Beta, Bob: comment refused: attachment returned/gone.pdf is missing"))
@@ -788,9 +788,9 @@ Return the requests made, as (METHOD URL)."
       (expect (org-canvas-submissions-take-canvas) :to-throw 'user-error)))
 
   (it "binds t and k in the grading mode"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "t"))
+    (expect (test-org-canvas-grading-key "t")
             :to-be #'org-canvas-submissions-take-canvas)
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "k"))
+    (expect (test-org-canvas-grading-key "k")
             :to-be #'org-canvas-submissions-keep-mine)))
 
 ;;;; Pushing Some Rows (issue #441)
@@ -849,7 +849,7 @@ closing message), :asked (the question) and :saved (the file after)."
                     (list 'PUT (org-canvas-api-course-endpoint
                                 "assignments/%s/submissions/%s" "1001" 5002))))
       (expect (plist-get r :mutations) :to-be nil)
-      (expect (plist-get r :asked) :to-equal "Push 1 grade change(s) and 1 comment(s)? ")
+      (expect (plist-get r :asked) :to-equal "Push 1 grade change(s) and 1 comment(s) (visible to students at once unless this column posts manually)? ")
       (expect (plist-get result :pushed) :to-equal 1)
       (expect (plist-get result :comments) :to-equal 1)
       (expect saved :to-match ":CANVAS_SCORE: 80")
@@ -870,7 +870,7 @@ closing message), :asked (the question) and :saved (the file after)."
       (expect (plist-get result :missing) :to-equal '(9999))
       (expect (plist-get result :unchanged) :to-equal '(5003))
       (expect (plist-get r :said) :to-match
-              "Pushed 1 grade(s) and 1 comment(s); no row for 9999; nothing to send for 5003\\'")
+              "Pushed 1 grade(s) and 1 comment(s); visible to students at once unless this column posts manually; no row for 9999; nothing to send for 5003\\'")
       (expect (plist-get r :saved) :to-match ":CANVAS_SCORE: 95")
       (expect (plist-get r :saved) :to-match ":CANVAS_SCORE: 75")))
 
@@ -934,7 +934,7 @@ closing message), :asked (the question) and :saved (the file after)."
           (expect (org-canvas-submissions-push-at-point) :to-throw 'user-error)))))
 
   (it "binds s in the grading mode"
-    (expect (lookup-key org-canvas-submissions-mode-map (kbd "s"))
+    (expect (test-org-canvas-grading-key "s")
             :to-be #'org-canvas-submissions-push-at-point)))
 
 ;;;; An Unconfirmed Push (issue #496)
@@ -989,6 +989,88 @@ closing message), :asked (the question) and :saved (the file after)."
       (test-batch-push--with-dir test-grading-file-header
         (expect (org-canvas-submissions-resolve-conflicts "1001" '("abc") t)
                 :to-throw 'user-error)))))
+
+;;;; What the Push Question Shows (findings C-F5, C-F6)
+
+(defun test-seen--file (policy)
+  "Return a grading file under POLICY: a posted row, a new one and a draft."
+  (concat test-grading-file-header
+          (if policy (format "#+PROPERTY: POST_POLICY %s\n" policy) "")
+          "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 90\n:CANVAS_SCORE: 8\n"
+          ":POSTED_AT: <2026-12-01 Tue 10:00>\n:END:\n\n"
+          "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 7\n:END:\n\n"
+          "** Comment to post\nSee me.\n"))
+
+(defun test-seen--question (policy)
+  "Plan a push of `test-seen--file' under POLICY; return (QUESTION . SHOWN).
+SHOWN is the text of the window open while the question was asked."
+  (let ((question nil) (shown nil))
+    (with-org-canvas-test-config
+      (with-grading-file (test-seen--file policy)
+        (let ((noninteractive nil) (org-canvas-submissions-check-conflicts nil))
+          (cl-letf (((symbol-function 'message) #'ignore)
+                    ((symbol-function 'y-or-n-p)
+                     (lambda (prompt)
+                       (let ((window (get-buffer-window
+                                      org-canvas--submissions-changes-buffer-name)))
+                         (setq question prompt
+                               shown (and window
+                                          (with-current-buffer (window-buffer window)
+                                            (buffer-string)))))
+                       nil)))
+            (org-canvas--submissions-push-current t)))))
+    (cons question shown)))
+
+(describe "the grade push's question"
+  (it "says whether students see the result at once, by the column's post policy"
+    (expect (car (test-seen--question "manual"))
+            :to-equal "Push 2 grade change(s) and 1 comment(s) (1 of 2 already posted and visible at once, the rest hidden until posted)? ")
+    (expect (car (test-seen--question "automatic"))
+            :to-match "(visible to students at once)\\? \\'")
+    (expect (car (test-seen--question nil))
+            :to-match "(visible to students at once unless this column posts manually)\\? \\'"))
+
+  (it "words one manual policy by whether the rows are posted"
+    (with-grading-file (test-seen--file "manual")
+      (expect (org-canvas--submissions-visibility 2 0) :to-equal "hidden until posted")
+      (expect (org-canvas--submissions-visibility 1 1)
+              :to-equal "already posted, so visible to students at once")))
+
+  (it "keeps the list of changes in a window while it is open, and closes it after"
+    (let ((shown (cdr (test-seen--question "manual"))))
+      (expect shown :to-match "^  Adams, Alice: 8 → 90$")
+      (expect shown :to-match "^Comments:\n  Beta, Bob: comment \"See me\\.\"$"))
+    (expect (get-buffer org-canvas--submissions-changes-buffer-name) :to-be nil))
+
+  (it "lists the rows held back apart from those it sends"
+    (let ((text (org-canvas--submissions-push-list
+                 '((:user-id 1 :name "A" :old-score "1" :new-score "2")) nil
+                 '((:user-id 2 :name "B" :conflict "score: Canvas has 6")) nil
+                 '((:user-id 3 :name "C" :refused "C: SCORE \"x\" is not a number")))))
+      (expect text :to-equal
+              (concat "Grade changes:\n  A: 1 → 2\n"
+                      "Not sent, CONFLICT:\n  B: score: Canvas has 6\n"
+                      "Not sent:\n  C: SCORE \"x\" is not a number"))))
+
+  (it "opens no window when nobody is asked"
+    (let ((shown nil))
+      (cl-letf (((symbol-function 'display-buffer) (lambda (&rest _) (setq shown t)))
+                ((symbol-function 'message) #'ignore))
+        (let ((noninteractive nil) (org-canvas-assume-yes t))
+          (expect (org-canvas--submissions-confirm-list "x" "Push? ") :to-be t))
+        (let ((noninteractive t))
+          (expect (org-canvas--submissions-confirm-list "x" "Push? ") :to-be t)))
+      (expect shown :to-be nil))))
+
+(describe "the grade push's closing line"
+  (it "says who can see what landed, and nothing of a send that did not"
+    (with-grading-file (test-seen--file "manual")
+      (let ((rows '((:user-id 5002))))
+        (expect (org-canvas--submissions-visibility-note '(:state completed) rows)
+                :to-equal "; hidden until posted")
+        (expect (org-canvas--submissions-visibility-note '(:state failed) rows)
+                :to-equal "")
+        (expect (org-canvas--submissions-visibility-note nil nil) :to-equal "")))))
 
 (provide 'org-canvas-submissions-conflict-test)
 ;;; org-canvas-submissions-conflict-test.el ends here

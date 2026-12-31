@@ -546,11 +546,11 @@ is the run context, whose capital answer applies."
                title id)
              nil)))))))
 
-(defun org-canvas--new-quiz-recover-404 (title wrapped)
+(defun org-canvas--new-quiz-recover-404 (title wrapped &optional ctx)
   "Recover a New Quiz PATCH that 404ed: update TITLE's twin, or POST WRAPPED.
 The stamped id is gone; when Canvas still holds the title under
 another id that one is updated, so the recovery cannot make a second
-copy (issue #179)."
+copy (issue #179).  CTX's :recreated is set when it was created again."
   (let ((twin (unless (eq org-canvas-duplicate-title-strategy 'create)
                 (org-canvas--new-quiz-find-by-title title))))
     (if twin
@@ -566,6 +566,8 @@ copy (issue #179)."
                        'POST (org-canvas--new-quiz-api-endpoint "quizzes")
                        :data wrapped)))
         (org-canvas--log-info org-canvas--logger "[Recovery] POST successful")
+        (when ctx
+          (plist-put ctx :recreated t))
         response))))
 
 (defconst org-canvas--new-quiz-digest-fields
@@ -711,7 +713,7 @@ Returns response with assignment_id, or under a dry run the sentinel
         ;; 404 on PATCH -> update the title's twin, else retry as POST
         ((and (eq method 'PATCH)
               (org-canvas--404-error-p err))
-         (org-canvas--new-quiz-recover-404 title wrapped))
+         (org-canvas--new-quiz-recover-404 title wrapped ctx))
         (t (signal (car err) (cdr err))))))))
 
 ;;;; Quiz Finalize
@@ -977,9 +979,11 @@ Return `synced', or under a dry run `dry-run', having sent no write
 and changed nothing in the file (issue #692); `conflict' or `pulled'
 when Canvas's copy changed since the last sync."
   (interactive)
+  (org-canvas--check-active-course-file "a push at point")
   (org-back-to-heading t)
   (unless (= (org-outline-level) 1)
     (user-error "Point must be on a level-1 quiz heading"))
+  (org-canvas--push-at-point-check-file "New Quizzes")
   (org-canvas--sync-refuse-deleted)
   (org-canvas--sync-preflight)
   (let* ((data (org-canvas--new-quiz-parse-entry))
@@ -1066,7 +1070,7 @@ returns a plist whose :outcome is `pulled', `dry-run' or `deleted'."
 A dry run lists the quizzes and logs what would go, sending nothing
 \(issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "new-quizzes")
+  (org-canvas--delete-all-confirm "new-quizzes" org-canvas-new-quizzes-file)
   ;; A delete is a write on new-quizzes.org, so a scoped identity is
   ;; refused before the list runs (issue #550).
   (org-canvas--check-write-scope org-canvas-new-quizzes-file "a delete-all")

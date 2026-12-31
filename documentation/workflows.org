@@ -16,7 +16,14 @@ Time: 1-3 hours depending on course size.  Most of this is writing content, not 
 
 *** 1. Initialize the project
 
-Run =M-x org-canvas-init=.  The wizard prompts for your Canvas URL, API token, and course ID.  It tests the connection, writes =org-canvas-credentials.el=, and optionally generates skeleton =.org= files for all content types.
+Two things must exist first.  Create the empty course on Canvas ("Start a New Course" on the dashboard, or ask your Canvas office): org-canvas fills a course but does not create one.  Then make the course directory, as a git repository:
+
+#+begin_src bash
+mkdir my-course && cd my-course
+git init
+#+end_src
+
+Run =M-x org-canvas-init=.  The wizard prompts for the directory, your Canvas URL, API token, and course ID.  It tests the connection, writes =org-canvas-credentials.el=, offers the =.gitignore= lines, and optionally generates skeleton =.org= files for the main content types.  Give the course a name at the last question: that is what lets =M-x org-canvas-activate-course= load it again after you restart Emacs.
 
 If you already have a course directory, the wizard warns before overwriting an existing credentials file and offers to add it to =.gitignore=.
 
@@ -107,13 +114,13 @@ M-x org-canvas-sync
 Open Canvas in a browser and spot-check.  Then:
 
 #+begin_src bash
-git init
-echo "org-canvas-credentials.el" >> .gitignore
-git add *.org .gitignore
+git add '*.org' .gitignore    # the quotes let git leave out ignored files
 git commit -m "Initial course setup"
 #+end_src
 
-The student-data files (people.org, groups.org, gradebook.org and its scores file, discussion-replies.org) never belong in the commit: the pulls that write them add their names to =.gitignore= themselves in a git work tree, so pull before =git add=, or add them by hand.
+The student-data files (people.org, groups.org, gradebook.org and its scores file, discussion-replies.org) and =org-canvas-credentials.el= never belong in the commit.  The wizard's =.gitignore= names them all; if you declined it, the pulls that write student data add their file names themselves, but only when =git init= came before the pull, and the credentials file you add by hand.
+
+Three content files can also name students, and they are not ignored: =quizzes.org= (the accommodations tables, with who gets extra time), =assignments.org= (a =Students:= row of an overrides table) and =messages.org= (who was told what). Where the repository is shared, write =#id=, the Canvas user id, in place of each name; every one of those tables reads it.
 
 ** Importing an Existing Canvas Course
 
@@ -121,12 +128,16 @@ The student-data files (people.org, groups.org, gradebook.org and its scores fil
 Time: 15-30 minutes.  Most is reviewing the import.
 #+end_quote
 
-1. Run =M-x org-canvas-init= with the existing course ID.  Choose *not* to generate skeleton files.
-2. Install [[https://pandoc.org/][pandoc]] if you want HTML content converted to Org format.
-3. Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order.
-4. Review each =.org= file for conversion artifacts (stray HTML tags, broken formatting).
-5. Make a small edit, run =M-x org-canvas-sync= to verify the round-trip works.
-6. Initialize git and commit.
+1. Make the course directory and run =git init= in it.  Do this before the pull: the pulls that write student data (the roster, the groups, the gradebook, the discussion replies) keep their files out of git themselves, but only in a directory that is already a git repository.
+2. Run =M-x org-canvas-init= with that directory and the existing course ID, and accept the =.gitignore= it offers.  Choose *not* to generate skeleton files.  If the course is someone else's, answer no to "Is this a course you own and will push to?"
+3. Install [[https://pandoc.org/][pandoc]] if you want HTML content converted to Org format.
+4. Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order.
+5. Review each =.org= file for conversion artifacts (stray HTML tags, broken formatting).
+6. Commit with ~git add '*.org' .gitignore~, after checking with =git status= that no student-data file is listed.
+
+*If you do not own the course, stop here.*  Every write is refused; use =M-x org-canvas-validate= to see what shape the course is in, =M-x org-canvas-diff= to see what changed on Canvas since the pull, and the pull commands to refresh your copy.
+
+If you own it, verify the round trip on one item: edit a heading and, with point on it, push that heading alone, for example with =M-x org-canvas-sync-page-at-point= (menu: =@=).  Do not begin with =M-x org-canvas-sync=.  A pull stores no payload hash, so the first full sync sends every pulled item back, edited or not, and each body goes as the conversion to Org and back wrote it: HTML that Org has no form for, such as a =<div>= a theme styles, is lost from the live page.  Run the full sync when you are ready for that, after looking at the converted bodies; from then on it skips what has not changed.
 
 ** Copying from a Previous Semester
 
@@ -142,18 +153,22 @@ Time: 30-60 minutes.  Mostly updating dates.
    M-x org-canvas-new-semester
    #+end_src
 
-   Answer the prompt for the new course ID (the number in the new Canvas course's URL).  The command prints a dry run first: every heading whose sync stamps it would strip, the =#+LAST_SYNCED= headers it would drop, the new course ID, and what it will write into =org-canvas-credentials.el=.  Nothing is written until you confirm.
+   Name the copy, not the original, and give the new course ID (the number in the new Canvas course's URL).  The command prints a dry run first: every heading whose sync stamps it would strip, the =#+LAST_SYNCED= headers it would drop, the new course ID, what it will write into =org-canvas-credentials.el=, and last semester's announcements and student data that came along in the copy.  The question names the directory, and warns when it is a course you have registered or the one the session is on: answer no, that is the original.  Nothing is written until you confirm.
 
    On confirmation it strips every sync stamp the property registries know — =CANVAS_ID=, =CANVAS_URL=, the companion id stamps (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark, which the shell one-liner this replaces never listed — so the first sync creates every item in the new course instead of updating the old one's.  Content is otherwise untouched, and the credentials file is retargeted to the new course ID and the copy's directory, then loaded, so the running session points at the new course.
 
-3. *Update dates.*  Search for timestamps and adjust to the new semester.  Don't forget override tables in =assignments.org=.
+   Two more questions follow.  The first is whether to set last semester's announcements aside; say yes unless you will edit =announcements.org= yourself before the first sync, because that sync posts every announcement left in the file.  The old ones are kept in =announcements-before-<course ID>.org=, which no sync reads.  The second is a name to register the new course under, so that =M-x org-canvas-activate-course= offers it after a restart.
 
-4. *Update sections.*  If section names changed, edit =sections.org=.
+3. *Clear out last semester.*  Copy the announcements you will reuse from =announcements-before-<course ID>.org= into =announcements.org=, with new dates.  Delete the student data the copy brought along: =people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org= and =submissions/=.  They stay in the original, and the rollover does not touch them.
 
-5. *Validate and push:*
+4. *Update dates.*  Search for timestamps and adjust to the new semester.  Don't forget override tables in =assignments.org=.
+
+5. *Update sections.*  If section names changed, edit =sections.org=.
+
+6. *Validate and push:*
 
    #+begin_src elisp
-   M-x org-canvas-validate  ;; catches past-date warnings
+   M-x org-canvas-validate  ;; catches past dates, not old announcements without one
    M-x org-canvas-sync
    #+end_src
 
@@ -178,15 +193,16 @@ A typical week involves adding new content, updating existing items, and keeping
    Create a visualization of the provided dataset using matplotlib.
    #+end_src
 
-2. If the assignment should appear in a module, add a reference in =modules.org=:
+   The assignment is published by the sync that creates it, since =PUBLISHED= defaults to true.  Add =:PUBLISHED: false= to its drawer to create it as a draft, as Canvas's own editor does.
+
+2. If the assignment should appear in a module, add an item in =modules.org=. The heading itself is the link; a link in the text below the heading is not read, and the item is skipped:
 
    #+begin_src org
-   ,** Homework 3
+   ,** [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    :PROPERTIES:
    :ITEM_TYPE: Assignment
    :COMPLETION_REQUIREMENT: must_submit
    :END:
-   [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    #+end_src
 
 3. Sync just the changed files, or sync everything:
@@ -221,7 +237,7 @@ Edit the =DUE_AT=, =UNLOCK_AT=, or =LOCK_AT= timestamps in =assignments.org=.  T
 M-x org-canvas-sync-assignment-at-point
 #+end_src
 
-For per-section date changes, update the override table under the assignment heading and run =M-x org-canvas-sync-overrides=.
+For per-section date changes, update the override table under the assignment heading and push that heading the same way: the table goes with it.  An extension given in the web UI that the table lacks is deleted only if you say yes to a question naming the student; to keep it, answer no and pull the heading (=M-x org-canvas-pull-at-point=), which writes it into the table.
 
 ** Publishing a Page or Announcement
 
@@ -300,11 +316,11 @@ Then =M-x org-canvas-sync-announcement-at-point=.
 
 Run =M-x org-canvas-status= to see a summary of all content types:
 
-- How many items are synced per content type
-- Whether any items have never been synced
+- How many headings per content type are on Canvas (they carry a Canvas id)
+- How many are not yet created there
 - Whether any files have unsaved changes
 
-It reads only your Org files.  To compare them with what Canvas holds, run =M-x org-canvas-diff=.
+It reads only your Org files, and a heading you edited since its last push still counts as on Canvas.  To find edits you have not pushed, or changes made on Canvas, run =M-x org-canvas-diff=.
 
 ** Handling Conflicts
 
@@ -313,9 +329,9 @@ If a TA or co-instructor edited something in Canvas:
 1. Run =M-x org-canvas-sync= as normal.
 2. When a conflict is detected, org-canvas opens a diff buffer showing both versions.
 3. Choose: *push* (your version wins), *pull* (Canvas version wins), or *skip* (deal with it later).
-4. Use capital letters (*P*, *L*, *S*) to apply the same choice to all remaining conflicts.
+4. Use capital letters (*P*, *L*, *S*) to apply the same choice to all remaining conflicts of that content type.
 
-If you're certain your local files should always win: =M-x org-canvas-force-push=.
+If you're certain your local files should always win: =M-x org-canvas-force-push=.  It overwrites every edit made on Canvas to the headings it sends, and asks once, naming the course, before it starts.
 
 * Per-Assignment Workflow
 
@@ -356,15 +372,14 @@ Link it from the assignment:
 
 ** 3. Add to a Module
 
-In =modules.org=, add the assignment as a module item:
+In =modules.org=, add the assignment as a module item. The heading itself is the link, not the text below it:
 
 #+begin_src org
-,** Lab 3
+,** [[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 :PROPERTIES:
 :ITEM_TYPE: Assignment
 :COMPLETION_REQUIREMENT: must_submit
 :END:
-[[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 #+end_src
 
 ** 4. Push to Canvas
@@ -387,7 +402,7 @@ If sections have different due dates, add an override table under the assignment
 | [[file:sections.org::*Section B][Section B]] | <2026-09-18 Thu 23:59> | <2026-09-01 Mon 00:00> |         |
 #+end_src
 
-Run =M-x org-canvas-sync-overrides= to push the overrides.
+Push the assignment heading with =M-x org-canvas-sync-assignment-at-point= to send its table.  =M-x org-canvas-sync-overrides= sends every table in the file.  Either one asks before it deletes an override Canvas holds that no row names, such as an extension given in the web UI.
 
 ** 6. Grade Submissions
 
@@ -397,19 +412,19 @@ After the due date, pull the submissions into a grading file:
 M-x org-canvas-pull-submissions
 #+end_src
 
-Select the assignment from the prompt.  The grading file is saved under =submissions/= in the course directory as =<assignment>.org=, one heading per student, and visited.  The keys in it:
+Select the assignment from the prompt.  The grading file is saved under =submissions/= in the course directory as =<assignment>.org=, one heading per student, and visited.  The keys in it, which work with point at the start of a heading line and insert their letter anywhere else:
 
 | Key | Action                                                   |
 |-----+----------------------------------------------------------|
 | =v=   | Toggle between the grading file and a summary table      |
 | =d=   | Download the attachments of the student at point         |
 | =D=   | Download every student's attachments                     |
-| =c=   | Post a one-off comment on the student at point, now      |
+| =c=   | Send a one-off comment to the student at point, now      |
 | =S=   | Push changed grades, drafted comments and late statuses  |
-| =P=   | Post the assignment's grades to students                 |
+| =P=   | Post the assignment's grades to students (asks)          |
 | =g=   | Refresh from Canvas, keeping what you typed              |
 | =B=   | Read your SpeedGrader comment library into the file      |
-| =x=   | Delete the saved comment at point from the library       |
+| =x=   | Delete a saved comment from the library (asks which)     |
 
 *** Grading workflow
 
@@ -433,7 +448,9 @@ M-x org-canvas-delete-assignment-at-point
 ;; Then remove the heading from the Org file
 #+end_src
 
-Or remove the heading from the Org file first, then use =M-x org-canvas-cleanup-orphans= to find and delete the stranded Canvas item.
+Deleting an assignment on Canvas deletes the students' submissions and grades on it, and nothing brings them back.  The question says how many there are.
+
+Or remove the heading from the Org file first, then use =M-x org-canvas-cleanup-orphans= to find and delete the stranded Canvas item; it holds back an item students have submitted to.
 
 * Grading Workflow
 
@@ -447,6 +464,8 @@ M-x org-canvas-submissions-status
 
 The grading queue: one row per graded assignment with its submitted, graded, posted, late and missing counts, Canvas's mean and median score, and the next thing to do (=pull=, =refresh=, =grade= or =post=).  It reads Canvas and writes nothing.
 
+The queue counts what Canvas holds, so scores you typed and never pushed still read =grade=.  =M-x org-canvas-submissions-push-preview= lists those, across every grading file.
+
 ** Pulling a Grading File
 
 #+begin_src elisp
@@ -458,7 +477,7 @@ You'll be prompted to select an assignment.  The pull writes a grading file, one
 ** Summary View vs Detail View
 
 - *Detail view* (default): the grading file itself, where you grade.
-- *Summary view*: a read-only table with one row per student, derived from the file's headings, so it shows grades not yet pushed.
+- *Summary view*: a read-only table with one row per student, derived from the file's headings, so it shows grades not yet pushed.  Its =Pushed= and =Posted= columns say which scores Canvas holds and which the students can see.
 
 Press =v= to toggle between them.
 
@@ -468,26 +487,26 @@ Press =d= with point on a student's heading to download their attachments, or =D
 
 ** Comments
 
-Write a comment under the student's =Comment to post= heading; =S= sends it with the grades.  Press =c= instead to post a one-off comment immediately.
+Write a comment under the student's =Comment to post= heading; =S= sends it with the grades.  Press =c= on the student's heading instead to send a one-off comment at once.
 
-Comments you give again and again belong in the file's =* Comment Bank= section, one list item each: =S= saves the new ones to your SpeedGrader comment library and =B= reads the library in.  Removing an item never deletes it on Canvas; =x= on the item does, after asking.
+Comments you give again and again belong in the file's =* Comment Bank= section, one list item each: =S= saves the new ones to your SpeedGrader comment library and =B= reads the library in.  Removing an item never deletes it on Canvas; =x= on a heading does, after asking which.
 
 ** Pushing Grades
 
 1. Edit the =:SCORE:= property on any student headings (=EX= excuses), or fill their =Rubric= rows.
 2. Set =:LATE_STATUS:= where a student should be marked late, missing or extended, or =none=.
-3. Press =S=.  org-canvas lists what changed and confirms before pushing.
+3. Go to the start of a heading and press =S=.  org-canvas lists what changed in a window, says whether students will see it at once, and asks before pushing.
 4. Changed grades, rubric assessments, drafted comments and late statuses are sent to Canvas.
 
 Before pushing, Canvas is read again: a student whose grade moved there since the pull, or who resubmitted, is skipped and marked =:CONFLICT:=.  After a resubmission, a refresh (=g=) also writes =:GRADED_ATTEMPT:=, naming the attempt the old score was given on.
 
 ** Posting Grades
 
-Under a manual post policy (=POST_POLICY: manual= on the assignment or course), a pushed grade stays hidden until posted: =S= offers to post after a push, and =P= posts at any time.  To have Canvas post them for you, give the assignment heading both =POST_GRADES_AT= and =POST_COMMENTS_AT=, the comments no later than the grades, and sync it.
+Under a manual post policy (=POST_POLICY: manual= on the assignment or course), a pushed grade stays hidden until posted: =S= offers to post after a push, and =P= posts at any time.  Both ask first, naming the column and how many students will newly see a grade, and both release the whole column.  There are two exceptions to "hidden": a change to a grade already posted shows at once, and so does every grade on a column that posts automatically.  The push says which applies.  To have Canvas post them for you, give the assignment heading both =POST_GRADES_AT= and =POST_COMMENTS_AT=, the comments no later than the grades, and sync it.
 
 ** Batch Grading Tips
 
-- Use Org's narrowing (=C-x n s=) to focus on one student at a time.
+- Use Org's narrowing (=C-x n s=) to focus on one student at a time.  =S= and =g= still work on the whole column; =s= pushes the one student.
 - Use =org-sparse-tree= (=C-c /=) to filter by property values (e.g., find all ungraded submissions).
 - Grade one assignment at a time -- a grading file holds a single assignment.
 
@@ -497,23 +516,23 @@ Tasks to wrap up a course and prepare for the next semester.
 
 ** Final Grade Check
 
-1. Run =M-x org-canvas-status= to verify all content is synced, and
-   =M-x org-canvas-validate= one last time.
+1. Run =M-x org-canvas-diff= to verify nothing is left to push and nothing
+   changed on Canvas unseen, and =M-x org-canvas-validate= one last time.
 2. Pull the standing: =M-x org-canvas-pull-gradebook= writes every
    student's current and final scores — and any final grade override
    already set — into =gradebook.org=, and the grading queue
    (=M-x org-canvas-submissions-status=) names every column with work
    left to grade or post.
-3. Grade and post what is left: the queue opens each grading file;
-   =org-canvas-submissions-push-grades= (=G=) sends the scores and
-   comments, =org-canvas-submissions-post-grades= (=T=) posts a
-   column's grades to students.  Nothing here needs the browser.
+3. Grade and post what is left. Run =M-x org-canvas-submissions-push-preview= first: it lists the scores typed in a grading file and never pushed, which the queue still counts as not graded. Then open each column that needs work with =M-x org-canvas-open-submissions= and, at the start of a heading there, press =S= to send its scores and comments and =P= to post them to students. Nothing here needs the browser.
 4. Where the computed total is not the grade the registrar should
    receive, set a final grade override: edit the =* Final grade
    overrides= table the pull wrote in =gradebook.org= (one row per
    student, a percentage) and run =M-x
-   org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu),
-   or with =C-u= first to preview every change without sending.  The
+   org-canvas-sync-final-grade-overrides= (=!= in the dispatch menu),
+   or with =C-u= first to preview every change without sending.  It
+   asks before it sends, naming every student whose override it will
+   set and every one it will clear: a student with an override on
+   Canvas and no row in the table is cleared.  The
    course's Final Grade Override setting must be on in Canvas for the
    column to exist.
 5. What stays in Canvas: a CSV export of the gradebook (the web UI's
@@ -525,10 +544,27 @@ Tasks to wrap up a course and prepare for the next semester.
 ** Archive the Course
 
 #+begin_src bash
-git add *.org
+git add -u      # the files git already tracks, and no others
+git status      # read the list before committing
 git commit -m "Final course state - Fall 2026"
 git tag "fall-2026-final"
 #+end_src
+
+** Clean Up Canvas
+
+Most old courses can stay as they are.  If this one must be emptied, do it now, before the next section: =org-canvas-new-semester= leaves the session on the new course, and =org-canvas-delete-all= empties whatever course the session is on.
+
+Deleting assignments, quizzes and discussions deletes the students' submissions, grades and replies with them, and nothing brings those back.  Archive what you must keep first.
+
+#+begin_src elisp
+;; Make sure the session is on the OLD course
+M-x org-canvas-activate-course
+
+;; Remove all content from it
+M-x org-canvas-delete-all
+#+end_src
+
+This asks twice.  Both questions name the course by title and id, and the first says how many items Canvas lists: read the title before you say yes.  Before the first DELETE, each type's run writes a JSON snapshot of the items about to go under =canvas-snapshots/= in the course directory, so an item made in the web UI that no Org heading claims can be rebuilt by hand; the completion message names where they are (#555).  The snapshots hold the items, not the student work.
 
 ** Prepare for Next Semester
 
@@ -536,24 +572,9 @@ See [[*Copying from a Previous Semester]] above.  The key steps:
 
 1. Copy the directory.
 2. Run =M-x org-canvas-new-semester= in the copy with the new course ID, and confirm it after reading the dry run: it strips every sync stamp the property registries know (the companion id stamps and the =CANVAS_DELETED= mark included) from all headings, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el=.
-3. Update all dates.
-4. Validate and push.
-
-** Clean Up Canvas
-
-If the old course should be cleaned:
-
-#+begin_src elisp
-;; Remove all content from the old Canvas course
-M-x org-canvas-delete-all
-#+end_src
-
-This prompts for confirmation twice before deleting.  Before the first
-DELETE, each type's run writes a JSON snapshot of the items about to
-go under =canvas-snapshots/= in the course directory, so Canvas-only
-material — an item made in the web UI that no Org heading claims — is
-not lost unrecoverably; the completion message names where they are
-(#555).
+3. Clear out last semester's announcements and student data.
+4. Update all dates.
+5. Validate and push.
 
 * Multi-Instructor Workflow
 
@@ -567,6 +588,7 @@ The recommended setup:
 2. Each instructor has their own =org-canvas-credentials.el= (gitignored).
 3. All credentials point to the same Canvas course ID.
 4. Use branches or divide ownership by file.
+5. Commit and push the Org files after every sync; the stamps in them are shared state.  A colleague without them is asked whether to create items that already exist, sees conflicts that are not there, and finds your new items in the orphan report.
 
 ** Dividing Ownership
 
@@ -586,13 +608,15 @@ it — a sync, a push at point, a delete, a prune, an orphan cleanup, a
 publish — is refused before anything is sent, naming the file and where
 to grant it (issue #550).  A grader who writes no content at all
 carries the one-word allowlist ='("submissions")=: grading (scores,
-Rubric rows, late statuses, comments, posting) is its own feature, so
+Rubric rows, late statuses, comments) is its own feature, so
 they can grade the columns =assignments.org= declares without being
 able to push the file itself.  Reads are never refused, so everyone can
 still pull, run status and diff the whole course; =M-x org-canvas-sync=
 skips a refused file with a warning instead of aborting, so a
 collaborator's sync pushes their own files and names the rest.  An
 absent allowlist changes nothing — the course owner needs none.
+
+Releasing grades is a separate word. A grader with =submissions= alone cannot post a column's grades or send final grade overrides, and is not asked to; add ="posting"= for one who may. An allowlist written before that word existed needs it added for anyone who posts. Set =POST_POLICY: manual= on the columns they grade, since on an automatic column a pushed grade shows at once whatever the allowlist says.
 
 ** Handling Overlapping Edits
 
@@ -602,6 +626,7 @@ If multiple people edit the same file:
 2. Run =M-x org-canvas-sync=.
 3. If someone edited directly in Canvas, the conflict resolution UI appears.
 4. Choose push/pull/skip per item.
+5. Commit and push the Org files after every sync; the stamps in them are shared state.
 
 ** Canvas-Only Collaborators
 
@@ -612,6 +637,7 @@ If some TAs only use the Canvas web UI:
 - Use =pull= to accept their changes, or =push= to overwrite.
 - To take one of their edits without syncing anything, run =M-x org-canvas-pull-at-point= on the heading; =M-x org-canvas-diff= lists every item they have changed.
 - Consider having Canvas-only TAs restrict their edits to areas you don't manage in Org (e.g., they grade, you manage content).
+- Do not answer yes to =M-x org-canvas-cleanup-orphans= or a prune without reading the list: everything they made in the web UI is in it, since no Org heading carries its id.  Items with student work are held back, but a new page or an assignment nobody has submitted to is not.
 
 * Maintenance Tasks
 
@@ -625,7 +651,7 @@ Run periodically to find Canvas items with no corresponding Org heading:
 M-x org-canvas-cleanup-orphans
 #+end_src
 
-This is especially useful after deleting headings from Org files or after a semester copy.
+This is useful after deleting headings from Org files.  Read the list before you say yes: it holds every item no heading carries the id of, so also what someone made in the web UI and what a colleague pushed without committing the Org files.  Two kinds are listed but never deleted here: an item whose heading only lost its id (=M-x org-canvas-adopt-at-point= links them again) and an item with student work on it.  To delete one item, press =k= on its row in =M-x org-canvas-diff=.
 
 ** Checking for Stale Headings
 

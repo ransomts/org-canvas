@@ -1,0 +1,1346 @@
+#+TITLE: org-canvas Cognitive Walkthroughs
+#+AUTHOR: org-canvas
+#+STARTUP: showall
+#+OPTIONS: toc:2 num:nil
+
+Step-by-step inspections of the journeys in the [[file:workflows.org][workflows guide]] and the [[file:use-cases.org][use cases]], done on 2026-12-30 against commit a434b3d (1.0.0). Each asks where a person new to org-canvas would get stuck, choose wrongly or misread the result. This is a dated record, not a guide: line numbers are those of that commit, and a finding that has been fixed is marked, not deleted.
+
+* How to Read This File
+
+- *It is an expert inspection, not user testing.* Four Claude agents did the walking, one per group, and no instructor was watched. It shows where the package makes a mistake easy; how often people make it, only watching them can show.
+- *The persona* is an instructor who uses Emacs and Org daily, knows Canvas's web UI, has read the quick start, has never used the package and does not read Elisp. A teaching assistant with a grading-only write scope walks part of group C, and someone at home in shell and CI walks the automation journey.
+- *The four questions*, asked of every action: Q1, will the user be trying to do this? Q2, will they notice that the action is available? Q3, will they connect it with what they want? Q4, will they see that it worked, and what comes next?
+- *Severity.* Blocker: the journey cannot be finished, or a live course is harmed. Major: a likely wrong turn or a long delay. Minor: the rest.
+- *Checked by.* In the tables, "run" means the behaviour, or its main case, was seen against a stubbed API, and "read" means it was found in the code or the document; the finding says which parts were which. No Canvas server was contacted. What Canvas does with a request is judgement wherever a finding says so.
+- *Not walked on their own:* UC-15, UC-16, UC-18, UC-19, UC-60, UC-61, UC-63 and UC-64, met only where another journey crosses them, and UC-54, which is not built.
+
+- *What came of it.* All 57 findings were acted on the same day; the =Status= line under each says how. A-F2 was settled in the documentation only. The tables and findings below describe the package as it was walked, not as it is now, and the journeys have not been walked again since.
+
+* Blockers
+
+| Finding | What happens                                                                                                    | Checked by |
+|---------+-----------------------------------------------------------------------------------------------------------------+------------|
+| [[#a-f1][A-F1]]    | A push at point goes to the active course, not the file's course, and the FAQ says otherwise                    | run        |
+| [[#a-f2][A-F2]]    | The first sync after an import rewrites every pulled item, though the manual says only the edited one is pushed | run        |
+| [[#a-f3][A-F3]]    | The built-in =:vc= install in the readme does not work on Emacs 29 or 30                                        | run        |
+| [[#b-f1][B-F1]]    | Lowercase p and l at the conflict prompt do nothing                                                             | run        |
+| [[#b-f3][B-F3]]    | The module item example in workflows.org is skipped, and everything says it worked                              | run        |
+| [[#b-f4][B-F4]]    | Pushing at point from a sub-heading creates a second, published item                                            | run        |
+| [[#b-f6][B-F6]]    | Two recommended commands delete a student's extension without asking                                            | run        |
+| [[#b-f7][B-F7]]    | A module scheduled with PUBLISH_AT is published on the first sync                                               | run        |
+| [[#c-f1][C-F1]]    | The main menu does not open                                                                                     | run        |
+| [[#c-f2][C-F2]]    | Typing feedback runs commands, and a capital P releases the class's grades                                      | run        |
+| [[#c-f3][C-F3]]    | Refreshing while narrowed erases every other student's typed work                                               | run        |
+| [[#c-f4][C-F4]]    | Final grade overrides can never be sent from the keyboard                                                       | run        |
+| [[#c-f10][C-F10]]   | Followed in order, "Clean Up Canvas" empties next semester's course                                             | read       |
+| [[#d-f1][D-F1]]    | =post --dry-run "Essay 1"= releases the grades to students                                                      | run        |
+| [[#d-f2][D-F2]]    | =extend ... --dry-run= sends an override that locks the student out now                                         | run        |
+| [[#d-f3][D-F3]]    | Orphan cleanup offers to delete the teammate's work and unlinked items as leftovers                             | run        |
+| [[#d-f4][D-F4]]    | The delete prompts do not say that student work goes, or whose items                                            | run        |
+
+Checked a second time while this file was put together, apart from the walkthrough that found them: B-F1 and C-F1 by running; A-F1, C-F2, C-F4, D-F1 and D-F2 by reading the code.
+
+Three findings were made twice, by different groups: B-F10 and D-F5 (the conflict screen hides a changed date), B-F13 and D-F7 (conflicts missing from the closing line), B-F15 and D-F10 (the force-push label).
+
+One suggestion meets an earlier decision: A-F2 proposes that a whole-file pull store the hash of what it wrote, but [[file:specs/pull.org::#pull-06][PULL-06]], decided on 2026-12-02, has the pull reset the baseline on purpose. Unless that is reopened, only the documentation half applies.
+
+* Major Findings
+
+| Finding | What happens                                                                                            | Checked by |
+|---------+---------------------------------------------------------------------------------------------------------+------------|
+| [[#a-f4][A-F4]]    | After a rollover Emacs still says it is on the old course, and the new one is not registered            | run        |
+| [[#a-f5][A-F5]]    | The rollover offers the original directory as the default, and the question does not name the directory | run        |
+| [[#a-f6][A-F6]]    | The rollover republishes last term's announcements, and nothing says so                                 | run        |
+| [[#a-f7][A-F7]]    | After restarting Emacs the course is not loaded, and the error points to the wizard                     | run        |
+| [[#a-f8][A-F8]]    | The default Canvas URL is a host most instructors are not on, and the failure blames the token          | run        |
+| [[#a-f9][A-F9]]    | The documented import order can commit the roster and gradebook to git                                  | read       |
+| [[#a-f10][A-F10]]   | Switching from a read-only course leaves the user's own course read-only                                | run        |
+| [[#b-f2][B-F2]]    | The conflict screen shows your own page or announcement as "(none)"                                     | run        |
+| [[#b-f10][B-F10]]   | The conflict screen does not show a changed date, points or publish state                               | run        |
+| [[#b-f8][B-F8]]    | "Adopt" overwrites an earlier announcement that has the same title                                      | run        |
+| [[#b-f9][B-F9]]    | "Push the change to Canvas now?" pushes every pending edit in the course                                | run        |
+| [[#b-f5][B-F5]]    | The at-point menu lets you push a heading as the wrong type                                             | run        |
+| [[#b-f11][B-F11]]   | The drift report does not say whose change it is, and p means the opposite of p elsewhere               | run        |
+| [[#b-f12][B-F12]]   | Answering no to a pull still marks the row PULLED                                                       | run        |
+| [[#b-f13][B-F13]]   | The closing line of a sync leaves out conflicts                                                         | run        |
+| [[#b-f14][B-F14]]   | Status counts an edited, unpushed heading as "Synced"                                                   | run        |
+| [[#b-f15][B-F15]]   | "Force push (skip conflicts)" reads as if conflicts are left alone                                      | read       |
+| [[#c-f5][C-F5]]    | Nothing says whether students can see what was just pushed                                              | run        |
+| [[#c-f6][C-F6]]    | The list of changes cannot be read when the question is asked                                           | run        |
+| [[#c-f7][C-F7]]    | "Grades posted" is said before Canvas has posted them                                                   | run        |
+| [[#c-f8][C-F8]]    | A TA limited to grading can release grades and set final grades                                         | read       |
+| [[#c-f9][C-F9]]    | Step 3 of the Final Grade Check describes things that do not happen                                     | read       |
+| [[#c-f11][C-F11]]   | The archive step can commit names, accommodations and messages                                          | read       |
+| [[#d-f5][D-F5]]    | The conflict buffer hides a changed due date                                                            | run        |
+| [[#d-f6][D-F6]]    | A sync silently recreates what the teammate deleted                                                     | run        |
+| [[#d-f7][D-F7]]    | An unattended =sync= that leaves conflicts exits 0                                                      | run        |
+| [[#d-f8][D-F8]]    | =validate= passes when it checked no files                                                              | run        |
+| [[#d-f9][D-F9]]    | The shared-repository journey never says to commit after a sync                                         | read       |
+| [[#d-f10][D-F10]]   | "Force push (skip conflicts)" overwrites without asking                                                 | read       |
+
+* Minor Findings
+
+| Finding | What happens                                                                          | Checked by |
+|---------+---------------------------------------------------------------------------------------+------------|
+| [[#a-f11][A-F11]]   | The import steps tell a read-only adopter to sync                                     | read       |
+| [[#a-f12][A-F12]]   | Two things must exist before the wizard, and the guides do not say so                 | read       |
+| [[#a-f13][A-F13]]   | "All content types" creates twelve files and leaves out three the guide then asks for | read       |
+| [[#a-f14][A-F14]]   | A read-only course greys out the two commands that only open a browser                | read       |
+| [[#a-f15][A-F15]]   | A course that keeps its token in authinfo inherits the previous course's token        | run        |
+| [[#b-f16][B-F16]]   | "All remaining conflicts" means all of this content type                              | read       |
+| [[#b-f17][B-F17]]   | The workflow does not say that a new assignment is published at once                  | read       |
+| [[#b-f18][B-F18]]   | Some log lines print their placeholders                                               | run        |
+| [[#c-f12][C-F12]]   | Scores typed and never pushed look like work not done                                 | read       |
+| [[#d-f11][D-F11]]   | Orphan cleanup reports "No orphaned items found." when it could read nothing          | run        |
+| [[#d-f12][D-F12]]   | The help misstates =--dry-run=                                                        | run        |
+
+* Group A: Semester Setup
+
+Expert inspection, not user testing. Persona: an instructor who uses Emacs and Org daily, knows the Canvas web UI, has read the readme quick start, has never used this package and does not read Elisp. "Verified by running" means the package was run from a clean clone in a scratch directory with =org-canvas-api-request= replaced by a stub; no Canvas server was contacted and no credentials file of the user's was loaded.
+
+** CW-A1 New course from scratch (UC-01 start, UC-06)
+
+- Actor: course owner.
+- Start: Emacs without org-canvas; a Canvas course may or may not exist yet; readme.org open.
+- Goal: an empty Canvas course filled from Org files, and a setup that still works tomorrow.
+
+| Step | Action                                                                                      | Q1     | Q2     | Q3     | Q4     | Note                                                                                                 |
+|------+---------------------------------------------------------------------------------------------+--------+--------+--------+--------+------------------------------------------------------------------------------------------------------|
+|    1 | Paste one of the two =use-package= forms from readme.org into the init file and evaluate it | yes    | yes    | yes    | no     | The =:vc= form fails on Emacs 29 and 30 (A-F3). The straight form was not run (it needs the network) |
+|    2 | In Canvas: Account > Settings > + New Access Token, copy the token                          | yes    | partly | yes    | yes    | readme.org never says how; the wizard's own prompt does, exactly when it is needed. Fine             |
+|    3 | Make the course directory, and have a Canvas course to point at                             | partly | no     | yes    | partly | Neither is stated as a precondition where the user is reading (A-F12)                                |
+|    4 | =M-x org-canvas-init=                                                                       | yes    | yes    | yes    | yes    | Named first in the quick start. Fine                                                                 |
+|    5 | Answer directory, base URL, token, course ID                                                | yes    | yes    | partly | partly | Pressing RET on the URL picks a host most users are not on, and the error blames the token (A-F8)    |
+|    6 | "Is this a course you own and will push to?" y                                              | yes    | yes    | yes    | yes    | Clear; the "no" outcome is echoed as "(read-only: pull, status and diff only)"                       |
+|    7 | "No .gitignore found.  Create one to protect credentials and student data?" y               | yes    | yes    | yes    | yes    | Fine                                                                                                 |
+|    8 | "Create skeleton .org files for all content types?" y                                       | yes    | yes    | partly | yes    | Twelve files, not all types (A-F13)                                                                  |
+|    9 | "Register as course (empty to skip):" a name                                                | partly | yes    | no     | partly | Nothing says that skipping leaves no command to come back to this course after a restart (A-F7)      |
+|   10 | Fill =assignment-groups.org=, =settings.org= and the rest from workflows.org                | yes    | yes    | yes    | n/a    | The workflows.org examples were pasted in and validate with one warning and no error                 |
+|   11 | =M-x org-canvas-validate=                                                                   | yes    | yes    | yes    | yes    | "Validation: 1 warning(s), no errors", with file:line per finding. Fine                              |
+|   12 | =M-x org-canvas-sync-dry-run=                                                               | yes    | yes    | yes    | yes    | "Dry-run complete: 5 would sync, 0 skipped. See *canvas-log* for details." Fine                      |
+|   13 | =M-x org-canvas-sync=                                                                       | yes    | yes    | yes    | yes    | Closing line gives counts. Fine                                                                      |
+|   14 | =git init=, add, commit                                                                     | yes    | yes    | yes    | yes    | Fine                                                                                                 |
+|   15 | Next day: start Emacs, edit, sync                                                           | yes    | no     | no     | no     | Nothing loads the credentials file; the error points back to the wizard (A-F7)                       |
+
+Failure stories:
+- Step 1: on Emacs 30 the install reports success, then =M-x org-canvas-init= does not exist.
+- Step 5: the user has a good token from university.instructure.com, presses RET on the offered URL, is told the token may have expired, and generates a second one.
+- Step 15: the user is told "API token not configured" about a course that worked yesterday, runs the wizard again and retypes everything.
+
+Wrong turns that recover: an empty token or course ID, a non-https URL, an existing credentials file and a failed connection are each caught before anything is written. They all end in "Aborted", so the user retypes every answer.
+
+** CW-A2 Import a course the user owns
+
+- Actor: course owner with a course built in the web UI, possibly running now.
+- Start: org-canvas installed, token in hand, empty directory.
+- Goal: Org files that match Canvas, with Canvas unchanged except by the user's own edits.
+
+| Step | Action                                                | Q1  | Q2  | Q3  | Q4     | Note                                                                                                             |
+|------+-------------------------------------------------------+-----+-----+-----+--------+------------------------------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-init=, own the course: y, skeleton: n | yes | yes | yes | partly | The guide says to decline skeletons. The closing message suggests =org-canvas-status=, not =org-canvas-pull-all= |
+|    2 | Install pandoc                                        | yes | yes | yes | yes    | If missing, pull-all asks "Pandoc not found.  HTML will be stored raw.  Continue?". Fine                         |
+|    3 | =M-x org-canvas-pull-all=                             | yes | yes | yes | yes    | Fine                                                                                                             |
+|    4 | Review the =.org= files                               | yes | yes | yes | partly | Conversion drops wrappers silently; there is nothing in the file to notice (A-F2)                                |
+|    5 | Make a small edit, =M-x org-canvas-sync=              | yes | yes | no  | no     | Rewrites every pulled item, not the edited one (A-F2)                                                            |
+|    6 | =git init=, =git add *.org=, commit                   | yes | yes | yes | no     | Student files are not ignored if the wizard's offer was not taken (A-F9)                                         |
+
+Failure stories:
+- Step 5: the manual says only the modified item is pushed. The run says "2 success, 0 skipped" and has replaced the live HTML of both pages. The user learns of it from a student or a broken page layout.
+- Step 6: the docs promise that the pull ignored the roster; it did not, because there was no git repository when it ran.
+
+Wrong turn that recovers: pulling over existing files asks "Pull will overwrite N existing local headings.  Continue?".
+
+** CW-A3 Mirror a course the user does not own (UC-02, UC-07)
+
+- Actor: adopter; someone else may be teaching the course now.
+- Start: org-canvas installed, a token that can read the course.
+- Goal: a readable copy with no way to change the original.
+
+| Step | Action                                                                | Q1     | Q2     | Q3  | Q4  | Note                                                                                                   |
+|------+-----------------------------------------------------------------------+--------+--------+-----+-----+--------------------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-init=, "Is this a course you own and will push to?" n | yes    | yes    | yes | yes | "Credentials saved to ... (read-only: pull, status and diff only)". Good                               |
+|    2 | =M-x org-canvas-pull-all=                                             | yes    | yes    | yes | yes | Fine                                                                                                   |
+|    3 | Follow the import guide's "make a small edit, run =org-canvas-sync="  | partly | yes    | yes | yes | Refused safely, but the guide told them to do it (A-F11)                                               |
+|    4 | =M-x org-canvas-validate=                                             | yes    | partly | yes | yes | The suppressed count names =org-canvas-validate-all=. Fine; the import steps do not mention validating |
+|    5 | =M-x org-canvas-diff= or =org-canvas-status=                          | yes    | yes    | yes | yes | Fine                                                                                                   |
+|    6 | From the menu, open a heading on Canvas                               | yes    | partly | yes | no  | Greyed out, although it only opens a browser (A-F14)                                                   |
+|    7 | Later, switch to their own course                                     | yes    | yes    | yes | no  | Still read-only, and the message sends them to a line that is not there (A-F10)                        |
+
+Failure story, step 7: the adopter activates their own course, syncs, and is told that "this course is marked read-only"; its credentials file has no such setting.
+
+** CW-A4 Copy last semester's course (UC-08, first half)
+
+- Actor: course owner.
+- Start: a finished course directory registered as "Fall 2026" and active in Emacs; an empty Spring course on Canvas.
+- Goal: Spring filled from the copy; Fall and its files untouched.
+
+| Step | Action                                                                          | Q1  | Q2     | Q3     | Q4     | Note                                                                                |
+|------+---------------------------------------------------------------------------------+-----+--------+--------+--------+-------------------------------------------------------------------------------------|
+|    1 | =cp -r fall spring=                                                             | yes | yes    | yes    | yes    | Brings last term's student files along; no document says to remove them (A-F6 note) |
+|    2 | =M-x org-canvas-new-semester=                                                   | yes | yes    | yes    | yes    | Menu label "New semester (retarget and strip sync stamps)". Fine                    |
+|    3 | "Course directory (the copy) to roll over:" change the offered path to the copy | yes | partly | partly | partly | The offered default is the original (A-F5)                                          |
+|    4 | "New Canvas course ID:"                                                         | yes | yes    | yes    | yes    | Fine                                                                                |
+|    5 | Read the report, answer yes                                                     | yes | yes    | yes    | partly | The report names the directory; the question does not (A-F5)                        |
+|    6 | Update dates and section names                                                  | yes | yes    | yes    | partly | Announcements are not mentioned (A-F6)                                              |
+|    7 | =M-x org-canvas-validate=                                                       | yes | yes    | yes    | partly | Past dates are named with file:line; undated old announcements are not (A-F6)       |
+|    8 | =M-x org-canvas-sync=                                                           | yes | yes    | yes    | yes    | Fine in the same session                                                            |
+|    9 | Return to Spring in a later session                                             | yes | no     | no     | no     | "Switch course" offers only Fall 2026 (A-F4)                                        |
+
+Failure stories:
+- Step 3: RET on the default strips the Fall directory, the copy the guide said to leave alone, and points its credentials at Spring.
+- Step 9: status says "Active course: Fall 2026" while the course is Spring; the next day choosing "Fall 2026" really does give Fall.
+
+** CW-A5 Switch between two courses (UC-08, second half)
+
+- Actor: course owner teaching two courses this term, both registered by the wizard.
+- Start: course X active.
+- Goal: edit and push something in course Y.
+
+| Step | Action                                                             | Q1  | Q2     | Q3  | Q4  | Note                                                                                                                                       |
+|------+--------------------------------------------------------------------+-----+--------+-----+-----+--------------------------------------------------------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-activate-course= (menu: "Switch course"), choose Y | no  | partly | yes | yes | The FAQ says opening a file is enough, so there is no reason to look for it (A-F1). Once run: "Activated course: Y (ID: 222 at ...)". Good |
+|    2 | Open Y's =pages.org=, edit, =M-x org-canvas-sync-page-at-point=    | yes | yes    | yes | no  | Without step 1 this writes to X and says "Page 'Week 1' synced." (A-F1)                                                                    |
+
+Failure story, step 2: the user follows the FAQ, opens the file and pushes. The page appears in the other class, the message reports success, and the heading's stamps now belong to the wrong course.
+
+** Findings (group A)
+
+*** A-F1 A push at point goes to the active course, not the file's course, and the FAQ says otherwise
+:PROPERTIES:
+:CUSTOM_ID: a-f1
+:END:
+
+- Where: CW-A5 step 2. =documentation/faq.org:35=; =lisp/org-canvas-core-heading.el:67-91=.
+- What happens: the FAQ says "Open a file in the course directory before running org-canvas commands, and it will load that directory's credentials." No code does this: there is no file-visiting hook and nothing searches the buffer's directory. With course X (111) active and point on a stamped page in course Y's =pages.org=, =org-canvas-sync-page-at-point= sent PUT to =courses/111/pages/week-1=, then after the 404 sent POST to =courses/111/pages=, printed "Page 'Week 1' synced." and overwrote the heading's =CANVAS_URL= and =CANVAS_UPDATED_AT=. A new announcement behaves the same way: it was posted to course 111.
+- Why it fails: Q1 and Q4. The documentation removes the reason to switch, and the success message does not name the course.
+- Severity: blocker (content, possibly an announcement, appears in the wrong live course).
+- Confidence: verified by running (page with an id; new announcement).
+- Suggested change: code: before a push at point, refuse a buffer that is not one of the active course's files. =org-canvas-adopt-at-point= already does this with "%s is not one of this course's Canvas files" (=lisp/org-canvas-adopt.el:38=). Docs, today: correct the FAQ answer to name =org-canvas-activate-course=.
+- Status: fixed: a push at point from a file outside the active course is refused, naming the course and =org-canvas-activate-course=; the FAQ says that one course is active at a time and that opening a file does not switch.
+
+*** A-F2 The first sync after an import rewrites every pulled item, though the manual says only the edited one is pushed
+:PROPERTIES:
+:CUSTOM_ID: a-f2
+:END:
+
+- Where: CW-A2 step 5. =documentation/manual.org:6423=, =documentation/workflows.org:128=; =lisp/org-canvas-core-pull.el:1145=; =lisp/org-canvas-core-sync.el:273=.
+- What happens: the manual says "Only the modified item will be pushed -- unchanged items are skipped thanks to payload hashing." A pull removes =PAYLOAD_HASH= (the manual says so itself four lines earlier, at 6419), and the skip needs a stored hash. Two pages were pulled and then synced with no edit: "Pages sync: 2 success, 0 skipped, 0 failed.", two PUTs. The body sent is the pandoc conversion: ~<div class="card"><h3>Rules</h3></div>~ on Canvas was replaced by ~<h3>Rules</h3>~. No conflict is raised, because the pull has just stamped the baseline.
+- Why it fails: Q3 and Q4. The user expects one item to change.
+- Severity: blocker (silently changes the HTML of a live course, and both guides instruct it).
+- Confidence: verified by running for pages; verified in code for the other types that use the shared pipeline.
+- Suggested change: docs first: replace the step with a push at point of the one edited heading, and say that the first full sync resends everything as converted. Code: have a whole-file pull store the hash of what it wrote, so an untouched heading is skipped.
+- Status: fixed in the documentation only: the import guides push the one edited heading at point and say that the first full sync resends every item as converted; the code is unchanged because PULL-06 is a standing decision.
+
+*** A-F3 The built-in =:vc= install in the readme does not work on Emacs 29 or 30
+:PROPERTIES:
+:CUSTOM_ID: a-f3
+:END:
+
+- Where: CW-A1 step 1. =readme.org:39-41=.
+- What happens: the readme labels the form "(Emacs 29+)". On Emacs 29.4 =use-package= has no such keyword: "Unrecognized keyword: :vc". On Emacs 30.2 the package installs and says so, but only the repository root is on =load-path=: 187 files fail to compile, =org-canvas-init= and =org-canvas-dispatch= are undefined, and =(require 'org-canvas)= fails with "Cannot open load file ... org-canvas-core". It worked on a 32.0.50 development build, which finds =lisp/= by itself, so a maintainer on a new Emacs will not see it.
+- Why it fails: Q4. The installer reports success and the next documented command does not exist.
+- Severity: blocker for this install route; the straight.el form beside it is separate and was not tested.
+- Confidence: verified by running =package-vc-install= from a local clone on 30.2 and 32.0.50, and the keyword on 29.4.
+- Suggested change: docs: ~:vc (:url "https://github.com/ransomts/org-canvas" :lisp-dir "lisp")~ and "(Emacs 30+)". With =:lisp-dir= the 30.2 install was re-run and both the load and the commands worked. While there, correct "Emacs 28.1 or later" at =documentation/manual.org:25=; the package requires 29.1.
+- Status: fixed: the readme uses =:lisp-dir "lisp"= and says Emacs 30+, checked by installing from a local clone on Emacs 30.2, and the manual says Emacs 29.1.
+
+*** A-F4 After a rollover Emacs still says it is on the old course, and the new one is not registered
+:PROPERTIES:
+:CUSTOM_ID: a-f4
+:END:
+
+- Where: CW-A4 step 9. =lisp/org-canvas-new-semester.el:143= (apply), =:286= (message); =lisp/org-canvas-status.el:152=.
+- What happens: after rolling Fall to Spring, =org-canvas-status= shows "Course: 999 | ..." and below it "Active course: Fall 2026". =org-canvas-courses= still holds only "Fall 2026", pointing at the Fall directory. In a later session, "Switch course" offers only that. Choosing it makes Fall active, and with A-F1 a push at point from a Spring file then goes to the Fall course (reproduced with a new announcement).
+- Why it fails: Q2 and Q4. The new course is not on the list, and the screen names the wrong one.
+- Severity: major.
+- Confidence: verified by running.
+- Suggested change: code: end the rollover with the wizard's "Register as course (empty to skip):" question, and set or clear the active name.
+- Status: fixed: the rollover drops the old course's name and asks for a name to register the new course under.
+
+*** A-F5 The rollover offers the original directory as the default, and the question does not name the directory
+:PROPERTIES:
+:CUSTOM_ID: a-f5
+:END:
+
+- Where: CW-A4 steps 3 and 5. =lisp/org-canvas-new-semester.el:245= and =:271-273=; =:242=.
+- What happens: "Course directory (the copy) to roll over:" is pre-filled with the active course's directory, which in the documented flow is the original. The confirmation is "Strip the sync state of 4 heading(s) and retarget the course to 999?". The path is on the report's third line, and both paths look alike.
+- Why it fails: Q3. A pre-filled answer reads as the right one.
+- Severity: major. It strips every id from last term's record and repoints its credentials. Canvas is not touched, and git recovers it if the user committed; the credentials file is not in git.
+- Confidence: verified by running (the default and the prompt texts).
+- Suggested change: code: name the directory in the question, and warn when it is a directory already registered in =org-canvas-courses=.
+- Status: fixed: the prompt starts beside the active course instead of in it, the question names the directory, and a registered or active course is warned about.
+
+*** A-F6 The rollover republishes last term's announcements, and nothing says so
+:PROPERTIES:
+:CUSTOM_ID: a-f6
+:END:
+
+- Where: CW-A4 steps 6 to 8. =documentation/workflows.org:149-158=, =documentation/manual.org:6439-6443=.
+- What happens: the rollover strips the ids of old announcements like everything else, so the sync creates them. An undated "Welcome" and a "Class cancelled Tuesday" with a September =DELAYED_POST_AT= were both POSTed as announcements to the new course. Validation warned only about the dated one. The steps mention dates, override tables and sections, not announcements.
+- Why it fails: Q1. Nothing prompts the user to clear the file.
+- Severity: major. In a published course students would see the old notices, and Canvas would probably notify them; in an unpublished shell it is clutter to delete.
+- Confidence: verified by running (the POSTs and the validation output); the student-facing effect is judgement about Canvas.
+- Suggested change: docs: add a step, "Empty =announcements.org=, or keep only what you will reuse". The same step can say to delete last term's =people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org= and =submissions/=, which =cp -r= also carries over.
+- Status: fixed: the report counts the old announcements and names the student data that came along, the rollover offers to set =announcements.org= aside, and the guides have a step for both.
+
+*** A-F7 After restarting Emacs the course is not loaded, and the error points to the wizard
+:PROPERTIES:
+:CUSTOM_ID: a-f7
+:END:
+
+- Where: CW-A1 step 15. =lisp/org-canvas-core-config.el:354-392=; =lisp/org-canvas-core-api.el:308=; =readme.org:71-84=.
+- What happens: at load time the package looks for =org-canvas-credentials.el= on =load-path= only, and a course directory is not on it. In a fresh Emacs =org-canvas-sync= stops with "API token not configured.  Add a line to ~/.authinfo.gpg: ... or set org-canvas-api-token in org-canvas-credentials.el / Run M-x org-canvas-init for guided setup". The file it names exists and is correct. The working answer, =org-canvas-activate-course=, is not in readme.org, the workflows guide, the FAQ or the message, and it works only for a course that was registered.
+- Why it fails: Q2 and Q3.
+- Severity: major (every user, on the second day).
+- Confidence: verified by running.
+- Suggested change: code: add "or M-x org-canvas-activate-course to load a course you have set up" to the message, and let the wizard's register prompt say what it is for. Docs: a "Coming back tomorrow" paragraph in the quick start.
+- Status: fixed: the message names =org-canvas-activate-course= first, the register question says what it is for, activation says how to register when nothing is, and the readme has "Coming Back Tomorrow".
+
+*** A-F8 The default Canvas URL is a host most instructors are not on, and the failure blames the token
+:PROPERTIES:
+:CUSTOM_ID: a-f8
+:END:
+
+- Where: CW-A1 step 5. =lisp/org-canvas-setup.el:123= and =:151=; =lisp/org-canvas-core-api.el:648=.
+- What happens: the prompt offers =https://canvas.instructure.com=, and readme.org's sample credentials use it too. A token from another instance sent there should get a 401, and the wizard then says "Connection failed: ... Authentication failed (HTTP 401). Your API token may have expired. Generate a new one at Canvas > Account > Settings > Approved Integrations." followed by "Save credentials anyway?". =org-canvas-test-connection= says "Regenerate your API token." Neither names the host.
+- Why it fails: Q4. The feedback points at the wrong field.
+- Severity: major.
+- Confidence: verified by running with a stubbed 401 (the texts); that the real host answers 401 is judgement.
+- Suggested change: code: make the prompt "Canvas base URL (the address you use for Canvas, e.g. https://yourschool.instructure.com):" and have the 401 message name the host it asked.
+- Status: fixed: the wizard offers no default URL and refuses an empty one, and both 401 messages name the address that was asked.
+
+*** A-F9 The documented import order can commit the roster and gradebook to git
+:PROPERTIES:
+:CUSTOM_ID: a-f9
+:END:
+
+- Where: CW-A2 step 6. =documentation/migration.org:69-88=, =documentation/workflows.org:124-129=; =lisp/org-canvas-core-config.el:872-885=.
+- What happens: migration.org says the pulls "add their file names to =.gitignore= themselves in a git work tree, so they stay out of the commit". Its own steps run the pull at step 3 and =git init= at step 5, so there is no work tree when the pull runs and it adds nothing. The commands then ignore only the credentials file and run =git add *.org=, which includes =people.org=, =groups.org=, =gradebook.org= and =discussion-replies.org=.
+- Why it fails: Q4. The text says the user is already protected.
+- Severity: major. The wizard's =.gitignore= offer prevents it, so it reaches those who declined it or wrote the credentials file by hand, a route readme.org also gives.
+- Confidence: verified in code.
+- Suggested change: docs: move =git init= before the pull in both guides.
+- Status: fixed: =git init= comes before the pull in all three guides, and the commit command leaves ignored files out.
+
+*** A-F10 Switching from a read-only course leaves the user's own course read-only
+:PROPERTIES:
+:CUSTOM_ID: a-f10
+:END:
+
+- Where: CW-A3 step 7. =lisp/org-canvas-setup.el:52-54= and =:220-237=; =lisp/org-canvas-core-api.el:903=.
+- What happens: after activating a read-only course and then an owned one, the message is "Activated course: O (ID: 333 at ...)" and =org-canvas-read-only= is still t. A write is refused with "This course is marked read-only ... set org-canvas-read-only to nil in org-canvas-credentials.el to allow writes". The wizard writes no such line for an owned course, so the user finds nothing to change; adding one takes effect only after activating again. The behaviour is deliberate and specified (LIFE-11, fail closed); the finding is that the user cannot see it.
+- Why it fails: Q4 at the switch, Q3 at the refusal.
+- Severity: major (long delay, no harm).
+- Confidence: verified by running.
+- Suggested change: code, keeping LIFE-11: have the wizard write =(setq org-canvas-read-only nil)= for an owned course, and have activation append "(read-only)" to its message when the flag is on.
+- Status: fixed, keeping LIFE-11: the wizard writes the flag for an owned course too, and activation, the rollover and the refusal say why the course is read-only and which line clears it.
+
+*** A-F11 The import steps tell a read-only adopter to sync
+:PROPERTIES:
+:CUSTOM_ID: a-f11
+:END:
+
+- Where: CW-A3 step 3. =documentation/workflows.org:128=, =documentation/manual.org:6423=.
+- What happens: neither import section mentions the ownership question or a read-only course; both end in =org-canvas-sync=. The adopter is refused with a clear message. UC-07 already lists this as an open question.
+- Why it fails: Q1.
+- Severity: minor (the guard holds).
+- Confidence: verified in code.
+- Suggested change: docs: "If you answered that you do not own the course, stop here and use =org-canvas-validate= and =org-canvas-diff=." Best done together with A-F2.
+- Status: fixed: the import steps in all three guides tell a read-only adopter to stop before any push.
+
+*** A-F12 Two things must exist before the wizard, and the guides do not say so
+:PROPERTIES:
+:CUSTOM_ID: a-f12
+:END:
+
+- Where: CW-A1 step 3. =documentation/manual.org:6370=; =lisp/org-canvas-setup.el:122= and =:125=.
+- What happens: the manual introduces the workflow as "a brand-new course that doesn't exist on Canvas yet (or exists but is empty)", yet the wizard needs the ID of an existing course. The directory prompt also accepts only an existing directory. UC-06 already notes the first as an open question.
+- Why it fails: Q2.
+- Severity: minor.
+- Confidence: verified in code.
+- Suggested change: docs: one line before =M-x org-canvas-init=: create the empty course in Canvas (or ask your Canvas office) and make the course directory first.
+- Status: fixed: the readme, manual, workflows guide and FAQ say to create the course on Canvas and the directory first, and the directory prompt says it must exist.
+
+*** A-F13 "All content types" creates twelve files and leaves out three the guide then asks for
+:PROPERTIES:
+:CUSTOM_ID: a-f13
+:END:
+
+- Where: CW-A1 step 8. =lisp/org-canvas-setup.el:15-20= and =:168=.
+- What happens: the prompt is "Create skeleton .org files for all content types?". =group-categories.org= and =calendar.org= (steps 2 and 11 of the table at =documentation/workflows.org:53= and =:62=) and =new-quizzes.org= are not created. Each skeleton holds a title and "# See documentation/manual.org for property reference", a path that does not exist from the course directory.
+- Why it fails: Q4.
+- Severity: minor.
+- Confidence: verified in code.
+- Suggested change: code: add the three names, or say "the main content types" as readme.org does; use the manual's web address in the comment.
+- Status: fixed: the three files are created, the prompt says "main content types", and the skeleton comment links to the manual on the web.
+
+*** A-F14 A read-only course greys out the two commands that only open a browser
+:PROPERTIES:
+:CUSTOM_ID: a-f14
+:END:
+
+- Where: CW-A3 step 6. =lisp/org-canvas-transient.el:92-99=.
+- What happens: "Open heading at point on Canvas" and "Open heading's edit page on Canvas" sit in the Sync group, which is disabled as a whole on a read-only course. Looking at the live course is what an adopter wants to do. =M-x org-canvas-browse-at-point= is not affected.
+- Why it fails: Q2.
+- Severity: minor.
+- Confidence: verified in code.
+- Suggested change: code: move the two lines to the Tools group.
+- Status: fixed: both entries moved to the Tools group.
+
+*** A-F15 A course that keeps its token in authinfo inherits the previous course's token
+:PROPERTIES:
+:CUSTOM_ID: a-f15
+:END:
+
+- Where: CW-A5 step 1. =documentation/manual.org:99=; =lisp/org-canvas-setup.el:216-228=.
+- What happens: the manual says to leave the token line out of the credentials file when using authinfo. Activation clears the token cache but not =org-canvas-api-token=, and a non-empty value wins. After a course with a token in its file, activating one without left the first course's token in use.
+- Why it fails: Q4.
+- Severity: minor: harmless when both courses use one Canvas account. With two institutions, one school's token is sent to the other's server and the user sees a 401.
+- Confidence: verified by running.
+- Suggested change: code: set =org-canvas-api-token= to "" before loading the next credentials file, as is already done for the write allowlist.
+- Status: fixed: activation drops a token that came from another course's credentials file and keeps one set in an init file.
+
+** Works well (group A)
+- The wizard proves the connection before writing anything, and every refusal leaves the directory as it was.
+- The ownership question is asked in plain words, and its effect is echoed at once.
+- The rollover prints every heading it would strip and writes nothing until the user types yes.
+- Validation reports file:line, and the workflows guide's own examples pass it without errors.
+- Pull-all asks before overwriting stamped headings and says what a missing pandoc will mean.
+
+* Group B: Weekly and Daily Work
+
+Expert inspection, not user testing: nobody was observed. The persona is the brief's: daily Emacs and Org user, knows Canvas's web UI, has read the quick start, first time with this package, does not read Elisp.
+
+"Verified by running" means the real commands ran in a scratch copy of the repository (credentials files left out) with =org-canvas-api-request= replaced by a stub and the keystrokes supplied. No Canvas server was contacted.
+
+Merged headings: "Adding a New Assignment" with per-assignment steps 1, 2 and 4 (CW-B1); "Adding a New Week/Module" with step 3 (CW-B2); "Updating Due Dates" with "Quick Edit and Push" (CW-B3); section dates with step 5 (CW-B4); both announcement headings (CW-B6); "Checking Sync Status" with "End-of-Week Review" (CW-B10). Not walked on their own: UC-15, UC-16, UC-18, UC-19, UC-60, UC-61, UC-63, UC-64.
+
+* Journeys
+
+** CW-B1 Add a new assignment, with a rubric (UC-09, UC-13, UC-59)
+
+Actor: course owner. Start: the course is synced; =assignments.org=, =rubrics.org= and =assignment-groups.org= exist. Goal: the assignment is on Canvas with points, due date, group and rubric.
+
+| Step | Action                                                    | Q1     | Q2     | Q3     | Q4     | Note                                                                                                                        |
+|------+-----------------------------------------------------------+--------+--------+--------+--------+-----------------------------------------------------------------------------------------------------------------------------|
+|    1 | Open =assignments.org=, type the heading, drawer and body | yes    | yes    | yes    | n/a    | The workflow example can be copied. The heading is published unless it says otherwise, which this step does not say (B-F17) |
+|    2 | Type the rubric in =rubrics.org= and add =RUBRIC_LINK=    | yes    | yes    | partly | n/a    | The =:40pt:= tag is explained directly under the example                                                                    |
+|    3 | =M-x org-canvas-validate=                                 | partly | partly | yes    | yes    | The weekly steps do not mention it here; the menu has it as =v=                                                             |
+|    4 | =M-x org-canvas-sync=                                     | yes    | yes    | yes    | partly | "Sync complete: N synced, N skipped, N failed."; conflicts are left out (B-F13)                                             |
+
+- Success: one command creates rubric, assignment and association in the right order, so the instructor need not know the order.
+- Failure, step 1: a Canvas user expects a new item to start as a draft. Here it is published on the first sync.
+
+** CW-B2 Put it in a module, or add a new week (UC-09)
+
+Actor: course owner. Start: CW-B1 is done, or the week's content exists in its files. Goal: students see the item in the week's module.
+
+| Step | Action                                                       | Q1     | Q2  | Q3  | Q4 | Note                                                                       |
+|------+--------------------------------------------------------------+--------+-----+-----+----+----------------------------------------------------------------------------|
+|    1 | In =modules.org=, add the module heading and an item heading | yes    | yes | yes | no | The documented item format does not work (B-F3)                            |
+|    2 | =M-x org-canvas-validate=                                    | partly | yes | yes | no | Says "Validation passed: no issues found" on the broken item               |
+|    3 | =M-x org-canvas-sync-modules= or =org-canvas-sync=           | yes    | yes | yes | no | "Modules sync: 1 success, 0 skipped, 0 failed." while the item was skipped |
+
+- Failure, steps 1 to 3: the instructor copies the example, validation passes, the sync reports success, and the module on Canvas is empty.
+- Success on the other route: someone who copies =demo-course/modules.org= puts the link in the heading itself, which works.
+
+** CW-B3 Edit one thing and push it (UC-13)
+
+Actor: course owner. Start: a synced heading, for example a due date to move. Goal: only that change reaches Canvas.
+
+| Step | Action                                                                          | Q1  | Q2  | Q3  | Q4     | Note                                                                                         |
+|------+---------------------------------------------------------------------------------+-----+-----+-----+--------+----------------------------------------------------------------------------------------------|
+|    1 | Open the file, go to the heading, edit                                          | yes | yes | yes | n/a    | Ordinary Org                                                                                 |
+|    2 | =M-x org-canvas-sync-assignment-at-point=, or =M-x org-canvas-dispatch= =@= =a= | yes | yes | yes | partly | Correct only with point in the top part of the entry (B-F4) and the right type letter (B-F5) |
+|    3 | Read the echo area                                                              | yes | yes | yes | partly | "Assignment 'Homework 1' synced." names the heading, which is the only clue to a wrong push  |
+
+- Success: with point on the level-1 heading, or in the text before any sub-heading, the push is one step and names what it sent.
+- Failure, step 2: the edit is often in a sub-section such as =** Requirements=. Point is still there when the command runs.
+
+** CW-B4 Give sections different dates (UC-62)
+
+Actor: course owner. Start: a synced assignment and =sections.org= pulled. Goal: each section sees its own date and nobody else's dates change.
+
+| Step | Action                                    | Q1  | Q2  | Q3     | Q4  | Note                                                      |
+|------+-------------------------------------------+-----+-----+--------+-----+-----------------------------------------------------------|
+|    1 | Add or edit the =#+NAME: overrides= table | yes | yes | yes    | n/a | Example is complete                                       |
+|    2 | =M-x org-canvas-sync-overrides=           | yes | yes | partly | no  | Also deletes overrides made in the web UI, unasked (B-F6) |
+
+- Failure, step 2: "Override sync: 1 assignments, 0 created, 0 updated, 1 deleted." is the first and only sign that a student's extension is gone. It does not name the student.
+- Success on the other route: =org-canvas-sync-assignment-at-point= sends the same table and asks before it deletes.
+
+** CW-B5 Move an item to another week (UC-47)
+
+Actor: course owner. Start: a stamped item under one module. Goal: the item sits in another module with its id kept.
+
+| Step | Action                                                   | Q1  | Q2  | Q3  | Q4  | Note                                    |
+|------+----------------------------------------------------------+-----+-----+-----+-----+-----------------------------------------|
+|    1 | Cut the item heading and paste it under the other module | yes | yes | yes | n/a | The natural Org action is the right one |
+|    2 | =M-x org-canvas-sync-modules=                            | yes | yes | yes | yes | A dry run names the move first          |
+
+- Success story throughout, from the manual and the report's code; the move itself was not run. The likeliest wrong turn is copying instead of cutting, and the manual says validation warns when two item headings claim one =CANVAS_ID=.
+
+** CW-B6 Post an announcement, now or later (UC-13)
+
+Actor: course owner. Start: =announcements.org= holds earlier announcements. Goal: students get this message, once.
+
+| Step | Action                                                                     | Q1  | Q2  | Q3  | Q4  | Note                                                     |
+|------+----------------------------------------------------------------------------+-----+-----+-----+-----+----------------------------------------------------------|
+|    1 | Add a heading and text; =DELAYED_POST_AT= to schedule                      | yes | yes | yes | n/a | Canvas does the scheduling, so no later action is needed |
+|    2 | =M-x org-canvas-sync-announcement-at-point=, or =@= =n=                    | yes | yes | yes | yes | "Announcement 'Office Hours Moved' synced."              |
+|    3 | Only if the title was used before: answer =[a]dopt [s]kip [c]reate anyway= | no  | yes | no  | no  | The recommended key rewrites the old announcement (B-F8) |
+
+- Failure, step 3: the instructor wants a new post. "adopt" is what the manual calls the usual answer, and "create anyway" reads like a warning.
+
+** CW-B7 Release a week, by hand or on a schedule (UC-17)
+
+Actor: course owner. Start: the week is written but should not be visible yet. Goal: it becomes visible at the chosen moment and nothing else changes.
+
+| Step | Action                                                               | Q1  | Q2  | Q3  | Q4     | Note                                                                                           |
+|------+----------------------------------------------------------------------+-----+-----+-----+--------+------------------------------------------------------------------------------------------------|
+| 1a   | By hand: =M-x org-canvas-publish-module= (menu =m=), pick the module | yes | yes | yes | yes    | "Published 'Week 5': 2 heading(s) changed"                                                     |
+| 2a   | Answer "Push the change to Canvas now?"                              | yes | yes | no  | partly | =y= syncs the whole course (B-F9)                                                              |
+| 1b   | On a schedule: add =PUBLISH_AT= to the module                        | yes | yes | yes | no     | The module is published on the next sync, not on the date (B-F7)                               |
+| 2b   | Run =org-canvas-sync= after the date                                 | no  | no  | no  | partly | Needed for a module that starts unpublished; the manual says the semester can "release itself" |
+| 1c   | One heading: =M-x org-canvas-unpublish-at-point= (menu =N=)          | yes | yes | yes | yes    | Label says "only the flag"; the message says so again                                          |
+
+- Success: 1c states exactly what it sent and climbs from a sub-heading to its item.
+- Failure, 1b: the instructor follows the manual's example, syncs in August, and Week 13 is visible in August.
+
+** CW-B8 Validate before pushing (UC-10)
+
+Actor: course owner. Start: local edits. Goal: find mistakes before students do.
+
+| Step | Action                               | Q1  | Q2  | Q3  | Q4  | Note                                                     |
+|------+--------------------------------------+-----+-----+-----+-----+----------------------------------------------------------|
+|    1 | =M-x org-canvas-validate= (menu =v=) | yes | yes | yes | yes | Severity counts, one line per finding with file and line |
+|    2 | Jump to a finding, fix it, run again | yes | yes | yes | yes | =next-error= works                                       |
+
+- Success story. The gap is trust: "Validation passed: no issues found" is also what the broken module item (B-F3) and the too-early week (B-F7) get.
+
+** CW-B9 Answer a conflict or a duplicate title during a sync (UC-14)
+
+Actor: course owner. Start: a TA edited a page or moved a due date on Canvas since the last sync. Goal: keep the right version of each item.
+
+| Step | Action                             | Q1     | Q2     | Q3  | Q4     | Note                                                                                    |
+|------+------------------------------------+--------+--------+-----+--------+-----------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-sync=              | yes    | yes    | yes | yes    | =*canvas-conflict*= opens with a prompt                                                 |
+|    2 | Compare the two versions           | yes    | partly | no  | n/a    | Own text shown as "(none)" for pages (B-F2); a changed date is not shown at all (B-F10) |
+|    3 | Press =p= or =l= for this item     | yes    | yes    | yes | no     | Both keys do the same as =s= (B-F1)                                                     |
+|    4 | Press =P=, =L= or =S= for the rest | partly | yes    | yes | partly | Works, but only within one content type (B-F16)                                         |
+|    5 | Read the closing line              | yes    | yes    | no  | no     | "Sync complete: 1 synced, 0 skipped, 0 failed." with a conflict unresolved (B-F13)      |
+
+- Failure, step 3: the instructor presses =p=, reads "not pushed — the remote item was modified since the last sync", tries again, and gets the same question. The working keys are the capitals, described as "apply to all", which a careful person avoids.
+- What a tired instructor would press: on a page conflict the screen shows nothing of theirs and a full text from Canvas, so =l= looks safe. It does nothing. =L= then works, and replaces every later conflicting page with Canvas's version.
+- Wrong turn: =M-x org-canvas-force-push=, which =workflows.org= offers just below and which asks nothing (B-F15).
+
+** CW-B10 End-of-week review: is everything in order? (UC-20 to UC-23)
+
+Actor: course owner. Start: a week of edits, some perhaps not pushed; perhaps web edits by a TA. Goal: know what differs and settle it.
+
+| Step | Action                                       | Q1  | Q2     | Q3     | Q4     | Note                                                                                              |
+|------+----------------------------------------------+-----+--------+--------+--------+---------------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-status= (menu =S=)           | yes | yes    | partly | no     | Edited but unpushed headings count as "Synced" (B-F14)                                            |
+|    2 | =M-x org-canvas-diff= (menu =r=)             | yes | yes    | yes    | yes    | Shows both values per field                                                                       |
+|    3 | Decide which side is right for a CHANGED row | yes | partly | no     | n/a    | The row does not say it is the instructor's own unpushed edit (B-F11)                             |
+|    4 | Press =p=, =A=, =a=, =k= or =RET=            | yes | yes    | partly | partly | =p= means pull here and push at the conflict prompt (B-F11); a declined pull reads PULLED (B-F12) |
+|    5 | =git commit=                                 | yes | yes    | yes    | yes    | Ordinary git                                                                                      |
+
+- Success: the report never writes by itself, =RET= goes to the heading, and =k= asks first, naming submissions and scores.
+- Failure, step 3: there is no key for "mine is right, send it". The legend offers =p pull= and =A adopt drift=, both of which discard the local value.
+
+* Results
+
+** Findings (group B)
+
+Ordered by severity, so the numbers are out of sequence. Line numbers are at commit a434b3d.
+
+*** B-F1 Lowercase p and l at the conflict prompt do nothing
+:PROPERTIES:
+:CUSTOM_ID: b-f1
+:END:
+
+- Where: CW-B9 step 3; =lisp/org-canvas-core-conflict.el:230-237=
+- What happens: the prompt is "[p]ush [l]pull [s]kip (capitals = all): ". Pressing =p= or =l= sends nothing and changes nothing. The =pcase= has branches only for =push-all=, =pull-all= and =skip-all=; the plain answers fall to the last branch, which logs "[Conflict] Unexpected choice push, defaulting to skip". The echo area says "Page 'Week 3 notes' not pushed — the remote item was modified since the last sync."
+- Why it fails: Q4. The message is the one a skip gives, so the instructor concludes that the key was not read or that Canvas refused.
+- Severity: blocker. A single conflict cannot be resolved with the documented keys; only the "all" keys work.
+- Confidence: verified by running. With =p=, =l= and =s= the only request was the GET; with =P= the PUT went out. The specs mock =org-canvas--resolve-conflict= or use only capitals, so none covers the plain answers' return value.
+- Suggested change (code): add a branch returning =push=, =pull= and =skip= unchanged, and a spec for each. PUSH-23 in =documentation/specs/push-pipeline.org= is not met today.
+- Status: fixed: =p=, =l= and =s= answer the conflict prompt.
+
+*** B-F3 The module item example in workflows.org is skipped, and everything says it worked
+:PROPERTIES:
+:CUSTOM_ID: b-f3
+:END:
+
+- Where: CW-B2; =documentation/workflows.org:184-190= and =362-368=; =lisp/org-canvas-module-items.el:373=
+- What happens: both examples put the link in the body under a plain heading. The push reads links only from the heading, so it logs "Unresolved: 'Homework 3' declares ITEM_TYPE Assignment but links nothing and has no CANVAS_ID" and "Skipping 'Homework 3': no linked content synced". The echo area says "Modules sync: 1 success, 0 skipped, 0 failed." and validation says "Validation passed: no issues found".
+- Why it fails: Q4. Nothing outside the log says the item is missing.
+- Severity: blocker for anyone following the workflow guide.
+- Confidence: verified by running, with the assignment already synced.
+- Suggested change (docs): make the heading the link, as =demo-course/modules.org= does. Then (code): have validation report an item with an =ITEM_TYPE=, no link and no id.
+- Status: fixed: the examples in workflows.org, manual.org and faq.org make the heading the link, and validation reports an item with an =ITEM_TYPE=, no link and no id as an error.
+
+*** B-F4 Pushing at point from a sub-heading creates a second, published item
+:PROPERTIES:
+:CUSTOM_ID: b-f4
+:END:
+
+- Where: CW-B3 step 2; =lisp/org-canvas-core-heading.el:85=
+- What happens: the command goes to the nearest heading, not the item's level-1 heading. With point under =** Requirements= of an assignment it created a published assignment called "Requirements", stamped that sub-heading, left the real assignment unpushed, and said "Assignment 'Requirements' synced." Pages, discussions and announcements behave the same. In =quizzes.org=, point in a question sent PUT =quizzes/61=, where 61 was the question's id.
+- Why it fails: Q3 and Q4. The success message differs from the expected one only by the title.
+- Severity: blocker. It puts stray items in front of students; from =announcements.org= it posts a new announcement. The readme's own example assignment has a =** Requirements= sub-heading.
+- Confidence: verified by running for assignments, pages, discussions, announcements and quizzes. Modules climb to the right heading; rubrics stop with an error.
+- Suggested change (code): climb to the item's level first, as the module push and =org-canvas-publish-at-point= already do.
+- Status: fixed: a push from a sub-heading climbs to the heading that owns it.
+
+*** B-F6 Two recommended commands delete a student's extension without asking
+:PROPERTIES:
+:CUSTOM_ID: b-f6
+:END:
+
+- Where: CW-B4 step 2; =documentation/workflows.org:224= and =390=; =lisp/org-canvas-sections.el:1244=
+- What happens: with a section table in Org and a one-student extension given in the web UI, =org-canvas-sync-overrides= sent the DELETE and said "Override sync: 1 assignments, 0 created, 0 updated, 1 deleted." =org-canvas-sync= runs the same pass. The at-point push asks first. The drift report tells the reader "so a push keeps it" (=lisp/org-canvas-diff-report.el:134=), while the manual's drift section says "the next push of that heading deletes it" (=documentation/manual.org:4164=).
+- Why it fails: Q3. "Push the overrides" does not suggest removing other people's, and one screen says the opposite.
+- Severity: blocker. A student loses a granted deadline, and the message does not say who.
+- Confidence: verified by running for =org-canvas-sync-overrides=; =org-canvas-sync= from the use case and code. The manual (line 2639) and UC-62 document this as intended; =workflows.org= does not mention it.
+- Suggested change (code): ask in the whole-file pass too, once, listing who loses what. At least (docs): point =workflows.org= to the at-point push, and correct the report row and manual line 4164.
+- Status: fixed: the whole-file overrides pass and =org-canvas-sync= ask once, naming who loses which override, and an unattended or dry run keeps them and says so.
+
+*** B-F7 A module scheduled with PUBLISH_AT is published on the first sync
+:PROPERTIES:
+:CUSTOM_ID: b-f7
+:END:
+
+- Where: CW-B7 step 1b; =documentation/manual.org:3881-3894=; =lisp/org-canvas-modules.el:258=
+- What happens: the manual's example gives the module only =PUBLISH_AT=. =PUBLISHED= defaults to true and the module's payload ignores a future =PUBLISH_AT=, so a module dated November 2027 was created with =published= true at once. Content the module links is published by its own default too. Validation says "No issues found."
+- Why it fails: Q4. Nothing says the module is live, and the date in the file suggests that it is not.
+- Severity: blocker. Unreleased material becomes visible.
+- Confidence: verified by running for the module; content defaults verified in code.
+- Suggested change (code): send a module with a future =PUBLISH_AT= and no =PUBLISHED= as unpublished, or have validation warn. Docs meanwhile: add =:PUBLISHED: false= to the example on the module and its content, and say that a release needs an =org-canvas-sync= after the date; "release itself" (line 3894) suggests otherwise.
+- Status: fixed: a module, or an item, whose =PUBLISH_AT= is ahead and that writes no =PUBLISHED= goes out unpublished, and so does the content it links; the pull and the drift report read it the same way, and the manual says a release needs a sync after the date.
+
+*** B-F2 The conflict screen shows your own page or announcement as "(none)"
+:PROPERTIES:
+:CUSTOM_ID: b-f2
+:END:
+
+- Where: CW-B9 step 2; =lisp/org-canvas-core-conflict.el:120=
+- What happens: the local side is read from =:description=, but pages keep their text under =:body= and announcements and discussions under =:message=. The diff shows "-(none)" as "YOUR local Org file" and the whole Canvas text in green.
+- Why it fails: Q3. It says the local version is empty, so pull looks harmless.
+- Severity: major. It invites discarding local work, and with B-F1 the pull key that works is =L=, for every later conflict of that type.
+- Confidence: verified by running for pages; the two others verified in code (=lisp/org-canvas-announcements.el:109=, =lisp/org-canvas-discussions.el:394=).
+- Suggested change (code): read =:description=, then =:body=, then =:message=.
+- Status: fixed: the screen reads each type's own text.
+
+*** B-F10 The conflict screen does not show a changed date, points or publish state
+:PROPERTIES:
+:CUSTOM_ID: b-f10
+:END:
+
+- Where: CW-B9 step 2; =lisp/org-canvas-core-conflict.el:134-151=
+- What happens: only title and body are compared. When a TA had moved the due date by a week, the screen showed a "Body Diff" that differed only in where the HTML line broke, and no mention of the date.
+- Why it fails: Q3. The instructor sees no real difference and pushes, undoing the TA's change.
+- Severity: major. Due dates are a likely thing for a TA to change.
+- Confidence: verified by running.
+- Suggested change (code): list the differing properties above the body, using the comparison the drift report already has. The manual's description (=documentation/manual.org:3687-3692=, "side-by-side", "truncated to 500 characters") is also out of date.
+- Status: fixed: the screen lists every compared property that differs.
+
+*** B-F8 "Adopt" overwrites an earlier announcement that has the same title
+:PROPERTIES:
+:CUSTOM_ID: b-f8
+:END:
+
+- Where: CW-B6 step 3; =lisp/org-canvas-core-push.el:1047=; =documentation/manual.org:3765=
+- What happens: a second "Office Hours Moved" gives "'Office Hours Moved' already exists on Canvas (id 501). [a]dopt [s]kip [c]reate anyway (capitals = all): ". Pressing =a= sent the week-8 text to id 501, although the week-3 heading in the same file already carried 501. Both headings now have the same id, and no new announcement was posted.
+- Why it fails: Q3. The prompt assumes a lost stamp and does not say that another heading owns the item. The manual calls adopt "the usual answer".
+- Severity: major. The old post is rewritten and the new one never goes out, while the message says "synced".
+- Confidence: verified by running.
+- Suggested change (code): when another heading in the file already has that id, say so and do not offer adopt.
+- Status: fixed: an item another heading is stamped with is never adopted, and the prompt says so.
+
+*** B-F9 "Push the change to Canvas now?" pushes every pending edit in the course
+:PROPERTIES:
+:CUSTOM_ID: b-f9
+:END:
+
+- Where: CW-B7 step 2a; =lisp/org-canvas-publish.el:80-81=
+- What happens: =y= calls =org-canvas-sync=, the whole course. The question speaks of "the change", straight after "Published 'Week 5': 2 heading(s) changed".
+- Why it fails: Q3. Half-finished edits in other files go out with the week.
+- Severity: major.
+- Confidence: verified by running (the call), and in code.
+- Suggested change (code, wording only): "Sync the whole course to Canvas now?"
+- Status: fixed: the question is now "Sync all of COURSE to Canvas now, every unpushed edit in every file included?".
+
+*** B-F5 The at-point menu lets you push a heading as the wrong type
+:PROPERTIES:
+:CUSTOM_ID: b-f5
+:END:
+
+- Where: CW-B3 step 2; =lisp/org-canvas-transient.el:27-29=; =lisp/org-canvas-core-heading.el:85=
+- What happens: in =announcements.org=, =@= then =a= means Assignment; Announcement is =n=. Pressing =a= created a published assignment "Welcome" with the announcement's text and replaced the heading's =CANVAS_ID= with the new one, so the heading lost its announcement.
+- Why it fails: Q2. The menu asks for something the file already determines, and the obvious letter is the wrong one.
+- Severity: major. It needs a wrong key, but the result is a public stray item and a lost id.
+- Confidence: verified by running, with the stub answering 404 for the unknown id.
+- Suggested change (code): refuse when the buffer's file belongs to another content type, as =org-canvas-publish-at-point= does.
+- Status: fixed: a push at point, from the menu or by =M-x=, refuses in a file registered to another content type, sends nothing and names the command to use there.
+
+*** B-F11 The drift report does not say whose change it is, and p means the opposite of p elsewhere
+:PROPERTIES:
+:CUSTOM_ID: b-f11
+:END:
+
+- Where: CW-B10 steps 3 and 4; =lisp/org-canvas-diff-report.el:188-195=, =425= and =460=; =lisp/org-canvas-drift.el:589=
+- What happens: a due date edited in Org and not pushed appears as "CHANGED   Homework 1", with both values and no comment. The only hint is a missing "(Canvas updated ...)". The legend offers "p pull" and "A adopt drift". =A= replaced the new due date with the old one at once; it asks only about bodies. At the conflict prompt =p= is push.
+- Why it fails: Q3. "CHANGED" reads as changed on Canvas, and no key sends the local value.
+- Severity: major. Unpushed work is lost, though =p= asks first and git can restore it.
+- Confidence: verified by running for the row and for =A=; that a slip between the two meanings of =p= is likely is judgement.
+- Suggested change (code): append "(not changed on Canvas since your last sync: your edit is unpushed; sync to send it)" to such rows, and have =A= ask on them.
+- Status: fixed: each CHANGED row says whose change it is, or that nothing dates it; =A= asks, naming both values, before it replaces an edit that may be unpushed; the legend and the conflict prompt spell out the direction of =p=, whose keys are unchanged.
+
+*** B-F12 Answering no to a pull still marks the row PULLED
+:PROPERTIES:
+:CUSTOM_ID: b-f12
+:END:
+
+- Where: CW-B10 step 4; =lisp/org-canvas-diff-verbs.el:546-551= (same pattern at =494-495=)
+- What happens: =p=, then no to "Replace 'Homework 1' with the version on Canvas? ", leaves the file alone but the row becomes "PULLED    Homework 1 (id 11)". The code returns =t= whatever the answer.
+- Why it fails: Q4. The report records something that did not happen.
+- Severity: major. The difference looks settled; =g= brings it back.
+- Confidence: verified by running.
+- Suggested change (code): return the answer from =org-canvas-pull-at-point=.
+- Status: fixed: a no leaves the row as it was, and a pull that finds the item deleted marks the row GONE.
+
+*** B-F13 The closing line of a sync leaves out conflicts
+:PROPERTIES:
+:CUSTOM_ID: b-f13
+:END:
+
+- Where: CW-B9 step 5; =lisp/org-canvas.el:422-450=
+- What happens: with one heading held at a conflict the last line was "Sync complete: 1 synced, 0 skipped, 0 failed." A dry run with one conflict and one update said "Dry-run complete: 1 would sync, 0 skipped." A dry run whose only pending item was a conflict said "Sync complete: 0 synced, 0 skipped, 0 failed.", which does not even say it was a dry run.
+- Why it fails: Q4. The per-type line that counts conflicts has scrolled past; the log's table does show them.
+- Severity: major.
+- Confidence: verified by running.
+- Suggested change (code): add the conflict and pulled counts, and choose the dry-run wording from =org-canvas--dry-run=.
+- Status: fixed: the closing line names conflicts, pulls and what was created again.
+
+*** B-F14 Status counts an edited, unpushed heading as "Synced"
+:PROPERTIES:
+:CUSTOM_ID: b-f14
+:END:
+
+- Where: CW-B10 step 1; =lisp/org-canvas-status.el:131=; =documentation/workflows.org:301= and =500=
+- What happens: two pages edited since the last push gave "Synced: 2     Pending: 0". The count means "has a Canvas id". =workflows.org= line 500 says to run it "to verify all content is synced".
+- Why it fails: Q3 and Q4. "Pending: 0" answers the question "did I forget to push anything?" wrongly.
+- Severity: major. The next workflow step, =org-canvas-diff=, does catch it.
+- Confidence: verified by running.
+- Suggested change (code, wording only): "On Canvas: 2  Not yet created: 0". Docs: use =org-canvas-diff= at line 500.
+- Status: fixed: the overview says "On Canvas" and "Not yet created" and that an unpushed edit still counts; workflows.org uses =org-canvas-diff= for the final check.
+
+*** B-F15 "Force push (skip conflicts)" reads as if conflicts are left alone
+:PROPERTIES:
+:CUSTOM_ID: b-f15
+:END:
+
+- Where: CW-B9; =lisp/org-canvas-transient.el:96=; =lisp/org-canvas.el:569-575=; =documentation/cheatsheet.org:15=
+- What happens: at the conflict prompt, "skip" means leave both versions alone. In the menu "skip conflicts" means overwrite Canvas without checking. =f= sits below =s= and =d= and asks nothing.
+- Why it fails: Q3. The same word means the opposite.
+- Severity: major. It can undo every web edit to a changed heading.
+- Confidence: label and missing question verified in code; the misreading is judgement.
+- Suggested change (code, wording): "Force push (overwrite Canvas's changes)", with a =yes-or-no-p=.
+- Status: fixed: the menu says "Force push (overwrite edits made on Canvas)", and the command asks once, naming the course; batch, =org-canvas-assume-yes= and a dry run are not asked.
+
+*** B-F16 "All remaining conflicts" means all of this content type
+:PROPERTIES:
+:CUSTOM_ID: b-f16
+:END:
+
+- Where: CW-B9 step 4; =lisp/org-canvas-core-conflict.el:156=; =lisp/org-canvas-core-sync.el:962=; =documentation/manual.org:3705=
+- What happens: the answer is kept in the run context, and each content type's pass makes its own. In =org-canvas-sync=, =P= on pages is asked again for assignments. The manual says "all subsequent conflicts in the current sync".
+- Why it fails: Q4, mildly; being asked again is the safe direction.
+- Severity: minor.
+- Confidence: verified in code.
+- Suggested change (docs and wording): "all remaining conflicts of this type".
+- Status: fixed: the prompt and guides say "of this content type".
+
+*** B-F17 The workflow does not say that a new assignment is published at once
+:PROPERTIES:
+:CUSTOM_ID: b-f17
+:END:
+
+- Where: CW-B1 step 1; =documentation/workflows.org= "Adding a New Assignment"
+- What happens: the example has no =PUBLISHED=, and the default is true. The property tables say so; this page does not.
+- Why it fails: Q3. Canvas's web UI saves a draft unless told to publish.
+- Severity: minor.
+- Confidence: default verified in code (=lisp/org-canvas-assignments.el:221=); the expectation is judgement.
+- Suggested change (docs): one sentence naming =:PUBLISHED: false=.
+- Status: fixed: "Adding a New Assignment" says the sync publishes it and names =:PUBLISHED: false=.
+
+*** B-F18 Some log lines print their placeholders
+:PROPERTIES:
+:CUSTOM_ID: b-f18
+:END:
+
+- Where: CW-B3 step 3; =lisp/org-canvas-core-macros.el:175=, =328=, =334=, =343=
+- What happens: the log shown during a page push reads "Processing Page: '%s' (ID: %s)" and "Body size: %d chars". The strings double the percent sign inside a plain backquoted form.
+- Why it fails: Q4. The lines meant to say what is being sent do not.
+- Severity: minor.
+- Confidence: verified by running.
+- Suggested change (code): single percent signs, then =eldev clean all=.
+- Status: fixed: the lines name the item.
+
+** Works well (group B)
+- =org-canvas-publish-at-point= and =org-canvas-unpublish-at-point= climb to the item, refuse other files, and say that only the flag was sent.
+- The at-point push asks before deleting an override and names who loses it.
+- The drift report shows both values per field, and =k= checks for submissions and saves a snapshot before it deletes.
+- Pasting an item under another module is all a move needs, by the manual (not run).
+- The status buffer says that it reads only the Org files and names =org-canvas-diff= for a comparison with Canvas.
+
+* Group C: Grading and Closing Out the Term
+
+Expert inspection against the working tree at a434b3d, not user testing. "Verified by running" means a stubbed API and a scratch copy of =demo-course/=; no Canvas server was contacted. Interactive checks used Emacs 32.0.50 in a terminal; the menu check was repeated in batch under Emacs 29.4 and 30.2. What Canvas itself does with a request is not verified here and is marked as judgement.
+
+Personas: P1, the instructor of the brief. P2, a teaching assistant with the same Emacs experience, given a credentials file that holds =(setq org-canvas-write-allowlist '("submissions"))= as workflows.org:588 recommends. P2 grades and is not expected to decide when grades are released.
+
+** CW-C1 Grade one assignment and release it (Grading Workflow; Per-Assignment step 6; UC-24, UC-25, UC-26)
+
+Actor: P1. Start: the due date has passed, the assignment is on Canvas with =POST_POLICY: manual=, no grading file exists. Goal: every student has a score and feedback, and students see them when the instructor decides.
+
+| Step | Action                                                         | Q1  | Q2     | Q3     | Q4     | Note                                                                                   |
+|------+----------------------------------------------------------------+-----+--------+--------+--------+----------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-submissions-status=                            | yes | partly | yes    | yes    | The table and its legend are clear; the menu route is broken (C-F1)                    |
+|    2 | =M-x org-canvas-pull-submissions=, pick the assignment         | yes | yes    | yes    | yes    | The file opens, one heading per student                                                |
+|    3 | =D=                                                            | yes | yes    | yes    | yes    | "Downloaded attachments for N student(s)", failures named                              |
+|    4 | Type a number in =:SCORE:=                                     | yes | yes    | yes    | yes    | Digits are not bound, so this works                                                    |
+|    5 | Type feedback under =Comment to post=                          | yes | yes    | yes    | no     | Fourteen letters run commands; a capital P releases grades (C-F2)                      |
+|    6 | =C-x n s= to focus on one student (the guide's tip)            | yes | yes    | yes    | no     | =g= then erases the other students' work (C-F3)                                        |
+|    7 | =S=, answer y                                                  | yes | yes    | yes    | partly | The change list cannot be read at the question (C-F6); visibility is not stated (C-F5) |
+|    8 | Answer "This assignment posts grades manually; post them now?" | yes | yes    | partly | partly | Does not say it covers the whole column (C-F5)                                         |
+|    9 | Or =P= later                                                   | yes | yes    | yes    | no     | No question asked; says "posted" before Canvas has finished (C-F2, C-F7)               |
+|   10 | =g=, look for =:POSTED_AT:=                                    | no  | no     | partly | yes    | Only the manual says to do this                                                        |
+
+- Step 1 success: "post = scored and not posted" sits directly under the table, so pushed and posted are told apart per column.
+- Step 5 failure: the instructor types "Please cite your sources" under a student's =Comment to post=. The P does not appear in the text. The echo area says "Grades posted for assignment 77." and the class can see its grades.
+- Step 7 failure: three students were already posted. Their changed scores are shown at once, and the question did not mention it.
+- Step 9 failure: after =P= the file looks the same as before. Nothing on a student's heading changes until a refresh.
+- Wrong turn: pressing =P= instead of =S=. The held grades are released, the typed ones are not sent, and there is no question to stop it.
+
+** CW-C2 The same grading, by a TA who may write submissions only (UC-24, UC-26, UC-53)
+
+Actor: P2. Start: credentials with the one-word allowlist. Goal: grade a column and leave the release to the instructor.
+
+| Step | Action                                        | Q1     | Q2  | Q3     | Q4     | Note                                                         |
+|------+-----------------------------------------------+--------+-----+--------+--------+--------------------------------------------------------------|
+|    1 | =M-x org-canvas-pull-submissions=             | yes    | yes | yes    | yes    | Reads are not refused, and no content file is needed         |
+|    2 | Score and comment                             | yes    | yes | yes    | no     | As CW-C1 step 5; here the TA releases the grades (C-F2)      |
+|    3 | =S=, answer y                                 | yes    | yes | yes    | partly | Allowed by the scope                                         |
+|    4 | Answer n to "post them now?"                  | partly | yes | partly | no     | The TA is offered a decision that is not theirs (C-F8)       |
+|    5 | Tell the instructor the column is ready       | yes    | no  | no     | no     | Nothing suggests it; the instructor's queue shows =post (N)= |
+|    6 | Wrong turn: =M-x org-canvas-sync-assignments= | -      | -   | -      | yes    | Refused, naming the file and the setting to change           |
+
+- Step 6 success: "This credentials file may write only what org-canvas-write-allowlist names, so ... was refused" says what happened, what still works and how to change it.
+- Step 4 failure: a TA who reads "post them now?" as "finish sending them" answers y and releases the column.
+- Wrong turn: =M-x org-canvas-sync-final-grade-overrides= passes the same scope check, so grading scope reaches the final grade.
+
+** CW-C3 Resubmission or a grade changed in SpeedGrader (UC-30, UC-31)
+
+Actor: P1. Start: a graded column, one student has uploaded again. Goal: grade the new attempt without losing either grade by accident.
+
+| Step | Action                                        | Q1  | Q2     | Q3  | Q4  | Note                                                                                  |
+|------+-----------------------------------------------+-----+--------+-----+-----+---------------------------------------------------------------------------------------|
+|    1 | =g=                                           | yes | yes    | yes | yes | "1 resubmitted after grading; CONFLICT on 1: name (reason)"                           |
+|    2 | =d=, read the new attempt, type the new score | yes | yes    | yes | yes | =:GRADED_ATTEMPT:= names the attempt the old score was for                            |
+|    3 | =S=                                           | yes | yes    | yes | yes | "1 conflict(s) not sent (name): resolve each with t (take Canvas's) or k (keep mine)" |
+|    4 | =k= on the heading                            | yes | partly | yes | yes | "name keeps the typed grade; the next push sends it"                                  |
+|    5 | =S= again                                     | yes | yes    | yes | yes |                                                                                       |
+
+- This journey works. The push message carries the way out, which matters because the key tables in workflows.org:400-412 leave out =t= and =k=.
+- Wrong turn: =t= replaces the typed score. It recovers well, since the typed values are kept as a line under Notes.
+- Wrong turn: typing a note on a CONFLICT heading that contains a t or a k resolves the conflict without asking (part of C-F2).
+
+** CW-C4 Extension and quiz accommodation for one student (UC-32, UC-33)
+
+Actor: P1. Start: =people.org= pulled, point on the assignment heading. Goal: one student has a new deadline, another has extra quiz time, nobody else is touched.
+
+| Step | Action                                             | Q1  | Q2     | Q3  | Q4     | Note                                                                 |
+|------+----------------------------------------------------+-----+--------+-----+--------+----------------------------------------------------------------------|
+|    1 | =M-x org-canvas-extend-student=                    | yes | partly | yes | yes    | Filed under the sync-at-point submenu, which a grader would not open |
+|    2 | Choose the student, due and lock                   | yes | yes    | yes | yes    | "...: due ..., lock ...; override created."                          |
+|    3 | Edit the =accommodations= table under the quiz     | yes | partly | yes | yes    | The manual gives a worked example                                    |
+|    4 | =M-x org-canvas-sync-quiz-accommodations-at-point= | yes | yes    | yes | partly | Reports counts set and cleared, with no names                        |
+|    5 | Commit                                             | yes | yes    | yes | no     | Commits student names beside their accommodations (C-F11)            |
+
+- Step 1 success: without a roster the command says "No students in people.org; run org-canvas-pull-people first".
+- Step 4: a misspelled name refuses the whole table, so it cannot clear a real accommodation.
+
+** CW-C5 Final grade check (End-of-Semester "Final Grade Check"; UC-36, UC-39)
+
+Actor: P1. Start: the last column is graded, the registrar's deadline is near. Goal: nothing is left unposted and the overrides are on Canvas.
+
+| Step | Action                                                               | Q1  | Q2     | Q3  | Q4  | Note                                                                |
+|------+----------------------------------------------------------------------+-----+--------+-----+-----+---------------------------------------------------------------------|
+|    1 | =M-x org-canvas-status=, =M-x org-canvas-validate=                   | yes | yes    | yes | yes |                                                                     |
+|    2 | =M-x org-canvas-pull-gradebook=, =M-x org-canvas-submissions-status= | yes | yes    | yes | yes |                                                                     |
+|    3 | "the queue opens each grading file"                                  | yes | no     | no  | no  | The queue opens nothing (C-F9)                                      |
+|    4 | =G=, then =T=                                                        | yes | partly | no  | no  | Those keys belong to the menu; in the file they type G and T (C-F9) |
+|    5 | Edit the =Final grade overrides= table                               | yes | yes    | yes | yes |                                                                     |
+|    6 | =C-u M-x org-canvas-sync-final-grade-overrides=                      | yes | yes    | yes | yes | "(dry run — nothing sent)"                                          |
+|    7 | =M-x org-canvas-sync-final-grade-overrides=                          | yes | yes    | yes | no  | Also a dry run: nothing is ever sent (C-F4)                         |
+
+- Step 7 failure: the same message returns with or without =C-u=. A careful reader sees the parenthesis and has no other command to try. A quick reader sees "3 set, 0 cleared, 0 failed." and believes the registrar's grades are in.
+- Not in the journey: =M-x org-canvas-submissions-push-preview= answers "what have I typed and not pushed, across the term". Neither workflows.org nor the menu mentions it.
+
+** CW-C6 Message students about missing work (UC-46)
+
+Actor: P1. Start: =gradebook.org= shows who has missing work. Goal: one private message to each of those students.
+
+| Step | Action                                        | Q1  | Q2     | Q3  | Q4  | Note                                                             |
+|------+-----------------------------------------------+-----+--------+-----+-----+------------------------------------------------------------------|
+|    1 | Write a heading in =messages.org= with =:TO:= | yes | partly | yes | yes | Found through the manual; workflows.org does not cover messaging |
+|    2 | =C-u M-x org-canvas-send-messages=            | yes | yes    | yes | yes | "0 sent, 1 previewed, 0 failed"                                  |
+|    3 | =M-x org-canvas-send-messages=, answer y      | yes | yes    | yes | yes | The question names each subject and its target                   |
+
+- This journey works. The default is one private conversation per recipient, a sent heading is never sent twice, and the question names the audience before anything leaves.
+
+** CW-C7 Archive, roll over and clean up (End-of-Semester "Archive", "Prepare for Next Semester", "Clean Up Canvas"; UC-08, UC-48, UC-50)
+
+Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for next term, and optionally an emptied old course.
+
+| Step | Action                                            | Q1  | Q2  | Q3  | Q4     | Note                                                              |
+|------+---------------------------------------------------+-----+-----+-----+--------+-------------------------------------------------------------------|
+|    1 | =git add *.org=, commit, tag                      | yes | yes | yes | partly | Can commit names and accommodations (C-F11)                       |
+|    2 | Copy the directory, =M-x org-canvas-new-semester= | yes | yes | yes | yes    | A full report, then a yes-or-no question naming the new course id |
+|    3 | =M-x org-canvas-delete-all= "from the old course" | yes | yes | yes | no     | The session now points at the new course (C-F10)                  |
+
+- Step 3 failure: done in the order printed, the delete runs against the new course. The only sign is a course number in the question.
+
+** Findings (group C)
+
+*** C-F1 The main menu does not open
+:PROPERTIES:
+:CUSTOM_ID: c-f1
+:END:
+
+- Where: every step reached through =org-canvas-dispatch=; lisp/org-canvas-transient.el:143 against :166-168.
+- What happens: =M-x org-canvas-dispatch= stops with an error and shows no menu. Emacs 30.2: "Key sequence l l starts with non-prefix key l". Emacs 29.4 and 32.0.50: "Wrong type argument: command, (keymap (108 . org-canvas-set-log-level) ...". =l= is "Push final grade overrides" and =ll=, =ld=, =lc= are the log commands, so one key is both a command and a prefix. The =l= entry arrived with #556.
+- Why it fails: Q2. The menu is how readme.org:126 tells a new user to find commands, and the error names nothing they can fix. The three submenus open when called by name.
+- Severity: blocker for the menu, in every journey. =M-x= still reaches each command.
+- Confidence: verified by running on Emacs 29.4, 30.2 and 32.0.50. With the =l= entry removed the menu opens on all three.
+- Suggested change: code, one key. Give the overrides command a free key, correct workflows.org:515 and the manual's "Final Grade Overrides" section, and add a spec that sets up every prefix. No test does this today.
+- Status: fixed: the final grade overrides command moved to =!=, the documents name that key, and a spec opens every transient menu and fails on a key that is also the start of another.
+
+*** C-F2 Typing feedback runs commands, and a capital P releases the class's grades
+:PROPERTIES:
+:CUSTOM_ID: c-f2
+:END:
+
+- Where: CW-C1 step 5, CW-C2 step 2; lisp/org-canvas-submissions.el:244-258, lisp/org-canvas-submissions-uploads.el:69, lisp/org-canvas-submissions-push.el:1238-1265.
+- What happens: =g v d c S P D B x C t k s u= are bound as plain keys in a buffer that is meant to be typed in. With point under =Comment to post=, typing P sent the =postAssignmentGrades= request and showed "Grades posted for assignment 77."; the letter was not inserted. No question is asked. On a CONFLICT heading, =t= and =k= resolve the conflict at once. =S=, =s=, =c= and =C= do ask first.
+- Why it fails: Q4, and the user was not trying to post at all (Q1). The documented way to give feedback, workflows.org:418 and :471, is to type in this buffer.
+- Severity: blocker. It harms a live course, and =org-canvas= has no command that hides grades again.
+- Confidence: verified by running, with real keystrokes in a terminal Emacs.
+- Suggested change: code. Make the keys act only on a heading line, as Org's speed keys do, or move them under a prefix. Separately, make every posting command ask, naming the column and the number of students. That second change is worth having even if the first is made.
+- Status: fixed: the grading file's letter keys run only at the start of a heading line and insert their letter elsewhere, and every posting command run by hand asks, naming the column and how many students will newly see a grade.
+
+*** C-F3 Refreshing while narrowed erases every other student's typed work
+:PROPERTIES:
+:CUSTOM_ID: c-f3
+:END:
+
+- Where: CW-C1 step 6; workflows.org:490 gives the tip; lisp/org-canvas-submissions-entry.el:156, :280 and :1068, lisp/org-canvas-submissions-render.el:531 and :573.
+- What happens: the refresh collects typed work from the visible part of the buffer, then rewrites the whole file and saves it. Narrowed to Alice, =g= removed Bob's typed score, his drafted comment and his notes. The same refresh without narrowing kept all three. The closing line gives no warning. The manual says "everything you typed in it comes back after the re-pull" (manual.org:4711).
+- Why it fails: Q4. The workflow guide recommends narrowing, and the result looks like a normal refresh.
+- Severity: blocker. It destroys grading work that exists nowhere else; the pull leaves no backup file. Undo in the same session was not tested.
+- Confidence: verified by running, with an un-narrowed control.
+- Suggested change: code. Widen at the start of =org-canvas--submissions-display=.
+- Related: =S= while narrowed sends only the visible student and reports "Pushed 1 grade(s)" without saying others were left (lisp/org-canvas-submissions-push.el:460, verified by running). Widen there too, since =s= already exists for one student.
+- Status: fixed: every command that reads or rewrites a grading file, and the final grade overrides sync, works on the whole file however it is narrowed, and a refresh shows the whole file again.
+
+*** C-F4 Final grade overrides can never be sent from the keyboard
+:PROPERTIES:
+:CUSTOM_ID: c-f4
+:END:
+
+- Where: CW-C5 step 7; lisp/org-canvas-gradebook.el:1021-1022.
+- What happens: the command reads its argument with =(interactive "p")=, which is 1 when no prefix is given, and any non-nil value means a dry run. So =M-x= and the menu key always preview: "Final grade override sync: 1 set, 1 cleared, 0 failed. (dry run — nothing sent)". Only a Lisp call sends. The specs call the function directly, so they pass.
+- Why it fails: Q4, and the goal cannot be reached. workflows.org:512-518 says the plain command sends and =C-u= previews.
+- Severity: blocker for the final-grade step. The counts come before the parenthesis, so the message can be read as success just before a registrar deadline.
+- Confidence: verified by running, =call-interactively= against a direct call.
+- Suggested change: code. Use =(interactive "P")=. In the same change add a question that names how many will be set and how many cleared: once it does send, a student with no row is cleared with no warning, and today nothing asks.
+- Status: fixed: the plain command sends and =C-u= previews, and it first lists by name every override it will set and clear and asks.
+
+*** C-F5 Nothing says whether students can see what was just pushed
+:PROPERTIES:
+:CUSTOM_ID: c-f5
+:END:
+
+- Where: CW-C1 steps 7 and 8; lisp/org-canvas-submissions-conflict.el:429 and :789, lisp/org-canvas-submissions-push.el:1228, lisp/org-canvas-submissions-entry.el:604, lisp/org-canvas-submissions-render.el:1156.
+- What happens: the question is "Push 2 grade change(s) and 1 comment(s)?" and the result is "Pushed 2 grade(s) and 1 comment(s)", the same words whether the column is hidden, automatic or already posted. In the test one of the two students carried =:POSTED_AT:= and nothing said so. "post them now?" does not say that it covers the whole column, held conflicts included. A comment sent with =c= answers "Comment posted for NAME", using the release word for something a manual policy keeps hidden. The summary view has the columns Student, Status, Submitted At and Score, so a score that is typed, one that is pushed and one that is posted look alike.
+- Why it fails: Q4. The manual explains each case, and manual.org:5134 says a change to a posted row shows at once, but workflows.org:486 says flatly that "a pushed grade stays hidden until posted", and no message corrects it when it matters.
+- Severity: major.
+- Confidence: verified by running for the messages, in code for the summary view. What Canvas shows a student is taken from the manual.
+- Suggested change: code, wording only. End the question and the result with the state: "hidden until posted", "visible to students now", or "N already posted, visible now". Say "sent" for comments and keep "post" for releasing. Add Pushed and Posted columns to the summary view.
+- Status: fixed: the push's question and closing message say what students see of it, comments are "sent" and grades "posted", and the summary views have Pushed and Posted columns.
+
+*** C-F6 The list of changes cannot be read when the question is asked
+:PROPERTIES:
+:CUSTOM_ID: c-f6
+:END:
+
+- Where: CW-C1 step 7; lisp/org-canvas-submissions-conflict.el:787-789.
+- What happens: the list ("Adams, Alice: 8 → 9") goes to the echo area and the question replaces it at once. On screen there is only "Push 2 grade change(s) and 1 comment(s)? (y or n)". The list is in =*Messages*=, which the question does not mention. Rows that will not be sent are listed the same way.
+- Why it fails: Q4. workflows.org:479 promises that it "lists what changed and confirms before pushing", so the user believes they have been shown everything. A 9 typed as 90 passes.
+- Severity: major.
+- Confidence: verified by running in a terminal Emacs.
+- Suggested change: code. Show the list in a window while the question is open.
+- Status: fixed: the list of changes, with the rows held back apart, stays in a window while the question is open.
+
+*** C-F7 "Grades posted" is said before Canvas has posted them
+:PROPERTIES:
+:CUSTOM_ID: c-f7
+:END:
+
+- Where: CW-C1 step 9; lisp/org-canvas-submissions-push.el:1253-1265.
+- What happens: Canvas answers the post request with a background job. The push waits for its job; the post does not read its own. With the stub answering state "queued", the message was still "Grades posted for assignment 77." It gives a number, not the assignment's name, and =:POSTED_AT:= stays absent until a refresh, which the message does not suggest.
+- Why it fails: Q4. A failed job looks the same as a finished one.
+- Severity: major.
+- Confidence: verified by running for the message. How often such a job fails is unknown.
+- Suggested change: code. Wait for the job as the push does, name the column, and end with "g shows who can see them".
+- Status: fixed: posting waits for Canvas's job, names the column, and reports a failed or unfinished job as such.
+
+*** C-F8 A TA limited to grading can release grades and set final grades
+:PROPERTIES:
+:CUSTOM_ID: c-f8
+:END:
+
+- Where: CW-C2 step 4; workflows.org:584-595; lisp/org-canvas-submissions-push.el:1258, lisp/org-canvas-gradebook.el:1029; manual.org:114-124 and :3036.
+- What happens: the one word =submissions= covers scoring, posting and final grade overrides. The TA is asked "post them now?" after every push to a manual column. workflows.org names posting in the scope and does not mention overrides; the manual mentions both. There is no way to allow grading without release.
+- Why it fails: Q3. An instructor who writes "submissions" expects "may grade", and the TA has no sign that release is not theirs to decide.
+- Severity: major. Together with C-F2, a TA typing a comment can release the column.
+- Confidence: verified in code; the effect on people is judgement.
+- Suggested change: docs first, naming overrides in workflows.org and stating that the word includes release. Then a second word, such as =posting=, that posting and overrides require.
+- Status: fixed: posting grades and sending final grade overrides need a second allowlist word, =posting=, and an allowlist without it gets no offer to post.
+
+*** C-F9 Step 3 of the Final Grade Check describes things that do not happen
+:PROPERTIES:
+:CUSTOM_ID: c-f9
+:END:
+
+- Where: CW-C5 steps 3 and 4; workflows.org:507-510.
+- What happens: "the queue opens each grading file" is not so: =*canvas-submissions-status*= is a plain table with no links and no keys (lisp/org-canvas-submissions-status.el:503). =G= and =T= are menu keys (lisp/org-canvas-transient.el:137 and :141), but the text does not say so; in the grading file the keys are =S= and =P=, and =G= and =T= type letters. From any other buffer the commands answer "Not in a submissions buffer".
+- Why it fails: Q2 and Q3.
+- Severity: major. It is the last step before final grades, and the menu that would explain the letters does not open (C-F1).
+- Confidence: verified in code.
+- Suggested change: docs. Say =M-x org-canvas-open-submissions=, then =S= and =P=, and add =M-x org-canvas-submissions-push-preview= as the check for scores typed and never pushed. Later, make the assignment names in the queue links.
+- Status: fixed: the workflow names =org-canvas-submissions-push-preview=, =org-canvas-open-submissions= and the keys =S= and =P=; the queue's names are still not links.
+
+*** C-F10 Followed in order, "Clean Up Canvas" empties next semester's course
+:PROPERTIES:
+:CUSTOM_ID: c-f10
+:END:
+
+- Where: CW-C7 step 3; workflows.org:533-548; lisp/org-canvas-new-semester.el:143-168; lisp/org-canvas.el:508-513.
+- What happens: "Prepare for Next Semester" comes first and ends with the session on the new course. "Clean Up Canvas" follows with =M-x org-canvas-delete-all=, described as "Remove all content from the old Canvas course", and no step switches back. The question is "WARNING: This will DELETE ALL content from Canvas course 12345 (~N synced items). Are you sure?", which identifies the course by number only.
+- Why it fails: Q4. The user means the old course and the guide says so. The number is the only contrary sign.
+- Severity: blocker, since the harm is to a live course, though two yes-or-no questions stand in the way and the new course can be pushed again from Org.
+- Confidence: verified in code for the order, the session change and the prompt.
+- Suggested change: docs, put the clean-up before the rollover or add =M-x org-canvas-activate-course= as its first step. Code, name the course and its directory in the question. The section should also say that deleting assignments takes their submissions and grades with them, and that the snapshot holds the items and not the student work (the effect on Canvas is judgement).
+- Status: fixed: workflows.org empties the old course before the rollover and activates it first, and both delete-all questions name the course by title and id.
+
+*** C-F11 The archive step can commit names, accommodations and messages
+:PROPERTIES:
+:CUSTOM_ID: c-f11
+:END:
+
+- Where: CW-C7 step 1, CW-C4 step 5; workflows.org:528 and :116; lisp/org-canvas-core-config.el:832-834.
+- What happens: =git add *.org= takes =quizzes.org= with its accommodations table (student names and extra time), =assignments.org= with its =Students:= extension rows, and =messages.org= with what was said to whom. None is in the list of student-data files that the package keeps out of git, and workflows.org:116 does not mention them. The manual suggests =#id= in place of names for messages; its accommodations section (manual.org:1424) offers =#id= as a form without giving privacy as the reason.
+- Also: once a pull has made git ignore =gradebook.org=, the documented =git add *.org= stages the other files but exits 1 with "The following paths are ignored by one of your .gitignore files" and "hint: Use -f if you really want to add them", which points toward committing the grades (verified by running in a scratch repository).
+- Why it fails: Q4. The user has read that the package keeps student data out of git and sees no warning.
+- Severity: major where the repository is shared, as the multi-instructor workflow recommends.
+- Confidence: verified in code; the weight given to it is judgement.
+- Suggested change: docs. Use =git add -u= (tracked files only) in the archive step, and add one sentence at workflows.org:116 naming the three files and the =#id= form. Then a validate note when such a row holds a name.
+- Status: fixed: the archive step uses =git add -u= and the workflow names the three files and the =#id= form; no validate note was added.
+
+*** C-F12 Scores typed and never pushed look like work not done
+:PROPERTIES:
+:CUSTOM_ID: c-f12
+:END:
+
+- Where: CW-C5 step 2; lisp/org-canvas-submissions-status.el:513-516.
+- What happens: the queue counts what Canvas holds, so a column with 30 typed scores and no =S= reads =grade (30)=, "submitted and not scored". No Next value means "push". The preview command that would tell them apart is missing from the menu and from workflows.org.
+- Why it fails: Q3. The user knows they scored it and may distrust the table, or start again.
+- Severity: minor. The scores are safe in the file and opening it settles the question.
+- Confidence: verified in code.
+- Suggested change: docs, one sentence under "Finding What Needs Work" naming the preview.
+- Status: fixed: the queue's legend and the workflow say that typed scores not yet pushed still read as grade, and name the preview that lists them.
+
+** Works well (group C)
+- Conflicts: the refresh and the push both name the student and the reason, and the push message names the two keys that resolve it. The typed grade survives either choice.
+- A push that Canvas did not confirm says so and records nothing, so =S= again is safe.
+- The write-scope refusal says what was refused, what still works and where to change it.
+- Messaging: private by default, a rehearsal, a question naming the audience, and no double sends.
+- Extending one student states the result in one line and touches no other override.
+
+* Group D: Working with Others, Maintenance and Automation
+
+Expert inspection against the code at commit a434b3d; no user was observed. "Verified by running" means the command ran in a network-less sandbox on a scratch course, with a copy of =lisp/= and =org-canvas-api-request= stubbed, so "SENT" below is what would have gone to Canvas. UC-54 (groups and membership from Org) has status =proposed= in use-cases.org and was not walked.
+
+** CW-D1 Share the course and divide who writes what (UC-51, UC-53)
+
+- Actor: course owner setting up, then a TA with their own Emacs.
+- Start: a working course directory, one Canvas course, two or more people.
+- Goal: each person pushes their own files and nobody undoes anyone else's.
+
+| Step | Action                                                                 | Q1  | Q2  | Q3  | Q4     | Note                                                                                                                                                                         |
+|------+------------------------------------------------------------------------+-----+-----+-----+--------+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|    1 | Put the =.org= files in git, credentials ignored                       | yes | yes | yes | yes    | =org-canvas-init= offers the =.gitignore= lines                                                                                                                              |
+|    2 | Each person writes =org-canvas-credentials.el= with the same course id | yes | yes | yes | yes    | =org-canvas-init= covers it                                                                                                                                                  |
+|    3 | Set =org-canvas-write-allowlist= in each person's file                 | yes | yes | yes | partly | workflows.org names it; the copyable =setq= is only in the manual, "Scoping What a Collaborator May Write". Nothing confirms the list is in force until something is refused |
+|    4 | =git pull=, edit, =M-x org-canvas-sync=                                | yes | yes | yes | yes    | A refused file is skipped with a warning and the rest is pushed                                                                                                              |
+|    5 | Commit and push the stamps the sync wrote                              | no  | no  | no  | no     | The journey never mentions it: D-F9                                                                                                                                          |
+
+- Step 3, success: the refusal names the file, says what still works and which variable to change.
+- Step 5, failure: the user thinks the sync was the end. The new =CANVAS_ID= stamps stay on one machine.
+
+** CW-D2 Reconcile a Canvas-only teammate's edits (UC-52)
+
+- Actor: course owner. Start: a TA changed a due date, added a page and deleted an assignment in the web UI.
+- Goal: see what the TA did and keep it, unless the owner decides otherwise.
+
+| Step | Action                                                    | Q1     | Q2     | Q3     | Q4     | Note                                                                                      |
+|------+-----------------------------------------------------------+--------+--------+--------+--------+-------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-diff= (menu =r=) before syncing           | partly | partly | yes    | yes    | workflows.org lists it fourth, as an aside; the main path is "sync and answer the prompt" |
+|    2 | Read the CHANGED, EXTRA and MISSING rows                  | yes    | yes    | yes    | yes    | Fields are shown as =org:= / =canvas:=; the key line is in the buffer                     |
+|    3 | =p= or =A= on a CHANGED row, =a= on an EXTRA row          | yes    | yes    | partly | yes    | =a= looks like "keep this", but only quiets the report: D-F3                              |
+|    4 | Or: =M-x org-canvas-sync=, answer =[p]ush [l]pull [s]kip= | yes    | yes    | no     | partly | The buffer does not show the due date the TA changed: D-F5                                |
+|    5 | Decide about the item the TA deleted                      | yes    | no     | no     | no     | A sync puts it back without asking: D-F6                                                  |
+
+- Steps 1 to 3, success: the drift report answers "what did they touch?" well and writes nothing.
+- Step 4, failure: the owner sees "no differences", concludes the conflict is spurious and presses =p=.
+- Wrong turn, =M-x org-canvas-force-push= (menu =f=, "Force push (skip conflicts)"): it asks nothing, and "skip conflicts" can be read as "leave conflicted items alone" when it overwrites them. See D-F10.
+
+** CW-D3 Clean up orphans (UC-48)
+
+- Actor: course owner. Start: some headings were deleted from Org; the course may also hold items made in the web UI.
+- Goal: remove only what the owner dropped.
+
+| Step | Action                                                                             | Q1  | Q2  | Q3     | Q4     | Note                                                                    |
+|------+------------------------------------------------------------------------------------+-----+-----+--------+--------+-------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-cleanup-orphans= (menu =O=)                                        | yes | yes | yes    | yes    | "Run periodically" in workflows.org                                     |
+|    2 | Read =*canvas-orphans*=                                                            | yes | yes | no     | partly | Rows are =[id] title= only; the meaning of "orphan" is not stated: D-F3 |
+|    3 | Answer "Found N orphan(s) (listed in *canvas-orphans*).  Delete them from Canvas?" | yes | yes | partly | yes    | All or nothing; no mention of student work                              |
+|    4 | Read the closing message                                                           | yes | yes | yes    | yes    | Counts deletions and failures and names the snapshot directory          |
+
+- Step 3, failure: one TA page among nine real leftovers cannot be spared from this prompt. Answering no leaves the user with no pointer to the per-row way, =k= in the drift report.
+- Wrong turn, answering yes by mistake: the JSON snapshot keeps the item's text, not submissions or grades, and no command puts it back.
+
+** CW-D4 Delete one item, one type, or everything (UC-48, UC-50)
+
+- Actor: course owner at term's end. Goal: empty the old course, or remove one item, and nothing else.
+
+| Step | Action                                             | Q1  | Q2     | Q3  | Q4  | Note                                                                                                           |
+|------+----------------------------------------------------+-----+--------+-----+-----+----------------------------------------------------------------------------------------------------------------|
+|    1 | One item: menu =X=, then the type                  | yes | yes    | yes | yes | Prompt: "Delete 'Essay 1' from Canvas?" D-F4                                                                   |
+|    2 | One type: =M-x org-canvas-delete-all-assignments=  | yes | partly | yes | yes | Not in the menu. Prompt: "Delete ALL assignments in this course?", one key, no course and no count             |
+|    3 | Everything: =M-x org-canvas-delete-all= (menu =D=) | yes | yes    | yes | yes | Two full yes/no questions: D-F4                                                                                |
+|    4 | Preview first                                      | yes | no     | no  | no  | Interactively a dry run needs the internal variable =org-canvas--dry-run=; the menu's dry run is for sync only |
+
+- Step 3, partial success: two typed answers stop a slip of the finger (=d= is Dry-run preview, =D= is Delete all). They do not stop the wrong-course mistake or the "that is only my synced items" mistake.
+
+** CW-D5 Stale headings, logs, validation (UC-49)
+
+- Actor: course owner. Goal: act on a warning, find an error, check the files.
+
+| Step | Action                                               | Q1     | Q2  | Q3  | Q4     | Note                                                                                                                                         |
+|------+------------------------------------------------------+--------+-----+-----+--------+----------------------------------------------------------------------------------------------------------------------------------------------|
+|    1 | See "N heading(s) have LAST_SYNCED but no CANVAS_ID" | yes    | yes | yes | yes    | workflows.org quotes the text and gives two remedies                                                                                         |
+|    2 | =M-x org-canvas-set-log-level=                       | yes    | yes | yes | yes    | Completion list, then a confirming message                                                                                                   |
+|    3 | =M-x org-canvas-clear-log=                           | partly | yes | yes | partly | Rarely needed: each command clears the log, and the log file, when it starts. The journey does not say so, so an earlier run's errors vanish |
+|    4 | =M-x org-canvas-validate=                            | yes    | yes | yes | yes    | Closing line counts errors, warnings and files                                                                                               |
+
+- No blocker here.
+
+** CW-D6 Drive the course from the shell and CI (UC-05, UC-55, UC-56, UC-58)
+
+- Actor: someone at home in shell and CI, new to the package. Start: a checkout, plz installed.
+- Goal: run routine work unattended, try each command safely first, and have failures show in the exit status.
+
+| Step | Action                             | Q1  | Q2     | Q3     | Q4     | Note                                                                          |
+|------+------------------------------------+-----+--------+--------+--------+-------------------------------------------------------------------------------|
+|    1 | =scripts/org-canvas --help=        | yes | yes    | partly | yes    | 40-odd commands in one unsorted list; exit codes at the end                   |
+|    2 | =check=                            | yes | partly | yes    | yes    | Near the end of the list; the right first command                             |
+|    3 | Preview a command with =--dry-run= | yes | yes    | no     | no     | Position matters, and two commands send for real: D-F1, D-F2                  |
+|    4 | =sync= from cron                   | yes | yes    | yes    | no     | Exits 0 with a conflict left unpushed: D-F7                                   |
+|    5 | =validate= in CI                   | yes | yes    | yes    | partly | Exits 0 after checking no files: D-F8                                         |
+|    6 | =diff= in cron                     | yes | yes    | yes    | yes    | A section it could not read counts as drift                                   |
+|    7 | =cleanup-orphans= without =--yes=  | yes | yes    | yes    | partly | Safe, but says "No orphaned items found." when every read failed: D-F11       |
+|    8 | =search REGEXP=                    | yes | yes    | yes    | yes    | Exits 0 whatever it finds, unlike grep; the manual says so, the help does not |
+
+- Step 3, failure: =push-grades=, =delete=, =cleanup-orphans= and =quiz-regrade= take =--dry-run= after the command, so the user learns that habit. =push=, =publish=, =sync=, =adopt= and =excuse= then refuse it with exit 2, which is safe. =post=, =extend= and =push-comments= do not refuse it.
+
+** Findings (group D)
+
+*** D-F1 =post --dry-run "Essay 1"= releases the grades to students
+:PROPERTIES:
+:CUSTOM_ID: d-f1
+:END:
+
+- Where: CW-D6 step 3; =lisp/org-canvas-batch.el:550-562=, =lisp/org-canvas-submissions-status.el:703=
+- What happens: only a =--dry-run= before the command counts. After it, the word is taken as an assignment name, that one fails, and the next is posted. Output: =--dry-run : No assignment named --dry-run in this course= then =1 Essay 1: posted=, exit 1, with the =postAssignmentGrades= mutation sent. =post "Essay 1" --dry-run= does the same.
+- Why it fails: Q3 and Q4. The user asked for no effect and got one that students see at once.
+- Severity: blocker (harms a live course)
+- Confidence: verified by running
+- Suggested change: code. Accept =-n= / =--dry-run= anywhere for every command, in =org-canvas-batch-parse-args=, and make any other leftover word starting with =-= a usage error. That also settles D-F2 and the exit-2 refusals.
+- Same pattern, by reading only: =push-comments FILE --dry-run= sends FILE's comment edits before it fails on the second word (=lisp/org-canvas-batch.el:482-488=).
+- Status: fixed: =--dry-run= and =-n= count wherever they stand after a command that has a dry run, and any other leftover word starting with =-=, or a dry run on a command without one, is a usage error (exit 2).
+
+*** D-F2 =extend ... --dry-run= sends an override that locks the student out now
+:PROPERTIES:
+:CUSTOM_ID: d-f2
+:END:
+
+- Where: CW-D6 step 3; =lisp/org-canvas-batch.el:959-969=, =lisp/org-canvas-sections.el:1754=
+- What happens: =extend "Essay 1" "Adams, Alice" "2027-01-05 17:00" --dry-run= takes =--dry-run= as the optional LOCK date, and =org-read-date= reads it as the current time. Output: =due <2027-01-05 Tue 17:00>, lock <2026-12-30 Wed 18:12>; override created.=, exit 0. The override was POSTed and the row written to assignments.org.
+- Why it fails: Q4. Exit 0 and "created" for a preview, and the student who was to get more time is locked out.
+- Severity: blocker (harms a live course)
+- Confidence: verified by running
+- Suggested change: code. The fix for D-F1, plus refuse a DUE or LOCK that is not a date, and a LOCK before DUE.
+- Status: fixed: =extend= takes =--dry-run= anywhere, and refuses a DUE or LOCK that is no date and a lock before the due time.
+
+*** D-F3 Orphan cleanup offers to delete the teammate's work and unlinked items as leftovers
+:PROPERTIES:
+:CUSTOM_ID: d-f3
+:END:
+
+- Where: CW-D3 steps 2 and 3, CW-D2 step 3; =lisp/org-canvas-orphans.el:112=, =:272=; =documentation/workflows.org:622-628=
+- What happens: every Canvas item whose id is on no heading is an "orphan". That includes pages a TA made in the web UI, items a colleague pushed but has not committed, and an item whose Org heading exists but has lost its stamp. In the run, =Essay 2= had a heading of the same title and submitted work; it was listed as =- [2] Essay 2= and deleted under =--yes=. The report gives no reason, no author, no submissions and no hint that a same-titled heading exists, though the drift report calls that case UNCLAIMED. An item acknowledged with =a= in the drift report is still listed; the manual says so only at line 4247.
+- What makes it likely: workflows.org says to run it "periodically" and "after a semester copy", when the stamps have just been stripped, and its Canvas-only section never mentions it.
+- Why it fails: Q3. "Orphan" reads as "something I dropped".
+- Severity: blocker (deletes a teammate's items and student work)
+- Confidence: verified by running (listing, same-title case, delete); acknowledged items from the manual
+- Suggested change: code. In the report, define the word in one line, mark same-titled headings "unlinked, not deleted", mark assignments with submissions, hold both back from the bulk delete, and point to =k= in =org-canvas-diff= for single rows. Docs: a warning in both workflows.org sections, and drop "after a semester copy".
+- Status: fixed: the report says what an orphan is, and the bulk delete holds back items whose heading only lost its id and items with student work, each with its reason; both workflows.org sections warn.
+
+*** D-F4 The delete prompts do not say that student work goes, or whose items
+:PROPERTIES:
+:CUSTOM_ID: d-f4
+:END:
+
+- Where: CW-D4 steps 1 to 3; =lisp/org-canvas.el:509=, =:512=; =lisp/org-canvas-core-delete.el:259=, =:356=, =:611=
+- What happens: "WARNING: This will DELETE ALL content from Canvas course 12345 (~1 synced items).  Are you sure?" The count is of stamped headings in Org; in the run Canvas held two assignments and both were deleted. The course is named by id only. No prompt here mentions submissions or grades: "Delete 'Essay 1' from Canvas?", "Delete ALL assignments in this course?", "Prune 1 orphaned assignments from Canvas ('Essay 2')?". The drift report's =k= does it properly: "although the assignment has N submission(s) and M score(s)" (=lisp/org-canvas-diff-verbs.el:141=).
+- Why it fails: Q3. A low count reassures the user at the moment it should not, and an id does not reveal the wrong course.
+- Severity: blocker (permanent loss of student work on a wrong yes)
+- Confidence: verified by running (prompts, count, deletion)
+- Suggested change: code. Name the course by title, say "every item on Canvas, including those made in the web UI, with their submissions and grades", and count what Canvas lists. For a single assignment, reuse the drift report's check.
+- Status: fixed: the delete questions name the course by title and id, say that web-UI items and student work go too, and count what Canvas lists or the submissions on the one item.
+
+*** D-F5 The conflict buffer hides a changed due date
+:PROPERTIES:
+:CUSTOM_ID: d-f5
+:END:
+
+- Where: CW-D2 step 4; =lisp/org-canvas-core-conflict.el:138-150=
+- What happens: only title and body are compared. For a teammate's change to dates or points the buffer reads "--- Body Diff ---" and then "Diff finished (no differences).", followed by "p = Push (overwrite Canvas)".
+- Why it fails: Q3. The evidence says nothing changed, so push looks harmless and undoes the TA's date. =P= does it for every later conflict.
+- Severity: major
+- Confidence: verified by running
+- Suggested change: code. List the differing properties, as the drift report's CHANGED row does; at the least say "title and body match; the change is in another field, see org-canvas-diff".
+- Status: fixed: same change as B-F10.
+
+*** D-F6 A sync silently recreates what the teammate deleted
+:PROPERTIES:
+:CUSTOM_ID: d-f6
+:END:
+
+- Where: CW-D2 step 5; =lisp/org-canvas-core-push.el:744=
+- What happens: when the heading has something to push and its item is gone, the 404 becomes a POST. The user sees "Synced 'Essay 1'" and "Sync complete: 2 synced, 0 skipped, 0 failed."; only the log says "Item not found (404). Retrying as POST...". The new item has a new id and is published if the heading says so.
+- Why it fails: Q4. The user cannot tell that a teammate's decision was reversed. The docs promise that teammates' changes "will show as conflicts".
+- Severity: major
+- Confidence: verified by running, with an edited heading; an unchanged heading was not tried
+- Suggested change: code. Say "recreated: it had been deleted on Canvas" in the item line and the closing line. Docs: add deletions to the Canvas-only section.
+- Status: fixed: a changed heading whose item was deleted is counted and named as created again; an unchanged one is named and nothing is created.
+
+*** D-F7 An unattended =sync= that leaves conflicts exits 0
+:PROPERTIES:
+:CUSTOM_ID: d-f7
+:END:
+
+- Where: CW-D6 step 4; =lisp/org-canvas-batch.el:1110=, =lisp/org-canvas.el:435=
+- What happens: with one conflict and one title already on Canvas, nothing was pushed, the closing line was "Sync complete: 0 synced, 1 skipped, 0 failed.", and the exit status was 0. The conflict shows only on an earlier line. =push= on the same heading exits 1.
+- Why it fails: Q4. Cron mails nothing and the Org edit never reaches Canvas. The next command clears the log that names it.
+- Severity: major
+- Confidence: verified by running
+- Suggested change: code. Count conflicts in the closing line and exit 1 on any, as =push= does.
+- Status: fixed: =scripts/org-canvas sync= exits 1 when it left a conflict unpushed; the closing line is changed under B-F13.
+
+*** D-F8 =validate= passes when it checked no files
+:PROPERTIES:
+:CUSTOM_ID: d-f8
+:END:
+
+- Where: CW-D6 step 5; =lisp/org-canvas-batch.el:1090-1102=
+- What happens: in an empty directory it prints "Validation passed: no issues found" and "0 error(s), 0 warning(s) across 0 file(s) (25 file(s) not found, skipped)", exit 0. JSON has ="files_checked":0=, also exit 0.
+- Why it fails: Q4. A CI job pointed at the repository root when the course is in a subdirectory is green forever. CI has no credentials file, so an =org-canvas-directory= set there does not help.
+- Severity: major
+- Confidence: verified by running
+- Suggested change: code. Exit 3 with "no course files in DIR" when nothing was checked.
+- Status: fixed: =validate= exits 3 and names the directory when it holds no course file.
+
+*** D-F9 The shared-repository journey never says to commit after a sync
+:PROPERTIES:
+:CUSTOM_ID: d-f9
+:END:
+
+- Where: CW-D1 step 5; =documentation/workflows.org:562-604=
+- What happens: "Shared Org Files in Git" and "Handling Overlapping Edits" end at the sync. Ids and baselines are written into the Org files, so a colleague without that commit gets the "already exists on Canvas ... [c]reate anyway" question or false conflicts, and sees the new items as orphans (D-F3). UC-51 step 8 has the step; the page people read does not.
+- Why it fails: Q1.
+- Severity: major
+- Confidence: verified in the document; consequences by reading the code
+- Suggested change: docs only. Add "Commit and push the Org files after every sync; the stamps in them are shared state."
+- Status: fixed: workflows.org says to commit and push the Org files after every sync, in both sections.
+
+*** D-F10 "Force push (skip conflicts)" overwrites without asking
+:PROPERTIES:
+:CUSTOM_ID: d-f10
+:END:
+
+- Where: CW-D2 wrong turn; =lisp/org-canvas-transient.el:96=, =lisp/org-canvas.el:569-575=
+- What happens: menu =f= starts at once and overwrites every remote change on the headings it pushes. In the conflict prompt "skip" means leave Canvas alone; here it means the opposite.
+- Why it fails: Q3.
+- Severity: major
+- Confidence: verified in code
+- Suggested change: code. Label it "Force push (overwrite Canvas edits)" and ask once, naming the course.
+- Status: fixed: with B-F15.
+
+*** D-F11 Orphan cleanup reports "No orphaned items found." when it could read nothing
+:PROPERTIES:
+:CUSTOM_ID: d-f11
+:END:
+
+- Where: CW-D6 step 7; =lisp/org-canvas-orphans.el:100-104=, =:308=
+- What happens: a failed listing is a log warning only. With every listing failing, the message was "No orphaned items found." and the exit status 0. =diff= counts an unread section as drift.
+- Why it fails: Q4.
+- Severity: minor (nothing is lost, but the check is falsely clean)
+- Confidence: verified by running
+- Suggested change: code. Name the unread types as the missing-file types are named, and exit 1.
+- Status: fixed: the types Canvas did not list are named as not checked, and the command exits 1.
+
+*** D-F12 The help misstates =--dry-run=
+:PROPERTIES:
+:CUSTOM_ID: d-f12
+:END:
+
+- Where: CW-D6 steps 1 and 3; =lisp/org-canvas-batch.el:282=
+- What happens: "-n, --dry-run     push and sync send nothing". It also covers =post=, =publish=, =delete=, =extend= and others, so a careful user does not learn that =-n post= exists. =-n pull assignments= ignores it without a word and rewrites assignments.org, local edits included.
+- Why it fails: Q2 and Q4.
+- Severity: minor beside D-F1
+- Confidence: verified by running
+- Suggested change: help text listing the commands it covers; a usage error where it does nothing.
+- Status: fixed: the help names the commands that have a dry run, and the others refuse it.
+
+** Works well (group D)
+- The drift report: named fields, a key line in the buffer, writes nothing, and an unread section never passes as clean.
+- The allowlist refusal says what was refused, what still works and what to edit, and a scoped sync carries on with the rest.
+- =delete= in the shell refuses to run without =--yes= or =--dry-run=, and =cleanup-orphans= only reports without =--yes=.
+- Every bulk delete writes a JSON snapshot first and names where it is.
+- Most usage errors exit 2 and show the expected arguments; an unknown feature in =pull= lists the valid ones.

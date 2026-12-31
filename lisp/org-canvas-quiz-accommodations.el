@@ -433,6 +433,7 @@ extensions Canvas holds: the table is the whole set."
   (interactive)
   (unless (derived-mode-p 'org-mode)
     (user-error "Not in an Org buffer"))
+  (org-canvas--check-active-course-file "an accommodations sync")
   (org-canvas--check-write-scope (buffer-file-name) "an accommodations sync")
   (org-canvas--sync-preflight)
   (org-canvas-clear-log)

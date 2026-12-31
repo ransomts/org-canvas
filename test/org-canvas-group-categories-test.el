@@ -419,7 +419,7 @@ twin id 77 when TWIN-404 is `twin', nothing when it is `none'."
                            (lambda (method _url &rest _args)
                              (when (eq method 'POST)
                                (setq synced-count (1+ synced-count)))
-                             '((id . 42)))))
+                             (if (eq method 'GET) [] '((id . 42))))))
                   (org-canvas-sync-group-categories)
                   (expect synced-count :to-equal 1)
                   ;; Check CANVAS_ID was saved

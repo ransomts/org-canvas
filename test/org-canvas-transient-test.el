@@ -94,6 +94,49 @@
         (expect keys :not :to-be nil)
         (expect dupes :to-equal nil)))))
 
+;; A key that is both a command and the first key of longer ones ("l"
+;; beside "ll") is no duplicate, but transient cannot bind it: the whole
+;; menu refused to open (walkthrough finding C-F1).  Every menu is really
+;; set up, since only that runs transient's own key binding.
+(defun test-org-canvas-transient--prefixes ()
+  "Return every transient prefix the package defines."
+  (let (found)
+    (mapatoms (lambda (sym)
+                (when (and (get sym 'transient--prefix)
+                           (string-prefix-p "org-canvas" (symbol-name sym)))
+                  (push sym found))))
+    (sort found #'string-lessp)))
+
+(defun test-org-canvas-transient--clashes (keys)
+  "Return the members of KEYS that begin another member."
+  (seq-filter (lambda (key)
+                (seq-some (lambda (other)
+                            (and (not (equal key other))
+                                 (string-prefix-p key other)))
+                          keys))
+              keys))
+
+(describe "every org-canvas transient menu"
+  (it "is found by the walk"
+    (expect (memq 'org-canvas-dispatch (test-org-canvas-transient--prefixes))
+            :to-be-truthy))
+
+  (it "binds no key that is also the start of another"
+    (dolist (prefix (test-org-canvas-transient--prefixes))
+      (expect (cons prefix (test-org-canvas-transient--clashes
+                            (test-org-canvas-transient--keys prefix)))
+              :to-equal (list prefix))))
+
+  (it "opens"
+    (dolist (prefix (test-org-canvas-transient--prefixes))
+      (expect (cons prefix
+                    (condition-case err
+                        (progn (transient-setup prefix) nil)
+                      (error (error-message-string err))))
+              :to-equal (list prefix))
+      (when (fboundp 'transient--emergency-exit)
+        (transient--emergency-exit)))))
+
 ;; A suffix whose command lacks `(interactive)' fails when it is chosen:
 ;; transient calls it with `call-interactively', so the menu offers a key
 ;; that signals "not a command".  `org-canvas-clear-log' was bound to `lc'
@@ -197,7 +240,19 @@
         (expect (gated-p writing) :to-be-truthy))
       (dolist (reading '("Pull" "Tools" "Log"))
         (expect (plist-of reading) :to-be-truthy)
-        (expect (gated-p reading) :to-be nil)))))
+        (expect (gated-p reading) :to-be nil))))
+
+  (it "leaves opening a heading on Canvas to a read-only course"
+    ;; Both commands only open a browser, so they belong to no group a
+    ;; read-only course greys out.
+    (dolist (command '(org-canvas-browse-at-point org-canvas-browse-edit-at-point))
+      (let ((column (cl-find-if
+                     (lambda (col)
+                       (test-org-canvas-transient--column-has-command-p col command))
+                     (test-org-canvas-transient--columns
+                      (get 'org-canvas-dispatch 'transient--layout)))))
+        (expect column :to-be-truthy)
+        (expect (prin1-to-string column) :not :to-match ":inapt-if-not")))))
 
 ;;;; Autoloads
 

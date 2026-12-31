@@ -426,11 +426,23 @@ again (issues #498, #500)."
           (list :kind 'modified :title (plist-get entry :title) :id id
                 :updated (alist-get (or modified-field 'updated_at) item)
                 :remote-newer drifted :fields fields
+                ;; Then a field that differs is the user's own edit (B-F11).
+                :canvas-unchanged
+                (org-canvas--diff-canvas-unchanged-p pom item modified-field)
                 :body-compared (and body t)
                 :item item
                 ;; Where `b' on the row can take a reader (#292).
                 :html-url (org-canvas--diff-normalize-remote
                            (alist-get 'html_url item)))))))))
+
+(defun org-canvas--diff-canvas-unchanged-p (pom item modified-field)
+  "Return non-nil when ITEM is known not to have changed since POM's baseline.
+That takes both times: with no baseline, or no MODIFIED-FIELD in ITEM
+\(modules carry none), nothing says whose change a difference is."
+  (and (org-canvas--conflict-baseline pom)
+       (org-canvas--parse-iso8601-time
+        (alist-get (or modified-field 'updated_at) item))
+       (not (org-canvas--diff-modified-p pom item modified-field))))
 
 (defun org-canvas--diff-modified-p (pom item &optional modified-field)
   "Return non-nil when ITEM was modified after POM's baseline.

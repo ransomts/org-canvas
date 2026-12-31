@@ -16,7 +16,8 @@
   '("assignments.org" "pages.org" "quizzes.org" "modules.org"
     "files.org" "outcomes.org" "rubrics.org" "discussions.org"
     "announcements.org" "assignment-groups.org" "sections.org"
-    "settings.org")
+    "settings.org" "group-categories.org" "calendar.org"
+    "new-quizzes.org")
   "List of org files to create in a new course skeleton.")
 
 (defun org-canvas--warn-credentials-modes (file)
@@ -33,7 +34,8 @@ mode wider than `0600' is a leak, not a preference (issue #631)."
   "Write org-canvas-credentials.el in DIR with URL, TOKEN, COURSE-ID.
 READ-ONLY non-nil marks the course as one to read and never write,
 which is the safe setting for a course being adopted rather than
-owned (issue #163).
+owned (issue #163); nil is written out too, so activating this course
+after a read-only one makes the session writable.
 
 The file is written `0600': the token in it is a live credential, and
 a default `0664' would let every account on the machine read it, which
@@ -49,9 +51,12 @@ issue #631 reports."
       (insert (format "(setq org-canvas-base-url %S)\n" url))
       (insert (format "(setq org-canvas-api-token %S)\n" token))
       (insert (format "(setq org-canvas-course-id %S)\n" course-id))
-      (when read-only
-        (insert "\n;; Adopted course: read and compare, never write.\n")
-        (insert "(setq org-canvas-read-only t)\n"))
+      ;; Written either way: activating a course that does not mention the
+      ;; flag keeps the mark of the course before it.
+      (insert (if read-only
+                  "\n;; Adopted course: read and compare, never write.\n"
+                "\n;; A course you own; t would refuse every write to it.\n"))
+      (insert (format "(setq org-canvas-read-only %S)\n" (and read-only t)))
       (insert "\n(provide 'org-canvas-credentials)\n")
       (insert ";;; org-canvas-credentials.el ends here\n"))
     (set-file-modes file #o600)
@@ -108,23 +113,26 @@ neither (issue #549)."
         (with-temp-file file
           (insert (format "#+TITLE: %s\n"
                           (capitalize (file-name-sans-extension filename))))
-          (insert "# See documentation/manual.org for property reference\n"))))))
+          (insert "# Property reference: https://github.com/ransomts/org-canvas/blob/main/documentation/manual.org\n"))))))
 
 ;;;###autoload
 (defun org-canvas-init ()
-  "Set up org-canvas for a new course.
+  "Set up org-canvas for a course that exists on Canvas.
+The course directory must exist too, and may be empty.
 Prompts for required configuration, tests the connection,
 and writes org-canvas-credentials.el.  The token can instead be kept
 in ~/.authinfo.gpg as `machine HOST login COURSE-ID password TOKEN',
 which `org-canvas--api-token' consults whenever `org-canvas-api-token'
 is empty."
   (interactive)
-  (let* ((dir (read-directory-name "Course directory: " nil nil t))
-         (url (read-string "Canvas base URL: " "https://canvas.instructure.com"))
+  (let* ((dir (read-directory-name "Course directory (one that exists): " nil nil t))
+         (url (read-string "Canvas base URL (the address you use for Canvas, e.g. https://yourschool.instructure.com): "))
          (token (read-passwd "API token (Canvas > Account > Settings > + New Access Token): "))
          (course-id (read-string "Course ID (number from your Canvas course URL): "))
          (read-only nil))
     ;; Validate inputs
+    (when (string-empty-p url)
+      (user-error "Canvas base URL cannot be empty"))
     (when (string-empty-p token)
       (user-error "API token cannot be empty"))
     (when (string-empty-p course-id)
@@ -165,12 +173,14 @@ is empty."
     ;; Suggest .gitignore protection
     (org-canvas--suggest-gitignore dir)
     ;; Optionally create skeleton files
-    (when (y-or-n-p "Create skeleton .org files for all content types? ")
+    (when (y-or-n-p "Create skeleton .org files for the main content types? ")
       (org-canvas--create-skeleton-files dir)
       (message "Created skeleton files in %s" dir))
     ;; Load the new credentials
     (setq org-canvas-directory dir)
     (setq org-canvas-base-url url)
+    (setq org-canvas--file-api-token
+          (cons token (org-canvas--api-token-without-file)))
     (setq org-canvas-api-token token)
     (setq org-canvas-course-id course-id)
     (setq org-canvas-read-only read-only)
@@ -180,24 +190,24 @@ is empty."
     (setq org-canvas-write-allowlist nil)
     (org-canvas--recompute-file-paths)
     ;; Offer to register in course registry
-    (let ((course-name (read-string "Register as course (empty to skip): ")))
-        (unless (string-empty-p course-name)
-          (customize-save-variable
-           'org-canvas-courses
-           (cons (cons course-name dir)
-                 (assoc-delete-all course-name org-canvas-courses)))
-          (setq org-canvas--active-course-name course-name)))
+    (setq org-canvas--active-course-name
+          (org-canvas--registered-course-name dir))
+    (org-canvas--offer-register-course dir)
     (message "org-canvas initialized!  Use M-x org-canvas-status to see sync state.  An ~/.authinfo.gpg line (%s) can replace the token in the credentials file." (org-canvas--api-authinfo-line))))
 
 (defun org-canvas--read-course-name ()
   "Prompt for a course name from `org-canvas-courses'."
+  (unless org-canvas-courses
+    (user-error "No course is registered.  Add each as (NAME . DIRECTORY) with M-x customize-variable RET org-canvas-courses, or load one with M-x load-file on its org-canvas-credentials.el"))
   (completing-read "Course: "
                    (mapcar #'car org-canvas-courses) nil t))
 
 ;;;###autoload
 (defun org-canvas-activate-course (&optional name)
   "Activate the course named NAME from `org-canvas-courses'.
-If NAME is nil and called interactively, prompt with completion."
+If NAME is nil and called interactively, prompt with completion.
+The closing message says when the course is read-only, and when that
+mark was left by the course before it, how to clear it."
   ;; Bare `(interactive)' rather than `(interactive (list ...))'.
   ;; A sexp argument to `interactive' confuses edebug enough that
   ;; undercover stops counting hits inside `unless'/`when' bodies in
@@ -213,28 +223,20 @@ If NAME is nil and called interactively, prompt with completion."
     (let ((cred-file (expand-file-name "org-canvas-credentials.el" dir)))
       (unless (file-exists-p cred-file)
         (user-error "No org-canvas-credentials.el in %s" dir))
-      ;; The credentials file about to load sets what it scopes.  An
-      ;; allowlist left behind by a previously activated course would
-      ;; refuse this course's files, since a file that does not mention
-      ;; scoping cannot clear it (issue #550).
-      (setq org-canvas-write-allowlist nil)
-      ;; NOSUFFIX t: load the course's .el itself, never a .elc an
-      ;; earlier compile left beside it (issue #631).
-      (load cred-file nil t t)
-      ;; Style settings live apart from the token (issue #499).
-      (org-canvas-load-course-config dir)
-      ;; A token rotated in authinfo for the same host and course would
-      ;; otherwise stay cached until Emacs restarts (issue #138).
-      (org-canvas--api-token-forget)
-      ;; The credentials file's `(setq org-canvas-directory ...)' triggers
-      ;; the directory watcher in core-config.el, which recomputes all
-      ;; registered file vars — no explicit `recompute-file-paths' needed.
-      ;; The course zone belongs to the old course; forget it.
-      (org-canvas--time-zone-reset)
-      (org-canvas-clear-log)
-      (setq org-canvas--active-course-name name)
-      (message "Activated course: %s (ID: %s at %s)"
-               name org-canvas-course-id org-canvas-base-url))))
+      (let ((carried (org-canvas--load-course-credentials cred-file)))
+        ;; A token rotated in authinfo for the same host and course would
+        ;; otherwise stay cached until Emacs restarts (issue #138).
+        (org-canvas--api-token-forget)
+        ;; The credentials file's `(setq org-canvas-directory ...)' triggers
+        ;; the directory watcher in core-config.el, which recomputes all
+        ;; registered file vars — no explicit `recompute-file-paths' needed.
+        ;; The course zone belongs to the old course; forget it.
+        (org-canvas--time-zone-reset)
+        (org-canvas-clear-log)
+        (setq org-canvas--active-course-name name)
+        (message "Activated course: %s (ID: %s at %s)%s"
+                 name org-canvas-course-id org-canvas-base-url
+                 (org-canvas--read-only-notice carried cred-file))))))
 
 (provide 'org-canvas-setup)
 ;;; org-canvas-setup.el ends here

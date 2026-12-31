@@ -141,8 +141,9 @@ uses (issue #50)."
   :container-heading-p #'org-canvas--file-pull-folder-heading-p
   :properties
   `((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
+     :default-fn org-canvas--published-default
      :remote-fn org-canvas--file-remote-published
-     :doc "Whether the file is published to students (false sets locked)")
+     :doc "Whether the file is published to students (false sets locked; false until its module's PUBLISH_AT)")
     ,org-canvas--no-module-property-spec
     (:org-prop "HIDDEN" :data-key :hidden :type boolean
      :doc "Published but unlisted: reachable only by direct link")
@@ -1188,7 +1189,7 @@ correcting one file rather than a course."
 A dry run lists the files and logs what would go, sending nothing
 \(issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "files and folders")
+  (org-canvas--delete-all-confirm "files and folders" org-canvas-files-file)
   ;; A delete is a write on files.org, so a scoped identity is refused
   ;; before the Danger Zone runs (issue #550).
   (org-canvas--check-write-scope org-canvas-files-file "a delete-all")

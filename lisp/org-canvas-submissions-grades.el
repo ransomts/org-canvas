@@ -178,7 +178,7 @@ excused before; :skipped, (USER-ID . WHY) for each student kept back;
   (let ((scope (or scope 'unsubmitted)))
     (unless (memq scope org-canvas--submissions-excuse-scopes)
       (user-error "Excuse scope %S; give unsubmitted, all or point" scope))
-    (with-current-buffer (org-canvas--submissions-comments-buffer file)
+    (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
       (let* ((dry-run org-canvas--dry-run)
              (markers (org-canvas--submissions-comments-markers))
              (plans (unwind-protect
@@ -511,7 +511,7 @@ counts them; :unmatched, the keys that matched nothing (\"user 5001
 criterion _812\"); :skipped, the changes kept back with why; :dry-run."
   ;; Bare `(interactive)': a sexp spec blanks undercover's line counts.
   (interactive)
-  (with-current-buffer (org-canvas--submissions-comments-buffer file)
+  (org-canvas--submissions-in-file (org-canvas--submissions-comments-buffer file)
     (let* ((students (org-canvas--submissions-grades-input data))
            (grades (org-canvas--submissions-grades-import students allow-posted))
            (comments (org-canvas--submissions-comments-import students allow-posted))

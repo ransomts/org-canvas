@@ -67,25 +67,31 @@ This is the same model as writing code: edit locally, test, deploy.
 Don't start from scratch.  Import what you already have.
 
 1. Install org-canvas and [[https://pandoc.org/][pandoc]].
-2. Run =M-x org-canvas-init= with your existing course ID.
-3. Run =M-x org-canvas-pull-all=.
+2. Make the course directory and turn it into a git repository, before anything is pulled into it:
+
+   #+begin_src bash
+   mkdir my-course && cd my-course
+   git init
+   #+end_src
+
+   The order matters.  The pulls that write student data (the roster, the groups, the gradebook, the discussion replies) add their file names to =.gitignore= themselves, but only in a directory that is already a git repository.
+3. Run =M-x org-canvas-init= with that directory and your existing course ID, and say yes when it offers the =.gitignore=.  If the course is not yours to change, answer no to "Is this a course you own and will push to?"
+4. Run =M-x org-canvas-pull-all=.
 
 This creates =.org= files for every content type with all your existing content, including =CANVAS_ID= properties so org-canvas knows these items already exist on Canvas.
 
-4. Review the imported files.  Fix any HTML-to-Org conversion artifacts.
-5. Initialize git:
+5. Review the imported files.  Fix any HTML-to-Org conversion artifacts.
+6. Check that =.gitignore= names =org-canvas-credentials.el= and the student-data files (=people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org=, =submissions/=), then commit.  The quotes let git leave out the ignored files:
 
    #+begin_src bash
-   git init
-   echo "org-canvas-credentials.el" >> .gitignore
-   git add *.org .gitignore
+   git add '*.org' .gitignore
+   git status    # no student-data file may be listed
    git commit -m "Import from Canvas"
    #+end_src
 
-   The pulls that write student data (the roster, the groups, the
-   gradebook, the discussion replies) add their file names to
-   =.gitignore= themselves in a git work tree, so they stay out of the
-   commit; add them by hand if you commit before the first pull.
+7. If you own the course, try the round trip on *one* item: edit a heading and, with point on it, push it alone with the command of its type, such as =M-x org-canvas-sync-page-at-point=.  Do not start with =M-x org-canvas-sync=: a pull stores no payload hash, so the first full sync sends *every* pulled item back, each body as the conversion to Org and back wrote it, which can lose HTML that Org has no form for.  See [[file:manual.org::*Importing an Existing Canvas Course][the manual]].
+
+If you do not own the course, stop at step 6: every write is refused.  =M-x org-canvas-validate= and =M-x org-canvas-diff= are the commands for reading it.
 
 ** Phase 2: Coexistence (Optional)
 
@@ -101,7 +107,7 @@ Once comfortable, manage everything through Org files:
 
 1. Make all content edits in Org files.
 2. Use =M-x org-canvas-validate= to catch errors before syncing.
-3. Use =M-x org-canvas-sync= to push changes.
+3. Push changes: the heading you edited with its at-point command, or everything with =M-x org-canvas-sync=.  The first full sync after an import resends every item (see Phase 1); after it, unchanged items are skipped.
 4. Use git for version history.
 5. Use =M-x org-canvas-pull-submissions= for grading: scores, rubric assessments, comments and late statuses are pushed from a grading file (see the [[file:workflows.org::*Grading Workflow][grading workflow]]).
 

@@ -1166,6 +1166,7 @@ does after such a detach.  Return `detached', `dry-run',
 `declined', or nil when a request failed (issue #683)."
   (interactive)
   (org-back-to-heading t)
+  (org-canvas--check-active-course-file "this detach")
   (org-canvas--check-write-scope (buffer-file-name) "this detach")
   (let* ((pom (point))
          (title (org-get-heading t t t t))
@@ -1314,7 +1315,7 @@ On failure, fetches detailed rubric info for diagnostics.  A dry run
 lists the rubrics and logs what would go, dissociating and sending
 nothing (issue #695)."
   (interactive)
-  (org-canvas--delete-all-confirm "rubrics")
+  (org-canvas--delete-all-confirm "rubrics" org-canvas-rubrics-file)
   ;; A delete is a write on rubrics.org, so a scoped identity is
   ;; refused before the dissociation runs (issue #550).
   (org-canvas--check-write-scope org-canvas-rubrics-file "a delete-all")

@@ -1777,4 +1777,164 @@ PUBLISHED is the heading's state and ANSWER what Canvas replied."
     (expect (test-modules-751--requests t t) :to-equal '(items))
     (expect (test-modules-751--requests nil :json-false) :to-equal '(items))))
 
+;;;; Held until the release date (walkthrough finding B-F7)
+
+(describe "a release date still ahead with no PUBLISHED written"
+  (defconst test-modules-b-f7--modules
+    (concat
+     "* Week 13\n:PROPERTIES:\n:CANVAS_ID: 13\n:PUBLISH_AT: <2099-11-16 Mon 06:00>\n:END:\n"
+     "** Before you start\n"
+     "** [[file:assignments.org::*Lab 13][Lab 13]]\n"
+     "** [[file:assignments.org::*Lab 1][Lab 1]]\n"
+     "** [[file:assignments.org::*Early lab][Early lab]]\n"
+     ":PROPERTIES:\n:PUBLISH_AT: <2020-01-06 Mon 06:00>\n:END:\n"
+     "** [[file:pages.org::*Notes][Notes]]\n"
+     "** [[file:pages.org::*Home][Home]]\n"
+     "** [[file:quizzes.org::*Quiz 13][Quiz 13]]\n"
+     "** [[file:discussions.org::*Talk 13][Talk 13]]\n"
+     "** [[file:content/slides.pdf][Slides]]\n"
+     "** [[file:assignments.org::*Said so][Said so]]\n"
+     "* Week 1\n:PROPERTIES:\n:PUBLISHED: true\n:END:\n"
+     "** [[file:assignments.org::*Lab 1][Lab 1]]\n"
+     "** Later part\n:PROPERTIES:\n:PUBLISH_AT: <2099-01-05 Mon 06:00>\n:END:\n"
+     "** [[file:assignments.org::*Lab 2][Lab 2]]\n"
+     ":PROPERTIES:\n:PUBLISH_AT: <2099-01-05 Mon 06:00>\n:END:\n"
+     "* Past\n:PROPERTIES:\n:PUBLISH_AT: <2020-01-06 Mon 06:00>\n:END:\n"
+     "* Forced\n:PROPERTIES:\n:PUBLISH_AT: <2099-01-05 Mon 06:00>\n:PUBLISHED: true\n:END:\n"
+     "** [[file:assignments.org::*Lab 3][Lab 3]]\n"
+     "* Draft\n:PROPERTIES:\n:PUBLISHED: false\n:END:\n"
+     "** [[file:assignments.org::*Lab 4][Lab 4]]\n"
+     "* Blank\n:PROPERTIES:\n:PUBLISH_AT: <2099-01-05 Mon 06:00>\n:PUBLISHED:\n:END:\n"
+     "* Unreadable\n:PROPERTIES:\n:PUBLISH_AT: soon\n:END:\n")
+    "Modules covering each way a release date and PUBLISHED can meet.")
+
+  (defmacro test-modules-b-f7--with-course (&rest body)
+    "Run BODY in a course whose modules.org is `test-modules-b-f7--modules'."
+    (declare (indent 0))
+    `(with-test-course
+         (dir :files
+              (list (cons "modules.org" test-modules-b-f7--modules)
+                    (cons "assignments.org"
+                          (concat "* Lab 13\n* Lab 1\n* Early lab\n* Lab 2\n* Lab 3\n* Lab 4\n"
+                                  "* Said so\n:PROPERTIES:\n:PUBLISHED: true\n:END:\n* Unlisted\n"))
+                    (cons "pages.org" "* Notes\n* Home\n:PROPERTIES:\n:FRONT_PAGE: true\n:END:\n")
+                    (cons "quizzes.org" "* Quiz 13\n")
+                    (cons "discussions.org" "* Talk 13\n")
+                    (cons "files.org" "* Week 13\n** [[file:content/slides.pdf][Slides]]\n")))
+       ,@body))
+
+  (defun test-modules-b-f7--at (file heading fn)
+    "Return FN's value called with point at HEADING, a regexp, in FILE."
+    (with-current-buffer (org-canvas--find-file-noselect file)
+      (save-excursion
+        (goto-char (point-min))
+        (re-search-forward (format "^\\*+ .*%s\\(\\]\\]\\)?$" heading))
+        (org-back-to-heading t)
+        (funcall fn))))
+
+  (defun test-modules-b-f7--published (file parse &rest headings)
+    "Return what PARSE reads as :published at each of HEADINGS in FILE."
+    (mapcar (lambda (h)
+              (and (plist-get (test-modules-b-f7--at file h parse) :published) t))
+            headings))
+
+  (it "sends the module unpublished until its date, unless PUBLISHED is written"
+    (test-modules-b-f7--with-course
+      (expect (test-modules-b-f7--published
+               org-canvas-modules-file #'org-canvas--module-parse-entry
+               "Week 13" "Past" "Forced" "Draft" "Blank" "Unreadable")
+              :to-equal '(nil t t nil nil t))))
+
+  (it "sends the content the module links unpublished, of every type"
+    (test-modules-b-f7--with-course
+      (expect (test-modules-b-f7--published
+               org-canvas-assignments-file #'org-canvas--assignment-parse-entry "Lab 13")
+              :to-equal '(nil))
+      (expect (test-modules-b-f7--published
+               org-canvas-pages-file #'org-canvas--page-parse-entry "Notes")
+              :to-equal '(nil))
+      (expect (test-modules-b-f7--published
+               org-canvas-quizzes-file #'org-canvas--quiz-parse-entry "Quiz 13")
+              :to-equal '(nil))
+      (expect (test-modules-b-f7--published
+               org-canvas-discussions-file #'org-canvas--discussion-parse-entry "Talk 13")
+              :to-equal '(nil))
+      (make-directory (expand-file-name "content" dir))
+      (write-region "x" nil (expand-file-name "content/slides.pdf" dir) nil 'silent)
+      (expect (test-modules-b-f7--published
+               org-canvas-files-file #'org-canvas--file-parse-entry "Slides")
+              :to-equal '(nil))))
+
+  (it "leaves content out that says so, that another module shows, or whose own date passed"
+    (test-modules-b-f7--with-course
+      (expect (test-modules-b-f7--published
+               org-canvas-assignments-file #'org-canvas--assignment-parse-entry
+               "Said so" "Lab 1" "Early lab" "Lab 3" "Lab 4" "Unlisted")
+              :to-equal '(t t t t t t))
+      ;; Canvas refuses to unpublish the front page.
+      (expect (test-modules-b-f7--published
+               org-canvas-pages-file #'org-canvas--page-parse-entry "Home")
+              :to-equal '(t))))
+
+  (it "holds an item with its own date inside a published module"
+    (test-modules-b-f7--with-course
+      (expect (test-modules-b-f7--published
+               org-canvas-assignments-file #'org-canvas--assignment-parse-entry "Lab 2")
+              :to-equal '(nil))
+      (cl-flet ((raw (heading)
+                  (test-modules-b-f7--at
+                   org-canvas-modules-file heading
+                   (lambda () (org-canvas--module-published-raw (point))))))
+        (expect (raw "Later part") :to-equal "false")
+        ;; A SubHeader with no date of its own still says nothing.
+        (expect (raw "Before you start") :to-be nil))))
+
+  (it "publishes once the date passes or the module's date is taken away"
+    (test-modules-b-f7--with-course
+      (with-current-buffer (org-canvas--find-file-noselect org-canvas-modules-file)
+        (goto-char (point-min))
+        (org-canvas-org-set-property (point) "PUBLISH_AT" "<2020-11-16 Mon 06:00>"))
+      (expect (test-modules-b-f7--published
+               org-canvas-assignments-file #'org-canvas--assignment-parse-entry "Lab 13")
+              :to-equal '(t))))
+
+  (it "reads silence the same way in a pull and in the drift report"
+    (test-modules-b-f7--with-course
+      (let ((spec (org-canvas--registry-find-property "PUBLISHED" "assignments")))
+        (cl-flet ((compare (published)
+                    (test-modules-b-f7--at
+                     org-canvas-assignments-file "Lab 13"
+                     (lambda ()
+                       (org-canvas--diff-compare-field
+                        spec (point) `((published . ,published))))))
+                  (pull (heading published)
+                    (test-modules-b-f7--at
+                     org-canvas-assignments-file heading
+                     (lambda ()
+                       (org-canvas--pull-apply-spec
+                        spec `((published . ,published)) (point))
+                       (org-entry-get (point) "PUBLISHED")))))
+          (expect (compare :json-false) :to-be nil)
+          (expect (compare t) :to-equal '("PUBLISHED" "(unset: false)" "true"))
+          ;; Held and unpublished needs no line; held and live needs one,
+          ;; or the next push would take it down.
+          (expect (pull "Lab 13" :json-false) :to-be nil)
+          (expect (pull "Lab 13" t) :to-equal "true")
+          (expect (pull "Unlisted" t) :to-be nil)))
+      (expect (test-modules-b-f7--at
+               org-canvas-modules-file "Week 13"
+               (lambda ()
+                 (org-canvas--pull-set-boolean-property (point) "PUBLISHED" t "modules")
+                 (org-entry-get (point) "PUBLISHED")))
+              :to-equal "true")))
+
+  (it "holds nothing for a course with no modules file or a buffer of no file"
+    (test-modules-b-f7--with-course
+      (with-temp-org-buffer "* Lab 13\n"
+        (expect (org-canvas--module-content-held-p (point-min)) :to-be nil))
+      (let ((org-canvas-modules-file (expand-file-name "none.org" dir)))
+        (expect (test-modules-b-f7--published
+                 org-canvas-assignments-file #'org-canvas--assignment-parse-entry "Lab 13")
+                :to-equal '(t))))))
+
 ;;; org-canvas-modules-test.el ends here

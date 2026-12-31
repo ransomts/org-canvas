@@ -459,6 +459,28 @@ The remote updated_at is always newer than the baseline."
       (expect (plist-get d :remote-newer) :to-be-truthy)
       (expect (plist-get d :updated) :to-equal "2026-09-01T09:00:00Z"))))
 
+;;;; Whose change a row is (walkthrough finding B-F11)
+
+(describe "whose change a CHANGED row is"
+  (it "tells the user's edit from Canvas's and from one nothing dates"
+    (with-temp-org-buffer
+        "* HW 1\n:PROPERTIES:\n:CANVAS_ID: 7\n:POINTS: 12\n:CANVAS_UPDATED_AT: 2026-09-01T00:00:00Z\n:END:\n"
+      (org-back-to-heading t)
+      (cl-flet ((line (updated)
+                  (let ((index (make-hash-table :test 'equal)))
+                    (puthash "7" `((id . 7) (points_possible . 10)
+                                   ,@(and updated `((updated_at . ,updated))))
+                             index)
+                    (org-canvas--diff-modified-line
+                     (org-canvas--diff-entry
+                      (list :id "7" :title "HW 1" :pom (point-marker)) index
+                      (org-canvas--diff-options
+                       :specs '((:org-prop "POINTS" :data-key :points_possible
+                                 :api-key "points_possible" :type number))))))))
+        (expect (line "2026-09-01T00:00:00Z") :to-match "HW 1 (your edit, not pushed: Canvas has not changed")
+        (expect (line "2026-09-02T00:00:00Z") :to-match "HW 1 (Canvas updated 2026-09-02")
+        (expect (line nil) :to-match "HW 1 (your unpushed edit or a change on Canvas")))))
+
 ;;;; Issue #98: a synced course can read zero
 
 (describe "scaffolding skip-fns (issue #98)"

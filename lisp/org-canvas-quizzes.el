@@ -115,7 +115,8 @@
      :values ,org-canvas--valid-quiz-types
      :doc "The kind of quiz")
     (:org-prop "PUBLISHED" :data-key :published :type boolean :default t
-     :doc "Whether item is visible (default: true)")
+     :default-fn org-canvas--published-default
+     :doc "Whether item is visible (default: true; false until its module's PUBLISH_AT)")
     ,org-canvas--no-module-property-spec
     ,org-canvas--validate-accept-property-spec
     (:org-prop "SHUFFLE_ANSWERS" :data-key :shuffle_answers :type boolean
@@ -258,7 +259,7 @@ Returns a plist of raw string values."
 	:canvas-id (org-entry-get pom "CANVAS_ID")
 	:quiz-type-raw (org-entry-get pom "QUIZ_TYPE")
 	:time-limit-raw (org-entry-get pom "TIME_LIMIT")
-	:published-raw (org-entry-get pom "PUBLISHED")
+	:published-raw (org-canvas--published-raw pom)
 	:shuffle-raw (org-entry-get pom "SHUFFLE_ANSWERS")
 	:allowed-attempts-raw (org-entry-get pom "ALLOWED_ATTEMPTS")
 	:due-at-raw (org-entry-get pom "DUE_AT")

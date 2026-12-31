@@ -68,7 +68,7 @@ This file says what org-canvas is *for*, in the voice of the people using it: on
 - As a course owner, I can run =org-canvas-diff= and compare every heading with Canvas without writing anything, so that I know exactly what a sync would change before running it. <<story-drift-diff>>
 - As a course owner, I can see the pending creates in the report too -- every unstamped heading a sync would push -- so that it covers what would appear on Canvas, not only what has drifted. <<story-drift-pending-creates>>
 - As a course owner, I can read what an EXTRA row's item is -- a group's weight, an assignment's due date and points, how many submissions wait to be graded -- so that deciding to adopt or prune it is an informed call. <<story-drift-extra-info>>
-- As a course owner, I can run =org-canvas-status= for a quick whether-Org-and-Canvas-agree check, so that the answer is one command, not a diff session. <<story-drift-status>>
+- As a course owner, I can run =org-canvas-status= for a quick count of what is on Canvas and what is not yet created, so that the answer is one command, not a diff session. <<story-drift-status>>
 - As a course owner, I can search the live course itself with =org-canvas-search-live= and =org-canvas-search-live-dates=, so that a date that slid -- and was pushed that way on both sides -- is caught by Canvas, not by my own files. <<story-drift-search-live>>
 - As a course owner, I can open the heading at point on Canvas (=org-canvas-browse-at-point=, the edit page with a prefix), also from the drift report's =b= and =B=, so that the web UI is one keystroke away when only it can do the thing. <<story-drift-browse>>
 - As a course owner, I can see the Canvas version of a heading in full, writing nothing (=org-canvas-show-at-point=), so that "what do students actually see" is answered without a diff or a browser. <<story-drift-show>>
@@ -95,7 +95,7 @@ This file says what org-canvas is *for*, in the voice of the people using it: on
 - As a course owner, I can check a grading file for deducted rows without a comment, flagged text and sentences many students share (=K=), so that feedback quality is reviewed before the push. <<story-grade-comment-check>>
 - As a course owner, I can read the text of every downloaded upload in one buffer, students who handed in the same document grouped and marked =SAME_AS= (=u=), so that duplicate work is found without opening files side by side. <<story-grade-duplicate-uploads>>
 - As a course owner, I can schedule when Canvas posts a column's hidden grades and comments (=POST_GRADES_AT=, =POST_COMMENTS_AT=), compared by the drift report and pulled back from Canvas, so that releasing scores follows the calendar, not my memory. <<story-grade-posting-schedule>>
-- As a course owner, I can read final grade overrides from gradebook.org's =* Final grade overrides= table and push them with =org-canvas-sync-final-grade-overrides=, or preview with a prefix argument, so that the term's last consequential act happens in Org. <<story-grade-final-grades>>
+- As a course owner, I can read final grade overrides from gradebook.org's =* Final grade overrides= table and push them with =org-canvas-sync-final-grade-overrides=, which names what it will set and clear and asks first, or preview with a prefix argument, so that the term's last consequential act happens in Org. <<story-grade-final-grades>>
 
 ** Class analytics
 
@@ -129,7 +129,7 @@ These pulls are read-only and derived, and several of the files hold student nam
 
 - As a collaborator, I can own specific files in a shared git repository while my co-instructors own others, so that several people can teach one course without merge conflicts. <<story-collab-shared-files>>
 - As a course owner, I can work beside Canvas-only TAs: their edits surface as conflicts and drift, one of their edits is adoptable with =org-canvas-pull-at-point=, and the drift report lists everything they touched, so that mixed tooling is survivable. <<story-collab-canvas-only>>
-- As a course owner, I can scope each person's writes with =org-canvas-write-allowlist= in their credentials file -- a TA to the Org files they own, a grader to =submissions= alone -- so that a write outside the list is refused before a push starts, naming the file; reads are never refused, and sync skips a refused file with a warning rather than aborting. <<story-collab-allowlist>>
+- As a course owner, I can scope each person's writes with =org-canvas-write-allowlist= in their credentials file -- a TA to the Org files they own, a grader to =submissions= alone, with =posting= added when they may release grades and set final grades -- so that a write outside the list is refused before a push starts, naming the file; reads are never refused, and sync skips a refused file with a warning rather than aborting. <<story-collab-allowlist>>
 
 ** Running it from the shell
 

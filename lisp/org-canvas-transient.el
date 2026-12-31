@@ -93,10 +93,8 @@ writing commands greyed rather than only erroring when one is chosen
    :inapt-if-not org-canvas--transient-writable-p
    ("s" "Sync all" org-canvas-sync)
    ("d" "Dry-run preview" org-canvas-sync-dry-run)
-   ("f" "Force push (skip conflicts)" org-canvas-force-push)
-   ("@" "Sync at point..." org-canvas-dispatch-sync-at-point)
-   ("b" "Open heading at point on Canvas" org-canvas-browse-at-point)
-   ("B" "Open heading's edit page on Canvas" org-canvas-browse-edit-at-point)]
+   ("f" "Force push (overwrite edits made on Canvas)" org-canvas-force-push)
+   ("@" "Sync at point..." org-canvas-dispatch-sync-at-point)]
   ["Files"
    :inapt-if-not org-canvas--transient-writable-p
    ("F" "Force re-upload (all files)" org-canvas-files-force-reupload)
@@ -140,7 +138,7 @@ writing commands greyed rather than only erroring when one is chosen
     :inapt-if-not org-canvas--transient-writable-p)
    ("T" "Post grades to students" org-canvas-submissions-post-grades
     :inapt-if-not org-canvas--transient-writable-p)
-   ("l" "Push final grade overrides (gradebook.org)" org-canvas-sync-final-grade-overrides
+   ("!" "Push final grade overrides (gradebook.org)" org-canvas-sync-final-grade-overrides
     :inapt-if-not org-canvas--transient-writable-p)]
   ["Messages"
    :inapt-if-not org-canvas--transient-writable-p
@@ -150,6 +148,8 @@ writing commands greyed rather than only erroring when one is chosen
    ("i" "Init (setup wizard)" org-canvas-init)
    ("c" "Switch course" org-canvas-activate-course)
    ("k" "New semester (retarget and strip sync stamps)" org-canvas-new-semester)
+   ("b" "Open heading at point on Canvas" org-canvas-browse-at-point)
+   ("B" "Open heading's edit page on Canvas" org-canvas-browse-edit-at-point)
    ("t" "Test connection" org-canvas-test-connection)
    ("v" "Validate files" org-canvas-validate)
    ("V" "Validate files (including push-only advice)" org-canvas-validate-all)

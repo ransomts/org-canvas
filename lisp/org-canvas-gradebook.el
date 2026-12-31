@@ -178,6 +178,8 @@
 
 ;; The scores half requires this file back; requiring it here would make
 ;; a loop of it.  `org-canvas.el' loads both.
+(declare-function org-canvas--submissions-confirm-list "org-canvas-submissions-conflict"
+                  (text question))
 (declare-function org-canvas--gradebook-fetch-scores "org-canvas-gradebook-scores"
                   (rows enrollments &optional course))
 (declare-function org-canvas--gradebook-write-scores "org-canvas-gradebook-scores"
@@ -714,6 +716,7 @@ hold an unscored roster and refusal notes (issue #488)."
     (org-canvas--student-data-ignore file)
     (org-canvas--create-file file)
     (with-current-buffer (org-canvas--find-file-noselect file)
+      (widen)
       (dolist (title '("Students" "Sections" "Assignments"
                        "Final grade overrides" "Groups"))
         (org-canvas--gradebook-remove-heading title))
@@ -877,15 +880,18 @@ warning, when the student resolves to nothing."
 
 (defun org-canvas--gradebook-overrides-parse-table (table)
   "Parse the overrides TABLE (from `org-table-to-lisp') into rows.
-Each row is (USER-ID . OVERRIDE); a row whose student resolves to
-nothing is skipped with one warning."
+Return (ROWS . UNRESOLVED): each row is (USER-ID . OVERRIDE), and
+UNRESOLVED lists the names that resolved to nobody, each skipped with
+one warning."
   (let ((column (org-canvas--gradebook-overrides-column (car table)))
-        (rows nil))
+        (rows nil) (unresolved nil))
     (dolist (row (cdr table))
       (unless (eq row 'hline)
-        (when-let* ((parsed (org-canvas--gradebook-overrides-parse-row row column)))
-          (push parsed rows))))
-    (nreverse rows)))
+        (let ((parsed (org-canvas--gradebook-overrides-parse-row row column))
+              (student (string-trim (or (nth 0 row) ""))))
+          (cond (parsed (push parsed rows))
+                ((not (string-empty-p student)) (push student unresolved))))))
+    (cons (nreverse rows) (nreverse unresolved))))
 
 ;;;; Final Grade Overrides: Pushing
 
@@ -950,13 +956,17 @@ carries signal `org-canvas-api-error' naming them."
         "setOverrideScore: %s" (org-canvas--graphql-errors-message errors)))
     (and (consp grades) (org-canvas--gradebook-stat grades 'overrideScore))))
 
-(defun org-canvas--gradebook-overrides-sync-rows (rows by-user)
-  "Send each of ROWS that differs from what BY-USER's enrollments hold.
-BY-USER maps user id to enrollment, one per student.  Return
-\(SET . FAILED): the rows sent and the rows that failed, a row whose
-student has no enrollment or whose request failed.  A row matching
-Canvas is sent nothing."
-  (let ((set 0) (failed 0))
+;; What a sync would do is worked out first, as a list of changes, so
+;; the question can name them: the table is the whole set, and a student
+;; left out of it loses their override (finding C-F4).
+
+(defun org-canvas--gradebook-overrides-plan-rows (rows by-user)
+  "Compare ROWS with Canvas; return a cons of the plan and a failed count.
+BY-USER maps user id to enrollment, one per student.  The plan lists
+\(ENROLLMENT . OVERRIDE), OVERRIDE nil for a blank cell; a row matching
+Canvas is no change.  The failed count is of rows whose student has no
+enrollment, each logged as an error."
+  (let ((changes nil) (failed 0))
     (dolist (row rows)
       (let ((enrollment (alist-get (string-to-number (car row)) by-user)))
         (cond
@@ -965,25 +975,63 @@ Canvas is sent nothing."
             "[Gradebook] Student %s has no enrollment in this course; their override was not set"
             (car row))
           (cl-incf failed))
-         ((org-canvas--gradebook-override-same-p
-           (cdr row) (org-canvas--gradebook-override enrollment))
-          nil)
-         ((org-canvas--gradebook-overrides-send enrollment (cdr row)) (cl-incf set))
-         (t (cl-incf failed)))))
-    (cons set failed)))
+         ((not (org-canvas--gradebook-override-same-p
+                (cdr row) (org-canvas--gradebook-override enrollment)))
+          (push (cons enrollment (cdr row)) changes)))))
+    (cons (nreverse changes) failed)))
 
-(defun org-canvas--gradebook-overrides-clear (rows by-user)
-  "Clear every override in BY-USER for a student with no row in ROWS.
-Return (CLEARED . FAILED).  The table is the whole set: a student
-with an override on Canvas and no row goes back to the computed total."
-  (let ((cleared 0) (failed 0))
+(defun org-canvas--gradebook-overrides-plan-clears (rows by-user)
+  "Return a clearing change for each override in BY-USER with no row in ROWS.
+The table is the whole set: a student with an override on Canvas and
+no row goes back to the computed total."
+  (let ((changes nil))
     (dolist (pair by-user)
       (when (and (org-canvas--gradebook-override (cdr pair))
                  (not (assoc (number-to-string (car pair)) rows)))
-        (if (org-canvas--gradebook-overrides-send (cdr pair) nil)
-            (cl-incf cleared)
-          (cl-incf failed))))
-    (cons cleared failed)))
+        (push (cons (cdr pair) nil) changes)))
+    (nreverse changes)))
+
+(defun org-canvas--gradebook-overrides-describe (change)
+  "Return CHANGE, (ENROLLMENT . OVERRIDE), as one line: who, from what, to what."
+  (let* ((enrollment (car change))
+         (current (org-canvas--gradebook-override enrollment)))
+    (format "  %s: %s → %s"
+            (org-canvas--gradebook-user-name
+             (alist-get 'user enrollment) (alist-get 'user_id enrollment))
+            (if current (org-canvas--table-number current) "none")
+            (if (cdr change) (org-canvas--table-number (cdr change)) "cleared"))))
+
+(defun org-canvas--gradebook-overrides-confirm (sets clears)
+  "Ask whether to send the overrides, listed by name; return the answer.
+SETS and CLEARS are the changes that set one and that clear one.
+With nothing to send, and under a dry run, nothing is asked.  The
+question goes through `org-canvas--confirm', so `org-canvas-assume-yes'
+and a batch Emacs answer it yes."
+  (or org-canvas--dry-run
+      (null (append sets clears))
+      (org-canvas--submissions-confirm-list
+       (string-join
+        (delq nil (list (and sets
+                             (concat "Final grade overrides to set:\n"
+                                     (mapconcat #'org-canvas--gradebook-overrides-describe
+                                                sets "\n")))
+                        (and clears
+                             (concat "To clear, back to the computed total:\n"
+                                     (mapconcat #'org-canvas--gradebook-overrides-describe
+                                                clears "\n")))))
+        "\n")
+       (format "Set %d and clear %d final grade override(s) in course %s? "
+               (length sets) (length clears) org-canvas-course-id))))
+
+(defun org-canvas--gradebook-overrides-send-all (changes)
+  "Send each change; return the counts sent and failed, as a cons.
+CHANGES are (ENROLLMENT . OVERRIDE) pairs."
+  (let ((sent 0) (failed 0))
+    (dolist (change changes)
+      (if (org-canvas--gradebook-overrides-send (car change) (cdr change))
+          (cl-incf sent)
+        (cl-incf failed)))
+    (cons sent failed)))
 
 (defun org-canvas--gradebook-overrides-report (set cleared failed)
   "Log and message the override sync's totals, and record the stats.
@@ -998,9 +1046,10 @@ cleared and the requests that failed."
     (if org-canvas--dry-run
         (list :dry-run (+ set cleared) :fail failed)
       (list :success (+ set cleared) :fail failed)))
-  (message "Final grade override sync: %d set, %d cleared, %d failed.%s"
-           set cleared failed
-           (if org-canvas--dry-run " (dry run — nothing sent)" "")))
+  (message (if org-canvas--dry-run
+               "Dry run, nothing sent: would set %d final grade override(s) and clear %d; %d failed"
+             "Final grade override sync: %d set, %d cleared, %d failed.")
+           set cleared failed))
 
 ;;;###autoload
 (defun org-canvas-sync-final-grade-overrides (&optional dry-run)
@@ -1010,15 +1059,16 @@ overrides heading, as the file stands unsaved edits included, and
 reconciles it with the overrides Canvas holds: the table is the whole
 set — a row whose percentage differs is sent, a blank cell clears the
 student's override, and a student with an override on Canvas and no
-row is cleared too.  Nothing is sent without a table, under a dry run
-nothing at all, and a refused enrollments read aborts before anything
-goes.  With a prefix argument, DRY-RUN: every change is logged and
-nothing is sent.  The override is the course total, the grade the
+row is cleared too.  What will be set and what cleared is listed by
+name and confirmed first.  Nothing is sent without a table, under a
+dry run nothing at all, and a refused enrollments read aborts before
+anything goes.  With a prefix argument, DRY-RUN: every change is
+logged and nothing is sent.  The override is the course total, the grade the
 registrar receives when the course has Final Grade Override on; the
 push rides Canvas's own setOverrideScore mutation (issue #556)."
-  ;; `(interactive "p")' rather than a sexp: edebug bails on the sexp
-  ;; form and takes undercover with it (see `org-canvas-version').
-  (interactive "p")
+  ;; The raw prefix: "p" is 1 without one, and any number here means a
+  ;; dry run, so the command could never send (finding C-F4).
+  (interactive "P")
   (let ((org-canvas--dry-run (or org-canvas--dry-run dry-run)))
     (org-canvas--gradebook-overrides-command)))
 
@@ -1026,7 +1076,7 @@ push rides Canvas's own setOverrideScore mutation (issue #556)."
   "Read the overrides table and reconcile it; the entry point's body.
 Split so the dry run can be bound around the whole run, the way
 `org-canvas-sync-dry-run' binds it around `org-canvas-sync'."
-  (org-canvas--check-write-feature 'submissions "pushing final grade overrides")
+  (org-canvas--check-write-feature 'posting "pushing final grade overrides")
   (let ((file (expand-file-name org-canvas-gradebook-file)))
     (unless (file-exists-p file)
       (org-canvas--signal 'org-canvas-config-error
@@ -1035,19 +1085,54 @@ Split so the dry run can be bound around the whole run, the way
     (org-canvas--sync-preflight)
     (org-canvas-clear-log)
     (display-buffer (get-buffer-create org-canvas--log-buffer-name))
+    ;; The whole file, whatever it is narrowed to: a row out of view
+    ;; would read as an override to clear.
     (let ((table (with-current-buffer (org-canvas--find-file-noselect file)
-                   (org-canvas--gradebook-overrides-find-table))))
+                   (org-with-wide-buffer
+                    (org-canvas--gradebook-overrides-find-table)))))
       (if (null table)
           (message "No final grade overrides table in %s; nothing to sync"
                    (file-name-nondirectory file))
-        (let* ((rows (org-canvas--gradebook-overrides-parse-table table))
-               (by-user (org-canvas--gradebook-first-enrollments
-                         (org-canvas--gradebook-overrides-fetch)))
-               (set-failed (org-canvas--gradebook-overrides-sync-rows rows by-user))
-               (clear-failed (org-canvas--gradebook-overrides-clear rows by-user)))
-          (org-canvas--gradebook-overrides-report
-           (car set-failed) (car clear-failed)
-           (+ (cdr set-failed) (cdr clear-failed))))))))
+        (let ((parsed (org-canvas--gradebook-overrides-parse-table table)))
+          (org-canvas--gradebook-overrides-reconcile
+           (car parsed) (cdr parsed)))))))
+
+(defun org-canvas--gradebook-overrides-hold-clears (clears unresolved)
+  "Return CLEARS, or nil when UNRESOLVED names a row nobody was found for.
+A student whose name is misspelled looks like one with no row, and
+clearing would take the override the row was written to keep."
+  (if (not (and clears unresolved))
+      clears
+    (org-canvas--log-warning org-canvas--logger
+      "[Gradebook] %d override(s) with no row were kept, not cleared: one of them may be %s, whom people.org does not name.  Correct the row and sync again"
+      (length clears) (string-join unresolved " or "))
+    (message "Kept %d override(s) with no row: the table's %s matches nobody"
+             (length clears) (string-join unresolved ", "))
+    nil))
+
+(defun org-canvas--gradebook-overrides-reconcile (rows &optional unresolved)
+  "Bring Canvas's final grade overrides in line with ROWS, once confirmed.
+ROWS are (USER-ID . OVERRIDE), the whole set unless UNRESOLVED names
+students that were not found, when no override is cleared for want of a
+row.  A no sends nothing."
+  (let* ((by-user (org-canvas--gradebook-first-enrollments
+                   (org-canvas--gradebook-overrides-fetch)))
+         (planned (org-canvas--gradebook-overrides-plan-rows rows by-user))
+         (sets (car planned))
+         (clears (org-canvas--gradebook-overrides-hold-clears
+                  (org-canvas--gradebook-overrides-plan-clears rows by-user)
+                  unresolved))
+         (blank (lambda (change) (null (cdr change)))))
+    ;; A blank cell clears as a missing row does: count it as one.
+    (setq clears (append (seq-filter blank sets) clears)
+          sets (seq-remove blank sets))
+    (if (not (org-canvas--gradebook-overrides-confirm sets clears))
+        (message "Final grade overrides not sent")
+      (let ((set (org-canvas--gradebook-overrides-send-all sets))
+            (cleared (org-canvas--gradebook-overrides-send-all clears)))
+        (org-canvas--gradebook-overrides-report
+         (car set) (car cleared)
+         (+ (length unresolved) (cdr planned) (cdr set) (cdr cleared)))))))
 
 ;;;; Pull
 
@@ -1119,6 +1204,7 @@ reuses it.  A My grades heading left by a student pull is removed."
             (mapconcat (lambda (c) (plist-get c :title)) columns ", ")))
         (org-canvas--create-file file)
         (with-current-buffer (org-canvas--find-file-noselect file)
+          (widen)
           (org-canvas--gradebook-remove-heading "My grades")
           (org-canvas--gradebook-rewrite-body
            "Students" (lambda () (org-canvas--gradebook-insert-students rows names summaries columns)))

@@ -20,7 +20,7 @@ This file states what org-canvas *does* as formal, actor-goal use cases: who act
 - *Course owner* -- designs and runs a course in Org Mode and pushes it to Canvas; the source of truth is her git repository and Canvas is a rendering of it.  She is the actor of every write command.
 - *Adopter* -- works from a course she did not author (inherited, shared, or under someone else's ownership); she marks the course read-only at setup and is offered pull, status and diff, never a write.
 - *Collaborator* -- a co-instructor or TA who shares the course's Org files in git, or works only in the Canvas web UI; what he changes must survive contact with the owner's next sync.
-- *Grader* -- a collaborator whose write scope is the grading files alone (='("submissions")= in =org-canvas-write-allowlist=); reads are never refused.
+- *Grader* -- a collaborator whose write scope is the grading files alone (='("submissions")= in =org-canvas-write-allowlist=, with ="posting"= beside it when they may release grades); reads are never refused.
 - *Automation* -- a shell script, CI job or other program driving the same operations through =scripts/org-canvas= or the Lisp API without a prompt.
 - *Canvas LMS* is the supporting system every command reads from or sends to; it is not an actor with goals.
 
@@ -374,8 +374,8 @@ The course owner.
 The course owner runs =org-canvas-init= to set up a new course directory.
 
 *** Main success scenario
-1. The course owner runs =org-canvas-init= and enters the Canvas URL, API token and course id.
-2. The system refuses an empty token or course id, asks before continuing with a base URL that does not start with =https://=, and asks before overwriting an existing =org-canvas-credentials.el=; a refusal stops with a =user-error= and writes nothing.
+1. The course owner runs =org-canvas-init= and enters the course directory, the Canvas URL, API token and course id.
+2. The system refuses an empty URL, token or course id, asks before continuing with a base URL that does not start with =https://=, and asks before overwriting an existing =org-canvas-credentials.el=; a refusal stops with a =user-error= and writes nothing.
 3. The system reads the Canvas course with the entered URL, token and course id, and reports a failed read instead of silently saving.
 4. The system asks whether the course is one the course owner owns and will push to; the course owner answers yes.
 5. The system writes =org-canvas-credentials.el= with mode =0600= and a first-line instruction never to byte-compile it, and names any unsafe old permissions on a replaced file.
@@ -385,10 +385,10 @@ The course owner runs =org-canvas-init= to set up a new course directory.
 9. The system reports the active course and writes no compiled credentials copy; the course owner proceeds to author content in UC-09 and validate it in UC-10.
 
 *** Extensions and alternate flows
-- *1a. Empty API token or course id.* The system signals a =user-error= and writes nothing (LIFE-01).
+- *1a. Empty base URL, API token or course id.* The system signals a =user-error= and writes nothing (LIFE-01).
 - *2a. Base URL does not start with =https://=.* The system asks before going on; a no stops with a =user-error= and writes nothing (LIFE-01).
 - *2b. Credentials file already exists.* The system asks before overwriting; a no stops with a =user-error= and writes nothing (LIFE-01).
-- *3a. The course read fails.* The system says why and asks whether to save anyway; a no stops with a =user-error= and writes nothing, while a yes saves the entered values so the course owner can diagnose them later with =org-canvas-test-connection= or =scripts/org-canvas check= (LIFE-02; PULL-29 for later reads).
+- *3a. The course read fails.* The system says why, naming the address it asked when Canvas refused the token, and asks whether to save anyway; a no stops with a =user-error= and writes nothing, while a yes saves the entered values so the course owner can diagnose them later with =org-canvas-test-connection= or =scripts/org-canvas check= (LIFE-02; PULL-29 for later reads).
 - *3b. The entered course belongs to someone else.* The course owner answers no; the wizard records =org-canvas-read-only= and the session starts read-only, which is the read-only mirror flow of UC-07 rather than this one (LIFE-03).
 - *5a. A replaced credentials file was group- or world-readable.* The system names the old mode and writes the replacement mode =0600= (LIFE-04).
 - *6a. A =.elc= copy of the credentials file exists.* Loading org-canvas names it and loads the =.el= file only, never the compiled copy (LIFE-05).
@@ -409,7 +409,6 @@ Every refusal before writing leaves the directory's files byte-identical, sends 
 - Commands: =org-canvas-init=, =org-canvas-test-connection=, shell =scripts/org-canvas check=
 
 *** Open questions
-- The manual's "New Course from Scratch" workflow can read as though org-canvas creates the Canvas course, but the wizard reads an existing course by id before saving (LIFE-02); no statement covers creating the empty Canvas shell itself.
 - The manual recommends opening Canvas to spot-check after the first push, and committing the files to git; neither post-setup step has a spec statement.
 - Whether the wizard should pre-fill or validate the suggested course name beyond registering it when non-empty is not specified (LIFE-08 covers the registration itself).
 
@@ -478,7 +477,6 @@ No write request to Canvas is sent while the course is read-only; a failed or de
 - Commands: =org-canvas-init=, =org-canvas-test-connection=, =org-canvas-pull-all=, =org-canvas-pull-question-banks=, =org-canvas-diff=, =org-canvas-status=, =org-canvas-adopt-at-point=, =org-canvas-validate=, =org-canvas-validate-all=, shell =scripts/org-canvas check=, =scripts/org-canvas pull-all=, =scripts/org-canvas validate --all=
 
 *** Open questions
-- The workflows guide tells an importer to make a small edit and sync to verify a round trip, but the same guide's read-only adopter cannot push at all (PUSH-41); the guidance needs to separate the read-only mirror from an owner's import, or state that read-only verification stops at pull, diff and validate.
 - pandoc conversion fidelity (stray HTML, formatting damage) is described as a manual review in the manual; no spec statement covers conversion quality beyond body headings never becoming Org headlines (PULL-09).
 - The manual says a read-only flag lives in the credentials file and shows setting it by hand; whether a later command should offer to remove the flag when the adopter becomes the owner is unspecified.
 
@@ -503,7 +501,7 @@ The course owner.
 
 *** Preconditions
 - For rollover, the course owner has a complete, committed or copied course directory for the old course and has created the new Canvas course shell, whose id is known.
-- For switching, the desired courses are already registered in =org-canvas-courses= (the setup wizard registers a course when given a name) and each registered directory exists with an =org-canvas-credentials.el=.
+- For switching, the desired courses are already registered in =org-canvas-courses= (the setup wizard and the rollover register a course when given a name) and each registered directory exists with an =org-canvas-credentials.el=.
 - Emacs loads org-canvas and the course directory is writable on disk.
 
 *** Trigger
@@ -512,29 +510,34 @@ The course owner copies the old course directory and runs =org-canvas-new-semest
 *** Main success scenario
 1. The course owner copies the old course directory to a new directory, leaving the original untouched, and opens the copy.
 2. The course owner runs =org-canvas-new-semester=, enters the copied course directory and the new course id, and the system refuses an empty id with a =user-error=.
-3. The system shows a dry-run report naming the new course id, what will happen to the credentials file, every heading it would strip together with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or says there is nothing to strip.
-4. Nothing is written until the course owner answers yes; the course owner confirms after reading the report.
+3. The system shows a dry-run report naming the new course id, what will happen to the credentials file, the old announcements and student-data files that came along in the copy, every heading it would strip together with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or says there is nothing to strip.
+4. Nothing is written until the course owner answers yes to a question naming the directory; the course owner confirms after reading the report, and answers whether to set last semester's announcements aside, since the first sync would post them.
 5. The system removes every registry-known sync stamp and no other property from every heading of every non-dot =.org= file directly in the directory, drops each file's =#+LAST_SYNCED= header, and leaves bodies, other properties and pull-only record ids as written.
 6. The system retargets only the course id and directory lines in =org-canvas-credentials.el= in place, keeping the token, base URL, read-only flag, comments and hand edits, and appends any missing line; it creates no credentials file where none existed.
-7. The system clears any session write allowlist, loads the rewritten credentials file as source, ends the session on the new course id and directory, forgets the cached token and course time zone, and sends no request to Canvas and changes no dates or section names.
+7. The system clears any session write allowlist, loads the rewritten credentials file as source, ends the session on the new course id and directory, forgets the cached token and course time zone, and sends no request to Canvas and changes no dates or section names. It asks for a name and registers the new course under it, making it the active one.
 8. The course owner updates dates and sections for the new term; validation reports dates still in the past on unstamped headings, and a sections pull adopts each id-less section heading carrying the new section's name rather than doubling it.
 9. The course owner validates and pushes the new course; the next sync creates every item in the new Canvas course rather than updating the old one's.
 10. To work on another course in the same Emacs session, the course owner runs =org-canvas-activate-course= (offered the registered names for completion), or names a course directly; the system checks the name, directory and credentials file, clears the previous course's write allowlist, loads that course's credentials and optional =org-canvas-config.el=, forgets the cached token and resolved time zone, clears the log, recomputes all course file paths, and names the new active course.
 
 *** Extensions and alternate flows
-- *2a. The new course id is empty.* The system signals a =user-error= and writes nothing (LIFE-17).
+- *2a. The new course id is empty, or the directory holds no Org file.* The system signals a =user-error= and writes nothing (LIFE-17).
+- *3a. The directory named is a registered course or the one the session is on.* The report and the question warn that it is not a new copy; the course owner answers no and names the copy (LIFE-17).
 - *4a. The course owner answers no to confirmation.* Every file in the directory remains byte-identical (LIFE-17).
 - *4b. Emacs is running noninteractively without =org-canvas-new-semester-confirmed=.* The rollover writes nothing and says how to confirm; =org-canvas-assume-yes= does not answer this question (LIFE-17).
+- *4c. The course owner keeps the old announcements, or the run is in batch.* =announcements.org= stays where it is and the closing message says that a sync posts what it holds (LIFE-20).
 - *5a. A file has no sync stamps and no header.* The rollover reports nothing to strip for it and leaves the file byte-identical (LIFE-17, LIFE-18).
 - *6a. The credentials file lacks the course-id or directory line.* The rollover appends the missing =setq= line while keeping the rest (LIFE-19).
 - *6b. The directory has no credentials file.* No credentials file is created; only the session is retargeted (LIFE-19).
 - *7a. The course owner had a write allowlist for the old course.* The rollover clears it before loading the copy's credentials, so the old scope cannot carry into the new course (LIFE-20).
+- *7b. The course owner gives no name.* Nothing is registered, and the old course's name is no longer shown as active (LIFE-20).
 - *8a. Validation finds past dates on unstamped headings.* Validation warns about them as push-only advice while the headings have no id (VAL-27).
 - *9a. The next action is a full sync.* The connection is proven before the first write, and each stripped heading without an id is created (PUSH-50, PUSH-01).
 - *10a. The course name is unknown, its directory is missing, or its credentials file is missing.* Activation signals a =user-error= and changes nothing (LIFE-09).
-- *10b. The previous course was read-only and the next credentials file does not mention the flag.* Activation leaves the session read-only rather than clearing the mark; this fails closed by design (LIFE-11).
+- *10b. The previous course was read-only and the next credentials file does not mention the flag.* Activation leaves the session read-only rather than clearing the mark, says so, and names the line that clears it; this fails closed by design (LIFE-11).
 - *10c. A course's credentials file carries a write allowlist.* Activation clears the previous list before loading the file and then applies the loaded file's list, so an unmentioned list cannot be inherited (LIFE-10, LIFE-12).
 - *10d. The next course's credentials file has an unsafe mode or a compiled copy.* Loading follows the credentials rules, loading the =.el= source and never the =.elc= copy (LIFE-05).
+- *10e. The next course keeps its token in authinfo.* Activation drops the token the previous course's file set, so the authinfo entry is used (LIFE-10).
+- *10f. No course is registered.* Activation stops with a =user-error= saying how to register one (LIFE-09).
 
 *** Success guarantee
 The copied directory holds the same content with every sync stamp and file sync header removed, a retargeted credentials file preserving the token and hand edits, and a session pointing at the new course; the old directory is untouched and no Canvas request was sent. Switching courses leaves the session active on the chosen registered course with paths, token cache, time zone, log and write scope set from that course's files.
@@ -550,7 +553,7 @@ A declined, unconfirmed or invalid rollover leaves every file byte-identical and
 
 *** Open questions
 - Dates and section names are deliberately left for the course owner to edit (LIFE-20); no statement covers shifting dates automatically or warns that dates from the old term remain until edited beyond validation's past-date warning on unstamped headings.
-- =org-canvas-courses= is populated by =org-canvas-init= with a supplied name (LIFE-08), and activation only chooses from it (LIFE-09); there is no statement or documented command for registering an already-existing course directory without running the wizard or editing the variable by hand.
+- =org-canvas-courses= is populated by =org-canvas-init= with a supplied name (LIFE-08), and activation only chooses from it (LIFE-09); there is no command for registering an already-existing course directory without running the wizard or the rollover; the manual says how to set the variable by hand.
 - After retargeting the credentials file, the token is carried unchanged; whether a rollover should verify the token still has write access to the new course before the next sync is left to the next push's preflight check (PUSH-50).
 
 * Authoring and validation
@@ -932,7 +935,7 @@ The owner runs a push, a type sync, a push at point or by name, or a pull at poi
 - 3b. The owner chooses pull for a feature with no single-item pull: the choice falls back to leaving the heading as a conflict.
 - 3c. The owner chooses pull from outside a push with =org-canvas-pull-at-point=: org-canvas asks first, sends no request when the answer is no, and on yes rewrites the heading and resets its baseline as above.
 - 3d. The owner runs unattended: =org-canvas-conflict-strategy= of =push=, =pull= or =skip= is taken without prompting; in batch with no strategy org-canvas skips each conflict and names it in the log.
-- 3e. The owner runs =org-canvas-force-push= or sets =org-canvas-detect-conflicts= to nil: org-canvas makes no conflict read and pushes every changed heading, which is a deliberate overwrite rather than a standing strategy.
+- 3e. The owner runs =org-canvas-force-push=, which asks once and names the course, or sets =org-canvas-detect-conflicts= to nil: org-canvas makes no conflict read and pushes every changed heading, which is a deliberate overwrite rather than a standing strategy.
 - 3f. The conflict is on a heading a pull marked =CANVAS_DELETED=: a pull choice removes the mark because Canvas answered with the item, while a sync otherwise never pushes a marked heading.
 - 4a. A push writes again after the heading's own request, such as a rubric association or override: org-canvas re-reads Canvas and ends =CANVAS_UPDATED_AT= at Canvas's time after the last write so the push does not cause its own next conflict; a failed re-read only warns.
 - 4b. The heading carries a file whose count changed while its metadata stayed the same: conflict detection compares =modified_at=, not =updated_at=, so a metadata-only touch is not a conflict.
@@ -1116,7 +1119,7 @@ The course owner sets =PUBLISH_AT= on modules or items, runs =org-canvas-sync=, 
 *** Main success scenario
 1. The course owner writes =PUBLISHED= or =PUBLISH_AT= on the headings that own the content, and optionally a separate =PUBLISH_AT= on a module item to stagger its release.
 2. At the start of =org-canvas-sync=, before any content type is pushed, org-canvas applies every release whose date has passed: it sets =PUBLISHED: true= on the module and on the heading that owns each object its items point at, in whichever file owns it, and writes the state back into the Org files.
-3. org-canvas pushes each object's publish state from its own heading; a module's publish state stops at the module and never cascades to its items, and a module item pointing at an object sends no =published= flag.
+3. org-canvas pushes each object's publish state from its own heading; a module's publish state stops at the module and never cascades to its items, and a module item pointing at an object sends no =published= flag. A module whose =PUBLISH_AT= is still ahead, and the content it links, go out unpublished unless a heading writes =PUBLISHED: true= itself.
 4. For a page carrying =PUBLISH_AT=, org-canvas sends =publish_at= as Canvas's schedule and never sends =published=, so Canvas publishes the page at the scheduled time.
 5. org-canvas pushes the remaining content in dependency order, and a later sync sees the applied release as already true and changes nothing.
 6. The course owner reads the summary or the release report, which names any item held back for its own future date or any link that resolved to no heading, and verifies the week on Canvas.
@@ -1322,7 +1325,7 @@ The course directory is open and its credentials file is loaded; for a report ag
 The owner wants a quick local summary before editing, a full comparison before pushing, a check of a few named headings before a targeted push, or a scheduled check of whether Canvas has drifted.
 
 *** Main success scenario
-1. The owner runs =org-canvas-status= (=scripts/org-canvas overview=) for a local overview, with no API request, showing each content-type file's synced, pending, legacy, deleted-on-Canvas and unsaved state and naming the command that compares against Canvas.
+1. The owner runs =org-canvas-status= (=scripts/org-canvas overview=) for a local overview, with no API request, showing for each content-type file how many headings are on Canvas, not yet created, legacy and deleted on Canvas, and whether it is unsaved, and naming the command that compares against Canvas.
 2. The owner runs =org-canvas-diff= (or =scripts/org-canvas diff=); the system proves the connection first and stops with the connection check's message if it fails.
 3. The system reads each content type's list and each child section, compares every registered property the heading writes, the title where the type compares it and the body exported offline, and writes no file and sends only GET requests.
 4. The system classifies each finding as CHANGED, MISSING, STALE-ACK, EXTRA, UNCLAIMED or MOVED, counts those as drift, and shows PENDING, NOTE, RELOCATE and WEIGHTS lines apart without adding them to the drift count.
@@ -1711,8 +1714,8 @@ The course owner sets a course or assignment post policy, writes a posting sched
 2. The system refuses an assignment schedule before any request when only one time is written, when =POST_GRADES_AT= is before =POST_COMMENTS_AT=, or when either time sits beside =POST_POLICY: automatic=; both times at one moment under manual posting are accepted.
 3. The system sends a manual posting boolean and both times through the post-policy mutation, warns once when Canvas stores a different schedule, and keeps a schedule Canvas holds when an assignment says manual without writing times; a pull writes back the policy only when it differs from the course and writes or removes the schedule from Canvas.
 4. The owner validates with =org-canvas-validate=, which reports a schedule Canvas cannot keep and the related posting findings before the push.
-5. Under manual posting, a grade push that stored at least one grade asks interactively whether to post, but only when the grading file's =POST_POLICY= is =manual= and Canvas confirmed the grade send; a batch Emacs or =org-canvas-assume-yes= never answers that offer.
-6. The owner posts a column explicitly with =org-canvas-submissions-post-grades= (=P=) in its grading file, with =org-canvas-post-grades= for a column by id or exact name (with no grading file needed), or with =org-canvas-submissions-post-queue= or =scripts/org-canvas post --queue= for every queue row whose Next is =post=; each call sends one =postAssignmentGrades= mutation per column and nothing else.
+5. Under manual posting, a grade push that stored at least one grade asks interactively whether to post, naming the column and how many students will newly see a grade, but only when the grading file's =POST_POLICY= is =manual= and Canvas confirmed the grade send; a batch Emacs or =org-canvas-assume-yes= never answers that offer.
+6. The owner posts a column explicitly with =org-canvas-submissions-post-grades= (=P=) in its grading file, with =org-canvas-post-grades= for a column by id or exact name (with no grading file needed), or with =org-canvas-submissions-post-queue= or =scripts/org-canvas post --queue= for every queue row whose Next is =post=; each call sends one =postAssignmentGrades= mutation per column and nothing else, asks first when run as a command, and waits for Canvas's job before calling the column posted.
 7. The system reports one result per column, names a failed column without stopping the others, and under a dry run sends nothing and reports what would be posted; the owner refreshes grading files to read =POSTED_AT= or pulls the gradebook to see the released state.
 
 *** Extensions and alternate flows
@@ -1720,7 +1723,7 @@ The course owner sets a course or assignment post policy, writes a posting sched
 - 1b. An assignment heading writes =POST_POLICY: manual= and no schedule: the push resends the schedule Canvas already holds so a web-UI schedule survives; when Canvas holds none or the read was refused, no times are sent.
 - 2a. Canvas silently drops or changes the schedule, for example when its scheduled feedback releases feature is off: the push logs a =[Verify]= warning naming both schedules and still counts the heading synced.
 - 3a. The course-wide GraphQL read of schedules fails: one warning is logged and the schedule properties stay as typed; a pull leaves what it could not read untouched.
-- 4a. The owner's course is marked read-only or the token's allowlist does not name the settings or assignments file: the settings or assignment push is refused before writing; a grade post is refused before reading anything.
+- 4a. The owner's course is marked read-only or the token's allowlist does not name the settings or assignments file: the settings or assignment push is refused before writing; a grade post is refused before reading anything, as it is when an allowlist does not name =posting=.
 - 5a. The grade push was a dry run, failed, timed out or was only =s= or an =ONLY= subset: it never offers or performs posting, because posting releases the whole column.
 - 5b. The owner declines the post offer: nothing is posted, the grades stay hidden, and =P= can post later.
 - 6a. A column to post matches no id or name: that column is reported failed with its message and the other columns are still posted; a refused request is reported rather than retried silently.
@@ -2122,11 +2125,11 @@ A student asks for more time, or the course owner grants an extension for an app
 - 3b. The overrides table has no =#+NAME:= or a date column is missing: the command starts the table or adds the missing column as the manual describes, so a pulled table that dropped an all-empty column still receives the new date.
 - 4a. Canvas refuses the override write: the row stays in the table, the command returns nil or reports the failure, and the next push of the heading or =org-canvas-sync-overrides= sends it.
 - 4b. The override already carries the row's dates: the single-override send is a no-op and the command reports =unchanged= rather than resetting Canvas's timestamp.
-- 4c. A push of the assignment heading later reconciles its table: an override Canvas holds that the table lacks is asked about before deletion interactively, kept in batch or under a dry run, and deleted without asking only under =push --prune-overrides= or the whole-file =org-canvas-sync-overrides=; this command itself never deletes another override.
+- 4c. A push of the assignment heading later reconciles its table: an override Canvas holds that the table lacks is asked about before deletion interactively, kept in batch or under a dry run, and deleted without asking only under =push --prune-overrides=; the whole-file =org-canvas-sync-overrides= asks once for the file; this command itself never deletes another override.
 - 4d. The override read fails when a later push reconciles the heading's table: that reconcile stops with an error naming the assignment before any override is created, updated or deleted, while the assignment itself still counts as synced.
 - 5a. The heading had already drifted from Canvas before the extension: its =CANVAS_UPDATED_AT= stamp is kept, so the next push still reports the conflict; only a fresh write from an agreeing heading moves the stamp.
-- 5b. The shell or Lisp call supplies an invalid time or unknown id: it signals a usage or configuration error without writing or sending anything.
-- 6a. Another override already exists on Canvas that no row names (for example a web-UI extension): this command leaves it alone; a later whole-file =org-canvas-sync-overrides= would delete it unless pulled into the table first.
+- 5b. The shell or Lisp call supplies a due or lock time that is no date, a lock before the due time, or an unknown id: it signals an error naming it without writing or sending anything (ASGN-40).
+- 6a. Another override already exists on Canvas that no row names (for example a web-UI extension): this command leaves it alone; a later push of the heading or whole-file =org-canvas-sync-overrides= asks before deleting it, and keeps it on no or with nobody to ask.
 
 *** Success guarantee
 The student has one =Students: Last, First= row with the new due and lock times in =assignments.org= and Canvas holds the matching single-student override, or already held those dates; no other override is sent or deleted by the command; the heading's baseline moves only when it agreed with Canvas before, and a failed Canvas write leaves the row recoverable for the next push or overrides sync.
@@ -2345,10 +2348,10 @@ User goal, delivered by the gradebook pull, the =* Final grade overrides= table 
 The course owner, who is closing the term and wants the registrar-facing final grades to be decided and recorded in the course repository rather than by clicking through the Canvas gradebook.
 
 *** Stakeholders and interests
-The course owner wants the overrides table to be the whole set, a preview before sending, and a clear report of what was set, cleared or failed; students want the final grade override the instructor intended and no accidental clearing of an override; the institution/registrar relies on Canvas's Final Grade Override column being on and accurate; a TA or collaborator with a submissions-only allowlist may push overrides, while read-only and non-permitted tokens are refused; student data must stay out of the shared repository.
+The course owner wants the overrides table to be the whole set, a preview before sending, and a clear report of what was set, cleared or failed; students want the final grade override the instructor intended and no accidental clearing of an override; the institution/registrar relies on Canvas's Final Grade Override column being on and accurate; a TA or collaborator whose allowlist names =submissions= alone may not push overrides, which need =posting=, and read-only and other non-permitted tokens are refused; student data must stay out of the shared repository.
 
 *** Preconditions
-The course directory is open with credentials loaded; =people.org= has been pulled so student names resolve; =gradebook.org= exists from a pull (the command refuses if it is missing); the course has the Final Grade Override column enabled in Canvas; the token can manage grades and reads the course enrollments; the write allowlist, if set, names =submissions=.
+The course directory is open with credentials loaded; =people.org= has been pulled so student names resolve; =gradebook.org= exists from a pull (the command refuses if it is missing); the course has the Final Grade Override column enabled in Canvas; the token can manage grades and reads the course enrollments; the write allowlist, if set, names =posting=.
 
 *** Trigger
 The term's grading is finished or nearly finished and the owner wants to enter, change or clear final grade overrides for the registrar's grade.
@@ -2357,8 +2360,8 @@ The term's grading is finished or nearly finished and the owner wants to enter, 
 1. The owner pulls =people.org= first and then runs =org-canvas-pull-gradebook= or =scripts/org-canvas gradebook=, which rewrites =gradebook.org= with the Students, Sections and Assignments tables and the =* Final grade overrides= table showing each student Canvas holds an override for, or a line saying there are none.
 2. The owner optionally reviews individual students with =org-canvas-gradebook-student= or the shell =scripts/org-canvas student=, tries weighting and drop-rule changes with =org-canvas-gradebook-what-if=, and includes =gradebook.org='s =* Groups= table when configured to check Canvas's totals.
 3. The owner edits the =* Final grade overrides= table under its =#+NAME: final-grade-overrides= name, writing each Student as a =people.org= heading title or literal =#ID= and each Override as a percentage; blanking a cell clears that student's override, adding a row sets one, and removing a row clears Canvas's override for a student with no row.
-4. The owner runs =org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu's Submissions group), or with a prefix argument as a dry run; the system checks write scope (=submissions=), confirms =gradebook.org= exists, proves the connection, and reads the course's student enrollments before sending anything.
-5. When the enrollments read is refused, the command aborts before sending any override; otherwise it parses the table, skips an unresolved student row with one warning naming the student, and sends one =setOverrideScore= mutation for each row whose percentage differs from Canvas's and one clearing mutation for each Canvas override with no row.
+4. The owner runs =org-canvas-sync-final-grade-overrides= (=!= in the dispatch menu's Submissions group), or with a prefix argument as a dry run; the system checks write scope (=posting=), confirms =gradebook.org= exists, proves the connection, and reads the course's student enrollments before sending anything.
+5. When the enrollments read is refused, the command aborts before sending any override; otherwise it parses the table, skips an unresolved student row with one warning naming the student, lists every override to set and to clear by name and asks once before sending (run as a command; a script is not asked), and sends one =setOverrideScore= mutation for each row whose percentage differs from Canvas's and one clearing mutation for each Canvas override with no row.
 6. A student with several sections' enrollments is treated as one student and written once; a row for a student with no enrollment is reported failed; one request failure logs an error and counts failed while the other students still go.
 7. The command reports the counts set, cleared and failed and records the run in the sync summary; under a dry run nothing is sent and each change is logged; the owner then pulls =gradebook.org= again to see what Canvas actually kept, since the pull rewrites the table from Canvas and hand edits do not survive a pull in between.
 8. If Canvas had no override table to edit, the owner writes the table fresh under the heading; if the owner wants Canvas left alone, the owner deletes the table rather than emptying it, because an emptied table clears everyone.
@@ -2370,9 +2373,10 @@ The term's grading is finished or nearly finished and the owner wants to enter, 
 - 3a. The table is missing entirely: =org-canvas-sync-final-grade-overrides= says there is no table and sends nothing; this is the safe no-op distinct from an emptied table, which would clear every override Canvas holds.
 - 3b. A student cell cannot be resolved to a =people.org= heading or =#ID=: the row is skipped with one warning naming the student and nothing is sent for that row.
 - 3c. An override cell is not a percentage (for example contains letters or a percent sign): parsing signals a configuration error and the sync stops rather than guessing a misread grade.
-- 4a. The course is read-only: the sync is refused before sending; the token's allowlist not naming =submissions= refuses before reading; a preflight connection failure stops the run with the check's message.
+- 4a. The course is read-only: the sync is refused before sending; the token's allowlist not naming =posting= refuses before reading; a preflight connection failure stops the run with the check's message.
 - 4b. =gradebook.org= does not exist: the command signals a configuration error saying to pull the gradebook first.
 - 4c. The owner uses a prefix argument or a dry run: the sync logs every would-be set or clear, records a dry-run count in the summary, and sends no mutation.
+- 4d. The owner answers no to the question: nothing is sent and the command says so.
 - 5a. The enrollments read is refused (for example a token without permission): the command aborts before any mutation, so a misread class never clears overrides; this is the guard against a false empty list.
 - 5b. A student in the table has no enrollment in the course: the system logs an error naming the user id, counts the row failed, and continues with the other rows and clears.
 - 5c. Canvas's =setOverrideScore= returns GraphQL errors: the error is logged, the row counts failed, and the closing report gives set, cleared and failed totals.
@@ -2394,7 +2398,7 @@ A missing table sends nothing; a dry run, read-only course, non-permitted allowl
 - Source: #556, #542, #674, #451
 
 *** Open questions
-- There is no spec statement for the gradebook pull or =org-canvas-sync-final-grade-overrides= itself: the cited PUSH-41, PUSH-42 and PUSH-50 cover the shared read-only, write-allowlist and connection-check rules, and the manual documents the table shape, whole-set semantics, =setOverrideScore= mutation, failure counts and dry run. A dedicated gradebook or final-grade-overrides spec (and its tests) is a gap candidate.
+- There is no spec statement for the gradebook pull, and [[file:specs/grading.org::#grade-61][GRADE-61]] holds only the question =org-canvas-sync-final-grade-overrides= asks: the cited PUSH-41, PUSH-42 and PUSH-50 cover the shared read-only, write-allowlist and connection-check rules, and the manual documents the table shape, whole-set semantics, =setOverrideScore= mutation, failure counts and dry run. A dedicated gradebook or final-grade-overrides spec (and its tests) is a gap candidate.
 - The coverage map records that the Final Grade Override column is written on command and never in a tier, riding Canvas's own =setOverrideScore=; whether the institution's account has the Final Grade Override setting on and permits the token to manage grades is an institutional prerequisite rather than an open question in the code.
 
 ** UC-37 Assess a rubric outside the grading file
@@ -3112,12 +3116,12 @@ The course owner removes a heading or item from Canvas directly, deletes a whole
 *** Main success scenario
 1. The course owner chooses the removal: =org-canvas-delete-assignment-at-point= or the matching at-point command, =org-canvas-delete-headings= by exact title or Canvas id, a per-type =org-canvas-delete-all-assignments= or sibling, a per-type prune such as =org-canvas-prune-assignments=, or =org-canvas-cleanup-orphans= for a scan across pushable types.
 2. Before reading or sending, org-canvas checks that the course is writable and the file is allowed, and refuses a heading without its id property or a prune whose file does not exist with a =user-error= (LIFE-26, LIFE-40).
-3. Org-canvas confirms the destructive action: a delete at point asks per heading unless =org-canvas-delete-confirmed= answers that question alone, a delete-all asks once, a prune asks once listing the orphan titles, and the orphan scan asks once naming the total; a no sends nothing (LIFE-27, LIFE-31, LIFE-41, LIFE-43).
+3. Org-canvas confirms the destructive action: a delete at point asks per heading unless =org-canvas-delete-confirmed= answers that question alone, a delete-all asks once, a prune asks once listing the orphan titles, and the orphan scan asks once naming the total; each question names what student work would go, the bulk ones name the course by title and id, and a no sends nothing (LIFE-27, LIFE-31, LIFE-41, LIFE-43).
 4. Before the first DELETE, org-canvas writes the item or items as Canvas returned them to =<time>-<feature>-<id>.json= for a single item, =<time>-<feature>-all.json= for a delete-all, or =<time>-<feature>-orphans.json= for a prune or orphan delete, under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory) (LIFE-28, LIFE-33, LIFE-41, LIFE-44).
 5. Org-canvas sends one DELETE per item, logging each failure and continuing with the next item; only DELETEs Canvas accepts are counted (LIFE-34, LIFE-44).
 6. Skip rules protect the front page, assignments owned by a classic quiz, New Quiz or graded discussion, and the stock =Assignments= assignment group; each held item is logged with its reason and keeps its stamps (LIFE-32, LIFE-36, LIFE-40).
 7. After a successful DELETE, the heading and every heading below it lose =CANVAS_ID=, =CANVAS_URL=, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, per-heading =LAST_SYNCED=, the type's id property and companion id stamps, while titles, bodies and other properties remain; the file is saved so the next sync creates the item again (LIFE-29, LIFE-35).
-8. The orphan scan lists pushable types, compares remote ids with the headings each type's query reads, puts orphans in =*canvas-orphans*= grouped by type with id and title, and names types whose file is missing without reading them (LIFE-42).
+8. The orphan scan lists pushable types, compares remote ids with the headings each type's query reads, puts orphans in =*canvas-orphans*= grouped by type with id and title, says what an orphan is, names types whose file is missing without reading them, and holds back from the delete an item a heading only lost its link to and an item with student work, giving the reason under each (LIFE-42, LIFE-43).
 9. The completion message names the snapshot path or directory where one was written, or says no orphan was found; the course owner can rebuild anything deleted from the saved JSON.
 *** Extensions and alternate flows
 - *2a. Read-only course or write-allowlisted file:* org-canvas refuses before reading or writing and writes no snapshot; a delete at point in an unnamed file signals a refusal, and a refused orphan type keeps its orphans with a warning naming how many were left (LIFE-26, LIFE-28, LIFE-44).
@@ -3128,8 +3132,8 @@ The course owner removes a heading or item from Canvas directly, deletes a whole
 - *5a. Canvas refuses a DELETE:* the failure is logged, the remaining items are still tried, the count includes only Canvas's successes, and a heading whose DELETE failed keeps its stamps and children's stamps; the shell's orphan delete exits 1 when a delete failed (LIFE-29, LIFE-34, LIFE-35, LIFE-44).
 - *6a. Dry run:* a dry run asks nothing, reads listings, logs each item or orphan it would delete, sends no DELETE, writes no snapshot and clears no stamp; a shell dry run prints the orphan report alone even beside =--yes= (LIFE-27, LIFE-31, LIFE-41, LIFE-43).
 - *7a. Partial delete-all failure:* a skip-protected item is kept out of the snapshot and its stamps stay, a failed DELETE leaves its item on Canvas with its stamps and is named in the log, and deleted siblings lose theirs, so re-running does not recreate or forget the wrong items (LIFE-32, LIFE-34, LIFE-35).
-- *8a. Orphan scan safety:* a surface or type whose list cannot be read is warned about and contributes no orphans; types with no file are skipped and named; protected items are counted and named with their reason; an acknowledged extra in the drift report is never acknowledged for orphan cleanup (LIFE-42, LIFE-40; DIFF-18).
-- *8b. Shell orphan workflow:* =scripts/org-canvas cleanup-orphans= prints the report and deletes nothing, =--yes= deletes what the report lists, a failed delete exits 1 while a write-allowlist refusal is named and does not fail the run (LIFE-43, LIFE-44).
+- *8a. Orphan scan safety:* a type whose list cannot be read is warned about, named in the report or the closing message as not checked, and contributes no orphans; types with no file are skipped and named; protected items are counted and named with their reason; an acknowledged extra in the drift report is never acknowledged for orphan cleanup (LIFE-42, LIFE-40; DIFF-18).
+- *8b. Shell orphan workflow:* =scripts/org-canvas cleanup-orphans= prints the report and deletes nothing, =--yes= deletes what the report lists and does not hold back, a failed delete or a type that could not be read exits 1 while a write-allowlist refusal is named and does not fail the run (LIFE-43, LIFE-44).
 *** Success guarantee
 Every intended item Canvas accepted a DELETE for is gone from Canvas, its heading and subtree have lost their sync stamps and the file is saved, protected or refused items remain with their stamps, each deletion has its JSON snapshot under the snapshot directory, and the completion message names the snapshot path or directory and counts only accepted deletions.
 *** Minimal guarantee
@@ -3222,7 +3226,7 @@ Course owner.
 The course owner runs =org-canvas-delete-all= to remove every supported item from the Canvas course, for example before reusing the course or starting a new term.
 *** Main success scenario
 1. The course owner runs =org-canvas-delete-all=, or a per-type =org-canvas-delete-all-assignments= and its siblings for a narrower scope.
-2. Org-canvas asks two yes-or-no questions, the first naming the course id and roughly how many headings in the course files carry an id, and stops with a =user-error= before reading Canvas or sending anything if either answer is no (LIFE-37).
+2. Org-canvas asks two yes-or-no questions, both naming the course by title and id, the first saying that items made in the web UI and the students' submissions and grades go too and how many items of each type Canvas lists; it stops with a =user-error=, having sent nothing but reads, if either answer is no (LIFE-37).
 3. On yes, the course-wide command runs the type delete-alls in reverse dependency order: modules; then assignments, classic quizzes and New Quizzes; then files, announcements, discussions, pages, assignment groups, group categories, rubrics, outcomes and calendar events; it never deletes course settings, grading schemes, sections, grading periods, overrides or quiz accommodations (LIFE-38).
 4. For each type it lists Canvas items, keeps skip-protected items out of the deletion set, and before the first DELETE of that type writes one JSON array to =<time>-<feature>-all.json= under =org-canvas-diff-delete-snapshot-directory=, holding the items as Canvas's listing returned them, Canvas-only items included (LIFE-33).
 5. The snapshot helper writes no file when the listing is empty, the course is read-only, or the type's file is refused by the write allowlist, so no snapshot claims a delete that did not happen (LIFE-33, LIFE-39).
@@ -3231,7 +3235,7 @@ The course owner runs =org-canvas-delete-all= to remove every supported item fro
 8. After successful deletes the matching headings and their subtrees lose their sync stamps and the files are saved, while kept or failed items keep theirs (LIFE-35).
 9. The per-type completion message names its snapshot path, and the course-wide closing message names the snapshot directory and says =Global Delete Complete=; a dry run's message says nothing was sent (LIFE-39).
 *** Extensions and alternate flows
-- *2a. Refusal at either confirmation:* both questions are asked before any Canvas read or request; a no stops with a =user-error= and sends or writes nothing (LIFE-37).
+- *2a. Refusal at either confirmation:* both questions are asked before anything is deleted, after reads that name the course and count its items; a no stops with a =user-error= and sends or writes nothing (LIFE-37).
 - *2b. Dry run:* the course-wide delete asks neither question, reads its listings, logs what it would delete, sends no DELETE, writes no snapshot and clears no stamp; its message says nothing was sent (LIFE-37, LIFE-39).
 - *3a. Type outside the write allowlist:* the type is logged as a skip naming the refusal with no snapshot, and the run goes on to the later types (LIFE-39).
 - *3b. A type fails for another reason:* the run stops there, leaves the later types on Canvas, and the closing message names the failing type, its error and every type not reached, plus the snapshot directory; the command returns that type's label (LIFE-39).
@@ -3404,7 +3408,7 @@ Read-only commands send only GETs and write no course file; a declined pull send
 :END:
 
 *** Scope and level
-User goal (sea level), for restricting one credentials identity to the Org files or features it may write in a shared course; it covers configuring =org-canvas-write-allowlist=, the refusal and skip behaviour for pushes and other writes, the separation of grading under the word =submissions=, and the fact that reads are never refused.
+User goal (sea level), for restricting one credentials identity to the Org files or features it may write in a shared course; it covers configuring =org-canvas-write-allowlist=, the refusal and skip behaviour for pushes and other writes, the separation of grading under the word =submissions= and of release under =posting=, and the fact that reads are never refused.
 
 *** Primary actor
 Course owner (decides and configures the allowlist) and collaborator (a co-instructor, TA or grader whose writes are scoped by their own credentials file).
@@ -3412,13 +3416,13 @@ Course owner (decides and configures the allowlist) and collaborator (a co-instr
 *** Stakeholders and interests
 - Course owner: wants to enforce the ownership division rather than rely on agreement, and prevent an accidental sync, delete, prune, publish or orphan cleanup from touching files another person owns.
 - Collaborator: wants a clear, predictable boundary and an actionable refusal message when a write strays outside it.
-- Grader: wants to grade submissions and post grades without being able to overwrite course content in =assignments.org=.
+- Grader: wants to grade submissions, and to post grades only when the owner has granted it, without being able to overwrite course content in =assignments.org=.
 - Students: want other people's content not changed or deleted by mistake.
 - Canvas course data: protected from writes by an identity scoped elsewhere.
 
 *** Preconditions
 - The course has one credentials file per person, =org-canvas-credentials.el=, kept out of Git and pointing at the same Canvas course.
-- The course owner has divided ownership by Org file basename and/or by feature word, with =submissions= for grading.
+- The course owner has divided ownership by Org file basename and/or by feature word, with =submissions= for grading and =posting= for releasing grades and final grade overrides.
 - Each scoped person's credentials file sets =org-canvas-write-allowlist= to a list of those basenames and/or feature words; a symbol entry reads as its name.
 - For a collaborator who must write, =org-canvas-read-only= is not set, because it overrides the allowlist and refuses every write; the allowlist and read-only do not combine into an exception.
 - Org-canvas knows the file or feature a write belongs to at the command and sync layer, where the allowlist check runs rather than at the API transport.
@@ -3430,7 +3434,7 @@ A collaborator or grader runs a writing command (a sync, push at point or by nam
 1. The course owner divides the course by file and feature and tells each person what they may write, for example a TA gets =("assignments.org" "rubrics.org")=, a grader gets =("submissions")=, and the owner leaves no list.
 2. Each collaborator writes =org-canvas-write-allowlist= in their own =org-canvas-credentials.el= with their assigned basenames or feature words; a symbol entry is read as its name.
 3. A collaborator edits an Org file they own, or a grader grades a column in its grading file.
-4. The collaborator runs the writing command, such as =org-canvas-sync=, a per-type or per-heading push, a delete, prune or publish, or a grading command such as =org-canvas-push-submission-grades= or =org-canvas-post-grades=.
+4. The collaborator runs the writing command, such as =org-canvas-sync=, a per-type or per-heading push, a delete, prune or publish, or a grading command such as =org-canvas-push-submission-grades= or, with =posting= named, =org-canvas-post-grades=.
 5. Org-canvas checks the Org file's basename or the feature word against =org-canvas-write-allowlist= before any request and before the file or plan is read.
 6. Because the entry is named, the command proceeds normally and sends its requests; headings are stamped or pushed as usual.
 7. The collaborator can still read the whole course with pull, =org-canvas-status=, =org-canvas-diff=, =org-canvas-validate= and the grading pulls, because the allowlist never refuses a read.
@@ -3441,7 +3445,7 @@ A collaborator or grader runs a writing command (a sync, push at point or by nam
 - *3a. A collaborator or grader attempts a write outside the allowlist.* Org-canvas refuses it before any request, with a message naming the refused file or feature and saying to add the entry to =org-canvas-write-allowlist= in =org-canvas-credentials.el=; nothing is sent and the refused file is not read.
 - *4a. A sync runs for a person who owns some but not all files.* The named files sync; each unnamed file is refused at the start of that file's sync, becomes a warning and a skip rather than a failure, is named in the run's output, and does not stop the remaining types or files, even when every file is refused.
 - *4b. A delete, prune, publish or orphan cleanup targets an unnamed file.* A delete at point is refused before asking or sending anything; a delete-all is refused before the listing is read; a prune is refused before reading the file; publishing refuses before the item is read; a course-wide =org-canvas-delete-all= logs each unnamed type as a skip with no snapshot and carries on; =org-canvas-cleanup-orphans= leaves an unnamed type's orphans on Canvas with a warning naming how many were left and writes no snapshot for it.
-- *4c. A grader has ='("submissions")= in the allowlist.* Grading writes are admitted, including pushing grades, the comment-only push, posting a comment, deleting a saved comment and posting grades; a grading write with any other non-empty list does not name =submissions= and is refused before the plan, pending edits, text or question is read; the grader still cannot sync =assignments.org= as content because its basename is not named.
+- *4c. A grader has ='("submissions")= in the allowlist.* Grading writes are admitted, including pushing grades, the comment-only push, sending a comment and deleting a saved comment; posting grades and sending final grade overrides are refused unless the list also names =posting=, and the push then makes no offer to post; a grading write with any other non-empty list does not name =submissions= and is refused before the plan, pending edits, text or question is read; the grader still cannot sync =assignments.org= as content because its basename is not named.
 - *4d. A body being pushed contains an inline image that must be uploaded.* The upload is refused before anything is sent unless the allowlist names =files= or =files.org=; naming =pages.org= or =assignments.org= alone does not grant the image upload, and the refusal fails the push of that body and says what to add.
 - *5a. The collaborator also has =org-canvas-read-only= set.* Every write is refused whatever the allowlist names, with a message saying how to allow writes and what still works; GET requests still go through, and the two options never combine into an exception.
 - *5b. The buffer visits no file.* While an allowlist is set, the write is refused because no entry can name it; the message tells the user to save the buffer into the course directory first.
@@ -3558,12 +3562,12 @@ A scheduled job, a shell script or the course owner runs =scripts/org-canvas= wi
 2. The script runs =emacs --batch= with =load-prefer-newer= set, loads =lisp/org-canvas-batch.el=, loads the course's credentials file without printing it, loads the course config if present, and dispatches the subcommand (PUSH-05, PUSH-06).
 3. For grading work the caller runs =status=, =grades [--download] NAME...=, =pull-queue=, =push-grades ASSIGNMENT [--only ID,ID] [--dry-run]=, =push-comments=, =post=, =verify=, =apply-ruling=, =excuse=, =import-grades=, =import-comments=, =check-comments=, =draft-late-notes= or =quiz-regrade=; targets are ids or exact names and the command sends through the same checks and writers as the interactive flow (GRADE-02, GRADE-22, GRADE-31).
 4. For course content the caller runs =pull FEATURE= or =pull FEATURE:TITLE...=, =push FEATURE:TITLE...=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =sync=, =diff=, =validate=, =adopt=, =show= or =search=, with exact heading titles as =FEATURE:TITLE= or Canvas ids as =FEATURE#ID= (PUSH-05, PUSH-06).
-5. The command writes its report to standard output where the subcommand is a report, saves Org files where its operation changes them, and returns the exit status the command defines: 0 done, 1 drift, validation errors or a failed item, 2 usage and 3 an error that stopped it (DIFF-15, VAL-11).
+5. The command writes its report to standard output where the subcommand is a report, saves Org files where its operation changes them, and returns the exit status the command defines: 0 done, 1 drift, validation errors, a failed item or a =sync= that left a conflict unpushed, 2 usage and 3 an error that stopped it or a =validate= that found no course file (DIFF-15, VAL-11, LIFE-61).
 6. For =push= in batch, conflicts follow the strategy given by =--conflict push|pull|skip= or =org-canvas-conflict-strategy=, defaulting to skip and naming the skipped heading, with exit status 1; =--prune-overrides= permits deleting overrides the heading's table no longer claims (PUSH-24, GRADE-37).
 7. =push-grades= never posts; =org-canvas-push-submission-grades= posts only when asked, and the shell exposes posting as =post=. =--dry-run= sends nothing for the relevant write commands and names what would change (GRADE-29, GRADE-37, GRADE-38).
 8. Confirmation flags such as =delete --yes= and =cleanup-orphans --yes= answer only their own questions; a delete without =--yes= or =--dry-run=, or an unknown subcommand, is a usage error before any request (LIFE-30, LIFE-43).
 *** Extensions and alternate flows
-- *1a. Unknown subcommand, missing argument, too many arguments, unknown option or =--json= on a command that does not take it:* the dispatcher prints a usage error naming what was wrong and exits 2 without running the course command (LIFE-30).
+- *1a. Unknown subcommand, missing argument, too many arguments, unknown option, or =--json= or =--dry-run= on a command that does not take it:* the dispatcher prints a usage error naming what was wrong and exits 2 without running the course command (LIFE-30, LIFE-60).
 - *1b. Missing course directory or credential/connection error:* setup or the command reports the error in redacted form and exits 3; an expired token (HTTP 401) signals a credentials error telling the caller how to replace it (PUSH-37).
 - *2a. A heading title or Canvas id matches nothing or matches more than one:* a push by name signals a =user-error= naming the file and sends nothing; a batch list reports each heading's outcome, continues past a failed heading and exits 1 if any failed (PUSH-05, PUSH-06).
 - *3a. Grading target does not resolve:* a target matching no column or grading file is a =user-error= naming it, never a silent fallback to a prompt; batch calls supply targets rather than prompting (GRADE-02).
@@ -3573,20 +3577,20 @@ A scheduled job, a shell script or the course owner runs =scripts/org-canvas= wi
 - *3e. Verification difference:* =verify= exits 1 when a column or named heading differs from its file or heading, having written nothing (GRADE-51, VAL-69).
 - *4a. Ruling, excusal or extension miss:* =apply-ruling= exits 1 when an id matched nothing or a student was kept back; =excuse= keeps back graded students unless =--overwrite= and always keeps back a departed student, naming what it held; =extend= writes the student's override row and sends that override alone, exiting 1 when it was not sent.
 - *4b. Write allowlist or read-only course:* pushes refuse an unnamed file before reading, delete-at-point and orphan cleanup refuse or skip per the rules, and a read-only course refuses writes while reads still work (PUSH-41, PUSH-42, GRADE-30).
-- *5a. Dry run:* a =--dry-run= before a write command, or after it where the command takes it, sends no writes and leaves files as they were; =push-grades= prints interpreted rows; =delete --dry-run= prints would-delete lines; =--dry-run= wins over =cleanup-orphans --yes= and prints the report alone (GRADE-29, LIFE-43).
-- *8a. Shell orphan cleanup:* =cleanup-orphans= without =--yes= prints the report and deletes nothing and exits 0; =--yes= deletes what the report lists; a failed delete exits 1 while a write-allowlist refusal is named and does not fail the run (LIFE-43, LIFE-44).
+- *5a. Dry run:* a =--dry-run= before a write command or anywhere after it sends no writes and leaves files as they were; a command that has no dry run refuses it with exit 2 (LIFE-60); =push-grades= prints interpreted rows; =delete --dry-run= prints would-delete lines; =--dry-run= wins over =cleanup-orphans --yes= and prints the report alone (GRADE-29, LIFE-43).
+- *8a. Shell orphan cleanup:* =cleanup-orphans= without =--yes= prints the report and deletes nothing and exits 0; =--yes= deletes what the report lists and does not hold back; a failed delete or a type that could not be read exits 1 while a write-allowlist refusal is named and does not fail the run (LIFE-43, LIFE-44).
 *** Success guarantee
 The named operation completes against the course with the same checks, baselines, snapshots and reports as its interactive command, writes only what the operation permits, prints its report or outcomes on standard output, and returns 0 on success or the documented non-zero status for drift, validation errors, failed items, usage or a stopped error.
 *** Minimal guarantee
 A malformed invocation exits 2 before a request, a failed or stopped command prints a redacted error and exits non-zero, a dry run sends no write, and a refused target or write-scope refusal leaves Canvas and the Org files unchanged.
 *** Traceability
 - Stories: [[file:user-stories.org::story-automation-shell-routine][story-automation-shell-routine]]
-- Specs: [[file:specs/push-pipeline.org::#push-05][PUSH-05]], [[file:specs/push-pipeline.org::#push-06][PUSH-06]], [[file:specs/push-pipeline.org::#push-24][PUSH-24]], [[file:specs/push-pipeline.org::#push-37][PUSH-37]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]], [[file:specs/grading.org::#grade-02][GRADE-02]], [[file:specs/grading.org::#grade-22][GRADE-22]], [[file:specs/grading.org::#grade-29][GRADE-29]], [[file:specs/grading.org::#grade-30][GRADE-30]], [[file:specs/grading.org::#grade-31][GRADE-31]], [[file:specs/grading.org::#grade-32][GRADE-32]], [[file:specs/grading.org::#grade-37][GRADE-37]], [[file:specs/grading.org::#grade-38][GRADE-38]], [[file:specs/grading.org::#grade-43][GRADE-43]], [[file:specs/grading.org::#grade-46][GRADE-46]], [[file:specs/grading.org::#grade-48][GRADE-48]], [[file:specs/grading.org::#grade-52][GRADE-52]], [[file:specs/grading.org::#grade-51][GRADE-51]], [[file:specs/course-lifecycle.org::#life-30][LIFE-30]], [[file:specs/course-lifecycle.org::#life-43][LIFE-43]], [[file:specs/course-lifecycle.org::#life-44][LIFE-44]], [[file:specs/drift-report.org::#diff-15][DIFF-15]], [[file:specs/validation.org::#val-11][VAL-11]], [[file:specs/validation.org::#val-69][VAL-69]], [[file:specs/quizzes.org::#quiz-31][QUIZ-31]], [[file:specs/quizzes.org::#quiz-33][QUIZ-33]]
+- Specs: [[file:specs/push-pipeline.org::#push-05][PUSH-05]], [[file:specs/push-pipeline.org::#push-06][PUSH-06]], [[file:specs/push-pipeline.org::#push-24][PUSH-24]], [[file:specs/push-pipeline.org::#push-37][PUSH-37]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]], [[file:specs/grading.org::#grade-02][GRADE-02]], [[file:specs/grading.org::#grade-22][GRADE-22]], [[file:specs/grading.org::#grade-29][GRADE-29]], [[file:specs/grading.org::#grade-30][GRADE-30]], [[file:specs/grading.org::#grade-31][GRADE-31]], [[file:specs/grading.org::#grade-32][GRADE-32]], [[file:specs/grading.org::#grade-37][GRADE-37]], [[file:specs/grading.org::#grade-38][GRADE-38]], [[file:specs/grading.org::#grade-43][GRADE-43]], [[file:specs/grading.org::#grade-46][GRADE-46]], [[file:specs/grading.org::#grade-48][GRADE-48]], [[file:specs/grading.org::#grade-52][GRADE-52]], [[file:specs/grading.org::#grade-51][GRADE-51]], [[file:specs/course-lifecycle.org::#life-30][LIFE-30]], [[file:specs/course-lifecycle.org::#life-43][LIFE-43]], [[file:specs/course-lifecycle.org::#life-44][LIFE-44]], [[file:specs/course-lifecycle.org::#life-60][LIFE-60]], [[file:specs/course-lifecycle.org::#life-61][LIFE-61]], [[file:specs/drift-report.org::#diff-15][DIFF-15]], [[file:specs/validation.org::#val-11][VAL-11]], [[file:specs/validation.org::#val-69][VAL-69]], [[file:specs/quizzes.org::#quiz-31][QUIZ-31]], [[file:specs/quizzes.org::#quiz-33][QUIZ-33]]
 - Manual: [[file:manual.org::*Running from the Shell][Running from the Shell]], [[file:manual.org::*Unattended and Batch Runs][Unattended and Batch Runs]], [[file:manual.org::*Batch Use][Batch Use]], [[file:manual.org::*Pushing a Heading from Lisp][Pushing a Heading from Lisp]], [[file:manual.org::*Posting a Column Without a Grading File][Posting a Column Without a Grading File]], [[file:manual.org::*Pushing Some Rows][Pushing Some Rows]]
 - Commands: =org-canvas-submissions-status=, =org-canvas-pull-submissions=, =org-canvas-sync-headings=, =org-canvas-push-submission-grades=, =org-canvas-post-grades=, =org-canvas-submissions-verify=, =org-canvas-submissions-apply-ruling=, =org-canvas-extend-student-named=, =org-canvas-quiz-regrade=, =org-canvas-validate=, =org-canvas-diff= ; shell =scripts/org-canvas= subcommands =status=, =overview=, =grades=, =pull-queue=, =push-comments=, =push-grades=, =push-preview=, =post=, =take=, =keep=, =export-comments=, =import-comments=, =check-comments=, =draft-late-notes=, =pull-all=, =verify=, =apply-ruling=, =excuse=, =import-grades=, =pull=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =quiz-regrade=, =diff=, =adopt=, =show=, =validate=, =sync=, =check=, =version=
 *** Open questions
-- No spec statement defines the shell dispatcher as a whole, its argument grammar or its exit code 2 for usage and 3 for a stopped error; the decisions for #416 and tests cover it, and a spec statement should codify the dispatcher contract.
-- =org-canvas-extend-student-named= and the =extend= subcommand are documented in the manual but have no dedicated spec statement, although the write-scope and dry-run rules they follow are shared.
+- No spec statement defines the shell dispatcher as a whole; LIFE-60 holds its options and LIFE-61 the exit status of =sync=, while the exit code 3 for a stopped error rests on the decisions for #416 and tests.
+- ASGN-40 holds the dates =extend= takes; the rest of =org-canvas-extend-student-named= is documented in the manual and has no spec statement of its own.
 - The exact per-command happy-path output layouts are left open by the grading and validation specs; callers should rely on exit statuses and the documented report or JSON shapes rather than on incidental log wording.
 
 ** UC-56 Gate a course repository in CI
@@ -3975,13 +3979,13 @@ Sections meet on different days, or a group or a student needs other dates.
 
 *** Extensions and alternate flows
 - 2a. A row names someone who does not resolve: the push skips that row with a warning, and the other rows go on.
-- 4a. Canvas holds an override no row claims: a push of one heading asks before deleting it, and keeps it when run in batch. =org-canvas-sync-overrides= and =org-canvas-sync= delete it without asking.
+- 4a. Canvas holds an override no row claims: a push of one heading asks before deleting it, and keeps it when run in batch. =org-canvas-sync-overrides= and =org-canvas-sync= ask once for the whole file, naming who loses what, and keep it on no, in batch and under a dry run.
 - 4b. Extensions may have been given in the web UI: she pulls the assignments first, or reads the Assignment Overrides section of =org-canvas-diff=.
 - 5a. The overrides cannot be read: that heading's reconcile stops before any write, and the assignment itself still counts as synced.
 - 5b. The heading has no table: no override is touched, whatever Canvas holds.
 
 *** Success guarantee
-The overrides on Canvas match the table, row for row.
+Every row of the table is on Canvas; an override no row claims is gone only when she agreed to delete it.
 
 *** Minimal guarantee
 A list that could not be read deletes nothing, and a row that did not resolve is named.

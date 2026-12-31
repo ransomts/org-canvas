@@ -505,6 +505,52 @@ Canvas's side would delete the row, so it is left for the instructor."
 
 ;;;; The Row Verb
 
+(defun org-canvas--drift-lossy-fields (row)
+  "Return the fields of ROW whose Org value adopting would replace unasked.
+The body is left out, since it has a question of its own, and so is a
+field adoption never writes; nil for a row it only adds to or stamps."
+  (let* ((entry (plist-get row :entry))
+         (fields (plist-get entry :fields)))
+    (if (org-canvas--drift-changed-override-p entry)
+        fields
+      (and (eq (plist-get entry :kind) 'modified)
+           (not (plist-get entry :quiz-id))
+           (let ((props (org-canvas--diff-find-properties (plist-get row :feature))))
+             (seq-filter (lambda (f)
+                           (memq (org-canvas--drift-field-kind props (car f))
+                                 '(title property)))
+                         fields))))))
+
+(defun org-canvas--drift-heading-clean-p (row)
+  "Return non-nil when ROW's heading is what its last push sent.
+Then no edit is waiting there for a sync, and Canvas's side replaces
+nothing of the user's.  Never known for an override row, whose table
+the payload hash leaves out."
+  (let ((entry (plist-get row :entry)))
+    (and (eq (plist-get entry :kind) 'modified)
+         (when-let* ((feature (org-canvas--diff-row-feature row))
+                     (spec (org-canvas--drift-entry-spec feature))
+                     (where (org-canvas--diff-heading-position feature entry)))
+           (org-canvas--drift-at
+            where (lambda () (org-canvas--publish-heading-clean-p spec)))))))
+
+(defun org-canvas--drift-confirm-loss (row)
+  "Ask before losing an edit in ROW not pushed yet; nil on a no.
+`A' replaced a due date changed in Org and not yet sent with the old
+one, at once (walkthrough finding B-F11).  Nothing is asked in batch,
+under a dry run, or when the heading is known to hold no such edit."
+  (let ((fields (and (not noninteractive) (not org-canvas--dry-run)
+                     (org-canvas--drift-lossy-fields row)))
+        (entry (plist-get row :entry)))
+    (or (null fields)
+        (org-canvas--drift-heading-clean-p row)
+        (y-or-n-p
+         (format "'%s' %s an edit you have not pushed.  Replace it with Canvas's value (%s)? "
+                 (plist-get entry :title)
+                 (if (plist-get entry :canvas-unchanged) "holds" "may hold")
+                 (mapconcat (lambda (f) (format "%s: %s -> %s" (nth 0 f) (nth 1 f) (nth 2 f)))
+                            fields ", "))))))
+
 (defun org-canvas--drift-extra-override-p (entry)
   "Return non-nil when ENTRY is an EXTRA override row (issue #411)."
   (and (eq (plist-get entry :kind) 'override)
@@ -599,11 +645,16 @@ A row with no compared property differing adopts its stamp, as `a'
 does.  On an EXTRA override row, the override is appended to the
 heading's table, the other rows untouched; on a CHANGED one, the
 dates the row names are rewritten in the table row that claims the
-override (issue #528).  Sends nothing (issue #498).  Returns the
-outcome plist."
+override (issue #528).  Asks first when the heading holds, or may hold,
+an edit not pushed yet, which adopting would replace; a no changes
+nothing.  Sends nothing (issue #498).  Returns the outcome plist."
   (interactive)
   (let* ((row (org-canvas--diff-row-at-point))
-         (outcome (org-canvas--drift-adopt-row row (org-canvas--drift-ask-body row))))
+         (outcome (progn
+                    (unless (org-canvas--drift-confirm-loss row)
+                      (user-error "Nothing written; a sync sends your version"))
+                    (org-canvas--drift-adopt-row
+                     row (org-canvas--drift-ask-body row)))))
     (org-canvas--drift-rewrite-whole-row (org-canvas--drift-outcome-line outcome))
     (message "%s" (string-trim (org-canvas--drift-outcome-line outcome)))
     outcome))
@@ -773,7 +824,7 @@ and reports what it wrote and what it held.  Nothing is sent to
 Canvas.  Returns the outcomes."
   (interactive)
   (unless (or noninteractive
-              (y-or-n-p "Write Canvas's side of every CHANGED row into Org (bodies held back)? "))
+              (y-or-n-p "Write Canvas's side of every CHANGED row into Org, replacing edits you have not pushed (bodies held back)? "))
     (user-error "Aborted; nothing adopted"))
   (org-canvas-diff-adopt-drifts 'all))
 

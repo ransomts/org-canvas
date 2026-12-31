@@ -12,9 +12,8 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 |-----+------------------------------------+------------------------------------|
 | =s=   | =org-canvas-sync=                    | Sync all (with conflicts)          |
 | =d=   | =org-canvas-sync-dry-run=            | Preview sync (reads, never writes) |
-| =f=   | =org-canvas-force-push=              | Sync all, skip conflicts           |
+| =f=   | =org-canvas-force-push=              | Sync all, overwriting edits made on Canvas (asks first) |
 | =@=   | /sync-at-point submenu/              | Sync single heading                |
-| =b= / =B= | =org-canvas-browse-at-point= / =-browse-edit-at-point= | Open the heading's Canvas page / edit page |
 
 ** Pull
 
@@ -55,11 +54,12 @@ From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-ca
 | Key | Command                          | Description                         |
 |-----+----------------------------------+-------------------------------------|
 | =i=   | =org-canvas-init=                  | Setup wizard                        |
-| =c=   | =org-canvas-activate-course=       | Switch course                       |
+| =c=   | =org-canvas-activate-course=       | Load a course (after a restart), or switch |
+| =b= / =B= | =org-canvas-browse-at-point= / =-browse-edit-at-point= | Open the heading's Canvas page / edit page |
 | =t=   | =org-canvas-test-connection=       | Test API connection                 |
 | =v=   | =org-canvas-validate=              | Validate offline (no API)           |
 | =V=   | =org-canvas-validate-all=          | Validate, push-only advice included |
-| =S=   | =org-canvas-status=                | Sync status overview                |
+| =S=   | =org-canvas-status=                | What the Org files hold: on Canvas, not yet created |
 | =h=   | =org-canvas-gradebook-what-if=     | Recompute every total under assignment-groups.org (read-only) |
 | =r=   | =org-canvas-diff=                  | Drift report (compare with Canvas)  |
 | =j=   | =org-canvas-diff-adopt-stamps=     | Adopt stamps of CHANGED rows with nothing to compare |
@@ -356,17 +356,19 @@ Tier 2:    modules
 
 * Grading File Keys
 
+At the start of a heading line; anywhere else they insert their letter.
+
 | Key | Action                                                     |
 |-----+------------------------------------------------------------|
 | =v=   | Toggle summary table / grading file                        |
-| =c=   | Post a comment on the student at point                     |
+| =c=   | Send a comment to the student at point (asks)              |
 | =d=   | Download the attachments at point                          |
 | =D=   | Download every student's attachments                       |
 | =S=   | Push changed scores, rubric rows, late statuses, drafted comments and new Comment Bank items |
-| =P=   | Post grades to students (manual post policy)               |
+| =P=   | Post grades to students (manual post policy; asks)         |
 | =g=   | Refresh from Canvas (typed work comes back)                |
 | =B=   | Read SpeedGrader's comment library into =* Comment Bank=    |
-| =x=   | Delete the Comment Bank item at point on Canvas (asks)     |
+| =x=   | Delete a Comment Bank item on Canvas (asks which)          |
 
 Per student: =SCORE= (or =EX=), =LATE_STATUS= (late, missing, extended, none), a =Rubric= table (a =Score= cell of =none= clears that row on Canvas), a =Comment to post= draft.  Written by pull: =CANVAS_SCORE=, =CANVAS_LATE_STATUS=, =DAYS_LATE=, =ATTEMPT=, =GRADED_ATTEMPT=, =SIMILARITY=, =AI_WRITING=, =CONFLICT=.
 

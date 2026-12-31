@@ -176,14 +176,14 @@ copy silently.  Return the credentials file loaded, or nil."
     ("pull-queue" org-canvas-batch--cmd-pull-queue 0 0 ""
      "Pull every column the grading queue says needs it (#415).")
     ("push-comments" org-canvas-batch--cmd-push-comments 1 nil "ASSIGNMENT..."
-     "Push only the sent comments edited or marked DELETE (#425).")
-    ("push-grades" org-canvas-batch--cmd-push-grades 1 4
-     "ASSIGNMENT [--only ID,ID] [--dry-run]"
-     "Push a grading file, or only the named students' rows (#441).")
+     "Push only the sent comments edited or marked DELETE (#425)." dry-run)
+    ("push-grades" org-canvas-batch--cmd-push-grades 1 3
+     "ASSIGNMENT [--only ID,ID]"
+     "Push a grading file, or only the named students' rows (#441)." dry-run)
     ("push-preview" org-canvas-batch--cmd-push-preview 0 nil "[FILE...]"
      "Print what a grade push would send across grading files; no request (#707).")
     ("post" org-canvas-batch--cmd-post 1 nil "--queue | ASSIGNMENT..."
-     "Post columns' grades by id or name, or every post row (#495).")
+     "Post columns' grades by id or name, or every post row (#495)." dry-run)
     ("take" org-canvas-batch--cmd-take 2 nil "FILE USER-ID..."
      "Resolve the students' CONFLICTs by taking Canvas's grade (#496).")
     ("keep" org-canvas-batch--cmd-keep 2 nil "FILE USER-ID..."
@@ -192,12 +192,12 @@ copy silently.  Return the credentials file loaded, or nil."
      "Write a grading file's comments as JSON, to OUT or stdout (#438).")
     ("import-comments" org-canvas-batch--cmd-import-comments 2 3
      "[--posted] FILE IN.json"
-     "Write IN.json's comment text into a grading file; exit 1 on a miss.")
+     "Write IN.json's comment text into a grading file; exit 1 on a miss." dry-run)
     ("check-comments" org-canvas-batch--cmd-check-comments 1 nil "[--ids] FILE..."
      "Check grading files' comments; exit 1 on errors (#438).")
     ("draft-late-notes" org-canvas-batch--cmd-draft-late-notes 1 nil
      "[--hold ID,ID] FILE..."
-     "Draft late rows' late-policy comments; exit 1 on a skip (#484).")
+     "Draft late rows' late-policy comments; exit 1 on a skip (#484)." dry-run)
     ("pull-all" org-canvas-batch--cmd-pull-all 0 0 ""
      "Import the whole course; exit 1 if anything failed (#458).")
     ("gradebook" org-canvas-batch--cmd-gradebook 0 0 ""
@@ -212,35 +212,35 @@ copy silently.  Return the credentials file loaded, or nil."
      "[--hidden] ASSIGNMENT... | FEATURE:TITLE..."
      "Read pushed columns or headings back; exit 1 on a difference.")
     ("apply-ruling" org-canvas-batch--cmd-apply-ruling 2 2 "FILE RULING.json"
-     "Apply RULING.json's rulings to listed students; exit 1 on a miss (#448).")
+     "Apply RULING.json's rulings to listed students; exit 1 on a miss (#448)." dry-run)
     ("excuse" org-canvas-batch--cmd-excuse 1 3 "[--all] [--overwrite] FILE"
-     "Excuse the students with no submission, or --all of them (#501).")
+     "Excuse the students with no submission, or --all of them (#501)." dry-run)
     ("import-grades" org-canvas-batch--cmd-import-grades 2 3
      "[--posted] FILE IN.json"
-     "Write IN.json's scores, notes and comments; exit 1 on a miss (#483).")
+     "Write IN.json's scores, notes and comments; exit 1 on a miss (#483)." dry-run)
     ("pull" org-canvas-batch--cmd-pull 1 nil "FEATURE or FEATURE:TITLE..."
      "Pull a whole feature, or named headings, from Canvas.")
     ("push" org-canvas-batch--cmd-push 1 nil
      "[--conflict push|pull|skip] [--prune-overrides] FEATURE:TITLE..."
-     "Push named headings; --conflict resolves conflicts (#470), --prune-overrides prunes overrides (#566).")
+     "Push named headings; --conflict resolves conflicts (#470), --prune-overrides prunes overrides (#566)." dry-run)
     ("publish" org-canvas-batch--cmd-publish 1 nil "FEATURE:TITLE..."
-     "Publish named headings, sending only the flag (#466).")
+     "Publish named headings, sending only the flag (#466)." dry-run)
     ("unpublish" org-canvas-batch--cmd-unpublish 1 nil "FEATURE:TITLE..."
-     "Unpublish named headings, sending only the flag (#466).")
+     "Unpublish named headings, sending only the flag (#466)." dry-run)
     ("delete" org-canvas-batch--cmd-delete 1 nil "[--yes] FEATURE:TITLE..."
-     "Delete named headings from Canvas; --yes confirms (#525).")
+     "Delete named headings from Canvas; --yes confirms (#525)." dry-run)
     ("cleanup-orphans" org-canvas-batch--cmd-cleanup-orphans 0 nil "[--yes]"
-     "Scan for Canvas items no heading claims; --yes deletes them (#554).")
+     "List Canvas items no heading carries the id of; --yes deletes the ones not held back (#554)." dry-run)
     ("extend" org-canvas-batch--cmd-extend 3 4 "ASSIGNMENT STUDENT DUE [LOCK]"
-     "Give one student a new deadline, sending that override alone (#526).")
+     "Give one student a new deadline, sending that override alone (#526)." dry-run)
     ("quiz-regrade" org-canvas-batch--cmd-quiz-regrade 2 nil
-     "[--score full|N] [--dry-run] QUIZ QUESTION-TEXT"
-     "Give one quiz question's score to every attempt that drew it (#540).")
+     "[--score full|N] QUIZ QUESTION-TEXT"
+     "Give one quiz question's score to every attempt that drew it (#540)." dry-run)
     ("diff" org-canvas-batch--cmd-diff 0 nil "[FEATURE:TITLE...]"
      "Print the drift report, or named headings' rows only (#670); exit 1 on drift." json)
     ("adopt" org-canvas-batch--cmd-adopt 1 nil
      "[--body] [--overrides] --all | FEATURE:TITLE..."
-     "Write what CHANGED rows name into Org, nothing sent (#498).")
+     "Write what CHANGED rows name into Org, nothing sent (#498)." dry-run)
     ("show" org-canvas-batch--cmd-show 1 nil "FEATURE:TITLE..."
      "Print Canvas's version of named headings; writes nothing (#500).")
     ("search" org-canvas-batch--cmd-search 1 1 "REGEXP"
@@ -248,9 +248,9 @@ copy silently.  Return the credentials file loaded, or nil."
     ("search-dates" org-canvas-batch--cmd-search-dates 0 0 ""
      "List every date the live course's text and date fields say (#554).")
     ("validate" org-canvas-batch--cmd-validate 0 1 "[--all]"
-     "Validate the Org files offline; exit 1 on errors." json)
+     "Validate the Org files offline; exit 1 on errors, 3 if there are none." json)
     ("sync" org-canvas-batch--cmd-sync 0 0 ""
-     "Push every enabled feature; exit 1 if any item failed.")
+     "Push every enabled feature; exit 1 if an item failed or conflicted." dry-run)
     ("check" org-canvas-batch--cmd-check 0 0 ""
      "Read the token's user and the course; exit 3 on a 401 (#532).")
     ("version" org-canvas-batch--cmd-version 0 0 ""
@@ -260,28 +260,41 @@ copy silently.  Return the credentials file loaded, or nil."
 MAX-ARGS nil means any number.  FUNCTION takes the parsed command
 line and returns the exit status.  FLAGS are symbols: `no-course'
 means the command runs without a course directory, its credentials
-unread; `json' that it takes the global --json option (issue #531).")
+unread; `json' that it takes the global --json option (issue #531);
+`dry-run' that it takes --dry-run, before its name or after it.  The
+options SYNOPSIS spells are the only ones the command is given
+\(`org-canvas-batch--check-option').")
 
 (defun org-canvas-batch--command-flag-p (command flag)
   "Return non-nil when COMMAND, a table entry, carries FLAG."
   (memq flag (nthcdr 6 command)))
 
-(defun org-canvas-batch--json-commands ()
-  "Return the names of the commands that take --json, comma-separated."
+(defun org-canvas-batch--flag-commands (flag)
+  "Return the names of the commands carrying FLAG, comma-separated."
   (mapconcat #'car
              (cl-remove-if-not
-              (lambda (c) (org-canvas-batch--command-flag-p c 'json))
+              (lambda (c) (org-canvas-batch--command-flag-p c flag))
               org-canvas-batch--commands)
              ", "))
+
+(defun org-canvas-batch--help-dry-run-lines ()
+  "Return the help's lines naming the commands that take --dry-run."
+  (with-temp-buffer
+    (insert (org-canvas-batch--flag-commands 'dry-run) "\n")
+    (let ((fill-column 58)) (fill-region (point-min) (point-max)))
+    (replace-regexp-in-string "^\\(.\\)" "                    \\1"
+                              (buffer-string))))
 
 (defun org-canvas-batch--help-text ()
   "Return the usage text, one line per subcommand."
   (concat
    "Usage: org-canvas [-C DIR] [--dry-run] [--json] COMMAND [ARGS...]\n\n"
    "  -C, --course DIR  course directory (default: the current directory)\n"
-   "  -n, --dry-run     push and sync send nothing\n"
+   "  -n, --dry-run     preview: send nothing to Canvas and change no Org file;\n"
+   "                    before the command or anywhere after it, for\n"
+   (org-canvas-batch--help-dry-run-lines)
    "      --json        print one JSON object on stdout (for "
-   (org-canvas-batch--json-commands) ")\n"
+   (org-canvas-batch--flag-commands 'json) ")\n"
    "  -h, --help        print this text\n"
    "  -V, --version     print the version and where it was loaded from\n\nCommands:\n"
    (mapconcat (lambda (c)
@@ -292,6 +305,7 @@ unread; `json' that it takes the global --json option (issue #531).")
    "adopting items made in the web UI; FEATURE:TITLE names a heading by\n"
    "its exact title (assignment:Essay 1);\n"
    "FEATURE#ID names it by its Canvas id (assignment#2563805).\n"
+   "A word after -- is never read as an option (search -- -5).\n"
    "Exit status: 0 done, 1 drift, errors or a failed item, 2 usage, 3 error.\n"))
 
 (defun org-canvas-batch--parse-option (arg rest parsed)
@@ -317,8 +331,11 @@ Return (PARSED . REST) with any value ARG took consumed from REST."
   "Parse ARGS, the words after the program name, into a plist.
 The plist holds :directory, :dry-run, :json, :help, :command (the
 entry of `org-canvas-batch--commands') and :args.  A leading \"--\" is
-dropped.  --version stands for the version command, whatever
-follows it; --help, or no command at all, asks for the help.
+dropped.  A --dry-run after the command counts as one before it, and
+any other option the command does not have is refused
+\(`org-canvas-batch--command-args').  --version stands for the version
+command, whatever follows it; --help, or no command at all, asks for
+the help.
 Anything malformed signals `org-canvas-batch-usage-error'."
   (let ((parsed (list :directory nil :dry-run nil :json nil :help nil
                       :version nil))
@@ -333,9 +350,52 @@ Anything malformed signals `org-canvas-batch-usage-error'."
       (let ((command (assoc (car rest) org-canvas-batch--commands)))
         (unless command
           (org-canvas-batch--usage "Unknown command %s" (car rest)))
-        (org-canvas-batch--check-arity command (cdr rest))
-        (org-canvas-batch--check-json parsed command)
-        (plist-put (plist-put parsed :command command) :args (cdr rest))))))
+        (let ((split (org-canvas-batch--command-args command (cdr rest))))
+          (when (car split) (setq parsed (plist-put parsed :dry-run t)))
+          (org-canvas-batch--check-dry-run parsed command)
+          (org-canvas-batch--check-arity command (cdr split))
+          (org-canvas-batch--check-json parsed command)
+          (plist-put (plist-put parsed :command command) :args (cdr split)))))))
+
+(defun org-canvas-batch--check-option (command arg)
+  "Signal a usage error if ARG is an option COMMAND's synopsis lacks.
+A word that is no option passes: one not starting with a dash, or the
+single dash that names standard output.  An option taken for a name
+or a date once posted grades and locked a student out."
+  (let ((option (car (split-string arg "="))))
+    (unless (or (not (string-prefix-p "-" arg))
+                (equal arg "-")
+                (member (if (equal option "-y") "--yes" option)
+                        (split-string (nth 4 command) "[][ |.]+" t)))
+      (org-canvas-batch--usage
+       "%s has no option %s; it takes %s (-C and --json go before the command, and a word after -- is never an option)"
+       (car command) arg
+       (if (string-empty-p (nth 4 command)) "no arguments" (nth 4 command))))))
+
+(defun org-canvas-batch--command-args (command args)
+  "Split ARGS, the words after COMMAND's name, into (DRY-RUN . WORDS).
+DRY-RUN is non-nil when --dry-run or -n is among ARGS, at any place,
+and WORDS are the others.  An option COMMAND does not have is a usage
+error; the words after a \"--\" are taken as they are."
+  (let ((dry-run nil) (words nil))
+    (while args
+      (let ((arg (pop args)))
+        (cond ((equal arg "--")
+               (setq words (append (reverse args) words)
+                     args nil))
+              ((member arg '("-n" "--dry-run")) (setq dry-run t))
+              (t (org-canvas-batch--check-option command arg)
+                 (push arg words)))))
+    (cons dry-run (nreverse words))))
+
+(defun org-canvas-batch--check-dry-run (parsed command)
+  "Signal a usage error if PARSED asks a dry run of a COMMAND without one.
+Ignoring it would let a pull rewrite the files it was asked to leave."
+  (when (and (plist-get parsed :dry-run)
+             (not (org-canvas-batch--command-flag-p command 'dry-run)))
+    (org-canvas-batch--usage
+     "%s has no --dry-run; the commands that do: %s"
+     (car command) (org-canvas-batch--flag-commands 'dry-run))))
 
 (defun org-canvas-batch--check-arity (command args)
   "Signal a usage error unless ARGS suit COMMAND's argument counts."
@@ -351,7 +411,7 @@ Anything malformed signals `org-canvas-batch-usage-error'."
   (when (and (plist-get parsed :json)
              (not (org-canvas-batch--command-flag-p command 'json)))
     (org-canvas-batch--usage "%s does not take --json; the commands that do: %s"
-                             (car command) (org-canvas-batch--json-commands))))
+                             (car command) (org-canvas-batch--flag-commands 'json))))
 
 (defun org-canvas-batch--print-json (object)
   "Print OBJECT, an alist for `json-encode', as one line on stdout."
@@ -493,24 +553,23 @@ A --dry-run sends nothing.  Return 1 if any change was not sent."
         0 1)))
 
 (defun org-canvas-batch--push-grades-args (args)
-  "Read push-grades ARGS into (ASSIGNMENT ONLY DRY-RUN).
-ONLY is the list of ids after --only, split at commas; DRY-RUN is
-non-nil for --dry-run or -n.  Anything else is a usage error."
-  (let ((assignment nil) (only nil) (dry-run nil))
+  "Read push-grades ARGS into (ASSIGNMENT ONLY).
+ONLY is the list of ids after --only, split at commas.  Anything else
+is a usage error."
+  (let ((assignment nil) (only nil))
     (while args
       (let ((arg (pop args)))
-        (cond ((member arg '("-n" "--dry-run")) (setq dry-run t))
-              ((equal arg "--only")
+        (cond ((equal arg "--only")
                (setq only (split-string (or (pop args) "") "," t "[ \t]+"))
                (unless (and only (cl-every (lambda (id) (string-match-p "\\`[0-9]+\\'" id))
                                            only))
                  (org-canvas-batch--usage "--only takes Canvas user ids, ID,ID")))
               ((or assignment (string-prefix-p "-" arg))
-               (org-canvas-batch--usage "push-grades takes ASSIGNMENT [--only ID,ID] [--dry-run]"))
+               (org-canvas-batch--usage "push-grades takes ASSIGNMENT [--only ID,ID]"))
               (t (setq assignment arg)))))
     (unless assignment
-      (org-canvas-batch--usage "push-grades takes ASSIGNMENT [--only ID,ID] [--dry-run]"))
-    (list assignment only dry-run)))
+      (org-canvas-batch--usage "push-grades takes ASSIGNMENT [--only ID,ID]"))
+    (list assignment only)))
 
 (defun org-canvas-batch--push-grades-ok-p (result)
   "Return non-nil when RESULT, a grade push's plist, left nothing behind.
@@ -528,12 +587,11 @@ count against it."
 
 (defun org-canvas-batch--cmd-push-grades (parsed)
   "Push the grading file PARSED names, or only its --only rows.
-Grades are never posted.  A --dry-run, before the command or after
-it, sends nothing and prints the fields each student's row would
-send.  Return 1 if anything was left behind
+Grades are never posted.  A --dry-run sends nothing and prints the
+fields each student's row would send.  Return 1 if anything was left behind
 \(`org-canvas-batch--push-grades-ok-p')."
   (let* ((args (org-canvas-batch--push-grades-args (plist-get parsed :args)))
-         (org-canvas--dry-run (or org-canvas--dry-run (nth 2 args)
+         (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (result (org-canvas-push-submission-grades (nth 0 args) nil (nth 1 args))))
     (dolist (row (plist-get result :would-send))
@@ -564,7 +622,8 @@ name, or under --queue for those the grading queue marks post.  A
       (princ (format "%s %s: %s\n" (plist-get outcome :id)
                      (or (plist-get outcome :name) "")
                      (or (plist-get outcome :message) (plist-get outcome :state)))))
-    (if (cl-some (lambda (o) (eq (plist-get o :state) 'failed)) outcomes) 1 0)))
+    (if (cl-some (lambda (o) (memq (plist-get o :state) '(failed unconfirmed))) outcomes)
+        1 0)))
 
 (defun org-canvas-batch--resolve-conflicts (parsed take)
   "Resolve the CONFLICTs PARSED names, taking Canvas's grade when TAKE.
@@ -885,30 +944,29 @@ A --dry-run sends nothing and writes nothing."
   (org-canvas-batch--set-published parsed nil))
 
 (defun org-canvas-batch--delete-args (args)
-  "Read delete ARGS into (CONFIRMED DRY-RUN . HEADINGS).
-CONFIRMED is non-nil for --yes or -y and DRY-RUN for --dry-run or -n,
-anywhere among ARGS; HEADINGS are the other arguments, in order.  No
-heading is a usage error."
-  (let ((confirmed nil) (dry-run nil) (headings nil))
+  "Read delete ARGS into (CONFIRMED . HEADINGS).
+CONFIRMED is non-nil for --yes or -y, anywhere among ARGS; HEADINGS
+are the other arguments, in order.  No heading is a usage error."
+  (let ((confirmed nil) (headings nil))
     (dolist (arg args)
-      (cond ((member arg '("-y" "--yes")) (setq confirmed t))
-            ((member arg '("-n" "--dry-run")) (setq dry-run t))
-            (t (push arg headings))))
+      (if (member arg '("-y" "--yes"))
+          (setq confirmed t)
+        (push arg headings)))
     (unless headings
       (org-canvas-batch--usage "delete takes %s"
                                (nth 4 (assoc "delete" org-canvas-batch--commands))))
-    (cons confirmed (cons dry-run (nreverse headings)))))
+    (cons confirmed (nreverse headings))))
 
 (defun org-canvas-batch--cmd-delete (parsed)
   "Delete the headings PARSED names from Canvas; return 1 if any failed.
 --yes answers the delete confirmation, binding
 `org-canvas-delete-confirmed' and nothing else, so every other
 question still stands; without it, and without --dry-run, nothing is
-deleted and the command is a usage error.  A --dry-run, before the
-command or after it, sends nothing and prints what would go."
+deleted and the command is a usage error.  A --dry-run sends nothing
+and prints what would go."
   (let* ((args (org-canvas-batch--delete-args (plist-get parsed :args)))
-         (entries (mapcar #'org-canvas-batch-heading-entry (cddr args)))
-         (org-canvas--dry-run (or org-canvas--dry-run (nth 1 args)
+         (entries (mapcar #'org-canvas-batch-heading-entry (cdr args)))
+         (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (org-canvas-delete-confirmed (car args)))
     (unless (or org-canvas-delete-confirmed org-canvas--dry-run)
@@ -924,30 +982,20 @@ command or after it, sends nothing and prints what would go."
                     results)
           0 1))))
 
-(defun org-canvas-batch--cleanup-orphans-args (args)
-  "Read cleanup-orphans ARGS into (CONFIRMED . DRY-RUN).
-CONFIRMED is non-nil for --yes or -y and DRY-RUN for --dry-run or -n,
-anywhere among ARGS; anything else is a usage error."
-  (let ((confirmed nil) (dry-run nil))
-    (dolist (arg args)
-      (cond ((member arg '("-y" "--yes")) (setq confirmed t))
-            ((member arg '("-n" "--dry-run")) (setq dry-run t))
-            (t (org-canvas-batch--usage "cleanup-orphans takes [--yes]"))))
-    (cons confirmed dry-run)))
-
 (defun org-canvas-batch--cmd-cleanup-orphans (parsed)
   "Print the orphan report, deleting it all under PARSED's --yes.
 The scan and report are `org-canvas-cleanup-orphans' alone, the report
 on standard output as under --batch.  --yes binds
 `org-canvas-orphans-confirmed' and nothing else, so every other
-question still stands; a run without it, or under a --dry-run before
-the command or after it, deletes nothing — the report alone.  Return
-1 when a delete failed (#554)."
-  (let* ((args (org-canvas-batch--cleanup-orphans-args (plist-get parsed :args)))
-         (org-canvas--dry-run (or org-canvas--dry-run (cdr args)
-                                   (plist-get parsed :dry-run)))
-         (org-canvas-orphans-confirmed (and (car args)
-                                            (not org-canvas--dry-run))))
+question still stands; a run without it, or under a --dry-run,
+deletes nothing — the report alone.  Return 1 when a delete failed
+\(#554) or a content type could not be read."
+  (let* ((args (plist-get parsed :args))
+         (org-canvas--dry-run (or org-canvas--dry-run
+                                  (plist-get parsed :dry-run)))
+         (org-canvas-orphans-confirmed (and args (not org-canvas--dry-run))))
+    (unless (cl-every (lambda (arg) (member arg '("-y" "--yes"))) args)
+      (org-canvas-batch--usage "cleanup-orphans takes [--yes]"))
     ;; The report printed is this run's: a buffer left by an earlier run
     ;; in the same Emacs must not print as if this scan had found it.
     (when (get-buffer "*canvas-orphans*") (kill-buffer "*canvas-orphans*"))
@@ -968,19 +1016,15 @@ people.org title, or #USER_ID), DUE and an optional LOCK, as
         0 1)))
 
 (defun org-canvas-batch--quiz-regrade-args (args)
-  "Read quiz-regrade ARGS into (QUIZ FRAGMENT SCORE DRY-RUN).
+  "Read quiz-regrade ARGS into (QUIZ FRAGMENT SCORE).
 QUIZ and FRAGMENT are the two words that are not options; SCORE is
-`full' unless --score N or --score=N names a number; DRY-RUN is
-non-nil for --dry-run or -n anywhere among ARGS.  Anything else is a
-usage error."
+`full' unless --score N or --score=N names a number.  Anything else
+is a usage error."
   (let ((usage (nth 4 (assoc "quiz-regrade" org-canvas-batch--commands)))
-        (words nil) (score "full") (dry-run nil))
+        (words nil) (score "full"))
     (while args
       (let ((arg (car args)))
         (cond
-         ((member arg '("-n" "--dry-run"))
-          (setq dry-run t)
-          (setq args (cdr args)))
          ((equal arg "--score")
           (unless (cdr args)
             (org-canvas-batch--usage "quiz-regrade takes %s" usage))
@@ -996,7 +1040,7 @@ usage error."
     (setq words (nreverse words))
     (unless (= (length words) 2)
       (org-canvas-batch--usage "quiz-regrade takes %s" usage))
-    (list (nth 0 words) (nth 1 words) score dry-run)))
+    (list (nth 0 words) (nth 1 words) score)))
 
 (defun org-canvas-batch--cmd-quiz-regrade (parsed)
   "Regrade the quiz question PARSED names, for every attempt that drew it.
@@ -1005,7 +1049,7 @@ question's text; --score `full' (the default) or a number; --dry-run
 names the attempts and sends nothing.  Return 1 when an attempt failed
 to send or did not read back at the score (#540)."
   (let* ((args (org-canvas-batch--quiz-regrade-args (plist-get parsed :args)))
-         (org-canvas--dry-run (or org-canvas--dry-run (nth 3 args)
+         (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (result (org-canvas-quiz-regrade (nth 0 args) (nth 1 args)
                                           (nth 2 args)))
@@ -1091,23 +1135,39 @@ timestamp, grouped by object (`org-canvas-search-live-dates', #554)."
   "Validate the Org files, all findings under --all in PARSED.
 Under --json the report is one JSON object
 \(`org-canvas-validate-json-data').  Return 1 if validation found an
-error."
-  (let ((args (plist-get parsed :args)))
+error, and 3 when the course directory holds no course file: a check
+that read nothing has not passed."
+  (let* ((args (plist-get parsed :args))
+         (json (plist-get parsed :json))
+         (data nil) (checked nil) (errors nil))
     (when (and args (not (equal args '("--all"))))
       (org-canvas-batch--usage "validate takes [--all]"))
-    (if (plist-get parsed :json)
-        (let ((data (org-canvas-validate-json-data (and args t))))
-          (org-canvas-batch--print-json data)
-          (if (> (alist-get 'error (alist-get 'counts data)) 0) 1 0))
-      (if (> (org-canvas-validate nil (and args t)) 0) 1 0))))
+    (if json
+        (setq data (org-canvas-validate-json-data (and args t))
+              checked (> (alist-get 'files_checked data) 0)
+              errors (alist-get 'error (alist-get 'counts data)))
+      (setq checked (org-canvas--validate-any-file-p)
+            errors (if checked (org-canvas-validate nil (and args t)) 0)))
+    (when json (org-canvas-batch--print-json data))
+    (unless checked
+      (message "org-canvas: no course files in %s, so nothing was validated; name the course directory with -C"
+               org-canvas-directory))
+    (cond ((not checked) 3)
+          ((> errors 0) 1)
+          (t 0))))
 
 (defun org-canvas-batch--cmd-sync (parsed)
   "Push every enabled feature, a dry run if PARSED asked for --dry-run.
-Return 1 if any item failed."
+Return 1 if any item failed or was left unpushed at a conflict, as
+`push' does: nobody watches an unattended run, and its Org edit has
+not reached Canvas."
   (let* ((org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (counters (org-canvas-sync)))
-    (if (> (or (plist-get counters :fail) 0) 0) 1 0)))
+    (if (> (+ (or (plist-get counters :fail) 0)
+              (or (plist-get counters :conflict) 0))
+           0)
+        1 0)))
 
 ;;;; Connection Check
 

@@ -41,6 +41,8 @@
                   (label text))
 (declare-function org-canvas--submissions-left-p "org-canvas-submissions-entry"
                   ())
+(declare-function org-canvas--submissions-parse-score "org-canvas-submissions-push"
+                  (score-string))
 (declare-function org-canvas--submissions-render-bank-heading "org-canvas-submissions-comment-items"
                   ())
 (declare-function org-canvas--submissions-render-rubric "org-canvas-submissions-comment-items"
@@ -535,15 +537,32 @@ SUBMISSIONS is the list of submission alists."
     (when-let* ((reports (org-canvas--submissions-reports-line submissions)))
       (insert "\n" reports))
     (insert "\n\n")
-    (insert "| Student | Status | Submitted At | Score |\n")
-    (insert "|---------+--------+--------------+-------|\n")
+    (insert "| Student | Status | Submitted At | Score | Posted |\n")
+    (insert "|---------+--------+--------------+-------+--------|\n")
     (dolist (sub sorted)
       (let ((name (org-canvas--submissions-user-sortable-name sub))
             (status (symbol-name (org-canvas--submissions-normalize-status sub)))
             (timestamp (org-canvas--submissions-format-submitted-at sub))
             (score (org-canvas--submissions-format-score sub)))
-        (insert (format "| %s | %s | %s | %s |\n" name status timestamp score))))
+        (insert (format "| %s | %s | %s | %s | %s |\n" name status timestamp score
+                        (org-canvas--submissions-posted-cell
+                         (not (string-empty-p score))
+                         (org-canvas--alist-get-non-null 'posted_at sub))))))
     (org-table-align)))
+
+(defun org-canvas--submissions-posted-cell (scored posted)
+  "Return the Posted cell of a row: yes, no, or nothing without a grade.
+SCORED is non-nil when Canvas holds a grade, POSTED when it is posted."
+  (cond ((not scored) "") (posted "yes") (t "no")))
+
+(defun org-canvas--submissions-pushed-cell (score baseline)
+  "Return the Pushed cell of a row: yes, no, or nothing without a grade.
+SCORE is the typed score and BASELINE the one Canvas holds."
+  (cond ((not (equal (org-canvas--submissions-parse-score score)
+                     (org-canvas--submissions-parse-score baseline)))
+         "no")
+        (baseline "yes")
+        (t "")))
 
 (defun org-canvas--submissions-format-submitted-at (submission)
   "Format submitted_at timestamp from SUBMISSION."
@@ -1114,27 +1133,36 @@ buffer derived from the headings, so it reflects unpushed edits, and
       (message "Switched to %s view" new-view))))
 
 (defun org-canvas--submissions-heading-rows ()
-  "Return (name status submitted-at score) for each student heading in the file.
+  "Return the summary cells of each student heading in the file.
+They are name, status, submitted-at, score, pushed and posted, so a
+score typed, one Canvas holds and one the student sees read apart.
 A level-1 heading without a USER_ID — the rubric block — is no student."
   (delq nil
-        (org-map-entries
-         (lambda ()
-           (when (org-entry-get (point) "USER_ID")
-             (list (org-get-heading t t t t)
-                   (or (org-entry-get (point) "STATUS") "")
-                   (or (org-entry-get (point) "SUBMITTED_AT") "")
-                   (or (org-entry-get (point) "SCORE") ""))))
-         "LEVEL=1")))
+        (org-with-wide-buffer
+         (org-map-entries
+          (lambda ()
+            (when (org-entry-get (point) "USER_ID")
+              (let ((score (org-entry-get (point) "SCORE"))
+                    (baseline (org-entry-get (point) "CANVAS_SCORE")))
+                (list (org-get-heading t t t t)
+                      (or (org-entry-get (point) "STATUS") "")
+                      (or (org-entry-get (point) "SUBMITTED_AT") "")
+                      (or score "")
+                      (org-canvas--submissions-pushed-cell (or score baseline) baseline)
+                      (org-canvas--submissions-posted-cell
+                       baseline (org-entry-get (point) "POSTED_AT"))))))
+          "LEVEL=1"))))
 
 (defun org-canvas--submissions-heading-reports-line ()
   "Return the Reports: line the file's student headings add up to, or nil."
   (org-canvas--submissions-format-report-counts
    (org-canvas--submissions-report-counts
-    (org-map-entries
-     (lambda ()
-       (and (org-entry-get (point) "USER_ID")
-            (org-canvas--submissions-report-values-at-point)))
-     "LEVEL=1"))))
+    (org-with-wide-buffer
+     (org-map-entries
+      (lambda ()
+        (and (org-entry-get (point) "USER_ID")
+             (org-canvas--submissions-report-values-at-point)))
+      "LEVEL=1")))))
 
 (defun org-canvas--submissions-show-summary-of-file ()
   "Show a read-only summary table of the current grading file."
@@ -1153,10 +1181,10 @@ A level-1 heading without a USER_ID — the rubric block — is no student."
         (insert "Read-only overview of the grading file; edit scores there (press v).\n\n")
         (when reports
           (insert reports "\n\n"))
-        (insert "| Student | Status | Submitted At | Score |\n")
-        (insert "|---------+--------+--------------+-------|\n")
+        (insert "| Student | Status | Submitted At | Score | Pushed | Posted |\n")
+        (insert "|---------+--------+--------------+-------+--------+--------|\n")
         (dolist (row rows)
-          (insert (apply #'format "| %s | %s | %s | %s |\n" row)))
+          (insert (apply #'format "| %s | %s | %s | %s | %s | %s |\n" row)))
         (org-table-align)
         (goto-char (point-min)))
       (setq org-canvas-submissions--assignment-name name

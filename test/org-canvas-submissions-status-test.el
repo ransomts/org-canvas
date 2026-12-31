@@ -849,7 +849,7 @@ Any other id or name is unknown."
                ((symbol-function 'org-canvas--graphql-send)
                 (lambda (document variables)
                   (push (list document variables) test-spost--mutations)
-                  '((postAssignmentGrades . ((progress . ((_id . "1") (state . "queued"))))))))
+                  '((postAssignmentGrades . ((progress . ((_id . "1") (state . "completed"))))))))
                ((symbol-function 'message) #'ignore))
        ,@body)))
 
@@ -857,7 +857,7 @@ Any other id or name is unknown."
   (it "is an interactive command"
     (expect (commandp 'org-canvas-post-grades) :to-be-truthy))
 
-  (it "posts each column by id or name, no grading file needed, and says Canvas accepted"
+  (it "posts each column by id or name, no grading file needed, and says Canvas posted it"
     (test-spost--with-fakes
       (let* ((org-canvas--dry-run nil)
              (org-canvas-read-only nil)
@@ -901,13 +901,45 @@ Any other id or name is unknown."
         (expect (plist-get (car outcomes) :id) :to-equal "77")
         (expect (plist-get (car outcomes) :message) :to-match "No assignment with id 77")
         (expect (plist-get (cadr outcomes) :state) :to-be 'posted)
-        (expect (car said) :to-match "Grades of 77 not posted"))))
+        (expect (car (last said)) :to-match "Grades of 77 not posted"))))
+
+  (it "asks about each column when called as a command, and leaves out a declined one"
+    (test-spost--with-fakes
+      (let ((org-canvas--dry-run nil) (org-canvas-read-only nil)
+            (noninteractive nil) (asked nil) (outcomes nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                   (lambda (id) (make-list (if (equal id "2499696") 3 1) '((score . 5)))))
+                  ((symbol-function 'y-or-n-p)
+                   (lambda (p) (push p asked) (not (string-match-p "part 1" p))))
+                  ((symbol-function 'org-canvas-submissions-status-rows)
+                   (lambda (&rest _) (list (list :id "2499696" :next '("post" 3))
+                                           (list :id "Exam, part 2" :next '("post" 1))))))
+          (setq outcomes (call-interactively #'org-canvas-submissions-post-queue)))
+        (expect (mapcar (lambda (o) (plist-get o :state)) outcomes)
+                :to-equal '(declined posted))
+        (expect (length test-spost--mutations) :to-equal 1)
+        (expect (nreverse asked)
+                :to-equal
+                '("Post the grades of Exam, part 1, the whole column, so 3 student(s) newly see a grade? "
+                  "Post the grades of Exam, part 2, the whole column, so 1 student(s) newly see a grade? ")))))
+
+  (it "gives a column whose job failed or never finished its reason, redacted"
+    (test-spost--with-fakes
+      (let ((org-canvas--dry-run nil) (org-canvas-read-only nil))
+        (dolist (case '((failed . failed) (unconfirmed . unconfirmed)))
+          (cl-letf (((symbol-function 'org-canvas--submissions-post-assignment)
+                     (lambda (&rest _)
+                       (list :state (car case) :message "Bearer sekrit-token said no"))))
+            (let ((outcome (car (org-canvas-post-grades "2499696"))))
+              (expect (plist-get outcome :state) :to-be (cdr case))
+              (expect (plist-get outcome :message) :to-match "said no")
+              (expect (plist-get outcome :message) :not :to-match "sekrit")))))))
 
   (it "redacts a failure's reason"
     (test-spost--with-fakes
       (let ((org-canvas--dry-run nil) (org-canvas-read-only nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-post-assignment)
-                   (lambda (_id) (error "401: Bearer sekrit-token"))))
+                   (lambda (&rest _) (error "401: Bearer sekrit-token"))))
           (let ((outcome (car (org-canvas-post-grades "2499696"))))
             (expect (plist-get outcome :state) :to-be 'failed)
             (expect (plist-get outcome :message) :not :to-match "sekrit"))))))
@@ -933,7 +965,7 @@ Any other id or name is unknown."
   (it "posts only the rows whose Next is post, by id"
     (let ((posted nil))
       (cl-letf (((symbol-function 'org-canvas-post-grades)
-                 (lambda (ids) (setq posted ids) '((:id "3" :state posted)))))
+                 (lambda (ids &optional _ask) (setq posted ids) '((:id "3" :state posted)))))
         (expect (org-canvas-submissions-post-queue
                  (list (list :name "Pull" :id 5 :next '("pull"))
                        (list :name "Post" :id 3 :next '("post" 4))
@@ -948,7 +980,7 @@ Any other id or name is unknown."
                  (lambda (&optional c) (setq counts-only c)
                    (list (list :name "Done" :id 1 :next '("-")))))
                 ((symbol-function 'org-canvas-post-grades)
-                 (lambda (ids) (setq posted ids)))
+                 (lambda (ids &optional _ask) (setq posted ids)))
                 ((symbol-function 'message) #'ignore))
         (expect (org-canvas-submissions-post-queue) :to-be nil)
         (expect counts-only :to-be t)

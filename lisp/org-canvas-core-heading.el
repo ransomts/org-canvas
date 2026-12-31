@@ -44,6 +44,41 @@ to run the command at point instead."
 
 ;;;; 9. Push-at-Point Infrastructure
 
+(defun org-canvas--push-at-point-check-file (name &optional verb)
+  "Refuse a push at point of NAME in another content type's file.
+NAME is the content type a push at point means, in any spelling and
+number.  VERB, \"sync\" unless given, names the command to suggest.  The
+file already says what its headings are: an announcement pushed as an
+assignment was created as a published one, and its CANVAS_ID replaced
+\(walkthrough finding B-F5).  A file no content type is registered for
+is let through, and so is a buffer visiting none."
+  (let* ((entries (append (org-canvas--feature-entries)
+                          org-canvas--pull-feature-registry))
+         (owner (org-canvas--registry-entry-for-file (buffer-file-name) entries))
+         (id (org-canvas--feature-id (format "%s" name)))
+         (meant (cl-find-if (lambda (e)
+                              (let ((each (org-canvas--feature-id (plist-get e :name))))
+                                (or (eq id each)
+                                    (equal (symbol-name id)
+                                           (org-canvas--singularize
+                                            (symbol-name each))))))
+                            entries)))
+    (when (and owner meant
+               (not (org-canvas--registry-entry-for-file
+                     (buffer-file-name) (list meant))))
+      (let ((command (intern-soft
+                      (format "org-canvas-%s-%s-at-point" (or verb "sync")
+                              (org-canvas--singularize
+                               (symbol-name (org-canvas--feature-id
+                                             (plist-get owner :name))))))))
+        (user-error "%s holds %s, not %s; nothing was sent%s"
+                    (file-name-nondirectory (buffer-file-name))
+                    (downcase (plist-get owner :name))
+                    (downcase (plist-get meant :name))
+                    (if (commandp command)
+                        (format " (use M-x %s here)" command)
+                      ""))))))
+
 (defun org-canvas--push-at-point-finalize (data response ctx payload-hash title)
   "Finalize the push at point of TITLE and stamp its heading.
 CTX's :finalize-fn, the spec's finalize stage, is called with DATA,
@@ -82,7 +117,10 @@ of its own, so a capital answer at its conflict prompt is forgotten
 when it returns rather than applied to every later push at point
 \(issue #141)."
   (org-canvas--sync-check-spec spec '(:feature :parse :build :push :finalize))
+  (org-canvas--check-active-course-file "a push at point")
   (org-back-to-heading t)
+  (org-canvas--push-at-point-check-file (plist-get spec :registry-name))
+  (org-canvas--push-at-point-climb (plist-get spec :query))
   (org-canvas--sync-refuse-deleted)
   ;; The heading's file is the buffer's, so the scope check needs no
   ;; spec key here; a sync by heading funnels through this runtime and
@@ -106,6 +144,8 @@ when it returns rather than applied to every later push at point
                 (org-canvas--log-info org-canvas--logger
                                       ">>> SYNC-AT-POINT: %s" feature-name)
                 (org-canvas--sync-make-ctx :feature-name feature-name
+                                           :registry-name
+                                           (plist-get spec :registry-name)
                                            :finalize-fn finalize-fn
                                            :pull-item-fn pull-item-fn
                                            :hash-extra-fn hash-extra-fn
@@ -132,11 +172,11 @@ when it returns rather than applied to every later push at point
              ;; A matching hash proves only the local side unchanged;
              ;; Canvas is read, as a sync reads its snapshot (issue #686).
              (not (org-canvas--push-at-point-remote-drifted-p
-                   (plist-get spec :registry-name) canvas-id title)))
+                   (plist-get spec :registry-name) canvas-id title ctx)))
         (progn
           (plist-put ctx :outcome 'unchanged)
           (org-canvas--log-info org-canvas--logger "[Skip] '%s' unchanged" title)
-          (message "%s '%s' unchanged — skipped." (capitalize feature-name) title))
+          (org-canvas--push-at-point-say-unchanged feature-name title ctx))
       (org-canvas--log-info org-canvas--logger "[Stage 3: Push] '%s' (%s)"
         title (if canvas-id "UPDATE" "CREATE"))
       (let ((response (if (org-canvas--sync-refuse-fragment-p canvas-id title)
@@ -162,22 +202,41 @@ when it returns rather than applied to every later push at point
            data response ctx payload-hash title)
           (plist-put ctx :outcome 'synced)
           (org-canvas--log-info org-canvas--logger "[Sync] '%s' synced successfully" title)
-          (message "%s '%s' synced." (capitalize feature-name) title)))))
+          (message "%s '%s' synced%s." (capitalize feature-name) title
+                   (org-canvas--sync-recreated-note title ctx))))))
     (org-canvas--push-at-point-after-heading spec ctx heading)
     (set-marker heading nil)
     ctx))
 
+(defun org-canvas--push-at-point-say-unchanged (feature-name title ctx)
+  "Say that TITLE, a FEATURE-NAME, is unchanged, or that CTX found it gone."
+  (message "%s '%s' unchanged — skipped%s." (capitalize feature-name) title
+           (if (org-canvas--ctx-get ctx :gone)
+               ", but Canvas no longer has it: delete the heading, or remove its id to create it again"
+             "")))
+
+(defun org-canvas--push-at-point-climb (query)
+  "Move from a heading inside an item to the item's own heading.
+QUERY is the feature's Org match; one that starts with LEVEL=N says
+where its items are.  Without this, a push from a sub-heading of an
+assignment made a second assignment of it."
+  (when (and (stringp query) (string-match "\\`LEVEL=\\([0-9]+\\)" query))
+    (let ((level (string-to-number (match-string 1 query))))
+      (while (and (> (org-reduced-level (org-outline-level)) level)
+                  (org-up-heading-safe))))))
+
 (defun org-canvas--push-at-point-after-heading (spec ctx heading)
   "Run SPEC's :after-heading on CTX when the heading's push went through.
 The push went through when CTX's :outcome is `synced', `unchanged' or
-`dry-run': a heading stopped at a conflict or a duplicate sends nothing
-more.  The function is called with point on HEADING, a marker, and
-CTX; its result is kept as CTX's :heading-report and the buffer is
-saved, since it may have restamped the heading (issue #380).  CTX's
-:heading-payload is the payload the push built, whether or not it
-was sent (issue #410)."
+`dry-run': a heading stopped at a conflict or a duplicate, or whose
+item is gone (:gone), sends nothing more.  The function is called with
+point on HEADING, a marker, and CTX; its result is kept as CTX's
+:heading-report and the buffer is saved, since it may have restamped
+the heading (issue #380).  CTX's :heading-payload is the payload the
+push built, whether or not it was sent (issue #410)."
   (let ((fn (plist-get spec :after-heading)))
-    (when (and fn (memq (org-canvas--ctx-get ctx :outcome) '(synced unchanged dry-run)))
+    (when (and fn (memq (org-canvas--ctx-get ctx :outcome) '(synced unchanged dry-run))
+               (not (org-canvas--ctx-get ctx :gone)))
       (goto-char heading)
       (org-back-to-heading t)
       (plist-put ctx :heading-report (funcall fn ctx))

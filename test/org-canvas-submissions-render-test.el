@@ -1360,5 +1360,39 @@ ROWS is what the reports query answers; nil answers no report."
 
 ;;;; Comment bank (issue #352)
 
+;;;; Typed, Pushed and Posted in the Summary (finding C-F5)
+
+(describe "the summary table's Pushed and Posted columns"
+  (it "tell a typed score, a pushed one and a posted one apart"
+    (with-grading-file
+        (concat test-grading-file-header
+                "* Typed, Tia\n:PROPERTIES:\n:USER_ID: 1\n:SCORE: 7\n:END:\n"
+                "* Pushed, Pia\n:PROPERTIES:\n:USER_ID: 2\n:SCORE: 7\n:CANVAS_SCORE: 7\n:END:\n"
+                "* Posted, Poe\n:PROPERTIES:\n:USER_ID: 3\n:SCORE: 7\n:CANVAS_SCORE: 7\n:POSTED_AT: x\n:END:\n"
+                "* Edited, Eve\n:PROPERTIES:\n:USER_ID: 4\n:SCORE: 9\n:CANVAS_SCORE: 7\n:POSTED_AT: x\n:END:\n"
+                "* None, Ned\n:PROPERTIES:\n:USER_ID: 5\n:END:\n")
+      (expect (mapcar (lambda (row) (cons (car row) (last row 2)))
+                      (org-canvas--submissions-heading-rows))
+              :to-equal '(("Typed, Tia" "no" "") ("Pushed, Pia" "yes" "no")
+                          ("Posted, Poe" "yes" "yes") ("Edited, Eve" "no" "yes")
+                          ("None, Ned" "" "")))))
+
+  (it "leave the editable table's Score cell readable by the push"
+    (with-temp-buffer
+      (org-mode)
+      (let ((subs (list (test-org-canvas-make-submission
+                         '((posted_at . "2026-12-01T10:00:00Z"))))))
+        (org-canvas--submissions-render-summary "HW" 1001 subs)
+        (expect (buffer-string) :to-match "| 92/100 +| yes +|$")
+        (setq org-canvas-submissions--current-view 'summary
+              org-canvas-submissions--data subs
+              org-canvas-submissions--original-scores '((5001 . "92")))
+        (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)
+        (goto-char (point-min))
+        (re-search-forward "| 92/100 ")
+        (replace-match "| 95 ")
+        (expect (plist-get (car (org-canvas--submissions-collect-grade-changes)) :new-score)
+                :to-equal "95")))))
+
 (provide 'org-canvas-submissions-render-test)
 ;;; org-canvas-submissions-render-test.el ends here

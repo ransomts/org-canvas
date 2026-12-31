@@ -1094,7 +1094,8 @@ ran alone (issue #260)."
 
 (describe "org-canvas--load-credentials-file"
   (it "loads the .el source by explicit path and never a stale .elc"
-    (let ((file "/tmp/cred/org-canvas-credentials.el")
+    (let ((org-canvas--file-api-token org-canvas--file-api-token)
+          (file "/tmp/cred/org-canvas-credentials.el")
           (compiled "/tmp/cred/org-canvas-credentials.elc")
           (loaded nil)
           (said nil))

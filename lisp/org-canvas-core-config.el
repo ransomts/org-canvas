@@ -244,9 +244,12 @@ limit retries (HTTP 429) use `org-canvas-rate-limit-wait' separately."
 (defcustom org-canvas-detect-conflicts t
   "When non-nil, check for remote changes before overwriting.
 Before a PUT request, GET the item from Canvas and compare its
-`updated_at' timestamp with the local `LAST_SYNCED'.  If Canvas
-is newer, warn and skip the item.  Set to nil or use
-`org-canvas-force-push' to bypass."
+`updated_at' with the heading's baseline: its `CANVAS_UPDATED_AT', or
+the file's `#+LAST_SYNCED' header.  When Canvas is newer, ask whether
+to push, pull or skip (`org-canvas-conflict-strategy' answers without
+asking).  Set to nil or use `org-canvas-force-push' to overwrite
+without looking.  New headings are still checked for a title Canvas
+already holds; `org-canvas-duplicate-title-strategy' governs that."
   :type 'boolean
   :group 'org-canvas)
 
@@ -303,14 +306,19 @@ to give a collaborator or a grader less than the whole course:
 
   (setq org-canvas-write-allowlist \\='(\"assignments.org\" \"rubrics.org\"))
   (setq org-canvas-write-allowlist \\='(\"submissions\"))
+  (setq org-canvas-write-allowlist \\='(\"submissions\" \"posting\"))
 
 An entry names an Org file by its basename, the way the
 multi-instructor workflow divides them (documentation/workflows.org),
-or a feature by its word: \"submissions\" is grading — scores, Rubric
-rows, late statuses, comments, the Comment Bank, posting — which is
-separated from the content of the same assignments.org by being its
-own commands, so a grader needs no content file to grade (issue #550).
-A symbol entry reads as its name.
+or a feature by its word.  \"submissions\" is grading — scores, Rubric
+rows, late statuses, comments, the Comment Bank — which is separated
+from the content of the same assignments.org by being its own
+commands, so a grader needs no content file to grade (issue #550).
+\"posting\" is releasing: posting a column's grades to its students and
+setting final grade overrides.  It is not part of \"submissions\", so
+somebody who grades and posts needs both words.  A grade pushed to a
+column whose post policy is automatic shows at once, whichever words
+are listed.  A symbol entry reads as its name.
 
 An empty or absent list scopes nothing: every write is allowed and
 `org-canvas-read-only' alone decides, exactly as before — the whole
@@ -351,6 +359,28 @@ carries on."
                                what (error-message-string err))
      nil)))
 
+(defvar org-canvas--file-api-token nil
+  "The token the last credentials file left, as (TOKEN . BEFORE), or nil.
+TOKEN is the value of `org-canvas-api-token' once the file was loaded,
+BEFORE the value it had without any credentials file, such as one set in
+an init file.  `org-canvas--load-course-credentials' reads it to put
+BEFORE back, so a course that keeps its token in authinfo never sends
+the token of the course loaded before it.")
+
+(defun org-canvas--api-token-without-file ()
+  "Return the `org-canvas-api-token' in effect without a credentials file.
+A token a credentials file set is that course's own, so it is not
+returned.  One found before any file was recorded, with the feature a
+credentials file provides already there, came from such a file too."
+  (cond
+   ((and org-canvas--file-api-token
+         (equal org-canvas-api-token (car org-canvas--file-api-token)))
+    (cdr org-canvas--file-api-token))
+   ((and (null org-canvas--file-api-token)
+         (featurep 'org-canvas-credentials))
+    "")
+   (t org-canvas-api-token)))
+
 (defun org-canvas--credentials-source-file ()
   "Return the org-canvas-credentials.el on `load-path', or nil.
 Locate the source file itself, never whatever `require' would choose.
@@ -381,7 +411,11 @@ it would undo an edit made since the compile (issue #631)."
              "org-canvas: ignoring byte-compiled %s; loading %s"
              compiled file)))
         (condition-case err
-            (progn (load file nil t t) file)
+            (let ((before org-canvas-api-token))
+              (load file nil t t)
+              (setq org-canvas--file-api-token
+                    (cons org-canvas-api-token before))
+              file)
           (error
            (org-canvas--user-message "org-canvas: %s unavailable (%s)"
                                      "the credentials file"
@@ -415,6 +449,42 @@ on without the rest of it.  Return the file loaded, or nil."
                                    file (error-message-string err))
          nil)))))
 
+(defun org-canvas--load-course-credentials (file)
+  "Load credentials FILE as the only source of this session's course.
+What an earlier course left behind is cleared first: the write
+allowlist, which would refuse this course's files (issue #550), and the
+token, which would be sent to this course's Canvas when FILE keeps its
+own in authinfo.  FILE is loaded as source, never a .elc beside it
+\(issue #631), and the settings file next to it after it (issue #499).
+
+`org-canvas-read-only' is the exception: a mark FILE does not mention
+stands, since dropping it would let a write through.  Return `carried'
+in that case, for `org-canvas--read-only-notice', and nil otherwise."
+  (let ((read-only org-canvas-read-only)
+        (token (org-canvas--api-token-without-file)))
+    (setq org-canvas-write-allowlist nil
+          org-canvas-api-token token)
+    ;; A value no file writes, and still non-nil if the load signals.
+    (when read-only (setq org-canvas-read-only 'carried))
+    (load file nil t t)
+    (setq org-canvas--file-api-token (cons org-canvas-api-token token))
+    (org-canvas-load-course-config (file-name-directory file))
+    (when (eq org-canvas-read-only 'carried)
+      (setq org-canvas-read-only read-only)
+      'carried)))
+
+(defun org-canvas--read-only-notice (carried file)
+  "Return the text telling the user the course just loaded is read-only.
+CARRIED is what `org-canvas--load-course-credentials' returned for the
+credentials FILE; when non-nil the mark came from the course before, and
+the text says how to clear it.  The empty string for a writable course."
+  (cond
+   ((not org-canvas-read-only) "")
+   (carried
+    (format ".  Still read-only: the course before it was, and %s does not say.  If you own this course, add the line (setq org-canvas-read-only nil) to that file and activate the course again"
+            file))
+   (t " (read-only: pull, status and diff only)")))
+
 ;;;; 1b. Multi-Course Support
 
 (defcustom org-canvas-courses nil
@@ -425,6 +495,23 @@ Each DIRECTORY must contain an org-canvas-credentials.el file."
 
 (defvar org-canvas--active-course-name nil
   "Name of the currently active course, or nil for single-course mode.")
+
+(defun org-canvas--registered-course-name (directory)
+  "Return the name `org-canvas-courses' gives DIRECTORY, or nil."
+  (car (seq-find (lambda (entry) (file-equal-p (cdr entry) directory))
+                 org-canvas-courses)))
+
+(defun org-canvas--offer-register-course (directory)
+  "Ask for a name to save DIRECTORY under in `org-canvas-courses'.
+A name given replaces an entry of the same name and becomes the active
+course; an empty answer registers nothing."
+  (let ((name (read-string "Register as course, so M-x org-canvas-activate-course can load it after a restart (name, empty to skip): ")))
+    (unless (string-empty-p name)
+      (customize-save-variable
+       'org-canvas-courses
+       (cons (cons name directory)
+             (assoc-delete-all name (copy-sequence org-canvas-courses))))
+      (setq org-canvas--active-course-name name))))
 
 (defvar org-canvas--file-var-registry nil
   "Alist of (VARIABLE-SYMBOL . FILENAME) for feature file paths.
@@ -785,6 +872,21 @@ The feature registry's entry for FILE, or else an entry of
       (org-canvas--registry-entry-for-file
        file org-canvas--pull-feature-registry)))
 
+(defun org-canvas--check-active-course-file (what)
+  "Refuse WHAT when this buffer's file is not one of the active course's.
+Every request goes to the active course, whichever directory the file
+is in, so a push from another course's file would put its content
+there.  A buffer that visits no file is let through."
+  (let ((file (buffer-file-name (buffer-base-buffer))))
+    (when (and file
+               (not (org-canvas--registry-entry-for-file
+                     file (mapcar (lambda (entry) (list :file-var (car entry)))
+                                  org-canvas--file-var-registry))))
+      (user-error "%s is not one of the active course's Canvas files (%s), so %s was refused.  Switch courses with M-x org-canvas-activate-course"
+                  (abbreviate-file-name file)
+                  (abbreviate-file-name (or org-canvas-directory "no directory set"))
+                  what))))
+
 (defun org-canvas--recompute-file-paths ()
   "Recompute all file-path variables from `org-canvas-directory'."
   (dolist (entry org-canvas--file-var-registry)
@@ -969,6 +1071,12 @@ A pull then writes both values instead of dropping the default as
 implied, so a reader can tell weighting off from weights never
 pulled (issue #637).
 
+A boolean whose default depends on the heading — PUBLISHED, false
+while a module holds the content for a release date still ahead —
+declares `:default-fn', a function of the heading's position, beside
+the `:default' the manual prints; `org-canvas--registry-spec-at' reads
+it (walkthrough finding B-F7).
+
 A module whose payload carries the heading's body declares
 `:body-api-key', the Canvas field it lands in (\"description\",
 \"body\", \"message\"), so the drift report can compare it — the
@@ -1120,7 +1228,8 @@ the sync had already written (issue #97)."
     :module-items-relocated
     :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
     :dry-run-uncompared :dry-run-preview-fn
-    :outcome :heading-report :heading-payload :file-links-unsynced)
+    :outcome :heading-report :heading-payload :file-links-unsynced
+    :registry-name :recreated :gone)
   "Every key a sync run context may carry, present from creation.
 Static: :feature-name, :feature-upper, :title-key, the pipeline
 functions, :total-count, :hash-extra-fn.  Snapshot: :baseline (the
@@ -1155,6 +1264,11 @@ Canvas holds, issue #410), :file-links-unsynced (settings, inside
 `org-canvas-sync': (PATH . DIR) for each syllabus link to a file
 files.org has not uploaded yet, sent as text and retried after the
 files tier, issue #477).
+:registry-name is the feature's name in the registry when
+:feature-name is not (a push at point runs under the singular; see
+`org-canvas--ctx-feature').  :recreated is set while a push whose item
+Canvas had lost creates it again, and :gone when a push at point finds
+the item of an unchanged heading gone.
 Every key is present so `plist-put' always mutates the context in
 place and the functions sharing it see one another's writes.")
 

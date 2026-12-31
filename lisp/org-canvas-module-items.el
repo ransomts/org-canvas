@@ -275,7 +275,7 @@ MODULES-FILE-DIR is used to resolve relative file links."
           :min-score-raw (org-entry-get pom "MIN_SCORE")
           :external-url external-url
           :new-tab-raw (org-entry-get pom "NEW_TAB")
-          :published-raw (org-entry-get pom "PUBLISHED")
+          :published-raw (org-canvas--module-published-raw pom)
           :link-info link-info)))
 
 (defun org-canvas--module-item-transform-props (raw)
@@ -616,8 +616,10 @@ the flag PUT after the create (`org-canvas--module-item-ensure-published')."
           (org-canvas--log-error org-canvas--logger "[Stage 3: Execute] Item failed: %s" (error-message-string err))
 
           (cond
-           ;; CASE 1: Timeout -> Search for item in module
-           ((org-canvas--timeout-error-p err)
+           ;; CASE 1: Timeout on a create -> Search for item in module.
+           ;; An update's item is there whether or not it arrived, and
+           ;; carries no timestamp to tell by, so that one fails.
+           ((and (not id) (org-canvas--timeout-error-p err))
             (org-canvas--handle-timeout-recovery find-fn title err))
 
            ;; CASE 2: 404 on PUT -> Retry as POST (stale ID)

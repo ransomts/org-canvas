@@ -1042,14 +1042,25 @@ warnings individually, as it does there."
   (interactive "P")
   (org-canvas-validate verbose t))
 
+(defun org-canvas--validate-any-file-p ()
+  "Return non-nil when at least one file for validation to read exists."
+  (cl-some (lambda (spec)
+             (let ((file (org-canvas--bound-file (plist-get spec :file))))
+               (and file (file-exists-p file))))
+           (org-canvas--validate-specs)))
+
 ;;;###autoload
 (defun org-canvas-validate-batch ()
   "Run `org-canvas-validate', then exit non-zero if it found any error.
+Exit 3 when there was no course file to read, which is no pass.
 Intended for a pre-commit hook or a CI step over a course directory,
 invoked from a batch-mode Emacs with -f org-canvas-validate-batch.
 Validation contacts no API, so this needs no token.  Mirrors
 `org-canvas-diff-batch'."
-  (kill-emacs (if (> (org-canvas-validate) 0) 1 0)))
+  (let ((errors (org-canvas-validate)))
+    (kill-emacs (cond ((not (org-canvas--validate-any-file-p)) 3)
+                      ((> errors 0) 1)
+                      (t 0)))))
 
 (provide 'org-canvas-validate)
 ;;; org-canvas-validate.el ends here

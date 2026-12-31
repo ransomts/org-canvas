@@ -73,6 +73,8 @@
                   (submissions))
 (declare-function org-canvas--submissions-user-id "org-canvas-submissions-render"
                   (submission))
+(declare-function org-canvas--submissions-visibility "org-canvas-submissions-push"
+                  (rows posted))
 (declare-function org-canvas--submissions-user-sortable-name "org-canvas-submissions-render"
                   (submission))
 ;; Variables another module of this split defines; values come with it.
@@ -567,9 +569,11 @@ Return the summary line, or nil on a first pull."
 
 ;;;###autoload
 (defun org-canvas-submissions-add-comment ()
-  "Post a text comment on the submission at point, right now.
-Prompts for the text; for comments written while grading, use the
-student's Comment to post heading and `S' instead.  Under
+  "Send a text comment on the submission at point, right now.
+The question and the closing line say whether the student sees it at
+once or once the grades are posted.  Prompts for the text; for
+comments written while grading, use the student's Comment to post
+heading and `S' instead.  Under
 `org-canvas--dry-run' nothing is posted and nothing written: the
 comment is only named (hard rule 1, issue #690)."
   (interactive)
@@ -584,24 +588,26 @@ comment is only named (hard rule 1, issue #690)."
   (save-excursion
     (org-back-to-heading t)
     (let ((user-id (org-entry-get (point) "USER_ID"))
-          (user-name (org-get-heading t t t t)))
+          (user-name (org-get-heading t t t t))
+          (seen (org-canvas--submissions-visibility
+                 1 (if (org-entry-get (point) "POSTED_AT") 1 0))))
       (unless user-id
         (user-error "No USER_ID at point"))
       (let ((text (read-string (format "Comment for %s: " user-name))))
         (when (string-empty-p text)
           (user-error "Empty comment"))
         (cond
-         ((not (y-or-n-p (format "Post comment to %s? " user-name))) nil)
+         ((not (y-or-n-p (format "Send comment to %s, %s? " user-name seen))) nil)
          (org-canvas--dry-run
           (org-canvas--log-info org-canvas--logger
-            "[DRY-RUN] Would post a comment for %s" user-name)
-          (message "Dry run: would post a comment for %s" user-name))
+            "[DRY-RUN] Would send a comment to %s" user-name)
+          (message "Dry run: would send a comment to %s" user-name))
          (t
           (org-canvas--submissions-post-comment
            org-canvas-submissions--assignment-id user-id text)
           (org-canvas--submissions-append-comment-to-buffer user-name text)
           (when buffer-file-name (org-canvas--save-visited-file))
-          (message "Comment posted for %s" user-name)))))))
+          (message "Comment sent to %s; %s" user-name seen)))))))
 
 (defun org-canvas--submissions-upload-comment-file (assignment-id user-id file)
   "Upload FILE for a comment on USER-ID's submission; return its file id.
@@ -806,26 +812,26 @@ POINTS_POSSIBLE as the default."
           overwrite current-prefix-arg))
   (let ((window org-canvas-submissions-late-window-days)
         (full 0) (zero 0) (skipped 0))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "^\\* " nil t)
-        (org-back-to-heading t)
-        (let* ((current (org-entry-get (point) "SCORE"))
-               (has (and current (not (string-empty-p (string-trim current)))))
-               (score (org-canvas--submissions-completion-score points window)))
-          (cond ((or (not (org-entry-get (point) "USER_ID"))
-                     (org-canvas--submissions-left-p))
-                 nil)
-                ((or (equal (and has (org-canvas--submissions-parse-score current)) "EX")
-                     (and has (not overwrite))
-                     (null score))
-                 (cl-incf skipped))
-                (t (org-entry-put (point) "SCORE" score)
-                   (if (equal score "0")
-                       (cl-incf zero)
-                     (org-canvas--submissions-rubric-fill-full)
-                     (cl-incf full)))))
-        (forward-line 1)))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (while (re-search-forward "^\\* " nil t)
+       (org-back-to-heading t)
+       (let* ((current (org-entry-get (point) "SCORE"))
+              (has (and current (not (string-empty-p (string-trim current)))))
+              (score (org-canvas--submissions-completion-score points window)))
+         (cond ((or (not (org-entry-get (point) "USER_ID"))
+                    (org-canvas--submissions-left-p))
+                nil)
+               ((or (equal (and has (org-canvas--submissions-parse-score current)) "EX")
+                    (and has (not overwrite))
+                    (null score))
+                (cl-incf skipped))
+               (t (org-entry-put (point) "SCORE" score)
+                  (if (equal score "0")
+                      (cl-incf zero)
+                    (org-canvas--submissions-rubric-fill-full)
+                    (cl-incf full)))))
+       (forward-line 1)))
     (message "Completion rule: %d at %s, %d at 0 (missing or more than %d day(s) late), %d left as they were; press S to push"
              full (org-canvas--submissions-format-number points) zero window skipped)))
 
@@ -845,15 +851,15 @@ not downloaded (issue #676).  Return the closing message."
   (let ((students 0)
         (unparsed nil)
         (refused nil))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "^\\* " nil t)
-        (setq unparsed (append unparsed (org-canvas--submissions-unparsed-at-point))
-              refused (append refused (org-canvas--submissions-off-instance-at-point)))
-        (when (org-canvas--submissions-attachment-entries)
-          (org-canvas-submissions-download-attachments)
-          (cl-incf students))
-        (org-end-of-subtree t)))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (while (re-search-forward "^\\* " nil t)
+       (setq unparsed (append unparsed (org-canvas--submissions-unparsed-at-point))
+             refused (append refused (org-canvas--submissions-off-instance-at-point)))
+       (when (org-canvas--submissions-attachment-entries)
+         (org-canvas-submissions-download-attachments)
+         (cl-incf students))
+       (org-end-of-subtree t)))
     (org-canvas--user-message
      "Downloaded attachments for %d student(s)%s%s" students
      (org-canvas--submissions-describe-off-instance refused)
@@ -1012,7 +1018,10 @@ Return the buffer (issue #280)."
               (org-canvas--submissions-grading-file-path file))))
     (with-current-buffer buf
       (when (org-canvas--submissions-refresh-links)
-        (org-canvas--save-visited-file)))
+        (org-canvas--save-visited-file))
+      ;; A file just opened: start on a heading, where the keys work.
+      (when (bobp)
+        (org-canvas--submissions-goto-student nil)))
     (switch-to-buffer buf)
     buf))
 
@@ -1065,6 +1074,22 @@ list of their buffers returned (issue #450)."
                           (org-canvas--submissions-grading-file-path file))
       (org-canvas--submissions-refresh-buffer))))
 
+(defun org-canvas--submissions-user-at-point ()
+  "Return the USER_ID of the student point is under, or nil."
+  (save-excursion
+    (end-of-line)
+    (when (re-search-backward "^\\* " nil t)
+      (org-entry-get (point) "USER_ID"))))
+
+(defun org-canvas--submissions-goto-student (user-id)
+  "Move point to the heading of USER-ID, or the first student's.
+On a heading the keys of `org-canvas-submissions-mode' are commands.
+Without any student point goes to the start of the buffer."
+  (unless (and user-id (org-canvas--submissions-goto-user user-id))
+    (goto-char (point-min))
+    (when (re-search-forward "^[ \t]*:USER_ID:" nil t)
+      (org-back-to-heading t))))
+
 (defun org-canvas--submissions-display (assignment-name assignment-id submissions view &optional assignment)
   "Show SUBMISSIONS for ASSIGNMENT-NAME (ASSIGNMENT-ID) in VIEW.
 The detail view is the grading file under the submissions directory,
@@ -1076,7 +1101,10 @@ but not pushed already in the file are carried over to the new
 render, a departed student's heading stays when it holds any of them,
 and what changed since the last render is reported
 \(`org-canvas--submissions-report-changes') and kept in
-`org-canvas-submissions--last-refresh'.  Return the buffer."
+`org-canvas-submissions--last-refresh'.  A narrowed buffer is widened
+first, so the work of the students out of view is carried over too.
+Point ends on the heading of the student it was in, else the first
+student's.  Return the buffer."
   (let ((buf (if (eq view 'detail)
                  (org-canvas--submissions-grading-buffer
                   assignment-name assignment-id)
@@ -1084,8 +1112,12 @@ and what changed since the last render is reported
     (with-current-buffer buf
       (unless (derived-mode-p 'org-mode)
         (org-mode))
+      ;; Everything below collects the typed work and then rewrites the
+      ;; file: narrowed to one student it would lose the others'.
+      (widen)
       (let* ((inhibit-read-only t)
              (detail (eq view 'detail))
+             (at (and detail (org-canvas--submissions-user-at-point)))
              (previous (and detail (org-canvas--submissions-collect-previous)))
              (carry (and detail (org-canvas--submissions-collect-carryover)))
              (comments (and detail (org-canvas--submissions-comment-edits-by-student)))
@@ -1108,7 +1140,7 @@ and what changed since the last render is reported
           (setq changed (org-canvas--submissions-report-changes
                          assignment-name previous submissions carry
                          assignment-id)))
-        (goto-char (point-min))
+        (org-canvas--submissions-goto-student at)
         (setq-local org-canvas-submissions--assignment-name assignment-name)
         (setq-local org-canvas-submissions--assignment-id assignment-id)
         (setq-local org-canvas-submissions--data submissions)

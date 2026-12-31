@@ -46,7 +46,7 @@
            (org-canvas-submissions-add-comment))
          (expect (test-org-canvas-api-call-count) :to-equal 0)
          (expect (buffer-string) :to-equal before)
-         (expect (car messages) :to-equal "Dry run: would post a comment for Adams, Alice")))))
+         (expect (car messages) :to-equal "Dry run: would send a comment to Adams, Alice")))))
 
   (it "errors when not in detail view"
     (with-temp-buffer
@@ -1413,6 +1413,145 @@ the header.  Return the path."
               (expect (org-entry-get (point) "CONFLICT") :to-be nil)))
         (when (buffer-live-p (car shown)) (kill-buffer (car shown)))
         (delete-directory dir t)))))
+
+;;;; A Narrowed Grading File (finding C-F3)
+
+(defconst test-narrow--file
+  (concat test-grading-file-header
+          "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:SCORE: 8\n:CANVAS_SCORE: 8\n:STATUS: submitted\n:END:\n\n"
+          "** Comment to post\n\n** Notes\n\n"
+          "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 7\n:STATUS: submitted\n:END:\n\n"
+          "** Comment to post\nSee me.\n\n** Notes\nAsked for more time.\n\n"
+          "* Cole, Cara\n:PROPERTIES:\n:USER_ID: 5003\n:STATUS: submitted\n:END:\n\n** Notes\n")
+  "Alice has nothing pending, Bob a score, a draft and a note, Cara no score.")
+
+(defmacro test-narrow--at-alice (&rest body)
+  "Run BODY in `test-narrow--file' narrowed to Alice's subtree."
+  (declare (indent 0))
+  `(with-org-canvas-test-config
+     (with-grading-file test-narrow--file
+       (org-canvas--submissions-ensure-context)
+       (org-canvas--submissions-goto-user 5001)
+       (org-narrow-to-subtree)
+       ,@body)))
+
+(defun test-narrow--narrowed-p ()
+  "Return non-nil when the buffer still shows Alice alone."
+  (and (buffer-narrowed-p)
+       (not (string-match-p "Beta, Bob" (buffer-string)))))
+
+(describe "a grading file narrowed to one student"
+  (it "keeps every other student's typed work across a refresh, and widens"
+    (test-narrow--at-alice
+      (forward-line 3)
+      (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                 (lambda (_)
+                   (mapcar (lambda (s)
+                             (test-org-canvas-make-submission
+                              `((user_id . ,(car s)) (score . ,(nth 2 s))
+                                (user . ((id . ,(car s)) (sortable_name . ,(nth 1 s)))))))
+                           '((5001 "Adams, Alice" 8) (5002 "Beta, Bob" nil)
+                             (5003 "Cole, Cara" nil)))))
+                ((symbol-function 'org-canvas--submissions-fetch-assignment)
+                 (lambda (_) '((id . 1001))))
+                ((symbol-function 'message) #'ignore))
+        (org-canvas-submissions-refresh))
+      (expect (buffer-narrowed-p) :to-be nil)
+      ;; Point is back on the student it was in, where the keys work.
+      (expect (org-entry-get (point) "USER_ID") :to-equal "5001")
+      (expect (org-canvas--submissions-speed-key-p) :to-be-truthy)
+      (org-canvas--submissions-goto-user 5002)
+      (expect (org-entry-get (point) "SCORE") :to-equal "7")
+      (expect (org-canvas--submissions-comment-draft) :to-equal "See me.")
+      (expect (org-canvas--submissions-section-text org-canvas--submissions-notes-heading)
+              :to-equal "Asked for more time.")))
+
+  (it "pushes the whole column with S, and stays narrowed"
+    (test-narrow--at-alice
+      (let ((plan nil) (org-canvas-submissions-check-conflicts nil))
+        (cl-letf (((symbol-function 'org-canvas--submissions-push-all)
+                   (lambda (_id p) (setq plan p) nil)))
+          (org-canvas--submissions-push-current nil))
+        (expect (mapcar (lambda (c) (plist-get c :name)) (plist-get plan :changes))
+                :to-equal '("Beta, Bob"))
+        (expect (length (plist-get plan :drafts)) :to-equal 1)
+        (expect (test-narrow--narrowed-p) :to-be-truthy))))
+
+  (it "scores the whole column by the completion rule"
+    (test-narrow--at-alice
+      (cl-letf (((symbol-function 'message) #'ignore))
+        (org-canvas-submissions-apply-completion-rule 10))
+      (expect (test-narrow--narrowed-p) :to-be-truthy)
+      (widen)
+      (org-canvas--submissions-goto-user 5003)
+      (expect (org-entry-get (point) "SCORE") :to-equal "10")))
+
+  (it "downloads every student's attachments and reads every upload"
+    (test-narrow--at-alice
+      (let ((seen 0))
+        (cl-letf (((symbol-function 'org-canvas--submissions-attachment-entries)
+                   (lambda () (cl-incf seen) nil))
+                  ((symbol-function 'org-canvas--user-message) #'ignore))
+          (org-canvas-submissions-download-all-attachments)
+          (expect seen :to-be-greater-than 2)
+          (setq seen 0)
+          ;; Nobody has an attachment here; everybody was looked at.
+          (expect (org-canvas-submissions-upload-text) :to-throw 'user-error)
+          (expect seen :to-equal 3)))))
+
+  (it "summarizes, exports, checks, verifies, previews and excuses every student"
+    (test-narrow--at-alice
+      (cl-letf (((symbol-function 'message) #'ignore)
+                ((symbol-function 'org-canvas--report-display) #'ignore)
+                ((symbol-function 'org-canvas--submissions-verify-current)
+                 (lambda (&rest _) (length (org-canvas--submissions-heading-rows))))
+                ((symbol-function 'org-canvas--submissions-verify-summary) #'ignore))
+        (expect (length (org-canvas--submissions-heading-rows)) :to-equal 3)
+        (expect (length (org-canvas-submissions-export-comments)) :to-equal 3)
+        (expect (mapcar (lambda (r) (plist-get r :name))
+                        (plist-get (org-canvas--submissions-preview-column file) :rows))
+                :to-equal '("Beta, Bob"))
+        (let ((checked nil))
+          (cl-letf (((symbol-function 'org-canvas--submissions-comments-checked-p)
+                     (lambda (s) (push s checked) nil)))
+            (org-canvas-submissions-check-comments))
+          (expect (length checked) :to-equal 3))
+        (let ((buffer-seen nil))
+          (cl-letf (((symbol-function 'org-canvas--submissions-verify-current)
+                     (lambda (&rest _) (setq buffer-seen (buffer-string)))))
+            (org-canvas-submissions-verify))
+          (expect buffer-seen :to-match "Cole, Cara"))
+        (expect (mapcar (lambda (s) (plist-get s :name))
+                        (plist-get (org-canvas-submissions-excuse nil 'all) :excused))
+                :to-equal '("Cole, Cara")))
+      (expect (test-narrow--narrowed-p) :to-be-truthy)))
+
+  (it "imports, rules, drafts and resolves for a student out of view"
+    (test-narrow--at-alice
+      (cl-letf (((symbol-function 'message) #'ignore)
+                ((symbol-function 'org-canvas--submissions-fetch-student)
+                 (lambda (&rest _) '((user_id . 5002) (score . 6)))))
+        (org-canvas-submissions-apply-ruling
+         nil '("5002") (org-canvas-submissions-ruling :score 3))
+        (save-restriction
+          (widen)
+          (org-canvas--submissions-goto-user 5002)
+          (expect (org-entry-get (point) "SCORE") :to-equal "3")
+          (org-entry-put (point) "CONFLICT" "score: Canvas has 6")
+          (org-canvas--save-buffer))
+        (expect (org-canvas-submissions-resolve-conflicts file '("5002") nil)
+                :to-equal '(:resolved ("Beta, Bob") :missing nil :unmarked nil))
+        (org-canvas-submissions-import-grades nil '((:user-id "5002" :score "4")))
+        (save-restriction
+          (widen)
+          (org-canvas--submissions-goto-user 5002)
+          (expect (org-entry-get (point) "SCORE") :to-equal "4")))))
+
+  (it "rewrites the links and the title above the first student"
+    (test-narrow--at-alice
+      (org-canvas--submissions-retitle "Essay" file file nil)
+      (widen)
+      (expect (buffer-string) :to-match "^#\\+TITLE: Submissions: Essay$"))))
 
 (provide 'org-canvas-submissions-entry-test)
 ;;; org-canvas-submissions-entry-test.el ends here

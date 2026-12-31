@@ -1754,7 +1754,8 @@ Keep this body
       (with-current-buffer (org-canvas--find-file-noselect org-file)
         (goto-char (point-min))
         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t)))
-          (org-canvas-delete-rubric-at-point))
+          (with-course-file org-file
+            (org-canvas-delete-rubric-at-point)))
         (expect-api-called 'DELETE "rubrics/111")
         (expect (org-map-entries
                  (lambda ()

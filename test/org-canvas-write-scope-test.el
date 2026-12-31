@@ -33,7 +33,7 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
            (setq buf (find-file-noselect file))
            (with-current-buffer buf
              (goto-char (point-min))
-             ,@body))
+             (with-course-file file ,@body)))
        (test-org-canvas-course-cleanup dir))))
 
 (defmacro test-write-scope--with-grading-file (content &rest body)
@@ -555,19 +555,27 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
         (expect (org-canvas-submissions-delete-comment-bank-item)
                 :to-throw 'org-canvas-write-scope-error))))
 
-  (it "refuses posting grades when the allowlist does not name submissions"
-    (let ((org-canvas-write-allowlist '("assignments.org")))
+  (it "refuses posting grades when the allowlist names submissions but not posting"
+    (let ((org-canvas-write-allowlist '("submissions")))
       (expect (org-canvas--submissions-post-assignment "1001")
-              :to-throw 'org-canvas-write-scope-error)))
+              :to-throw 'org-canvas-write-scope-error)
+      (expect (org-canvas-post-grades "1001") :to-throw 'org-canvas-write-scope-error)
+      ;; A script's POST is refused before the push, not after it.
+      (cl-letf (((symbol-function 'org-canvas--submissions-push-file)
+                 (lambda (&rest _) (error "Pushed"))))
+        (expect (org-canvas-push-submission-grades "1001" t)
+                :to-throw 'org-canvas-write-scope-error))))
 
-  (it "posts grades when the allowlist names submissions"
-    (let ((org-canvas-write-allowlist '("submissions"))
+  (it "posts grades when the allowlist names posting"
+    (let ((org-canvas-write-allowlist '("posting"))
           (sent nil))
       (cl-letf (((symbol-function 'org-canvas--graphql-send)
                  (lambda (_document _variables)
                    (setq sent t)
-                   '((postAssignmentGrades . t)))))
-        (expect (org-canvas--submissions-post-assignment "1001") :to-be t)
+                   '((postAssignmentGrades
+                      . ((progress . ((_id . "3") (state . "completed")))))))))
+        (expect (plist-get (org-canvas--submissions-post-assignment "1001") :state)
+                :to-be 'completed)
         (expect sent :to-be t)))))
 
 ;;;; Course activation

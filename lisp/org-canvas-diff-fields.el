@@ -205,7 +205,8 @@ is compared by its target's id (`org-canvas--diff-compare-link')."
              (local (and written (not (string-empty-p written)) written)))
         (if (or local (plist-get spec :canvas-owned))
             (org-canvas--diff-compare-written spec local item)
-          (org-canvas--diff-compare-default spec item)))))))
+          (org-canvas--diff-compare-default
+           (org-canvas--registry-spec-at spec pom) item)))))))
 
 (defun org-canvas--diff-compare-fields (specs pom item)
   "Compare the properties at POM against Canvas ITEM using SPECS.

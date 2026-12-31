@@ -537,3 +537,13 @@ A recitation column collected paper worksheets, which reached the instructor as 
 - *The record names the files, and so does a pulled comment.* The record is =- *You* <time> (attached: 123456.pdf) :: text=; a refresh renders any comment carrying files the same way, before its id. The names sit in the label, outside the text whose digest is the comment's baseline (GRADE-39), so a comment with files is edited and deleted as any other.
 - *Verify reads the files back.* A comment item naming files is held when Canvas has a comment carrying each of them: the comment its id names, or, for a posted draft's record, which has no id until a refresh, any comment on the submission. The names are Canvas's =display_name=, which keeps the uploaded file's name.
 - *=c= stays text only.* The one-off comment reads its text from the minibuffer; attachments belong to the drafts, which are reviewed and dry-run with the rest of the push.
+
+* The Grading File Is Typed In, So Its Keys Are Speed Keys and Its Releases Ask
+
+Spec: [[file:../../specs/grading.org::#grade-37][GRADE-37]], [[file:../../specs/grading.org::#grade-59][GRADE-59]], [[file:../../specs/grading.org::#grade-60][GRADE-60]], [[file:../../specs/grading.org::#grade-61][GRADE-61]].
+
+A cognitive walkthrough of the grading journeys ([[file:../../cognitive-walkthroughs.org::#c-f2][C-F2]] to C-F8) typed feedback under =Comment to post= with real keystrokes, and a capital P posted the class's grades.
+
+- *Keys act at the start of a heading, as Org's speed keys do.* A prefix would have changed every documented key; a heading start is where nobody types text, and point is put there after every pull, open and refresh. The map binds each letter through a filter that answers nil elsewhere, so the letter falls through to Org.
+- *Posting asks each time, and nothing answers for the user.* The question counts the students who will newly see a grade, since that is what cannot be taken back here. Scripts name the column and are not asked.
+- *A command reads the whole file.* The workflow guide recommends narrowing to one student, so a visible-part reading lost the others' work on a refresh and left their grades out of a push. The one-student push has its own key.

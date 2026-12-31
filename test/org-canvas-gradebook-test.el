@@ -469,6 +469,31 @@
           (expect (car set) :to-match "set Doe, Dee")
           (expect (nth 1 set) :to-match "setOverrideScore")))))
 
+  (it "clears nobody for want of a row while a name in the table matches nobody"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0) 93.5)
+              (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 65.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table
+       '(("Adams, Alise" . "93.5") ("Beta, Bob" . "80")))
+      (let ((sent nil) (warned nil) (said nil))
+        (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                   (lambda (_what _doc vars) (push vars sent)
+                     '((setOverrideScore (grades (overrideScore . 80))))))
+                  ((symbol-function 'org-canvas--log-warning)
+                   (lambda (_ fmt &rest args) (push (apply #'format fmt args) warned)))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+          (org-canvas-sync-final-grade-overrides))
+        (expect (mapcar (lambda (vars) (alist-get 'overrideScore vars)) sent)
+                :to-equal '(80))
+        (expect (cl-some (lambda (w) (string-match-p "kept, not cleared.*Alise" w)) warned)
+                :to-be-truthy)
+        (expect (car said) :to-match "1 set, 0 cleared, 1 failed"))))
+
   (it "runs the mutation for real, reading back what Canvas stored"
     (test-gradebook--with-course
         (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0)
@@ -547,7 +572,7 @@
                   ((symbol-function 'message)
                    (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
           (org-canvas-sync-final-grade-overrides))
-        (expect (car said) :to-match "0 set, 0 cleared, 2 failed")
+        (expect (car said) :to-match "0 set, 0 cleared, 3 failed")
         (expect (car warned) :to-match "Could not resolve student 'Ghost, Gus'"))))
 
   (it "refuses an override cell that is not a number, before anything is sent"
@@ -583,17 +608,80 @@
                             lines)
                 :to-be-truthy))))
 
-  (it "refuses a token whose allowlist does not name submissions, and allows one that does"
+  (it "sends when run as a command, once the overrides to set and to clear are confirmed"
+    (test-gradebook--with-course
+        (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0)
+              (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 60.0) 70.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table '(("Adams, Alice" . "93.5")))
+      (let ((sent 0) (asked nil) (answer nil) (said nil)
+            (noninteractive nil) (org-canvas-assume-yes nil))
+        (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                   (lambda (&rest _)
+                     (cl-incf sent)
+                     (if org-canvas--dry-run org-canvas--dry-run-response
+                       '((setOverrideScore . ((grades . ((overrideScore . 93.5)))))))))
+                  ((symbol-function 'org-canvas--submissions-confirm-list)
+                   (lambda (text question) (push (cons question text) asked) answer))
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (call-interactively #'org-canvas-sync-final-grade-overrides)
+          (expect sent :to-equal 0)
+          (expect said :to-equal "Final grade overrides not sent")
+          (expect (caar asked) :to-match "\\`Set 1 and clear 1 final grade override(s) in course ")
+          (expect (cdar asked)
+                  :to-equal (concat "Final grade overrides to set:\n  Adams, Alice: none → 93.5\n"
+                                    "To clear, back to the computed total:\n  Beta, Bob: 70.0 → cleared"))
+          (setq answer t)
+          (call-interactively #'org-canvas-sync-final-grade-overrides)
+          (expect sent :to-equal 2)
+          ;; With a prefix argument it is a dry run, and asks nothing.
+          (setq asked nil)
+          (let ((current-prefix-arg '(4)))
+            (call-interactively #'org-canvas-sync-final-grade-overrides))
+          (expect asked :to-be nil)
+          (expect said :to-match "\\`Dry run, nothing sent: would set 1 .*clear 1")))))
+
+  (it "reads the whole table when the file is narrowed, and clears nobody it lists"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0) 93.5)
+              (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 60.0) 70.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table
+       '(("Adams, Alice" . "93.5") ("Beta, Bob" . "70")))
+      (let ((sent nil))
+        (with-current-buffer (org-canvas--find-file-noselect org-canvas-gradebook-file)
+          (goto-char (point-min))
+          (re-search-forward "Adams, Alice")
+          (narrow-to-region (point-min) (line-beginning-position 2))
+          (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+                     (lambda (&rest _) (push 'called sent) nil)))
+            (org-canvas-sync-final-grade-overrides)
+            ;; Run by hand, a table that matches Canvas asks nothing.
+            (let ((noninteractive nil) (org-canvas-assume-yes nil))
+              (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (push 'asked sent) nil))
+                        ((symbol-function 'message) #'ignore))
+                (org-canvas-sync-final-grade-overrides)))))
+        (expect sent :to-be nil))))
+
+  (it "refuses a token whose allowlist does not name posting, submissions alone included"
     (test-gradebook--with-course
         (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0))
         '(((id . 10) (name . "Lecture")))
         nil
       (test-gradebook--write-people dir)
       (test-gradebook--write-overrides-table '(("Adams, Alice" . "93.5")))
-      (let ((org-canvas-write-allowlist '("assignments.org")))
+      (let ((org-canvas-write-allowlist '("submissions")))
         (expect (org-canvas-sync-final-grade-overrides)
                 :to-throw 'org-canvas-write-scope-error))
-      (let ((sent nil) (org-canvas-write-allowlist '("submissions")))
+      (let ((sent nil) (org-canvas-write-allowlist '("posting")))
         (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
                    (lambda (&rest _) (push 'called sent) nil)))
           (org-canvas-sync-final-grade-overrides))
