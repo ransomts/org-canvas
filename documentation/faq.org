@@ -8,7 +8,7 @@ Answers to common questions and step-by-step recipes for specific tasks.  For fu
 
 ** How do I get started?
 
-Run =M-x org-canvas-init=.  The setup wizard prompts for your Canvas URL, API token, and course ID, tests the connection, and creates your credentials file.  See [[file:workflows.org::*New Course from Scratch][Semester Setup: New Course from Scratch]].
+Create the course on Canvas and an empty directory for its files first; org-canvas does neither.  Then run =M-x org-canvas-init=.  The setup wizard prompts for the directory, your Canvas URL, API token, and course ID, tests the connection, and creates your credentials file.  See [[file:workflows.org::*New Course from Scratch][Semester Setup: New Course from Scratch]].
 
 ** What's the minimum I need to sync a single assignment?
 
@@ -32,7 +32,31 @@ No.  Only create files for the content types you use.  Missing files are silentl
 
 ** Can I use org-canvas with multiple courses?
 
-Yes.  Each course is a separate directory with its own =org-canvas-credentials.el=.  Open a file in the course directory before running org-canvas commands, and it will load that directory's credentials.
+Yes.  Each course is a separate directory with its own =org-canvas-credentials.el=, registered under a name in =org-canvas-courses= (the setup wizard and =org-canvas-new-semester= ask for the name).
+
+One course is active at a time, and every command works on that one.  Switch with =M-x org-canvas-activate-course= before you work on another course.  Opening a file of the other course does *not* switch, and a push from a file outside the active course is refused.  =M-x org-canvas-status= shows which course is active.
+
+** Emacs says "API token not configured", but it worked yesterday
+
+A new Emacs session has no course loaded.  Run =M-x org-canvas-activate-course= and choose yours.  If it is not offered, it was never registered: load its =org-canvas-credentials.el= with =M-x load-file=, and add it to =org-canvas-courses= in your init file so the command offers it next time:
+
+#+begin_src elisp
+(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
+#+end_src
+
+** My own course says it is read-only
+
+You switched to it from a read-only course, and its =org-canvas-credentials.el= does not say whether it may be written.  org-canvas then stays read-only on purpose, and the message of =M-x org-canvas-activate-course= says so.  Add this line to the file of the course you own and activate the course again:
+
+#+begin_src elisp
+(setq org-canvas-read-only nil)
+#+end_src
+
+The setup wizard writes the line itself; a file it wrote before that, or one you wrote by hand, may lack it.
+
+** I just imported my course.  Can I sync?
+
+Push one heading at a time first, with point on it (=M-x org-canvas-sync-page-at-point= and the like).  The first =M-x org-canvas-sync= after an import resends every pulled item, not only the ones you edited; see [[file:manual.org::*Importing an Existing Canvas Course][Importing an Existing Canvas Course]].
 
 ** Does org-canvas modify my Org files?
 
@@ -514,7 +538,7 @@ Canvas throttled your requests (HTTP 429).  org-canvas automatically retries wit
 
 ** "Authentication failed (HTTP 401)"
 
-Your API token expired.  Generate a new one at Canvas > Account > Settings > Approved Integrations, then update =org-canvas-credentials.el=.
+Canvas did not accept the token.  The message names the address that was asked: check first that it is the one you use for Canvas (=org-canvas-base-url=), since a good token sent to another school's Canvas gets the same answer.  If the address is right, the token has expired or was revoked: generate a new one at Canvas > Account > Settings > Approved Integrations, then update =org-canvas-credentials.el=.
 
 ** "Permission denied (HTTP 403)"
 

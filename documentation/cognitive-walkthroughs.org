@@ -214,6 +214,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: blocker (content, possibly an announcement, appears in the wrong live course).
 - Confidence: verified by running (page with an id; new announcement).
 - Suggested change: code: before a push at point, refuse a buffer that is not one of the active course's files. =org-canvas-adopt-at-point= already does this with "%s is not one of this course's Canvas files" (=lisp/org-canvas-adopt.el:38=). Docs, today: correct the FAQ answer to name =org-canvas-activate-course=.
+- Status: fixed: the FAQ now says that one course is active at a time, that opening a file does not switch, and to run =org-canvas-activate-course=; the refusal of a push from a file outside the active course is in the core push change.
 
 *** A-F2 The first sync after an import rewrites every pulled item, though the manual says only the edited one is pushed
 :PROPERTIES:
@@ -226,6 +227,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: blocker (silently changes the HTML of a live course, and both guides instruct it).
 - Confidence: verified by running for pages; verified in code for the other types that use the shared pipeline.
 - Suggested change: docs first: replace the step with a push at point of the one edited heading, and say that the first full sync resends everything as converted. Code: have a whole-file pull store the hash of what it wrote, so an untouched heading is skipped.
+- Status: fixed in the documentation only: the import guides push the one edited heading at point and say that the first full sync resends every item as converted; the code is unchanged because PULL-06 is a standing decision.
 
 *** A-F3 The built-in =:vc= install in the readme does not work on Emacs 29 or 30
 :PROPERTIES:
@@ -238,6 +240,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: blocker for this install route; the straight.el form beside it is separate and was not tested.
 - Confidence: verified by running =package-vc-install= from a local clone on 30.2 and 32.0.50, and the keyword on 29.4.
 - Suggested change: docs: ~:vc (:url "https://github.com/ransomts/org-canvas" :lisp-dir "lisp")~ and "(Emacs 30+)". With =:lisp-dir= the 30.2 install was re-run and both the load and the commands worked. While there, correct "Emacs 28.1 or later" at =documentation/manual.org:25=; the package requires 29.1.
+- Status: fixed: the readme uses =:lisp-dir "lisp"= and says Emacs 30+, checked by installing from a local clone on Emacs 30.2, and the manual says Emacs 29.1.
 
 *** A-F4 After a rollover Emacs still says it is on the old course, and the new one is not registered
 :PROPERTIES:
@@ -250,6 +253,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major.
 - Confidence: verified by running.
 - Suggested change: code: end the rollover with the wizard's "Register as course (empty to skip):" question, and set or clear the active name.
+- Status: fixed: the rollover drops the old course's name and asks for a name to register the new course under.
 
 *** A-F5 The rollover offers the original directory as the default, and the question does not name the directory
 :PROPERTIES:
@@ -262,6 +266,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major. It strips every id from last term's record and repoints its credentials. Canvas is not touched, and git recovers it if the user committed; the credentials file is not in git.
 - Confidence: verified by running (the default and the prompt texts).
 - Suggested change: code: name the directory in the question, and warn when it is a directory already registered in =org-canvas-courses=.
+- Status: fixed: the prompt starts beside the active course instead of in it, the question names the directory, and a registered or active course is warned about.
 
 *** A-F6 The rollover republishes last term's announcements, and nothing says so
 :PROPERTIES:
@@ -274,6 +279,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major. In a published course students would see the old notices, and Canvas would probably notify them; in an unpublished shell it is clutter to delete.
 - Confidence: verified by running (the POSTs and the validation output); the student-facing effect is judgement about Canvas.
 - Suggested change: docs: add a step, "Empty =announcements.org=, or keep only what you will reuse". The same step can say to delete last term's =people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org= and =submissions/=, which =cp -r= also carries over.
+- Status: fixed: the report counts the old announcements and names the student data that came along, the rollover offers to set =announcements.org= aside, and the guides have a step for both.
 
 *** A-F7 After restarting Emacs the course is not loaded, and the error points to the wizard
 :PROPERTIES:
@@ -286,6 +292,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major (every user, on the second day).
 - Confidence: verified by running.
 - Suggested change: code: add "or M-x org-canvas-activate-course to load a course you have set up" to the message, and let the wizard's register prompt say what it is for. Docs: a "Coming back tomorrow" paragraph in the quick start.
+- Status: fixed: the message names =org-canvas-activate-course= first, the register question says what it is for, activation says how to register when nothing is, and the readme has "Coming Back Tomorrow".
 
 *** A-F8 The default Canvas URL is a host most instructors are not on, and the failure blames the token
 :PROPERTIES:
@@ -298,6 +305,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major.
 - Confidence: verified by running with a stubbed 401 (the texts); that the real host answers 401 is judgement.
 - Suggested change: code: make the prompt "Canvas base URL (the address you use for Canvas, e.g. https://yourschool.instructure.com):" and have the 401 message name the host it asked.
+- Status: fixed: the wizard offers no default URL and refuses an empty one, and both 401 messages name the address that was asked.
 
 *** A-F9 The documented import order can commit the roster and gradebook to git
 :PROPERTIES:
@@ -310,6 +318,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major. The wizard's =.gitignore= offer prevents it, so it reaches those who declined it or wrote the credentials file by hand, a route readme.org also gives.
 - Confidence: verified in code.
 - Suggested change: docs: move =git init= before the pull in both guides.
+- Status: fixed: =git init= comes before the pull in all three guides, and the commit command leaves ignored files out.
 
 *** A-F10 Switching from a read-only course leaves the user's own course read-only
 :PROPERTIES:
@@ -322,6 +331,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: major (long delay, no harm).
 - Confidence: verified by running.
 - Suggested change: code, keeping LIFE-11: have the wizard write =(setq org-canvas-read-only nil)= for an owned course, and have activation append "(read-only)" to its message when the flag is on.
+- Status: fixed, keeping LIFE-11: the wizard writes the flag for an owned course too, and activation, the rollover and the refusal say why the course is read-only and which line clears it.
 
 *** A-F11 The import steps tell a read-only adopter to sync
 :PROPERTIES:
@@ -334,6 +344,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: minor (the guard holds).
 - Confidence: verified in code.
 - Suggested change: docs: "If you answered that you do not own the course, stop here and use =org-canvas-validate= and =org-canvas-diff=." Best done together with A-F2.
+- Status: fixed: the import steps in all three guides tell a read-only adopter to stop before any push.
 
 *** A-F12 Two things must exist before the wizard, and the guides do not say so
 :PROPERTIES:
@@ -346,6 +357,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: minor.
 - Confidence: verified in code.
 - Suggested change: docs: one line before =M-x org-canvas-init=: create the empty course in Canvas (or ask your Canvas office) and make the course directory first.
+- Status: fixed: the readme, manual, workflows guide and FAQ say to create the course on Canvas and the directory first, and the directory prompt says it must exist.
 
 *** A-F13 "All content types" creates twelve files and leaves out three the guide then asks for
 :PROPERTIES:
@@ -358,6 +370,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: minor.
 - Confidence: verified in code.
 - Suggested change: code: add the three names, or say "the main content types" as readme.org does; use the manual's web address in the comment.
+- Status: fixed: the three files are created, the prompt says "main content types", and the skeleton comment links to the manual on the web.
 
 *** A-F14 A read-only course greys out the two commands that only open a browser
 :PROPERTIES:
@@ -370,6 +383,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: minor.
 - Confidence: verified in code.
 - Suggested change: code: move the two lines to the Tools group.
+- Status: fixed: both entries moved to the Tools group.
 
 *** A-F15 A course that keeps its token in authinfo inherits the previous course's token
 :PROPERTIES:
@@ -382,6 +396,7 @@ Failure story, step 2: the user follows the FAQ, opens the file and pushes. The 
 - Severity: minor: harmless when both courses use one Canvas account. With two institutions, one school's token is sent to the other's server and the user sees a 401.
 - Confidence: verified by running.
 - Suggested change: code: set =org-canvas-api-token= to "" before loading the next credentials file, as is already done for the write allowlist.
+- Status: fixed: activation drops a token that came from another course's credentials file and keeps one set in an init file.
 
 ** Works well (group A)
 - The wizard proves the connection before writing anything, and every refusal leaves the directory as it was.

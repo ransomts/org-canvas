@@ -36,12 +36,14 @@ org-canvas is not yet on MELPA. Install from source:
   :straight (org-canvas :type git :host github :repo "ransomts/org-canvas"
                         :files ("lisp/*.el")))
 
-;; Using use-package with built-in vc-package (Emacs 29+)
+;; Using use-package with the built-in package-vc (Emacs 30+)
 (use-package org-canvas
-  :vc (:url "https://github.com/ransomts/org-canvas"))
+  :vc (:url "https://github.com/ransomts/org-canvas" :lisp-dir "lisp"))
 #+end_src
 
-The =:files= directive is not optional.  The sources live in =lisp/=, and a
+Emacs 29 has no =:vc= keyword; use straight.el there.  =:lisp-dir= is not optional: without it Emacs 30 reports a successful install, but only the repository root is on =load-path= and no command exists.
+
+The =:files= directive is not optional either.  The sources live in =lisp/=, and a
 symlink at the repository root points at =lisp/org-canvas.el= so that
 =eldev lint= can find the =Package-Requires= header where package-lint expects
 it.  straight.el's default directive matches both =*.el= and =lisp/*.el=, sees
@@ -66,21 +68,34 @@ eldev prepare
 
 ** Configuration
 
-The easiest way to set up a new course is the setup wizard:
+Two things must exist before you start: the course on Canvas, since org-canvas fills a course but does not create one (make an empty one with "Start a New Course" on the Canvas dashboard, or ask your Canvas office), and an empty directory for its Org files.  You also need an API token: in Canvas, Account > Settings > + New Access Token.
+
+The easiest way to set up the course is the setup wizard:
 
 #+begin_src elisp
 M-x org-canvas-init
 #+end_src
 
-This prompts for the course directory, your Canvas URL, API token, and course ID, tests the connection, asks whether you own the course (one you are only adopting is marked read-only: pull, status and diff, never a write), writes =org-canvas-credentials.el=, offers to add it and the student-data files a pull writes (the roster, the groups, the gradebook and its scores file, the discussion replies, the submissions directory) to =.gitignore=, optionally creates skeleton =.org= files for the main content types, and offers to register the course in =org-canvas-courses=.
+This prompts for the course directory, your Canvas URL (the address you use for Canvas), API token, and course ID (the number in the course's address), tests the connection, asks whether you own the course (one you are only adopting is marked read-only: pull, status and diff, never a write), writes =org-canvas-credentials.el=, offers to add it and the student-data files a pull writes (the roster, the groups, the gradebook and its scores file, the discussion replies, the submissions directory) to =.gitignore=, optionally creates skeleton =.org= files for the main content types, and offers to register the course in =org-canvas-courses=.
 
 Or create =org-canvas-credentials.el= manually in your course directory (not tracked by git):
 
 #+begin_src elisp
 (setq org-canvas-api-token "your-canvas-api-token")
 (setq org-canvas-course-id "12345")
-(setq org-canvas-base-url "https://canvas.instructure.com")
+(setq org-canvas-base-url "https://yourschool.instructure.com")
 (setq org-canvas-directory "/path/to/your/course/")
+(setq org-canvas-read-only nil) ; t to refuse every write
+#+end_src
+
+*** Coming Back Tomorrow
+
+A new Emacs session has no course loaded.  Load yours with =M-x org-canvas-activate-course=, which offers the courses registered in =org-canvas-courses=; that is what the wizard's last question, a name to register the course under, is for.  The same command switches between courses.  Opening one of a course's files does not load the course.
+
+If you skipped that question or wrote the credentials file by hand, register the course in your init file, or load its credentials file with =M-x load-file=:
+
+#+begin_src elisp
+(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
 #+end_src
 
 ** Course Structure

@@ -16,7 +16,14 @@ Time: 1-3 hours depending on course size.  Most of this is writing content, not 
 
 *** 1. Initialize the project
 
-Run =M-x org-canvas-init=.  The wizard prompts for your Canvas URL, API token, and course ID.  It tests the connection, writes =org-canvas-credentials.el=, and optionally generates skeleton =.org= files for all content types.
+Two things must exist first.  Create the empty course on Canvas ("Start a New Course" on the dashboard, or ask your Canvas office): org-canvas fills a course but does not create one.  Then make the course directory, as a git repository:
+
+#+begin_src bash
+mkdir my-course && cd my-course
+git init
+#+end_src
+
+Run =M-x org-canvas-init=.  The wizard prompts for the directory, your Canvas URL, API token, and course ID.  It tests the connection, writes =org-canvas-credentials.el=, offers the =.gitignore= lines, and optionally generates skeleton =.org= files for the main content types.  Give the course a name at the last question: that is what lets =M-x org-canvas-activate-course= load it again after you restart Emacs.
 
 If you already have a course directory, the wizard warns before overwriting an existing credentials file and offers to add it to =.gitignore=.
 
@@ -107,13 +114,11 @@ M-x org-canvas-sync
 Open Canvas in a browser and spot-check.  Then:
 
 #+begin_src bash
-git init
-echo "org-canvas-credentials.el" >> .gitignore
-git add *.org .gitignore
+git add '*.org' .gitignore    # the quotes let git leave out ignored files
 git commit -m "Initial course setup"
 #+end_src
 
-The student-data files (people.org, groups.org, gradebook.org and its scores file, discussion-replies.org) never belong in the commit: the pulls that write them add their names to =.gitignore= themselves in a git work tree, so pull before =git add=, or add them by hand.
+The student-data files (people.org, groups.org, gradebook.org and its scores file, discussion-replies.org) and =org-canvas-credentials.el= never belong in the commit.  The wizard's =.gitignore= names them all; if you declined it, the pulls that write student data add their file names themselves, but only when =git init= came before the pull, and the credentials file you add by hand.
 
 ** Importing an Existing Canvas Course
 
@@ -121,12 +126,16 @@ The student-data files (people.org, groups.org, gradebook.org and its scores fil
 Time: 15-30 minutes.  Most is reviewing the import.
 #+end_quote
 
-1. Run =M-x org-canvas-init= with the existing course ID.  Choose *not* to generate skeleton files.
-2. Install [[https://pandoc.org/][pandoc]] if you want HTML content converted to Org format.
-3. Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order.
-4. Review each =.org= file for conversion artifacts (stray HTML tags, broken formatting).
-5. Make a small edit, run =M-x org-canvas-sync= to verify the round-trip works.
-6. Initialize git and commit.
+1. Make the course directory and run =git init= in it.  Do this before the pull: the pulls that write student data (the roster, the groups, the gradebook, the discussion replies) keep their files out of git themselves, but only in a directory that is already a git repository.
+2. Run =M-x org-canvas-init= with that directory and the existing course ID, and accept the =.gitignore= it offers.  Choose *not* to generate skeleton files.  If the course is someone else's, answer no to "Is this a course you own and will push to?"
+3. Install [[https://pandoc.org/][pandoc]] if you want HTML content converted to Org format.
+4. Run =M-x org-canvas-pull-all=.  This imports all content types in dependency order.
+5. Review each =.org= file for conversion artifacts (stray HTML tags, broken formatting).
+6. Commit with ~git add '*.org' .gitignore~, after checking with =git status= that no student-data file is listed.
+
+*If you do not own the course, stop here.*  Every write is refused; use =M-x org-canvas-validate= to see what shape the course is in, =M-x org-canvas-diff= to see what changed on Canvas since the pull, and the pull commands to refresh your copy.
+
+If you own it, verify the round trip on one item: edit a heading and, with point on it, push that heading alone, for example with =M-x org-canvas-sync-page-at-point= (menu: =@=).  Do not begin with =M-x org-canvas-sync=.  A pull stores no payload hash, so the first full sync sends every pulled item back, edited or not, and each body goes as the conversion to Org and back wrote it: HTML that Org has no form for, such as a =<div>= a theme styles, is lost from the live page.  Run the full sync when you are ready for that, after looking at the converted bodies; from then on it skips what has not changed.
 
 ** Copying from a Previous Semester
 
@@ -142,18 +151,22 @@ Time: 30-60 minutes.  Mostly updating dates.
    M-x org-canvas-new-semester
    #+end_src
 
-   Answer the prompt for the new course ID (the number in the new Canvas course's URL).  The command prints a dry run first: every heading whose sync stamps it would strip, the =#+LAST_SYNCED= headers it would drop, the new course ID, and what it will write into =org-canvas-credentials.el=.  Nothing is written until you confirm.
+   Name the copy, not the original, and give the new course ID (the number in the new Canvas course's URL).  The command prints a dry run first: every heading whose sync stamps it would strip, the =#+LAST_SYNCED= headers it would drop, the new course ID, what it will write into =org-canvas-credentials.el=, and last semester's announcements and student data that came along in the copy.  The question names the directory, and warns when it is a course you have registered or the one the session is on: answer no, that is the original.  Nothing is written until you confirm.
 
    On confirmation it strips every sync stamp the property registries know — =CANVAS_ID=, =CANVAS_URL=, the companion id stamps (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark, which the shell one-liner this replaces never listed — so the first sync creates every item in the new course instead of updating the old one's.  Content is otherwise untouched, and the credentials file is retargeted to the new course ID and the copy's directory, then loaded, so the running session points at the new course.
 
-3. *Update dates.*  Search for timestamps and adjust to the new semester.  Don't forget override tables in =assignments.org=.
+   Two more questions follow.  The first is whether to set last semester's announcements aside; say yes unless you will edit =announcements.org= yourself before the first sync, because that sync posts every announcement left in the file.  The old ones are kept in =announcements-before-<course ID>.org=, which no sync reads.  The second is a name to register the new course under, so that =M-x org-canvas-activate-course= offers it after a restart.
 
-4. *Update sections.*  If section names changed, edit =sections.org=.
+3. *Clear out last semester.*  Copy the announcements you will reuse from =announcements-before-<course ID>.org= into =announcements.org=, with new dates.  Delete the student data the copy brought along: =people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org= and =submissions/=.  They stay in the original, and the rollover does not touch them.
 
-5. *Validate and push:*
+4. *Update dates.*  Search for timestamps and adjust to the new semester.  Don't forget override tables in =assignments.org=.
+
+5. *Update sections.*  If section names changed, edit =sections.org=.
+
+6. *Validate and push:*
 
    #+begin_src elisp
-   M-x org-canvas-validate  ;; catches past-date warnings
+   M-x org-canvas-validate  ;; catches past dates, not old announcements without one
    M-x org-canvas-sync
    #+end_src
 
@@ -536,8 +549,9 @@ See [[*Copying from a Previous Semester]] above.  The key steps:
 
 1. Copy the directory.
 2. Run =M-x org-canvas-new-semester= in the copy with the new course ID, and confirm it after reading the dry run: it strips every sync stamp the property registries know (the companion id stamps and the =CANVAS_DELETED= mark included) from all headings, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el=.
-3. Update all dates.
-4. Validate and push.
+3. Clear out last semester's announcements and student data.
+4. Update all dates.
+5. Validate and push.
 
 ** Clean Up Canvas
 
