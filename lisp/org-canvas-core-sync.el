@@ -994,6 +994,15 @@ otherwise vanish; this names it instead."
     (unless (plist-get spec key)
       (error "Sync spec: %s is required" key))))
 
+(defun org-canvas--sync-write-course (sync-file counters)
+  "Record the course in SYNC-FILE when COUNTERS say Canvas took something.
+Not every type's replies carry the date that writes the file's header,
+and the ids of those types are the ones addressed without a course."
+  (when (> (or (plist-get counters :success) 0) 0)
+    (with-current-buffer (org-canvas--find-file-noselect sync-file)
+      (org-canvas--write-file-course)
+      (org-canvas--save-buffer))))
+
 (defun org-canvas--sync-run-pipeline (spec)
   "Run the full sync pipeline described by SPEC.
 SPEC is a sync spec (`org-canvas--sync-spec-keys'): :feature, :file,
@@ -1094,7 +1103,8 @@ collects the module items left pending — without a global."
         (org-canvas--sync-process-entry marker ctx))
       (dolist (m targets) (set-marker m nil))
       (unless org-canvas--dry-run
-        (org-canvas--sync-write-push-header sync-file ctx))
+        (org-canvas--sync-write-push-header sync-file ctx)
+        (org-canvas--sync-write-course sync-file counters))
       (org-canvas--sync-warn-unverified-skips feature-name counters ctx)
       (org-canvas--sync-warn-orphans all-ids-before (car synced-ids) feature-name)
       (when after-sync-fn

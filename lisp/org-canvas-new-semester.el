@@ -54,11 +54,15 @@ workflow used to run."
   (seq-filter (lambda (prop) (org-entry-get (point) prop))
               (org-canvas--semester-strip-property-names)))
 
+(defconst org-canvas--semester-header-regexp
+  "^#\\+\\(?:LAST_SYNCED\\|CANVAS_COURSE\\):.*\n?"
+  "The lines of a file's head that belong to the old course.")
+
 (defun org-canvas--semester-header-p ()
-  "Return non-nil when the current buffer carries a #+LAST_SYNCED header."
+  "Return non-nil when the current buffer carries an old course's header."
   (save-excursion
     (goto-char (point-min))
-    (re-search-forward "^#\\+LAST_SYNCED:" nil t)))
+    (re-search-forward org-canvas--semester-header-regexp nil t)))
 
 (defun org-canvas--semester-file-plan (file)
   "Return FILE's piece of the rollover plan, a plist.
@@ -84,10 +88,10 @@ strip-able stamp.  Reading only: the dry run is built from plans."
 ;;;; Applying the Rollover
 
 (defun org-canvas--semester-delete-header ()
-  "Delete the #+LAST_SYNCED header line in the current buffer."
+  "Delete the #+LAST_SYNCED and #+CANVAS_COURSE lines in this buffer."
   (save-excursion
     (goto-char (point-min))
-    (when (re-search-forward "^#\\+LAST_SYNCED:.*\n?" nil t)
+    (while (re-search-forward org-canvas--semester-header-regexp nil t)
       (delete-region (match-beginning 0) (match-end 0)))))
 
 (defun org-canvas--semester-strip-file (file)

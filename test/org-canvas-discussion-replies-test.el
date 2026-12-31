@@ -100,7 +100,7 @@ under `with-test-course''s temp directory, DIR, which BODY may use."
                  (expand-file-name ".gitignore"
                                    (file-name-directory org-canvas-discussion-replies-file)))
                 (buffer-string))
-              :to-equal "discussion-replies.org\n")))
+              :to-equal "org-canvas.log\ndiscussion-replies.org\n")))
 
   (it "fetches replies only for an entry that has some"
     (test-replies--with-course

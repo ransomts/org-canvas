@@ -407,7 +407,8 @@ Welcome to the course.
           (org-canvas-sync-settings)
           (with-current-buffer (find-file-noselect org-canvas-settings-file)
             (goto-char (point-min))
-            (org-back-to-heading)
+            (re-search-forward "^\\*+ ")
+            (org-back-to-heading t)
             (expect-synced-timestamp (point)))))))
 
   (it "records a dry run as would-sync, not as a success"

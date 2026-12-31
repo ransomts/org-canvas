@@ -1551,7 +1551,8 @@ Quiz description.
             ;; Check CANVAS_ID was saved
             (with-current-buffer (find-file-noselect org-file)
               (goto-char (point-min))
-              (org-back-to-heading)
+              (re-search-forward "^\\*+ ")
+              (org-back-to-heading t)
               (expect (org-entry-get (point) "CANVAS_ID") :to-equal "100")))))))
 
   (it "skips an unchanged quiz but re-syncs after a question edit"
@@ -3657,7 +3658,7 @@ Write an essay.
             (org-canvas-sync-quizzes)
             ;; Pipeline reports standard summary with success/skipped/failed
             (expect final-message :to-match "success")
-            (expect final-message :to-match "Quizzes sync")))))))
+            (expect final-message :to-match "Quizzes (course [0-9]+) sync")))))))
 
 ;;;; ** Description Wrapper Tests (Task 10)
 

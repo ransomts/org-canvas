@@ -449,6 +449,41 @@ on without the rest of it.  Return the file loaded, or nil."
                                    file (error-message-string err))
          nil)))))
 
+(defun org-canvas--session-course-id ()
+  "Return the loaded course's id as a string, or nil when there is none."
+  (let ((id (and org-canvas-course-id (format "%s" org-canvas-course-id))))
+    (and id (not (string-empty-p id)) id)))
+
+(defun org-canvas--buffer-course-id ()
+  "Return the course id on the buffer's #+CANVAS_COURSE line, or nil."
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (let ((case-fold-search t))
+        (when (re-search-forward
+               "^#\\+CANVAS_COURSE:[ \t]*\\([^ \t\n]+\\)" nil t)
+          (match-string-no-properties 1))))))
+
+(defun org-canvas--file-course-id (file)
+  "Return the course id FILE's #+CANVAS_COURSE line names, or nil.
+Read from the buffer visiting FILE when there is one, without visiting
+it otherwise."
+  (let ((buffer (find-buffer-visiting file)))
+    (cond
+     (buffer (with-current-buffer buffer (org-canvas--buffer-course-id)))
+     ((file-readable-p file)
+      (with-temp-buffer
+        (insert-file-contents file)
+        (org-canvas--buffer-course-id))))))
+
+(defun org-canvas--file-of-other-course (file)
+  "Return the id of the course FILE belongs to, when it is another one.
+Nil when the file names the loaded course, or none."
+  (let ((course (org-canvas--session-course-id))
+        (written (org-canvas--file-course-id file)))
+    (and course written (not (equal course written)) written)))
+
 (defconst org-canvas--course-variables
   '(org-canvas-directory org-canvas-base-url org-canvas-course-id
     org-canvas-api-token org-canvas-read-only org-canvas-write-allowlist

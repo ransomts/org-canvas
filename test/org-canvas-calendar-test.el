@@ -431,7 +431,8 @@ Weekly office hours.
                   ;; Check CANVAS_ID was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_ID") :to-equal "42"))))))
         (delete-directory temp-dir t))))
 

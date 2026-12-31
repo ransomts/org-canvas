@@ -899,6 +899,16 @@ When =grading-schemes.org= holds a scheme of the course's own and no =GRADING_ST
 - Verified: =test/org-canvas-settings-safety-test.el= › "a grading scheme nothing names (G-F13)" › "is none when one is named, or every scheme is the account's"
 - Source: [[file:../cognitive-walkthroughs-2.org::#g-f13][cognitive walkthroughs 2, G-F13]]
 
+*** VAL-75 The course's time zone must be one Emacs knows
+:PROPERTIES:
+:CUSTOM_ID: val-75
+:END:
+
+A =TIME_ZONE= on the settings heading (or =org-canvas-time-zone=) that a push would refuse (PUSH-75) must be an error, and no zone at all a note.
+
+- Verified: =test/org-canvas-course-line-test.el= › "a time zone Emacs does not know (H-A21)" › "is an error in validation, and no zone at all is a note"
+- Source: [[file:../hazards.org::#h-a21][hazards, H-A21]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

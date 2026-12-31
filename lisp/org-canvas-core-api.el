@@ -972,8 +972,21 @@ WHAT names the operation refused, for the message."
     "This credentials file may write only what org-canvas-write-allowlist names, so %s was refused: %s is not in it.  Pull, status and diff still work; add %s to org-canvas-write-allowlist in org-canvas-credentials.el to allow writing it"
     (or what "this write") name name))
 
+(defun org-canvas--check-file-course (file &optional what)
+  "Refuse to write FILE when it belongs to another course than the loaded one.
+The ids in it are the other course's, and some Canvas addresses carry
+no course: a copied calendar, group category, outcome or file would be
+changed, or deleted, in the course it came from.  A file that names no
+course passes.  WHAT names the operation for the message."
+  (when-let* ((other (org-canvas--file-of-other-course file)))
+    (org-canvas--signal 'org-canvas-config-error
+      "%s was refused: %s belongs to course %s (its #+CANVAS_COURSE line), and the loaded course is %s.  For a new semester or section, run M-x org-canvas-new-semester in the copied directory, which clears the old course's ids; if the file does belong to %s, delete that line"
+      (or what "This write") (file-name-nondirectory file) other
+      org-canvas-course-id org-canvas-course-id)))
+
 (defun org-canvas--check-write-scope (file &optional what)
   "Refuse to write FILE when `org-canvas-write-allowlist' does not name it.
+A file of another course is refused too (`org-canvas--check-file-course').
 WHAT names the operation for the message (\"a sync\").  The file is
 matched by its basename, the way the allowlist names it.  Nothing is
 checked when the allowlist is empty or absent: every write is allowed
@@ -992,7 +1005,8 @@ grading push writes through assignment endpoints (issue #550)."
         "%s was refused: this buffer visits no file, so no org-canvas-write-allowlist entry can name it.  Save the buffer into the course directory first"
         (or what "This write"))))
    ((org-canvas--write-scope-refused-p (file-name-nondirectory file))
-    (org-canvas--write-scope-signal (file-name-nondirectory file) what))))
+    (org-canvas--write-scope-signal (file-name-nondirectory file) what))
+   (t (org-canvas--check-file-course file what))))
 
 (defun org-canvas--check-write-feature (feature &optional what)
   "Refuse to write FEATURE when `org-canvas-write-allowlist' does not name it.

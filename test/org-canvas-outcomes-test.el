@@ -1173,7 +1173,8 @@ Students will write clearly.
                     ;; Verify CANVAS_IDs were saved
                     (with-current-buffer (find-file-noselect temp-file)
                       (goto-char (point-min))
-                      (org-back-to-heading)
+                      (re-search-forward "^\\*+ ")
+                      (org-back-to-heading t)
                       (expect (org-entry-get (point) "CANVAS_ID") :to-equal "2000")))))))
         (when (file-exists-p temp-file) (delete-file temp-file)))))
 

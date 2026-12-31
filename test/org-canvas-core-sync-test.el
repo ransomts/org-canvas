@@ -119,7 +119,8 @@ Content two.
                   ;; Verify CANVAS_URL was saved
                   (with-current-buffer (find-file-noselect org-file)
                     (goto-char (point-min))
-                    (org-back-to-heading)
+                    (re-search-forward "^\\*+ ")
+                    (org-back-to-heading t)
                     (expect (org-entry-get (point) "CANVAS_URL") :to-equal "test-url"))))))
         (delete-directory temp-dir t))))
 
@@ -1958,6 +1959,7 @@ Returns the :remote-titles of the run context the push received."
         (expect pushed :to-equal 1)
         (with-current-buffer (find-file-noselect file)
           (goto-char (point-min))
+          (re-search-forward "^\\*+ ")
           (org-back-to-heading t)
           (expect (org-entry-get (point) "PAYLOAD_HASH") :to-equal "mine")))))
 

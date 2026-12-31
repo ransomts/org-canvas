@@ -1284,6 +1284,7 @@ push signalled."
               (with-current-buffer (org-canvas--find-file-noselect org-file)
                 (revert-buffer t t)
                 (goto-char (point-min))
+                (re-search-forward "^\\* ")
                 (expect (org-entry-get (point) "CANVAS_ID") :to-equal "999")
                 (kill-buffer))))
         (delete-directory dir t))))

@@ -654,7 +654,8 @@
                 (expect module-post-count :to-equal 1)
                 (with-current-buffer (find-file-noselect modules-file)
                   (goto-char (point-min))
-                  (org-back-to-heading)
+                  (re-search-forward "^\\*+ ")
+                  (org-back-to-heading t)
                   (expect (org-entry-get (point) "CANVAS_ID") :to-equal "500")))))
         (delete-directory temp-dir t))))
 
@@ -935,7 +936,7 @@
     (let* ((clean (car (test-modules-403--pull nil 1)))
            (grown (replace-regexp-in-string
                    ":END:\n\\*\\*" ":END:\n\n\n\n**"
-                   (replace-regexp-in-string "\n\\* " "\n\n\n* " clean)))
+                   (replace-regexp-in-string ":END:\n\\* " ":END:\n\n\n* " clean)))
            (repulled (car (test-modules-403--pull (concat grown "\n\n") 1))))
       (expect grown :not :to-equal clean)
       (expect repulled :to-equal clean)))
@@ -1671,6 +1672,7 @@ and a new item, then a module not on Canvas yet.")
               (search-forward "** Second")
               (org-canvas-sync-module-at-point)
               (goto-char (point-min))
+              (re-search-forward "^\\* ")
               (expect (org-entry-get (point) "PAYLOAD_HASH") :to-be-truthy)))))
       (let ((puts (mapcar #'cdr (cl-remove-if-not (lambda (r) (eq (car r) 'PUT))
                                                   (car requests)))))

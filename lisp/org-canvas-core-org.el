@@ -630,6 +630,97 @@ what keeps push and pull agreeing (issue #136)."
           (org-canvas--pull-resolve-tz))
         org-canvas--pull-tz-cache)))
 
+(defconst org-canvas--zoneinfo-directories
+  '("/usr/share/zoneinfo" "/etc/zoneinfo" "/usr/lib/zoneinfo"
+    "/usr/share/lib/zoneinfo" "/var/db/timezone/zoneinfo"
+    "/run/current-system/sw/share/zoneinfo")
+  "Where systems keep their time zone files; TZDIR is looked at first.")
+
+(defconst org-canvas--time-zones-without-summer-time '("EST" "MST" "HST")
+  "Zone names the system knows that never move to daylight time.
+A course that writes EST means New York, an hour off half the year.")
+
+(defun org-canvas--time-zone-file-p (zone)
+  "Return non-nil when a time zone file of the system is named ZONE."
+  (and (string-match-p "\\`[A-Za-z][A-Za-z0-9_+/-]*\\'" zone)
+       (cl-some (lambda (dir)
+                  (and dir (file-regular-p (expand-file-name zone dir))))
+                (cons (getenv "TZDIR") org-canvas--zoneinfo-directories))))
+
+(defun org-canvas--time-zone-known-p (zone)
+  "Return non-nil when Emacs reads the zone name ZONE as what it says.
+The system library takes a name it does not know as UTC and says
+nothing, so a deadline moves by hours.  Known are nil (no zone given),
+a name with a time zone file such as America/New_York, a UTC name, and
+a written-out rule such as EST5EDT,M3.2.0,M11.1.0."
+  (or (null zone)
+      (not (stringp zone))
+      (and (not (member zone org-canvas--time-zones-without-summer-time))
+           (or (string-match-p "\\`\\(?:[A-Za-z]\\{3,\\}\\|<[^>]+>\\)[-+]?[0-9]" zone)
+               (member zone '("UTC" "GMT" "UCT" "Zulu" "Universal" "Greenwich"))
+               (org-canvas--time-zone-file-p zone)
+               ;; No zone file found where this system keeps them: a
+               ;; name the library does not know gives offset 0.
+               (/= 0 (car (current-time-zone nil zone)))))))
+
+(defun org-canvas--time-zone-problem (zone)
+  "Return why ZONE cannot be used, as a sentence, or nil when it can."
+  (unless (org-canvas--time-zone-known-p zone)
+    (format (if (member zone org-canvas--time-zones-without-summer-time)
+                "%s has no daylight time, so dates would be an hour off for half the year; write a place, such as America/New_York"
+              "%s is not a time zone Emacs knows, and it would be read as UTC, moving every date by hours; write Area/City, such as America/New_York")
+            zone)))
+
+(defun org-canvas--check-time-zone ()
+  "Refuse to push dates in a time zone Emacs cannot read.
+The message names the setting to correct."
+  (when-let* ((problem (org-canvas--time-zone-problem (org-canvas--time-zone))))
+    (org-canvas--signal 'org-canvas-config-error
+      "Nothing sent: the zone %s (%s)" problem
+      (if org-canvas-time-zone "org-canvas-time-zone" "TIME_ZONE in settings.org"))))
+
+(defvar org-canvas--preflight-time-zone nil
+  "The `time_zone' Canvas gave for the course at the last preflight.")
+
+(defun org-canvas--pull-check-time-zone ()
+  "Make sure the pull writes its dates in a time zone Emacs can read.
+When TIME_ZONE in settings.org is not one, the course's own zone, which
+Canvas has just given, is used for the pull and a warning is logged.
+Without that either, the pull is refused."
+  (when-let* ((problem (org-canvas--time-zone-problem (org-canvas--time-zone))))
+    (if (or org-canvas-time-zone
+            (null org-canvas--preflight-time-zone)
+            (org-canvas--time-zone-problem org-canvas--preflight-time-zone))
+        (org-canvas--check-time-zone)
+      (org-canvas--log-warning org-canvas--logger
+        "[Time zone] TIME_ZONE in settings.org: %s.  This pull writes dates in the course's zone on Canvas, %s"
+        problem org-canvas--preflight-time-zone)
+      (setq org-canvas--pull-tz-cache org-canvas--preflight-time-zone
+            org-canvas--time-zone-resolved t))))
+
+(defun org-canvas--time-zone-differs-p (zone)
+  "Return non-nil when this computer's clock and ZONE differ this year."
+  (let ((year (nth 5 (decode-time))))
+    (cl-some (lambda (month)
+               (let ((time (encode-time (list 0 0 12 1 month year nil -1 t))))
+                 (/= (car (current-time-zone time))
+                     (car (current-time-zone time zone)))))
+             '(1 7))))
+
+(defun org-canvas--note-course-time-zone (course)
+  "Keep the time zone of COURSE, and warn when dates are read in another.
+That happens when no TIME_ZONE is written: each computer then reads the
+same Org file in its own zone, and gives another deadline."
+  (let ((zone (alist-get 'time_zone course)))
+    (setq org-canvas--preflight-time-zone (and (stringp zone) zone))
+    (when (and org-canvas--preflight-time-zone
+               (null (org-canvas--time-zone))
+               (org-canvas--time-zone-known-p zone)
+               (org-canvas--time-zone-differs-p zone))
+      (org-canvas--log-warning org-canvas--logger
+        "[Time zone] settings.org has no TIME_ZONE, so dates are read in this computer's zone, but the course is in %s: write TIME_ZONE: %s on the heading of settings.org"
+        zone zone))))
+
 (defun org-canvas--iso8601-date-p (value)
   "Return non-nil when VALUE is a string beginning with an ISO8601 date.
 Used to reject malformed timestamps before parsing.  Canvas always sends
@@ -1348,6 +1439,7 @@ and a push by title stop with one message saying what to fix rather
 than failing at each heading (issue #686)."
   (unless org-canvas--preflight-passed
     (org-canvas--check-buffer-course "this sync")
+    (org-canvas--check-time-zone)
     (org-canvas--preflight-check)))
 
 (defun org-canvas--preflight-check ()
@@ -1358,7 +1450,8 @@ Signals error with actionable message on failure."
       (let ((course (org-canvas-api-request 'GET
                       (org-canvas-api-course-endpoint ""))))
         (org-canvas--log-info org-canvas--logger "[Preflight] Connected to: %s"
-          (alist-get 'name course)))
+          (alist-get 'name course))
+        (org-canvas--note-course-time-zone course))
     (error
      (org-canvas--signal 'org-canvas-api-error
        "Connection failed: %s\nCheck your API token, course ID, and network connection"

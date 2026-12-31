@@ -638,6 +638,7 @@ The whole class works to a wrong deadline or a wrong idea of their grade. It is 
 - How it happens: =TIME_ZONE: Eastern Time (US & Canada)= (the name Canvas's own menu shows), =Eastern=, =America/New York= with a space. The system library takes an unknown name as UTC and says nothing. =DUE_AT: <2026-10-22 Thu 23:59>= goes out as 19:59 New York time. =EST= is accepted and is wrong for half the year. Separately, with no =TIME_ZONE= anywhere, each machine uses its own: the same file pushed from a laptop and from a UTC server gives two different deadlines, and the second push changes them all.
 - Checked: run (t1.el): those three names gave =2026-10-22T23:59:00Z= instead of =2026-10-23T03:59:00Z=; =EST= gave =04:59Z=. t4.el: no zone, machine New York =03:59Z=, machine UTC =23:59Z=. Validation: clean in both cases. A round trip hides it, because the pull uses the same wrong zone.
 - Smallest fix: preflight and validation refuse a zone that is not a file under the system's zoneinfo (or that gives offset 0 while its name is not UTC-like), and warn when no zone is set. Or compare with the =time_zone= the course read in the preflight can carry.
+- Status: fixed on 2026-12-31, an unknown zone is refused before a push and in validation, a pull uses the course's own zone, and a missing one is warned about
 
 *** H-A22 "11:59pm" is read as 11:59 in the morning
 :PROPERTIES:
@@ -869,6 +870,7 @@ The students of another section or term get the wrong content, or a helper chang
 - Checked: run with an account that can edit both courses. Under course 99999, the sync sent =PUT calendar_events/500=, =PUT group_categories/5=, =PUT outcomes/41= and =DELETE files/700=, all stamps from the old course, and each reported success. The files sync had just listed the new course's files and 700 was not among them. The calendar PUT carries the new course's context code; what Canvas does with that was not tested.
 - Smallest fix: Record the course id in each file (a =#+CANVAS_COURSE:= line written with =#+LAST_SYNCED:=) and refuse a push when it differs, naming =org-canvas-new-semester=. Smaller still for files: never DELETE an id the course's own file list does not hold.
 - Multi-request?: files as in H-L8.
+- Status: fixed on 2026-12-31, every file names its course in #+CANVAS_COURSE, and a push to another course is refused before any request
 
 *** H-L9 The credentials file decides the directory, and nobody checks it is the one asked for
 :PROPERTIES:

@@ -391,6 +391,15 @@ and a dry run changes no Org file."
              (and buffer (buffer-modified-p buffer) buffer)))
          org-canvas--file-var-registry)))
 
+(defun org-canvas--sync-check-files-course ()
+  "Refuse the course sync when a course file belongs to another course.
+Checked for every file before the first request, so a copied directory
+is never pushed in part (`org-canvas--check-file-course')."
+  (dolist (entry org-canvas--file-var-registry)
+    (let ((file (org-canvas--bound-file (car entry))))
+      (when file
+        (org-canvas--check-file-course file "This sync")))))
+
 (defun org-canvas--sync-save-course-files ()
   "Ask once to save the course files with unsaved changes, and save them.
 A no stops the run with nothing sent.  Each type used to ask for its
@@ -446,6 +455,9 @@ and :deferred, so a batch caller can set its exit status."
   (when org-canvas--sync-in-progress
     (user-error "A sync is already in progress.  Please wait for it to finish"))
   (org-canvas--check-buffer-course "this sync")
+  (org-canvas--sync-check-files-course)
+  (org-canvas--time-zone-reset)
+  (org-canvas--check-time-zone)
   (org-canvas--sync-save-course-files)
   (org-canvas-clear-log)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))

@@ -268,10 +268,25 @@ links to files not uploaded yet (issue #477); see
                   "org-canvas-validate-issue" (severity loc property message))
 
 (defun org-canvas--validate-settings-heading (loc)
-  "Check the course heading: its sub-headings and its late policy.
+  "Check the course heading: sub-headings, time zone and late policy.
 LOC is a (:file :line :heading) plist."
   (append (org-canvas--validate-settings-structure loc)
+          (org-canvas--validate-settings-time-zone loc)
           (org-canvas--validate-settings-late-policy loc)))
+
+(defun org-canvas--validate-settings-time-zone (loc)
+  "Check the course's time zone: an error when unknown, a note when absent.
+LOC is a (:file :line :heading) plist."
+  (let* ((zone (or org-canvas-time-zone (org-entry-get (point) "TIME_ZONE")))
+         (problem (org-canvas--time-zone-problem zone)))
+    (cond
+     (problem
+      (list (org-canvas--validate-make-issue
+             'error loc "TIME_ZONE" (concat problem "; a push is refused until then"))))
+     ((null zone)
+      (list (org-canvas--validate-make-issue
+             'note loc "TIME_ZONE"
+             "No TIME_ZONE is written, so each computer reads the course's dates in its own zone; write the course's, such as America/New_York"))))))
 
 (defun org-canvas--validate-settings-late-policy (loc)
   "Warn about a late policy amount whose `_ENABLED' line is not written.
@@ -591,6 +606,8 @@ push uploaded has its hash stamped, now that the course took it."
   (when-let* ((hash (plist-get data :course-image-hash)))
     (org-canvas-org-set-property
      (plist-get data :pom) org-canvas--settings-course-image-hash-property hash))
+  (unless org-canvas--dry-run
+    (org-canvas--write-file-course))
   (org-canvas--log-info org-canvas--logger
     "[Finalize] Settings push complete"))
 
@@ -1128,6 +1145,16 @@ and heading if they don't exist."
   (org-canvas--start-operation "PULLING SETTINGS FROM CANVAS")
   (org-canvas--pull-run #'org-canvas--settings-pull-run))
 
+(defun org-canvas--settings-adopt-time-zone (course)
+  "Write this pull's dates in the time zone of COURSE, Canvas's reply.
+Its TIME_ZONE is about to replace the one in settings.org, so the start
+and end dates must be written in it too."
+  (let ((zone (alist-get 'time_zone course)))
+    (when (and (stringp zone) (not org-canvas-time-zone)
+               (org-canvas--time-zone-known-p zone))
+      (setq org-canvas--pull-tz-cache zone
+            org-canvas--time-zone-resolved t))))
+
 (defun org-canvas--settings-pull-run ()
   "Pull the course settings, inside the pull command's run."
   (org-canvas--pull-preflight)
@@ -1141,6 +1168,7 @@ and heading if they don't exist."
          (syllabus-body (org-canvas--alist-get-non-null 'syllabus_body response))
          (settings-file (expand-file-name org-canvas-settings-file))
          (was-fresh (org-canvas--pull-was-fresh-p settings-file)))
+    (org-canvas--settings-adopt-time-zone response)
     ;; Fetch late policy (separate endpoint)
     (let ((late-policy (org-canvas--settings-pull-optional
                         "late policy"

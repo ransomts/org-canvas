@@ -94,6 +94,7 @@ finalizing is logged as a push that landed, then re-signalled."
         (when payload-hash
           (org-canvas-org-set-property (point) org-canvas--prop-payload-hash payload-hash))
         (org-canvas--sync-advance-header-from-entry)
+        (org-canvas--write-file-course)
         (org-canvas--save-buffer))
     (error
      (org-canvas--finalize-log-failure title err)
