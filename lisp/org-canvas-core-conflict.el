@@ -115,15 +115,18 @@ aside, nil when it differs or was not compared.  CTX names the
 feature.  A comparison that fails is logged and leaves both nil: the
 conflict must still be asked about."
   (condition-case err
-      (let* ((pom (plist-get data :pom))
+      (let* ((at (plist-get data :pom))
+             ;; A parsed heading holds a position; the body export needs a marker.
+             (pom (if (integerp at) (copy-marker at) at))
              (feature (and pom (org-canvas--ctx-feature ctx)))
              (props (and feature (org-canvas--diff-find-properties
                                   (plist-get feature :name))))
              (body (and props (org-canvas--diff-compare-body
-                               props pom remote-response))))
-        (cons (and props (org-canvas--diff-compare-fields
-                          (plist-get props :properties) pom remote-response))
-              (and body (null (cdr body)) 'same)))
+                               props pom remote-response)))
+             (specs (plist-get props :properties))
+             (rows (and props (org-canvas--diff-compare-fields
+                               specs pom remote-response))))
+        (cons rows (and body (null (cdr body)) 'same)))
     (error
      (org-canvas--log-warning org-canvas--logger
        "[Conflict] Could not compare the properties of '%s': %s"

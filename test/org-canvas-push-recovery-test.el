@@ -131,6 +131,21 @@ Two pages.
                 (expect (buffer-string) :not :to-match "Body Diff"))
             (kill-buffer buffer))))))
 
+  (it "takes the text for the same when Canvas only put its stylesheet before it"
+    (test-recovery--with test-recovery--essay #'ignore
+      (test-recovery--at "assignments.org" "^\\* "
+        (let* ((data (org-canvas--assignment-parse-entry))
+               (compared (org-canvas--conflict-compare
+                          data
+                          (test-recovery--essay-item
+                           (cons 'description
+                                 (concat "<link rel=\"stylesheet\" href=\"https://x.test/a.css\">"
+                                         (plist-get data :description))))
+                          (org-canvas--sync-make-ctx :feature-name "assignment"
+                                                     :registry-name "assignments"))))
+          (expect test-recovery--logged :to-be nil)
+          (expect (cdr compared) :to-be 'same)))))
+
   (it "says so when nothing it compares differs"
     (let ((buffer (org-canvas--conflict-format-diff
                    '(:title "A" :description "same")
