@@ -310,7 +310,14 @@ Old text.
         (expect (plist-get counters :recreated) :to-equal 1))
       (expect (test-recovery--said-p "'News' (created again: it had been deleted")
               :to-be-truthy)
-      (expect (test-recovery--logged-p "\\[Recreated\\] 'News'") :to-be-truthy))))
+      (expect (test-recovery--logged-p "\\[Recreated\\] 'News'") :to-be-truthy)))
+  (it "is marked as created again when it is a New Quiz"
+    (let ((ctx (org-canvas--sync-make-ctx :feature-name "new quiz")))
+      (cl-letf (((symbol-function 'org-canvas--new-quiz-find-by-title) #'ignore)
+                ((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) '((id . 9)))))
+        (org-canvas--new-quiz-recover-404 "Q" nil ctx))
+      (expect (org-canvas--ctx-get ctx :recreated) :to-be t))))
 
 (describe "an update that times out (PUSH-34)"
   (defun test-recovery--timeout (after &optional detect)

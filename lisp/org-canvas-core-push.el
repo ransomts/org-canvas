@@ -1097,7 +1097,7 @@ checked."
         (and found (list found)))))))
 
 (defun org-canvas--push-hold-back (title err)
-  "Refuse to create TITLE: the list of what Canvas holds failed with ERR."
+  "Refuse to create TITLE, since reading the list on Canvas failed with ERR."
   (if (org-canvas--api-skip-error-p err)
       (signal (car err) (cdr err))
     (org-canvas--signal 'org-canvas-api-error
@@ -1288,7 +1288,7 @@ what the duplicate guard found before a push at point."
          (mapcar #'org-canvas--push-any-id (gethash title titles)))))
 
 (defun org-canvas--push-any-id (item)
-  "Return the string that tells ITEM from others: its id, a page's url."
+  "Return ITEM's id as a string, or a page's url."
   (format "%s" (or (alist-get 'id item) (alist-get 'url item))))
 
 (cl-defun org-canvas--push-to-api (data payload options)

@@ -40,6 +40,7 @@
 (declare-function org-canvas--sync-remote-items-titled "org-canvas-core-push" (title ctx))
 (declare-function org-canvas--sync-dry-run-reason "org-canvas-core-push" (canvas-id ctx))
 (declare-function org-canvas--sync-backfill-baseline "org-canvas-core-push" (canvas-id title ctx))
+(declare-function org-canvas--sync-item-gone-p "org-canvas-core-push" (canvas-id title ctx))
 (declare-function org-canvas--sync-deferred-error-p "org-canvas-core-push" (err))
 (declare-function org-canvas--finalize-log-failure "org-canvas-core-push" (title err))
 
@@ -429,7 +430,7 @@ because CTX's list was not read (PUSH-27)."
        (eq (car-safe (org-canvas--ctx-get ctx :remote-titles)) 'unread)))
 
 (defun org-canvas--sync-dry-run-conflict-detail (remote-newer existing)
-  "Return what a dry run says of a conflict, with the standing answer to it.
+  "Return the dry-run text for a conflict, with the standing answer to it.
 REMOTE-NEWER is Canvas's time when it is later than the baseline; when
 nil, EXISTING lists the items already under the title."
   (if remote-newer

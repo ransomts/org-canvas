@@ -193,11 +193,11 @@ assignment made a second assignment of it."
   "Run SPEC's :after-heading on CTX when the heading's push went through.
 The push went through when CTX's :outcome is `synced', `unchanged' or
 `dry-run': a heading stopped at a conflict or a duplicate, or whose
-item is gone (:gone), sends nothing more.  The function is called with point on HEADING, a marker, and
-CTX; its result is kept as CTX's :heading-report and the buffer is
-saved, since it may have restamped the heading (issue #380).  CTX's
-:heading-payload is the payload the push built, whether or not it
-was sent (issue #410)."
+item is gone (:gone), sends nothing more.  The function is called with
+point on HEADING, a marker, and CTX; its result is kept as CTX's
+:heading-report and the buffer is saved, since it may have restamped
+the heading (issue #380).  CTX's :heading-payload is the payload the
+push built, whether or not it was sent (issue #410)."
   (let ((fn (plist-get spec :after-heading)))
     (when (and fn (memq (org-canvas--ctx-get ctx :outcome) '(synced unchanged dry-run))
                (not (org-canvas--ctx-get ctx :gone)))
