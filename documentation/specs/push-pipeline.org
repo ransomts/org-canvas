@@ -82,11 +82,12 @@ A push of one heading (at point or by name) must return one outcome of =synced=,
 :CUSTOM_ID: push-05
 :END:
 
-=org-canvas-sync-{singular}= must find its heading by exact title (a prefix never matches: =R1= is not =R10=) or, when asked, by its id stamp. When no heading or more than one heading matches, it must signal a =user-error= naming the file, and send nothing.
+=org-canvas-sync-{singular}= must find its heading by exact title (a prefix never matches: =R1= is not =R10=) or, when asked, by its id stamp. When no heading or more than one heading matches, it must signal a =user-error= naming the file, and send nothing. A push at point in a file registered to another content type must likewise signal a =user-error= naming both types, before any request.
 
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "does not let a prefix of a title match (R1 is not R10)"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error naming the file when nothing matches"
 - Verified: =test/org-canvas-core-heading-test.el= › "org-canvas--sync-find-heading" › "is a user-error when two headings carry the title"
+- Verified: =test/org-canvas-core-heading-test.el= › "a push at point in another content type's file" › "refuses before anything is parsed or sent, and names the right command"
 - Source: #287
 
 *** PUSH-06 A list of headings is pushed one by one, and one failure stops nothing
@@ -281,10 +282,12 @@ With =org-canvas-detect-conflicts= non-nil, before every PUT the pipeline must r
 :CUSTOM_ID: push-21
 :END:
 
-With =org-canvas-detect-conflicts= nil, or inside =org-canvas-force-push=, no conflict read must be made and every changed heading must be pushed. A file or course sync must still read the list once, for the duplicate-title guard only (PUSH-27).
+With =org-canvas-detect-conflicts= nil, or inside =org-canvas-force-push=, no conflict read must be made and every changed heading must be pushed. A file or course sync must still read the list once, for the duplicate-title guard only (PUSH-27). =org-canvas-force-push= must first ask once, naming the course and saying edits made on Canvas are overwritten, and on a no send nothing; batch and =org-canvas-assume-yes= answer yes, and a dry run asks nothing.
 
 - Verified: =test/org-canvas-core-push-test.el= › "the payload-hash skip consults Canvas (issue #48)" › "still skips when detection is off"
 - Verified: =test/org-canvas-push-recovery-test.el= › "a new heading when Canvas's list cannot be read (PUSH-27)" › "is still looked up with conflict detection off"
+- Verified: =test/org-canvas-test.el= › "org-canvas-force-push" › "asks once, naming the course, and sends nothing on a no"
+- Verified: =test/org-canvas-test.el= › "org-canvas-force-push" › "asks nothing in batch or under a dry run"
 - Source: [[file:../architecture/design.org::*Sync State Properties][design.org, "Sync State Properties"]]
 
 *** PUSH-22 A bump at a scheduled date is not a conflict
@@ -579,7 +582,7 @@ An object's published state must be sent from its own heading, as declared there
 :CUSTOM_ID: push-44
 :END:
 
-=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases.
+=org-canvas-sync= must publish every module whose =PUBLISH_AT= has passed, and write that state back to the file, before any content type is pushed; applying it twice must change nothing. A dry run must not apply releases. Before the date, nothing scheduled goes out ([[file:modules.org::#mod-35][MOD-35]]).
 
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "publishes a module whose PUBLISH_AT has passed and no other"
 - Verified: =test/org-canvas-test.el= › "org-canvas-apply-scheduled-releases" › "is idempotent once the release has been applied"

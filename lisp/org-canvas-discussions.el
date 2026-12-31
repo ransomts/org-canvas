@@ -87,7 +87,8 @@
   :body-api-key "message"
   :properties
   `((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
-     :doc "Whether the discussion is visible to students (default: true)")
+     :default-fn org-canvas--published-default
+     :doc "Whether the discussion is visible to students (default: true; false until its module's PUBLISH_AT)")
     ,org-canvas--no-module-property-spec
     ,org-canvas--validate-accept-property-spec
     (:org-prop "DISCUSSION_TYPE" :data-key :discussion_type :type enum
@@ -267,7 +268,7 @@ here since they require file I/O."
                               org-canvas-discussions-file)))
     (list :title-raw (org-get-heading t t t t)
           :canvas-id (org-entry-get pom "CANVAS_ID")
-          :published-raw (org-entry-get pom "PUBLISHED")
+          :published-raw (org-canvas--published-raw pom)
           :discussion-type-raw (org-entry-get pom "DISCUSSION_TYPE")
           :post-first-raw (org-entry-get pom "POST_FIRST")
           :pinned-raw (org-entry-get pom "PINNED")

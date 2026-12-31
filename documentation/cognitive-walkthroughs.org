@@ -577,6 +577,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker for anyone following the workflow guide.
 - Confidence: verified by running, with the assignment already synced.
 - Suggested change (docs): make the heading the link, as =demo-course/modules.org= does. Then (code): have validation report an item with an =ITEM_TYPE=, no link and no id.
+- Status: fixed: the examples in workflows.org, manual.org and faq.org make the heading the link, and validation reports an item with an =ITEM_TYPE=, no link and no id as an error.
 
 *** B-F4 Pushing at point from a sub-heading creates a second, published item
 :PROPERTIES:
@@ -615,6 +616,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker. Unreleased material becomes visible.
 - Confidence: verified by running for the module; content defaults verified in code.
 - Suggested change (code): send a module with a future =PUBLISH_AT= and no =PUBLISHED= as unpublished, or have validation warn. Docs meanwhile: add =:PUBLISHED: false= to the example on the module and its content, and say that a release needs an =org-canvas-sync= after the date; "release itself" (line 3894) suggests otherwise.
+- Status: fixed: a module, or an item, whose =PUBLISH_AT= is ahead and that writes no =PUBLISHED= goes out unpublished, and so does the content it links; the pull and the drift report read it the same way, and the manual says a release needs a sync after the date.
 
 *** B-F2 The conflict screen shows your own page or announcement as "(none)"
 :PROPERTIES:
@@ -666,6 +668,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major.
 - Confidence: verified by running (the call), and in code.
 - Suggested change (code, wording only): "Sync the whole course to Canvas now?"
+- Status: fixed: the question is now "Sync all of COURSE to Canvas now, every unpushed edit in every file included?".
 
 *** B-F5 The at-point menu lets you push a heading as the wrong type
 :PROPERTIES:
@@ -678,6 +681,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. It needs a wrong key, but the result is a public stray item and a lost id.
 - Confidence: verified by running, with the stub answering 404 for the unknown id.
 - Suggested change (code): refuse when the buffer's file belongs to another content type, as =org-canvas-publish-at-point= does.
+- Status: fixed: a push at point, from the menu or by =M-x=, refuses in a file registered to another content type, sends nothing and names the command to use there.
 
 *** B-F11 The drift report does not say whose change it is, and p means the opposite of p elsewhere
 :PROPERTIES:
@@ -690,6 +694,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. Unpushed work is lost, though =p= asks first and git can restore it.
 - Confidence: verified by running for the row and for =A=; that a slip between the two meanings of =p= is likely is judgement.
 - Suggested change (code): append "(not changed on Canvas since your last sync: your edit is unpushed; sync to send it)" to such rows, and have =A= ask on them.
+- Status: fixed: each CHANGED row says whose change it is, or that nothing dates it; =A= asks, naming both values, before it replaces an edit that may be unpushed; the legend and the conflict prompt spell out the direction of =p=, whose keys are unchanged.
 
 *** B-F12 Answering no to a pull still marks the row PULLED
 :PROPERTIES:
@@ -702,6 +707,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. The difference looks settled; =g= brings it back.
 - Confidence: verified by running.
 - Suggested change (code): return the answer from =org-canvas-pull-at-point=.
+- Status: fixed: a no leaves the row as it was, and a pull that finds the item deleted marks the row GONE.
 
 *** B-F13 The closing line of a sync leaves out conflicts
 :PROPERTIES:
@@ -727,6 +733,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. The next workflow step, =org-canvas-diff=, does catch it.
 - Confidence: verified by running.
 - Suggested change (code, wording only): "On Canvas: 2  Not yet created: 0". Docs: use =org-canvas-diff= at line 500.
+- Status: fixed: the overview says "On Canvas" and "Not yet created" and that an unpushed edit still counts; workflows.org uses =org-canvas-diff= for the final check.
 
 *** B-F15 "Force push (skip conflicts)" reads as if conflicts are left alone
 :PROPERTIES:
@@ -739,6 +746,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: major. It can undo every web edit to a changed heading.
 - Confidence: label and missing question verified in code; the misreading is judgement.
 - Suggested change (code, wording): "Force push (overwrite Canvas's changes)", with a =yes-or-no-p=.
+- Status: fixed: the menu says "Force push (overwrite edits made on Canvas)", and the command asks once, naming the course; batch, =org-canvas-assume-yes= and a dry run are not asked.
 
 *** B-F16 "All remaining conflicts" means all of this content type
 :PROPERTIES:
@@ -764,6 +772,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: minor.
 - Confidence: default verified in code (=lisp/org-canvas-assignments.el:221=); the expectation is judgement.
 - Suggested change (docs): one sentence naming =:PUBLISHED: false=.
+- Status: fixed: "Adding a New Assignment" says the sync publishes it and names =:PUBLISHED: false=.
 
 *** B-F18 Some log lines print their placeholders
 :PROPERTIES:
@@ -916,6 +925,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: blocker for the menu, in every journey. =M-x= still reaches each command.
 - Confidence: verified by running on Emacs 29.4, 30.2 and 32.0.50. With the =l= entry removed the menu opens on all three.
 - Suggested change: code, one key. Give the overrides command a free key, correct workflows.org:515 and the manual's "Final Grade Overrides" section, and add a spec that sets up every prefix. No test does this today.
+- Status: fixed: the final grade overrides command moved to =!=, the documents name that key, and a spec opens every transient menu and fails on a key that is also the start of another.
 
 *** C-F2 Typing feedback runs commands, and a capital P releases the class's grades
 :PROPERTIES:
@@ -1298,6 +1308,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified in code
 - Suggested change: code. Label it "Force push (overwrite Canvas edits)" and ask once, naming the course.
+- Status: fixed: with B-F15.
 
 *** D-F11 Orphan cleanup reports "No orphaned items found." when it could read nothing
 :PROPERTIES:

@@ -612,10 +612,17 @@ reached."
 
 ;;;###autoload
 (defun org-canvas-force-push ()
-  "Sync all features, bypassing conflict detection.
+  "Sync all features, overwriting whatever was changed on Canvas.
 Like `org-canvas-sync' but with `org-canvas-detect-conflicts' set to nil,
-so remote changes are overwritten without warning."
+so no edit made on Canvas to a heading being pushed is noticed.  Asks
+once, naming the course; batch Emacs and `org-canvas-assume-yes' answer
+yes, and a dry run asks nothing."
   (interactive)
+  (unless (or org-canvas--dry-run
+              (org-canvas--confirm
+               (format "Force push all of %s, overwriting any edits made on Canvas to the headings it sends? "
+                       (org-canvas--course-label))))
+    (user-error "Aborted; nothing was sent"))
   (let ((org-canvas-detect-conflicts nil))
     (org-canvas-sync)))
 
@@ -651,13 +658,14 @@ stamped from the remote, and the now-stale PAYLOAD_HASH is dropped so
 the next sync does not see drift that is no longer there.
 
 Local edits to this heading are discarded, which is the point; you are
-asked to confirm first."
+asked to confirm first.  Returns nil when you say no, `pulled', or
+`gone' when Canvas no longer has the item."
   (interactive)
   (org-back-to-heading t)
   (run-hooks 'org-canvas--operation-start-hook)
   (pcase-let ((`(,feature ,id ,title) (org-canvas--pull-at-point-target)))
     (when (org-canvas--confirm
-           (format "Replace '%s' with the version on Canvas? " title))
+           (format "Replace '%s' in Org with the version on Canvas (edits you have not pushed are lost)? " title))
       ;; Its own summary and preflight, as every pull's (issue #687).
       (org-canvas--pull-run
        (lambda ()

@@ -93,7 +93,7 @@ writing commands greyed rather than only erroring when one is chosen
    :inapt-if-not org-canvas--transient-writable-p
    ("s" "Sync all" org-canvas-sync)
    ("d" "Dry-run preview" org-canvas-sync-dry-run)
-   ("f" "Force push (skip conflicts)" org-canvas-force-push)
+   ("f" "Force push (overwrite edits made on Canvas)" org-canvas-force-push)
    ("@" "Sync at point..." org-canvas-dispatch-sync-at-point)]
   ["Files"
    :inapt-if-not org-canvas--transient-writable-p
@@ -138,7 +138,7 @@ writing commands greyed rather than only erroring when one is chosen
     :inapt-if-not org-canvas--transient-writable-p)
    ("T" "Post grades to students" org-canvas-submissions-post-grades
     :inapt-if-not org-canvas--transient-writable-p)
-   ("l" "Push final grade overrides (gradebook.org)" org-canvas-sync-final-grade-overrides
+   ("!" "Push final grade overrides (gradebook.org)" org-canvas-sync-final-grade-overrides
     :inapt-if-not org-canvas--transient-writable-p)]
   ["Messages"
    :inapt-if-not org-canvas--transient-writable-p

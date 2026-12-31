@@ -983,6 +983,7 @@ when Canvas's copy changed since the last sync."
   (org-back-to-heading t)
   (unless (= (org-outline-level) 1)
     (user-error "Point must be on a level-1 quiz heading"))
+  (org-canvas--push-at-point-check-file "New Quizzes")
   (org-canvas--sync-refuse-deleted)
   (org-canvas--sync-preflight)
   (let* ((data (org-canvas--new-quiz-parse-entry))

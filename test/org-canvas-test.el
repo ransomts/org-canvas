@@ -409,7 +409,7 @@ faked this way clears it as the real ones do."
         (let ((buf (find-buffer-visiting temp-file))) (when buf (kill-buffer buf)))
         (delete-file temp-file))))
 
-  (it "reports synced and pending counts for existing files"
+  (it "reports what is on Canvas and what is not yet created"
     (let ((temp-file (make-temp-file "status-test" nil ".org"))
           (org-canvas-course-id "99999")
           (org-canvas-base-url "https://test.canvas.example.com"))
@@ -443,8 +443,8 @@ faked this way clears it as the real ones do."
               (cl-letf (((symbol-function 'display-buffer) (lambda (_) nil)))
                 (org-canvas-status)
                 (with-current-buffer "*canvas-status*"
-                  (expect (buffer-string) :to-match "Synced: 1")
-                  (expect (buffer-string) :to-match "Pending: 1"))
+                  (expect (buffer-string) :to-match "On Canvas: 1")
+                  (expect (buffer-string) :to-match "Not yet created: 1"))
                 (kill-buffer "*canvas-status*"))))
         (delete-file temp-file))))
 
@@ -537,6 +537,30 @@ faked this way clears it as the real ones do."
                    (setq detect-value org-canvas-detect-conflicts))))
         (org-canvas-force-push)
         (expect detect-value :to-be nil))))
+
+  (it "asks once, naming the course, and sends nothing on a no"
+    (let ((noninteractive nil) (org-canvas-assume-yes nil)
+          (org-canvas-course-id "77") (org-canvas--active-course-name "Ethics F26")
+          (asked nil) (synced 0) (answer nil))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (prompt) (push prompt asked) answer))
+                ((symbol-function 'org-canvas-sync) (lambda () (cl-incf synced))))
+        (expect (org-canvas-force-push) :to-throw 'user-error)
+        (expect synced :to-equal 0)
+        (expect (length asked) :to-equal 1)
+        (expect (car asked) :to-match "Ethics F26 (course 77), overwriting any edits made on Canvas")
+        (setq answer t)
+        (org-canvas-force-push)
+        (expect synced :to-equal 1))))
+
+  (it "asks nothing in batch or under a dry run"
+    (let ((org-canvas-assume-yes nil) (synced 0))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (&rest _) (error "Must not ask")))
+                ((symbol-function 'org-canvas-sync) (lambda () (cl-incf synced))))
+        (let ((noninteractive t)) (org-canvas-force-push))
+        (let ((noninteractive nil) (org-canvas--dry-run t)) (org-canvas-force-push))
+        (expect synced :to-equal 2))))
 
   (it "detect-conflicts is restored after force-push"
     (let ((org-canvas-detect-conflicts t))
@@ -1901,6 +1925,14 @@ PANDOC non-nil pretends pandoc is installed.  Return the prompts asked."
         (org-canvas--publish-offer-sync)
         (expect synced :to-be t))))
 
+  (it "says it is the whole course, and which one"
+    (let ((noninteractive nil) (asked nil)
+          (org-canvas-course-id "77") (org-canvas--active-course-name nil))
+      (cl-letf (((symbol-function 'y-or-n-p)
+                 (lambda (prompt) (setq asked prompt) nil)))
+        (org-canvas--publish-offer-sync)
+        (expect asked :to-match "Sync all of course 77 to Canvas now, every unpushed edit"))))
+
   (it "does not sync when the user declines"
     (let ((noninteractive nil))
       (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) nil))
@@ -2870,7 +2902,7 @@ and a heading with no stamp.")
                 (org-canvas--status-report-file
                  (current-buffer) "Assignments"
                  'test-org-canvas--status-deleted-file "CANVAS_ID")
-                (expect (buffer-string) :to-match "Synced: 2 .*Deleted on Canvas: 1"))))
+                (expect (buffer-string) :to-match "On Canvas: 2 .*Deleted on Canvas: 1"))))
         (let ((buf (find-buffer-visiting file)))
           (when buf (kill-buffer buf)))
         (delete-file file)))))
@@ -3012,21 +3044,21 @@ and a heading with no stamp.")
         (org-canvas--status-report-file
          (current-buffer) "Assignment Groups"
          'org-canvas-assignment-groups-file "CANVAS_ID")
-        (expect (buffer-string) :to-match "Synced: 2 +Pending: 0 "))))
+        (expect (buffer-string) :to-match "On Canvas: 2 +Not yet created: 0 "))))
 
   (it "counts the top-level headings only for a level-1 type's status row"
     (test-org-canvas--with-695-files
       (with-temp-buffer
         (org-canvas--status-report-file
          (current-buffer) "Pages" 'org-canvas-pages-file "CANVAS_URL")
-        (expect (buffer-string) :to-match "Synced: 1 +Pending: 0 "))))
+        (expect (buffer-string) :to-match "On Canvas: 1 +Not yet created: 0 "))))
 
   (it "counts the files of a foldered files.org, leaving its folders out"
     (test-org-canvas--with-695-files-org
       (with-temp-buffer
         (org-canvas--status-report-file
          (current-buffer) "Files" 'org-canvas-files-file "CANVAS_ID")
-        (expect (buffer-string) :to-match "Synced: 3 +Pending: 0 "))))
+        (expect (buffer-string) :to-match "On Canvas: 3 +Not yet created: 0 "))))
 
   (it "calls no file inside a folder an orphan"
     (test-org-canvas--with-695-files-org

@@ -596,7 +596,9 @@ NAMES are the columns the row names as differing."
   (it "is bound to A and = in the report, and the legend names them"
     (expect (lookup-key org-canvas-diff-mode-map (kbd "A")) :to-be #'org-canvas-diff-adopt-drift)
     (expect (lookup-key org-canvas-diff-mode-map (kbd "=")) :to-be #'org-canvas-diff-show-row)
-    (expect org-canvas--diff-key-legend :to-match "A adopt drift   = show in full"))
+    (expect org-canvas--diff-key-legend :to-match "A adopt drift")
+    (expect org-canvas--diff-key-legend :to-match "= show in full")
+    (expect org-canvas--diff-key-legend :to-match "Canvas over Org:  p PULL"))
 
   (it "adopts the CHANGED row at point and rewrites the whole row"
     (test-drift--with-file
@@ -606,8 +608,7 @@ NAMES are the columns the row names as differing."
                                  :divergences (,(test-drift--entry '("POINTS" "10" "12")
                                                                    '("PUBLISHED" "false" "true"))))))
           (test-drift--goto-row 'modified)
-          (let ((noninteractive nil))
-            (org-canvas-diff-adopt-drift))
+          (org-canvas-diff-adopt-drift)
           (expect (thing-at-point 'line t)
                   :to-match "ADOPTED   Lab 1 (POINTS, PUBLISHED written from Canvas; CANVAS_UPDATED_AT set to 2026-10-14T15:04:51Z, nothing sent)")
           (expect (get-text-property (point) 'org-canvas-diff-row) :to-be-truthy)
@@ -616,6 +617,51 @@ NAMES are the columns the row names as differing."
           (expect (thing-at-point 'line t) :not :to-match "POINTS"))
         (expect (test-org-canvas-api-call-count) :to-equal 0))
       (expect (test-drift--prop file "Lab 1" "POINTS") :to-equal "12")))
+
+  (it "asks before replacing an edit not pushed yet, and writes nothing on a no"
+    (test-drift--with-file
+      (let ((asked nil) (answer nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (push q asked) answer)))
+          (with-current-buffer
+              (test-drift--report-buffer
+               `((:name "Assignments"
+                  :divergences (,(plist-put (plist-put (test-drift--entry '("POINTS" "10" "12"))
+                                                       :remote-newer nil)
+                                            :canvas-unchanged t)))))
+            (test-drift--goto-row 'modified)
+            (let ((noninteractive nil))
+              (expect (org-canvas-diff-adopt-drift) :to-throw 'user-error)
+              (expect (thing-at-point 'line t) :to-match "CHANGED   Lab 1 (your edit, not pushed")
+              (expect (test-drift--prop file "Lab 1" "POINTS") :to-equal "10")
+              (setq answer t)
+              (org-canvas-diff-adopt-drift))))
+        (expect (length asked) :to-equal 2)
+        (expect (car asked) :to-match "'Lab 1' holds an edit you have not pushed\\.  Replace it with Canvas's value (POINTS: 10 -> 12)")
+        (expect (test-drift--prop file "Lab 1" "POINTS") :to-equal "12"))))
+
+  (it "asks nothing about edits when the heading is what was last pushed, or under a dry run"
+    (test-drift--with-file
+      (let ((row (test-drift--row (test-drift--entry '("POINTS" "10" "12"))))
+            (noninteractive nil))
+        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (error "Asked"))))
+          (let ((org-canvas--dry-run t))
+            (expect (org-canvas--drift-confirm-loss row) :to-be-truthy))
+          (cl-letf (((symbol-function 'org-canvas--publish-heading-clean-p)
+                     (lambda (_spec) t)))
+            (expect (org-canvas--drift-confirm-loss row) :to-be-truthy))))))
+
+  (it "asks before rewriting an override row, whose edit nothing dates"
+    (let ((asked nil) (noninteractive nil))
+      (cl-letf (((symbol-function 'y-or-n-p) (lambda (q) (setq asked q) nil)))
+        (expect (org-canvas--drift-confirm-loss
+                 (test-drift--row '(:kind override :state changed :title "S1" :where "Lab 1"
+                                    :fields (("Due At" "<a>" "<b>")))))
+                :to-be nil)
+        (expect asked :to-match "'S1' may hold an edit")
+        ;; Appending a row replaces nothing.
+        (expect (org-canvas--drift-confirm-loss
+                 (test-drift--row '(:kind override :state extra :title "S2")))
+                :to-be-truthy))))
 
   (it "asks before replacing a body, interactively"
     (test-drift--with-file

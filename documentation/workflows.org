@@ -193,15 +193,16 @@ A typical week involves adding new content, updating existing items, and keeping
    Create a visualization of the provided dataset using matplotlib.
    #+end_src
 
-2. If the assignment should appear in a module, add a reference in =modules.org=:
+   The assignment is published by the sync that creates it, since =PUBLISHED= defaults to true.  Add =:PUBLISHED: false= to its drawer to create it as a draft, as Canvas's own editor does.
+
+2. If the assignment should appear in a module, add an item in =modules.org=. The heading itself is the link; a link in the text below the heading is not read, and the item is skipped:
 
    #+begin_src org
-   ,** Homework 3
+   ,** [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    :PROPERTIES:
    :ITEM_TYPE: Assignment
    :COMPLETION_REQUIREMENT: must_submit
    :END:
-   [[file:assignments.org::*Homework 3: Data Visualization][Homework 3: Data Visualization]]
    #+end_src
 
 3. Sync just the changed files, or sync everything:
@@ -315,11 +316,11 @@ Then =M-x org-canvas-sync-announcement-at-point=.
 
 Run =M-x org-canvas-status= to see a summary of all content types:
 
-- How many items are synced per content type
-- Whether any items have never been synced
+- How many headings per content type are on Canvas (they carry a Canvas id)
+- How many are not yet created there
 - Whether any files have unsaved changes
 
-It reads only your Org files.  To compare them with what Canvas holds, run =M-x org-canvas-diff=.
+It reads only your Org files, and a heading you edited since its last push still counts as on Canvas.  To find edits you have not pushed, or changes made on Canvas, run =M-x org-canvas-diff=.
 
 ** Handling Conflicts
 
@@ -330,7 +331,7 @@ If a TA or co-instructor edited something in Canvas:
 3. Choose: *push* (your version wins), *pull* (Canvas version wins), or *skip* (deal with it later).
 4. Use capital letters (*P*, *L*, *S*) to apply the same choice to all remaining conflicts of that content type.
 
-If you're certain your local files should always win: =M-x org-canvas-force-push=.
+If you're certain your local files should always win: =M-x org-canvas-force-push=.  It overwrites every edit made on Canvas to the headings it sends, and asks once, naming the course, before it starts.
 
 * Per-Assignment Workflow
 
@@ -371,15 +372,14 @@ Link it from the assignment:
 
 ** 3. Add to a Module
 
-In =modules.org=, add the assignment as a module item:
+In =modules.org=, add the assignment as a module item. The heading itself is the link, not the text below it:
 
 #+begin_src org
-,** Lab 3
+,** [[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 :PROPERTIES:
 :ITEM_TYPE: Assignment
 :COMPLETION_REQUIREMENT: must_submit
 :END:
-[[file:assignments.org::*Lab 3: Functions][Lab 3: Functions]]
 #+end_src
 
 ** 4. Push to Canvas
@@ -516,8 +516,8 @@ Tasks to wrap up a course and prepare for the next semester.
 
 ** Final Grade Check
 
-1. Run =M-x org-canvas-status= to verify all content is synced, and
-   =M-x org-canvas-validate= one last time.
+1. Run =M-x org-canvas-diff= to verify nothing is left to push and nothing
+   changed on Canvas unseen, and =M-x org-canvas-validate= one last time.
 2. Pull the standing: =M-x org-canvas-pull-gradebook= writes every
    student's current and final scores — and any final grade override
    already set — into =gradebook.org=, and the grading queue
@@ -528,7 +528,7 @@ Tasks to wrap up a course and prepare for the next semester.
    receive, set a final grade override: edit the =* Final grade
    overrides= table the pull wrote in =gradebook.org= (one row per
    student, a percentage) and run =M-x
-   org-canvas-sync-final-grade-overrides= (=l= in the dispatch menu),
+   org-canvas-sync-final-grade-overrides= (=!= in the dispatch menu),
    or with =C-u= first to preview every change without sending.  It
    asks before it sends, naming every student whose override it will
    set and every one it will clear: a student with an override on

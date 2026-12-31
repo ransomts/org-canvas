@@ -68,6 +68,14 @@ autoloaded-with-core-only case."
             (push (list (plist-get entry :name) file-var id-prop) rows))))
       (sort rows (lambda (a b) (string-lessp (car a) (car b)))))))
 
+;;;; Naming the Course
+
+(defun org-canvas--course-label ()
+  "Return how a question names the active course: its name and id, or its id."
+  (if org-canvas--active-course-name
+      (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
+    (format "course %s" org-canvas-course-id)))
+
 ;;;; Status Overview
 
 (defun org-canvas--status-count-entries (file id-prop query
@@ -128,7 +136,10 @@ ID-PROP is the property used to identify synced items."
           (insert (format " (%s)%s\n"
                           (file-name-nondirectory file)
                           (if unsaved " [unsaved]" "")))
-          (insert (format "  Synced: %-4d  Pending: %-4d" synced pending))
+          ;; Not "Synced" and "Pending": a heading with an id may hold
+          ;; an edit no push has sent, and "Pending: 0" read as nothing
+          ;; left to push (walkthrough finding B-F14).
+          (insert (format "  On Canvas: %-4d  Not yet created: %-4d" synced pending))
           (when (and legacy (> legacy 0))
             (insert (format "  Legacy: %d (synced before change tracking)" legacy)))
           (when (> (plist-get counts :deleted) 0)
@@ -158,7 +169,8 @@ not what Canvas currently holds.  Use `org-canvas-diff' for that."
            buf (car entry) (cadr entry) (caddr entry)))
         (insert (format "\n%s\n" (make-string 60 ?=)))
         (insert "This is a local view: it reads the Org files and makes no API calls.\n")
-        (insert "Use M-x org-canvas-diff to compare against Canvas.\n")
+        (insert "\"On Canvas\" counts headings with a Canvas id, edited since the last push or not.\n")
+        (insert "Use M-x org-canvas-diff to compare against Canvas and find unpushed edits.\n")
         (insert "Use M-x org-canvas-sync to sync, M-x org-canvas-sync-dry-run to preview.\n"))
       (special-mode))
     (display-buffer buf)))

@@ -77,9 +77,10 @@
   :body-list-params '(("include[]" . "body"))
   :properties
   `((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
+     :default-fn org-canvas--published-default
      :api-key "published" :boolean-json t
      :compare-p org-canvas--page-published-comparable-p
-     :doc "Whether item is visible (default: true); not sent when PUBLISH_AT is set")
+     :doc "Whether item is visible (default: true; false until its module's PUBLISH_AT); not sent when PUBLISH_AT is set")
     ,org-canvas--no-module-property-spec
     (:org-prop "PUBLISH_AT" :data-key :publish_at :type timestamp
      :api-key "publish_at"
@@ -144,6 +145,9 @@ Logs warnings for invalid roles.  Returns RAW unchanged."
   :id-key :canvas-url
   :id-property "CANVAS_URL"
   :entity-name "Page"
+  :after-read
+  (lambda (raw pom)
+    (plist-put raw :published-raw (org-canvas--published-raw pom)))
   :after-transform
   (lambda (data)
     (org-canvas--page-validate-editing-roles (plist-get data :editing_roles))

@@ -91,7 +91,8 @@
   :query "LEVEL=1"
   :properties
   '((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
-     :doc "Whether the module is visible to students (default: true)")
+     :default-fn org-canvas--module-published-default
+     :doc "Whether the module is visible to students (default: true; false until its PUBLISH_AT)")
     (:org-prop "UNLOCK_AT" :data-key :unlock_at :type timestamp
      :doc "Date to unlock the module")
     ;; Canvas spells the field `require_sequential_progress'; the Org
@@ -197,7 +198,7 @@ Accepts comma-separated Canvas module IDs."
   "Read raw property strings from the module heading at POM."
   (list :title-raw (org-get-heading t t t t)
         :canvas-id (org-entry-get pom "CANVAS_ID")
-        :published-raw (org-entry-get pom "PUBLISHED")
+        :published-raw (org-canvas--module-published-raw pom)
         :position-raw (org-entry-get pom "POSITION")
         :unlock-at-raw (org-entry-get pom "UNLOCK_AT")
         :prerequisite-module-ids (org-entry-get pom "PREREQUISITE_MODULE_IDS")
@@ -449,19 +450,25 @@ used as a fallback when the exact heading text is not found."
       (let ((pos (org-canvas--module-heading-position abs-file heading title)))
         (when pos (cons abs-file pos))))))
 
+(defun org-canvas--module-item-link-parts (link-string)
+  "Return (FILE HEADING TITLE) of the file link in LINK-STRING, or nil.
+HEADING is nil for a link to a file rather than a heading."
+  (when (and link-string
+             (string-match
+              "\\[\\[file:\\([^]:]+\\)\\(?:::\\*\\(.+\\)\\)?\\]\\[\\(.+\\)\\]\\]"
+              link-string))
+    (list (match-string 1 link-string)
+          (match-string 2 link-string)
+          (match-string 3 link-string))))
+
 (defun org-canvas--module-item-target (link-string modules-file-dir)
   "Return (FILE . POSITION) for the object LINK-STRING points at, or nil.
 MODULES-FILE-DIR resolves relative paths.  The same links
 `org-canvas--module-resolve-link' follows, resolved to the owning
 *heading* rather than to its Canvas id — publishing a week means
 editing the file that owns each object."
-  (when (and link-string
-             (string-match
-              "\\[\\[file:\\([^]:]+\\)\\(?:::\\*\\(.+\\)\\)?\\]\\[\\(.+\\)\\]\\]"
-              link-string))
-    (let ((file (match-string 1 link-string))
-          (heading (match-string 2 link-string))
-          (title (match-string 3 link-string)))
+  (when-let* ((parts (org-canvas--module-item-link-parts link-string)))
+    (pcase-let ((`(,file ,heading ,title) parts))
       (if (string-match-p "\\.org\\'" file)
           (org-canvas--module-org-target file heading title modules-file-dir)
         ;; A direct file link is owned by a heading in files.org.
@@ -591,6 +598,131 @@ behind an unpublished module is never what was asked for."
        (let ((time (org-canvas--module-publish-at-time pom)))
          (and time (time-less-p (current-time) time)))))
 
+;;;;; Held Until the Release Date
+;;
+;; A heading silent on PUBLISHED is sent as published, so a module with
+;; a PUBLISH_AT in September and no PUBLISHED went live, with all it
+;; links, on the first sync in August (walkthrough finding B-F7).
+;; Silence beside a date still ahead now means unpublished, for the
+;; module, for an item that owns its state, and for the content its
+;; items link; a PUBLISHED that is written still decides by itself.
+
+(defun org-canvas--module-published-default (pom)
+  "Return what a module or item heading at POM silent on PUBLISHED means.
+Non-nil, published, unless its own PUBLISH_AT is still ahead."
+  (not (org-canvas--module-item-held-p pom t)))
+
+(defun org-canvas--module-published-raw (pom)
+  "Return PUBLISHED at the module or item heading POM for a push.
+Its written value; without one, \"false\" while its own PUBLISH_AT is
+still ahead, else nil."
+  (let ((written (org-entry-get pom "PUBLISHED")))
+    (cond ((and written (not (string-empty-p (string-trim written)))) written)
+          ((org-canvas--module-published-default pom) nil)
+          (t "false"))))
+
+(defvar org-canvas--module-scheduled-links-cache nil
+  "The last answer of `org-canvas--module-scheduled-links'.
+A list (BUFFER TICK LINKS): LINKS holds while BUFFER, visiting the
+modules file, is at modification TICK.")
+
+(defun org-canvas--module-scheduled-link (dir module-published module-time)
+  "Return the item at point as a scheduled link plist, or nil.
+Nil for an item that links no file and for one Canvas deleted.  DIR
+resolves its link; MODULE-PUBLISHED and MODULE-TIME are its module's
+written PUBLISHED and its release time."
+  (when-let* ((parts (and (not (org-canvas--sync-deleted-stamp))
+                          (org-canvas--module-item-link-parts
+                           (org-canvas--sync-heading-text)))))
+    (let ((org-p (string-match-p "\\.org\\'" (car parts))))
+      (when-let* ((file (if org-p
+                            (org-canvas--module-resolve-file-path (car parts) dir)
+                          (expand-file-name "files.org" dir))))
+        (list :file (file-truename file)
+              :path (unless org-p (car parts))
+              :heading (org-canvas--unescape-org-brackets
+                        (or (nth 1 parts) (nth 2 parts)))
+              :item-time (org-canvas--module-publish-at-time (point))
+              :module-published module-published
+              :module-time module-time)))))
+
+(defun org-canvas--module-scheduled-links-1 ()
+  "Return a scheduled link plist per linking item of the current buffer.
+Nil when no heading carries a PUBLISH_AT, the common case."
+  (when (save-excursion
+          (goto-char (point-min))
+          (re-search-forward "^[ \t]*:PUBLISH_AT:" nil t))
+    (let ((dir (file-name-directory (expand-file-name org-canvas-modules-file)))
+          published time)
+      (delq nil
+            (org-map-entries
+             (lambda ()
+               (if (= (org-outline-level) 1)
+                   (progn (setq published (org-entry-get (point) "PUBLISHED")
+                                time (org-canvas--module-publish-at-time (point)))
+                          nil)
+                 (org-canvas--module-scheduled-link dir published time)))
+             "LEVEL<=2" 'file)))))
+
+(defun org-canvas--module-scheduled-links ()
+  "Return the links of the modules file, read again only when it changed.
+See `org-canvas--module-scheduled-links-1'."
+  (let ((file (and (stringp org-canvas-modules-file)
+                   (expand-file-name org-canvas-modules-file))))
+    (when (and file (file-exists-p file))
+      (with-current-buffer (org-canvas--find-file-noselect file)
+        (let ((tick (buffer-chars-modified-tick)))
+          (pcase org-canvas--module-scheduled-links-cache
+            (`(,(pred (eq (current-buffer))) ,(pred (eql tick)) ,links) links)
+            (_ (let ((links (save-excursion (org-canvas--module-scheduled-links-1))))
+                 (setq org-canvas--module-scheduled-links-cache
+                       (list (current-buffer) tick links))
+                 links))))))))
+
+(defun org-canvas--module-link-state (link)
+  "Return whether LINK, a scheduled link plist, has its content out yet.
+`held' when the release date that rules it is still ahead, `live' when
+it has passed or none rules it, and nil when its module says
+PUBLISHED: false with no date, which says nothing of the content.  The
+item's own date rules first, then a module that says it is published,
+then the module's date."
+  (let* ((published (plist-get link :module-published))
+         (written (and published (not (string-empty-p (string-trim published)))))
+         (state (and written (org-canvas--interpret-boolean published)))
+         (time (or (plist-get link :item-time)
+                   (and (not state) (plist-get link :module-time)))))
+    (cond (time (if (time-less-p (current-time) time) 'held 'live))
+          ((or state (not written)) 'live))))
+
+(defun org-canvas--module-link-here-p (link)
+  "Return non-nil when LINK, a scheduled link plist, names the heading at point."
+  (if (plist-get link :path)
+      (equal (org-canvas--module-extract-heading-link-path
+              (org-canvas--sync-heading-text))
+             (plist-get link :path))
+    (org-canvas--sync-heading-matches-p (plist-get link :heading) nil nil)))
+
+(defun org-canvas--module-content-held-p (pom)
+  "Return non-nil when modules hold the content heading at POM for later.
+That is, a module item links it whose release date is still ahead, and
+no other item has it out already: content one module shows is not
+taken down because a later one lists it again.  The front page is never
+held, since Canvas refuses to unpublish it."
+  (when-let* ((links (org-canvas--module-scheduled-links)))
+    (org-with-point-at pom
+      (when-let* ((file (buffer-file-name (buffer-base-buffer)))
+                  (file (file-truename file)))
+        (let ((states (mapcar #'org-canvas--module-link-state
+                              (seq-filter
+                               (lambda (link)
+                                 (and (equal (plist-get link :file) file)
+                                      (org-canvas--module-link-here-p link)))
+                               links))))
+          (and (memq 'held states)
+               (not (memq 'live states))
+               (not (org-canvas--interpret-boolean
+                     (org-entry-get (point) "FRONT_PAGE")))))))))
+
 (defun org-canvas--module-item-release-markers (module-pom)
   "Return markers for the items under MODULE-POM whose PUBLISH_AT has passed.
 Markers for items that are not due are released before returning; the
@@ -608,12 +740,13 @@ MODULES-FILE-DIR resolves their links; TOUCHED accumulates buffers to
 save, exactly as in `org-canvas--module-publish-apply'.  Returns a
 plist (:released TITLES :unresolved TITLES :hidden TITLES), where
 `:hidden' repeats the released titles when the module around them is
-explicitly unpublished — the content is live but nobody can reach it."
+unpublished, or scheduled later — the content is live but nobody can
+reach it."
   (let ((released nil)
         (unresolved nil)
         (module-unpublished
          (not (org-canvas--interpret-boolean
-               (org-entry-get module-pom "PUBLISHED") t))))
+               (org-canvas--module-published-raw module-pom) t))))
     (dolist (marker (org-canvas--module-item-release-markers module-pom))
       (save-excursion
         (let ((result (org-canvas--module-publish-item

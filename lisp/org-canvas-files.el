@@ -141,8 +141,9 @@ uses (issue #50)."
   :container-heading-p #'org-canvas--file-pull-folder-heading-p
   :properties
   `((:org-prop "PUBLISHED" :data-key :published :type boolean :default t
+     :default-fn org-canvas--published-default
      :remote-fn org-canvas--file-remote-published
-     :doc "Whether the file is published to students (false sets locked)")
+     :doc "Whether the file is published to students (false sets locked; false until its module's PUBLISH_AT)")
     ,org-canvas--no-module-property-spec
     (:org-prop "HIDDEN" :data-key :hidden :type boolean
      :doc "Published but unlisted: reachable only by direct link")

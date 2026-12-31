@@ -12,7 +12,7 @@ Open the dispatch menu: =M-x org-canvas-dispatch=.  Every key is a single keystr
 |-----+------------------------------------+------------------------------------|
 | =s=   | =org-canvas-sync=                    | Sync all (with conflicts)          |
 | =d=   | =org-canvas-sync-dry-run=            | Preview sync (reads, never writes) |
-| =f=   | =org-canvas-force-push=              | Sync all, skip conflicts           |
+| =f=   | =org-canvas-force-push=              | Sync all, overwriting edits made on Canvas (asks first) |
 | =@=   | /sync-at-point submenu/              | Sync single heading                |
 
 ** Pull
@@ -59,7 +59,7 @@ From Lisp: =(org-canvas-pull-page TITLE)= and the same for each feature (=org-ca
 | =t=   | =org-canvas-test-connection=       | Test API connection                 |
 | =v=   | =org-canvas-validate=              | Validate offline (no API)           |
 | =V=   | =org-canvas-validate-all=          | Validate, push-only advice included |
-| =S=   | =org-canvas-status=                | Sync status overview                |
+| =S=   | =org-canvas-status=                | What the Org files hold: on Canvas, not yet created |
 | =h=   | =org-canvas-gradebook-what-if=     | Recompute every total under assignment-groups.org (read-only) |
 | =r=   | =org-canvas-diff=                  | Drift report (compare with Canvas)  |
 | =j=   | =org-canvas-diff-adopt-stamps=     | Adopt stamps of CHANGED rows with nothing to compare |

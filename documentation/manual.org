@@ -1942,7 +1942,7 @@ For most item types, org-canvas resolves links to find the Canvas ID:
 
 A link's heading part must be the exact text of a level-1 heading in the linked file, as =org-canvas-sync-assignment= and its siblings match a title: =[[file:assignments.org::*R1][R1]]= never resolves to =R10=, and a heading at level 2 or below, or one the link's description happens to name, does not answer.  In =files.org=, where files nest under folder headings, a heading at any depth answers.  A link whose heading part matches no such heading is skipped as unresolved, and =org-canvas-validate= reports it as a missing heading (#688).
 
-A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved.
+A heading that declares an =ITEM_TYPE= and links nothing -- a pull writes such a heading for a New Quiz or an external tool, whose content is not in the type's file -- is never sent as a SubHeader: with a =CANVAS_ID= it is updated by that id under its declared type, and without one it is skipped as unresolved, which =org-canvas-validate= reports as an error.  The usual cause is a link in the text below the heading, where nothing reads it: the heading itself must be the link.
 
 *** Moving Items Between Modules
 
@@ -2081,12 +2081,11 @@ An unpublished column, one already past due, and an item or module Canvas delete
 :REQUIRE_SEQUENTIAL_PROGRESSION: true
 :END:
 
-,** Course Overview
+,** [[file:pages.org::*Welcome to CS 101][Welcome to CS 101]]
 :PROPERTIES:
 :ITEM_TYPE: Page
 :COMPLETION_REQUIREMENT: must_view
 :END:
-[[file:pages.org::*Welcome to CS 101][Welcome to CS 101]]
 
 ,** Read Chapter 1
 :PROPERTIES:
@@ -2094,20 +2093,18 @@ An unpublished column, one already past due, and an item or module Canvas delete
 :INDENT: 1
 :END:
 
-,** Lab 1
+,** [[file:assignments.org::*Lab 1: Introduction to Python][Lab 1: Introduction to Python]]
 :PROPERTIES:
 :ITEM_TYPE: Assignment
 :COMPLETION_REQUIREMENT: must_submit
 :END:
-[[file:assignments.org::*Lab 1: Introduction to Python][Lab 1: Introduction to Python]]
 
-,** Week 1 Quiz
+,** [[file:quizzes.org::*Chapter 1 Quiz][Chapter 1 Quiz]]
 :PROPERTIES:
 :ITEM_TYPE: Quiz
 :COMPLETION_REQUIREMENT: min_score
 :MIN_SCORE: 70
 :END:
-[[file:quizzes.org::*Chapter 1 Quiz][Chapter 1 Quiz]]
 #+end_src
 
 ** rubrics.org
@@ -3039,7 +3036,7 @@ column and writes it under =* Final grade overrides= as a table:
 Student is a person's heading title in =people.org= (pull the roster
 first) or a literal =#id=; Override is a percentage, and a blank cell
 means no override.  Edit the table — add rows, change numbers, blank a
-cell — then run =M-x org-canvas-sync-final-grade-overrides= (=l= in the
+cell — then run =M-x org-canvas-sync-final-grade-overrides= (=!= in the
 dispatch menu's Submissions group), or with =C-u= first for a dry run.
 It lists every override it will set and every one it will clear, by
 name, and asks before sending.  The table is the whole set, as the
@@ -3717,7 +3714,7 @@ When a conflict is detected, org-canvas opens a =*canvas-conflict*= buffer showi
 - Every property that differs, such as the due date, points or publish state, with both values
 - The differences in the text, or a line saying the text is the same
 
-You then choose an action with a single keypress:
+You then choose an action with a single keypress.  =p= pushes here; in the drift report the same key pulls, and both prompts name the direction:
 
 | Key | Action    | Effect                                                   |
 |-----+-----------+----------------------------------------------------------|
@@ -3768,7 +3765,8 @@ this, a remote-modified entry killed the run outright: =read-char-choice= in a
 batch Emacs signals an end-of-file rather than taking a default.
 
 Note that =org-canvas-force-push= is not the same thing.  It disables conflict
-detection entirely and overwrites every remote edit without looking;
+detection entirely and overwrites every remote edit without looking, after
+asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
 =org-canvas-conflict-strategy= still detects the conflict and applies your
 standing answer to it.
 
@@ -3828,7 +3826,7 @@ published API leaves it out (#692).
 | Command                | Description                                  |
 |------------------------+----------------------------------------------|
 | =org-canvas-sync=        | Sync with conflict detection (default)       |
-| =org-canvas-force-push=  | Sync without conflict detection (overwrites) |
+| =org-canvas-force-push=  | Sync without conflict detection (overwrites; asks first) |
 
 ** Scope
 
@@ -3849,7 +3847,9 @@ M-x org-canvas-publish-module RET Week 03 RET
 #+end_src
 
 Sets =PUBLISHED: true= on the module and on the heading that owns each object its
-items point at, in whichever file that is, then offers to sync.
+items point at, in whichever file that is, then offers to sync.  The sync it
+offers is the whole course, so every other unpushed edit goes out with the week;
+answer no and sync the files yourself when some are not ready.
 =org-canvas-unpublish-module= is the reverse.
 
 The publish state is written to the object's own heading, never inferred from
@@ -3925,7 +3925,14 @@ Every =org-canvas-sync= applies any release whose date has passed, before the
 first feature syncs -- so the objects it publishes are pushed by that same run.
 The publish is written into the Org files as ordinary =PUBLISHED: true=
 properties, so the files stay the source of truth and re-running changes
-nothing.  A whole semester can be authored in August and release itself.
+nothing.
+
+Until its date a module goes to Canvas unpublished, and so does each assignment, classic quiz, discussion, page and file it links, so a whole semester can be authored and synced in August without showing Week 13.  Nothing has to say =PUBLISHED: false=.
+
+- Canvas does not release the week by itself: run =org-canvas-sync= after the date (or let a scheduled job run it).  Until then the week stays hidden.
+- A heading that writes =PUBLISHED: true= is published at once, whatever the date.  If a module is already live and you add a =PUBLISH_AT= ahead of now, the next sync takes it and its content down unless they say =PUBLISHED: true=.
+- Content that another module already shows stays published.  So does the front page.
+- A New Quiz is not covered: a push never sends its publish state, so check it on Canvas.
 
 =M-x org-canvas-apply-scheduled-releases= runs the same pass on its own.
 
@@ -4292,6 +4299,14 @@ object, pull one item -- happened somewhere else, by hand (#103).  The
 =*canvas-diff*= buffer is now in =org-canvas-diff-mode=, and each row is
 something the keys act on.
 
+A CHANGED row says whose change it is, as far as the dates tell:
+
+- =(Canvas updated ...)=: Canvas changed the item after your last sync.  You may have edited the heading as well; the values under the row show both sides.
+- =(your edit, not pushed: ...)=: Canvas has not changed the item since your last sync, so the difference is yours.  A sync sends it.
+- =(your unpushed edit or a change on Canvas: ...)=: Canvas keeps no change date for this kind of item (modules, module items, overrides), so read the two values.
+
+No key here sends your version to Canvas; a sync does.  =p= pulls: it replaces the heading with Canvas's version.  That is the opposite of =p= at a sync's conflict prompt, where it is push, so both screens spell the direction out.
+
 Each row kind meets its own subset of the keys; the grid is the map
 and the table after it the detail:
 
@@ -4335,8 +4350,8 @@ The detail, key by key:
 | =a=       | STALE-ACK               | Drop the acknowledgment                                             |
 | =a=       | CHANGED, no compared property differing | Adopt the Canvas timestamp as the heading's baseline (=org-canvas-diff-adopt-stamp=); refused when a property differs |
 | =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names an assignment's submissions and scores or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
-| =p=       | CHANGED                 | Pull the Canvas version over the heading (=org-canvas-pull-at-point=, which asks first) |
-| =A=       | CHANGED                 | Write what Canvas holds of the fields the row names into the heading, and nothing else (=org-canvas-diff-adopt-drift=); a body only if you say so; sends nothing |
+| =p=       | CHANGED                 | Pull the Canvas version over the heading (=org-canvas-pull-at-point=, which asks first); on a no the row stays as it was |
+| =A=       | CHANGED                 | Write what Canvas holds of the fields the row names into the heading, and nothing else (=org-canvas-diff-adopt-drift=); asks first when the heading may hold an edit you have not pushed; a body only if you say so; sends nothing |
 | =A=       | EXTRA (an override)     | Append the override to the heading's overrides table, the other rows untouched; sends nothing |
 | ~=~       | CHANGED                 | Show the Canvas version in full: every compared property, the title, and the body as HTML, as Org and as a unified diff (=org-canvas-diff-show-row=); writes nothing |
 | =p=       | CHANGED, EXTRA (New Quiz items) | Pull the quiz the item sits in over its heading, items included, after confirming |
@@ -4346,7 +4361,7 @@ The detail, key by key:
 | =g=       | anywhere                | Run the report again                                                |
 | =TAB= / =S-TAB= | anywhere          | Move to the next / previous row                                     |
 
-An action rewrites its row in place (=ACK=, =DELETED=, =PULLED=, =DROPPED=,
+An action rewrites its row in place (=ACK=, =DELETED=, =PULLED=, =GONE= (a pull found the item deleted), =DROPPED=,
 =ADOPTED=, =PARTIAL=, =STAMPED=) rather than re-running every list request; =g= refreshes when you
 want the totals recounted.  With =org-canvas--dry-run= bound, every key
 that writes (=a=, =k=, =p=, =A=, =s=, =S=) writes nothing and sends
@@ -4405,6 +4420,8 @@ nothing else:
   they are and written first.  A quiz's description, a New Quiz item's
   body, and a heading whose sub-headings are part of its body are held
   back: use ~=~ to read the text and copy what you want by hand.
+
+Taking Canvas's value throws away yours, so =A= asks first, naming both values, unless the heading is exactly what its last push sent.  Batch adoption never asks.
 
 A declared intent (=WANT_DOCUMENT_PROCESSOR=) and a link (=GROUP=,
 =RUBRIC_LINK=) are never adopted from Canvas.  When every field was written, =CANVAS_UPDATED_AT= takes
@@ -6103,7 +6120,7 @@ rather than the report.
 | Command                              | Description                                  |
 |--------------------------------------+----------------------------------------------|
 | =org-canvas-sync=                      | Sync all course content (with conflict detection) |
-| =org-canvas-force-push=                | Sync all, bypassing conflict detection       |
+| =org-canvas-force-push=                | Sync all, overwriting edits made on Canvas; asks first |
 | =org-canvas-sync-settings=             | Sync course settings and navigation tabs     |
 | =org-canvas-sync-grading-schemes=      | Create grading schemes (never edited in place) |
 | =org-canvas-sync-assignments=          | Sync assignments only                        |
@@ -6121,7 +6138,7 @@ rather than the report.
 | =org-canvas-sync-files=               | Upload files                                 |
 | =org-canvas-files-force-reupload=      | Re-upload every file, ignoring what Canvas already holds (=F= in the menu) |
 | =org-canvas-force-reupload-file-at-point= | Re-upload the file at point, ignoring what Canvas already holds (=z=) |
-| =org-canvas-sync-final-grade-overrides= | Push the final grade overrides in gradebook.org (=l= in the menu) |
+| =org-canvas-sync-final-grade-overrides= | Push the final grade overrides in gradebook.org (=!= in the menu) |
 | =org-canvas-sync-calendar-events=      | Sync calendar events                         |
 | =org-canvas-sync-overrides=           | Sync the date overrides (section, group, students) |
 | =org-canvas-extend-student=           | Give one student a new deadline on the assignment at point, sending that override alone |
@@ -6386,7 +6403,7 @@ The menu is organized into groups, each key a single keystroke:
 | Pull        | =p= =P= =u= ~=~ =A=       | Pull all, pull single..., pull the heading at point, show the Canvas version of the heading at point, adopt the Canvas item for the heading at point |
 | Delete      | =D= =O= =X=              | Delete all, cleanup orphans, delete at point...  |
 | Publish     | =m= =M= =n= =N= =R=        | Publish / unpublish a module and its contents, publish / unpublish the heading at point (only the flag), apply =PUBLISH_AT= releases |
-| Submissions | =g= =Q= =U= =y= =o= =q= =w= =a= =W= =K= =H= =I= =Y= =L= =G= =C= =T= =l= | Pull submissions, grading queue, pull the queue, similarity and AI Writing reports, open a grading file, quiz attempts, peer reviews, completion rule, score by section window, check comments, export comments, import comments, verify a push, uploaded text, push grades, push only sent comment edits, post grades, push final grade overrides |
+| Submissions | =g= =Q= =U= =y= =o= =q= =w= =a= =W= =K= =H= =I= =Y= =L= =G= =C= =T= =!= | Pull submissions, grading queue, pull the queue, similarity and AI Writing reports, open a grading file, quiz attempts, peer reviews, completion rule, score by section window, check comments, export comments, import comments, verify a push, uploaded text, push grades, push only sent comment edits, post grades, push final grade overrides |
 | Messages    | =e= =E=                 | Send unsent messages / the message at point      |
 | Tools       | =i= =c= =k= =b= =B= =t= =v= =V= =S= =h= =r= =j= =J= =Z= =x= =/= =%= | Init, switch course, new semester, open the heading at point on Canvas / its edit page (on a read-only course too), test connection, validate, validate all, status, gradebook what-if, drift report, adopt stamps, stamp moves, adopt all drifts, list external tools, search the live course, list every date it says |
 | Log         | =ll= =ld= =lc=           | Set log level, set log destination, clear log    |
@@ -6394,7 +6411,7 @@ The menu is organized into groups, each key a single keystroke:
 
 Sub-menus are available for per-item operations:
 
-- *Sync at point* (=@=): Sync a single heading -- page, assignment, discussion, announcement, module, rubric, assignment group, calendar event, quiz, new quiz, group category, grading scheme, a quiz's accommodations, or extend one student's deadline (=x=).
+- *Sync at point* (=@=): Sync a single heading -- page, assignment, discussion, announcement, module, rubric, assignment group, calendar event, quiz, new quiz, group category, grading scheme, a quiz's accommodations, or extend one student's deadline (=x=). A push at point in a file that belongs to another content type is refused, naming the command that file wants.
 - *Pull single* (=P=): Pull one content type from Canvas, including the read-only pulls (people, gradebook, rubric and quiz results, grading periods, submissions, quiz attempts, peer reviews).
 - *Delete at point* (=X=): Delete a single item from Canvas, or take the rubric off the assignment at point (=R=).
 
@@ -6517,7 +6534,7 @@ When multiple people edit content -- some via Org files, others via the Canvas w
 
 2. *Resolve conflicts interactively.*  If a TA edited an assignment in Canvas and you modified the same heading locally, =org-canvas-sync= opens a diff buffer showing both versions and prompts you to *push* (overwrite Canvas), *pull* (accept the TA's changes into your Org file), or *skip* (leave both untouched for now).  Use capital letters (=P=, =L=, =S=) to apply the same choice to all remaining conflicts.
 
-3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.
+3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.  It asks once before it overwrites anything.
 
 4. *Divide responsibilities.*  Consider splitting ownership -- the instructor manages content via Org files, TAs handle grading and student-facing interactions in Canvas.  Conflict detection prevents accidental overwrites in the overlap.
 
@@ -6624,7 +6641,7 @@ A final review workflow before making the course visible to students.
 
 3. *Sync everything.*  Run =M-x org-canvas-sync=.
 
-4. *Check status.*  Run =M-x org-canvas-status= to see a summary of synced items per module and any issues.
+4. *Check status.*  Run =M-x org-canvas-status= to see how many headings of each type are on Canvas and how many are not yet created.  It does not see an edit you have not pushed; =M-x org-canvas-diff= does.
 
 5. *Clean up orphans.*  Run =M-x org-canvas-cleanup-orphans= to find leftover items from earlier drafts; read the list before you say yes, since it also holds items made in the web UI.
 
@@ -6901,7 +6918,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 |----------+------+----------------+---------+-------------|
 | =POINTS= | number |  |  | Points possible |
 | =GRADING_TYPE= | enum | points, percent, letter_grade, gpa_scale, pass_fail, not_graded |  | How the assignment is graded |
-| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true) |
+| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true; false until its module's PUBLISH_AT) |
 | =NO_MODULE= | boolean | true, false |  | Kept out of every module on purpose: validate does not warn that no modules.org item links to it; never sent |
 | =VALIDATE_ACCEPT= | string |  |  | A validate finding kept on purpose: a check id, then the reason (date-order, lock-window, require-unlock, module-reach); several as VALIDATE_ACCEPT+ lines; never sent |
 | =POST_POLICY= | enum | automatic, manual |  | Grade post policy for this assignment when it differs from the course's (manual or automatic); omit to inherit |
@@ -6962,7 +6979,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 
 | Property | Type | Allowed values | Default | Description |
 |----------+------+----------------+---------+-------------|
-| =PUBLISHED= | boolean | true, false | true | Whether the discussion is visible to students (default: true) |
+| =PUBLISHED= | boolean | true, false | true | Whether the discussion is visible to students (default: true; false until its module's PUBLISH_AT) |
 | =NO_MODULE= | boolean | true, false |  | Kept out of every module on purpose: validate does not warn that no modules.org item links to it; never sent |
 | =VALIDATE_ACCEPT= | string |  |  | A validate finding kept on purpose: a check id, then the reason (date-order, lock-window, require-unlock, module-reach); several as VALIDATE_ACCEPT+ lines; never sent |
 | =DISCUSSION_TYPE= | enum | side_comment, threaded |  | side_comment, threaded |
@@ -6989,7 +7006,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 
 | Property | Type | Allowed values | Default | Description |
 |----------+------+----------------+---------+-------------|
-| =PUBLISHED= | boolean | true, false | true | Whether the file is published to students (false sets locked) |
+| =PUBLISHED= | boolean | true, false | true | Whether the file is published to students (false sets locked; false until its module's PUBLISH_AT) |
 | =NO_MODULE= | boolean | true, false |  | Kept out of every module on purpose: validate does not warn that no modules.org item links to it; never sent |
 | =HIDDEN= | boolean | true, false |  | Published but unlisted: reachable only by direct link |
 | =UNLOCK_AT= | timestamp |  |  | Date to make file available |
@@ -7068,7 +7085,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 
 | Property | Type | Allowed values | Default | Description |
 |----------+------+----------------+---------+-------------|
-| =PUBLISHED= | boolean | true, false | true | Whether the module is visible to students (default: true) |
+| =PUBLISHED= | boolean | true, false | true | Whether the module is visible to students (default: true; false until its PUBLISH_AT) |
 | =UNLOCK_AT= | timestamp |  |  | Date to unlock the module |
 | =REQUIRE_SEQUENTIAL_PROGRESSION= | boolean | true, false |  | Force items to be completed in order |
 | =PUBLISH_FINAL_GRADE= | boolean | true, false |  | Publish the final grade when this module is completed |
@@ -7116,7 +7133,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 
 | Property | Type | Allowed values | Default | Description |
 |----------+------+----------------+---------+-------------|
-| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true); not sent when PUBLISH_AT is set |
+| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true; false until its module's PUBLISH_AT); not sent when PUBLISH_AT is set |
 | =NO_MODULE= | boolean | true, false |  | Kept out of every module on purpose: validate does not warn that no modules.org item links to it; never sent |
 | =PUBLISH_AT= | timestamp |  |  | Canvas publishes the page at this time (needs Scheduled Page Publication) |
 | =FRONT_PAGE= | boolean | true, false |  | Set as course front page |
@@ -7173,7 +7190,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | Property | Type | Allowed values | Default | Description |
 |----------+------+----------------+---------+-------------|
 | =QUIZ_TYPE= | enum | assignment, practice_quiz, graded_survey, survey |  | The kind of quiz |
-| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true) |
+| =PUBLISHED= | boolean | true, false | true | Whether item is visible (default: true; false until its module's PUBLISH_AT) |
 | =NO_MODULE= | boolean | true, false |  | Kept out of every module on purpose: validate does not warn that no modules.org item links to it; never sent |
 | =VALIDATE_ACCEPT= | string |  |  | A validate finding kept on purpose: a check id, then the reason (date-order, lock-window, require-unlock, module-reach); several as VALIDATE_ACCEPT+ lines; never sent |
 | =SHUFFLE_ANSWERS= | boolean | true, false |  | Randomize answer order |

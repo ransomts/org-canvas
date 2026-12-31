@@ -44,6 +44,35 @@ to run the command at point instead."
 
 ;;;; 9. Push-at-Point Infrastructure
 
+(defun org-canvas--push-at-point-check-file (name)
+  "Refuse a push at point of NAME in another content type's file.
+NAME is the content type a push at point means, in any spelling.  The
+file already says what its headings are: an announcement pushed as an
+assignment was created as a published one, and its CANVAS_ID replaced
+\(walkthrough finding B-F5).  A file no content type is registered for
+is let through, and so is a buffer visiting none."
+  (let* ((entries (append (org-canvas--feature-entries)
+                          org-canvas--pull-feature-registry))
+         (owner (org-canvas--registry-entry-for-file (buffer-file-name) entries))
+         (id (org-canvas--feature-id (format "%s" name)))
+         (meant (cl-find-if (lambda (e)
+                              (eq id (org-canvas--feature-id (plist-get e :name))))
+                            entries)))
+    (when (and owner meant
+               (not (eq (plist-get owner :file-var) (plist-get meant :file-var))))
+      (let ((command (intern-soft
+                      (format "org-canvas-sync-%s-at-point"
+                              (org-canvas--singularize
+                               (symbol-name (org-canvas--feature-id
+                                             (plist-get owner :name))))))))
+        (user-error "%s holds %s, not %s; nothing was sent%s"
+                    (file-name-nondirectory (buffer-file-name))
+                    (downcase (plist-get owner :name))
+                    (downcase (plist-get meant :name))
+                    (if (commandp command)
+                        (format " (use M-x %s here)" command)
+                      ""))))))
+
 (defun org-canvas--push-at-point-finalize (data response ctx payload-hash title)
   "Finalize the push at point of TITLE and stamp its heading.
 CTX's :finalize-fn, the spec's finalize stage, is called with DATA,
@@ -84,6 +113,7 @@ when it returns rather than applied to every later push at point
   (org-canvas--sync-check-spec spec '(:feature :parse :build :push :finalize))
   (org-canvas--check-active-course-file "a push at point")
   (org-back-to-heading t)
+  (org-canvas--push-at-point-check-file (plist-get spec :registry-name))
   (org-canvas--push-at-point-climb (plist-get spec :query))
   (org-canvas--sync-refuse-deleted)
   ;; The heading's file is the buffer's, so the scope check needs no

@@ -82,12 +82,13 @@ The course report must make one list request per content type (and per child sec
 :CUSTOM_ID: diff-05
 :END:
 
-A heading whose id Canvas lists must produce a CHANGED row when any compared property, its title (DIFF-26) or its body (DIFF-27) differs from Canvas, or when Canvas's modification time is later than the heading's baseline ([[file:push-pipeline.org::#push-19][PUSH-19]]); otherwise it must produce no row. The modification time is =updated_at=, or the content type's declared field (=modified_at= for files, so a metadata-only touch of a file is not drift). A row whose Canvas time is newer says "Canvas updated" with that time.
+A heading whose id Canvas lists must produce a CHANGED row when any compared property, its title (DIFF-26) or its body (DIFF-27) differs from Canvas, or when Canvas's modification time is later than the heading's baseline ([[file:push-pipeline.org::#push-19][PUSH-19]]); otherwise it must produce no row. The modification time is =updated_at=, or the content type's declared field (=modified_at= for files, so a metadata-only touch of a file is not drift). A row whose Canvas time is newer says "Canvas updated" with that time; one whose Canvas time is known and not newer says the difference is the user's own edit, not pushed; one with a differing field and no time to compare says it cannot tell which.
 
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-modified-p" › "flags a remote item newer than the recorded baseline"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-modified-p" › "leaves an item Canvas has not touched since the baseline alone"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry" › "reports a field difference"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-entry" › "says nothing when the entry and Canvas agree"
+- Verified: =test/org-canvas-diff-test.el= › "whose change a CHANGED row is" › "tells the user's edit from Canvas's and from one nothing dates"
 - Verified: =test/org-canvas-diff-test.el= › "org-canvas--diff-feature for files (issue #94)" › "does not report a file whose bytes are unchanged"
 - Source: #51, #94
 
@@ -588,11 +589,13 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-46
 :END:
 
-=A= on a CHANGED row (=org-canvas-diff-adopt-drift=) must write, for each field the row lists, Canvas's value and nothing else: a registered property in the spelling a pull writes, even when it is the default, deleted when Canvas holds nothing; =TITLE= as the heading's text, keyword, priority and tags kept. A declared intent, a link property (DIFF-22; adopting it would mean writing a link) and a field no spec registers must never be written, each held with the reason. The body must be written only when the user says yes (=--body= in batch), only the heading's own text replaced with its overrides and accommodations tables kept verbatim; a body read through a module's own extractor, or one whose heading has sub-headings, must be held with the reason. =CANVAS_UPDATED_AT= must take Canvas's time only when every field was written. A heading that matched its last push must be hashed again; one with local edits must keep its =PAYLOAD_HASH=. A row with no field listed must adopt its stamp as DIFF-42 does. Nothing may be sent.
+=A= on a CHANGED row (=org-canvas-diff-adopt-drift=) must write, for each field the row lists, Canvas's value and nothing else: a registered property in the spelling a pull writes, even when it is the default, deleted when Canvas holds nothing; =TITLE= as the heading's text, keyword, priority and tags kept. A declared intent, a link property (DIFF-22; adopting it would mean writing a link) and a field no spec registers must never be written, each held with the reason. The body must be written only when the user says yes (=--body= in batch), only the heading's own text replaced with its overrides and accommodations tables kept verbatim; a body read through a module's own extractor, or one whose heading has sub-headings, must be held with the reason. =CANVAS_UPDATED_AT= must take Canvas's time only when every field was written. A heading that matched its last push must be hashed again; one with local edits must keep its =PAYLOAD_HASH=. When interactive and a title or property would be replaced, the verb must first ask, naming the Org and Canvas values, unless the heading is what its last push sent, and on a no write nothing. A row with no field listed must adopt its stamp as DIFF-42 does. Nothing may be sent.
 
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-adopt-changed (issue #498)" › "never adopts a link, holding it with the reason and keeping the stamp (issue #694)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before replacing a body, interactively"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before replacing an edit not pushed yet, and writes nothing on a no"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks nothing about edits when the heading is what was last pushed, or under a dry run"
 - Source: hard rule 19; #466, #498, #694; [[file:../architecture/decisions/drift-report.org::*A CHANGED Row Adopts What It Names, and Nothing Else (issue #498)][drift decisions, "A CHANGED Row Adopts What It Names, and Nothing Else"]]
 
 *** DIFF-47 Adopting an override row touches only that row of the table
@@ -600,10 +603,11 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-47
 :END:
 
-=A= on an EXTRA override row must append one row after the table's last, cells placed by the header's column titles and the other rows left as they are; a heading with no table must get one under its drawer. =A= on a CHANGED override row must rewrite only the dates the row names in the table row that claims the override. A MISSING override row must be held, never adopted. A date the table has no column for, an override with no date for a new table, and a CHANGED override no table row claims must be refused with the reason, the file untouched. Nothing may be sent.
+=A= on an EXTRA override row must append one row after the table's last, cells placed by the header's column titles and the other rows left as they are; a heading with no table must get one under its drawer. =A= on a CHANGED override row must rewrite only the dates the row names in the table row that claims the override, asking first when interactive. A MISSING override row must be held, never adopted. A date the table has no column for, an override with no date for a new table, and a CHANGED override no table row claims must be refused with the reason, the file untouched. Nothing may be sent.
 
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-append-override (issue #498)"
 - Verified: =test/org-canvas-drift-test.el= › "org-canvas--drift-rewrite-override (issue #528)"
+- Verified: =test/org-canvas-drift-test.el= › "org-canvas-diff-adopt-drift (issue #498)" › "asks before rewriting an override row, whose edit nothing dates"
 - Source: #498, #528
 
 *** DIFF-48 Batch adoption never asks, honours a dry run, and exits on what was left
@@ -623,9 +627,10 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-49
 :END:
 
-=p= on a CHANGED row must run =org-canvas-pull-at-point= on the row's heading, which asks first ([[file:pull.org::#pull-36][PULL-36]]). On an EXTRA row it must write a new heading only for a content type that pulls whole entries (classic quizzes, New Quizzes) and refuse others naming their pull command. Under a dry run it must pull nothing and name the row. On a New Quiz item row it must pull the item's quiz; on an override row, the assignment heading whose table it is. Any other row must be refused.
+=p= on a CHANGED row must run =org-canvas-pull-at-point= on the row's heading, which asks first ([[file:pull.org::#pull-36][PULL-36]]); on a no the row must stay as it was, and when Canvas no longer has the item the row must say so rather than that it was pulled. On an EXTRA row it must write a new heading only for a content type that pulls whole entries (classic quizzes, New Quizzes) and refuse others naming their pull command. Under a dry run it must pull nothing and name the row. On a New Quiz item row it must pull the item's quiz; on an override row, the assignment heading whose table it is. Any other row must be refused.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-pull (issue #103)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-pull (issue #103)" › "leaves the row as it was on a no, and says when Canvas lost the item"
 - Verified: =test/org-canvas-diff-items-test.el= › "New Quiz item rows (issue #322)" › "pulls the quiz an item row sits in, on CHANGED and EXTRA rows alike"
 - Verified: =test/org-canvas-diff-report-test.el= › "Assignment Overrides rows (issue #411)" › "visits the assignment heading, browses its page, pulls it, and refuses the rest"
 - Source: #103, #295, #322, #411

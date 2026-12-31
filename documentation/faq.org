@@ -291,13 +291,12 @@ Use the =INDENT= property (0-5):
 :ITEM_TYPE: SubHeader
 :END:
 
-,** Chapter 1 Notes
+,** [[file:pages.org::*Chapter 1 Notes][Chapter 1 Notes]]
 :PROPERTIES:
 :ITEM_TYPE: Page
 :INDENT: 1
 :COMPLETION_REQUIREMENT: must_view
 :END:
-[[file:pages.org::*Chapter 1 Notes][Chapter 1 Notes]]
 #+end_src
 
 * Files

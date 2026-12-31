@@ -66,7 +66,7 @@ A page heading must be matched to its Canvas page by =CANVAS_URL=, the page's sl
 :CUSTOM_ID: page-03
 :END:
 
-The body of a page's create or update must be one JSON object under the key =wiki_page=, carrying =title= and =body=, and, unless the heading writes =PUBLISH_AT= (PAGE-09), =published=: =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included. A heading whose title is empty must fail before any request with a validation error.
+The body of a page's create or update must be one JSON object under the key =wiki_page=, carrying =title= and =body=, and, unless the heading writes =PUBLISH_AT= (PAGE-09), =published=: =false= only when =PUBLISHED= is =false=, and =true= otherwise, the property absent included, except while a module holds the page for a later date ([[file:modules.org::#mod-35][MOD-35]]). A heading whose title is empty must fail before any request with a validation error.
 
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "wraps page data in wiki_page key"
 - Verified: =test/org-canvas-pages-test.el= › "org-canvas--page-build-payload" › "includes title in payload"
