@@ -322,7 +322,7 @@ More text.
          (expect html :not :to-match "More text")
          (expect html :not :to-match "Table of Contents"))))
 
-    (it "exports the children, with a table of contents, when not asked to drop them"
+    (it "exports the children, without contents or numbers, when not asked to drop them"
       (with-temp-org-buffer
        "* Course
 :PROPERTIES:
@@ -336,8 +336,32 @@ Own text.
        (goto-char (point-min))
        (let ((html (org-canvas--export-subtree-body-to-html)))
          (expect html :to-match "Own text")
-         (expect html :to-match "Navigation")
-         (expect html :to-match "Table of Contents"))))
+         (expect html :to-match ">Navigation</h")
+         (expect html :not :to-match "Table of Contents")
+         (expect html :not :to-match "section-number"))))
+
+    (it "gives a body contents and numbers when the file's options line asks"
+      (with-temp-org-buffer
+       "#+OPTIONS: ^:nil toc:t num:t
+* Course
+
+Own text.
+
+** Navigation
+1. Home
+"
+       (goto-char (point-min))
+       (search-forward "Own text")
+       (let ((html (org-canvas--export-subtree-body-to-html)))
+         (expect html :to-match "Table of Contents")
+         (expect html :to-match "section-number")))
+      (with-temp-org-buffer "#+OPTIONS: toc:t\n#+OPTIONS: toc:nil num:nil\n* Course\n"
+       (expect (org-canvas--body-export-option "toc") :to-be nil)
+       (expect (org-canvas--body-export-option "num") :to-be nil)))
+
+    (it "reads no options line below the first heading"
+      (with-temp-org-buffer "* Course\n#+OPTIONS: toc:t\n"
+       (expect (org-canvas--body-export-option "toc") :to-be nil)))
 
     (it "leaves an entry without children as it is"
       (with-temp-org-buffer

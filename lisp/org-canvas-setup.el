@@ -113,7 +113,9 @@ neither (issue #549)."
         (with-temp-file file
           (insert (format "#+TITLE: %s\n"
                           (capitalize (file-name-sans-extension filename))))
-          (insert "# Property reference: https://github.com/ransomts/org-canvas/blob/main/documentation/manual.org\n"))))))
+          (insert "# Property reference: https://github.com/ransomts/org-canvas/blob/main/documentation/manual.org\n")
+          (when (equal filename "assignment-groups.org")
+            (insert "# Each group is a level-2 heading with a WEIGHT, under a level-1 heading.\n")))))))
 
 ;;;###autoload
 (defun org-canvas-init ()

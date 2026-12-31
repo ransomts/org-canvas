@@ -596,11 +596,13 @@ In a nested =files.org=, each file must be matched by its =CANVAS_ID= wherever i
 :CUSTOM_ID: pull-44
 :END:
 
-The files pull must download a file only when nothing is at its local path, or when Canvas reports a size and the local copy is a different length. A failed download must be logged and must not stop the pull.
+The files pull must download a file only when nothing is at its local path, or when Canvas reports a size and the local copy is a different length. A local copy the instructor changed, one that is neither what the last push sent (=PAYLOAD_HASH=) nor, without that, as long as the last pull recorded (=SIZE=), must never be overwritten: it must be kept, named in a warning and in the closing line, and the heading must keep its =CANVAS_UPDATED_AT= and =PAYLOAD_HASH=, so the next push meets the conflict check. A failed download must be logged, must leave the local file as it was, and must not stop the pull.
 
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "skips when the local copy is already the right size (issue #158)"
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "fetches again when the local copy is a different length (issue #158)"
 - Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "handles download errors gracefully"
+- Verified: =test/org-canvas-files-pull-test.el= › "org-canvas--file-pull-download" › "leaves the old copy whole when the download breaks off"
+- Verified: =test/org-canvas-files-pull-test.el= › "a files pull and a local file changed since (H-L6)"
 - Source: #158; [[file:../architecture/pull-system.org::*Files: Three Pull Modes (issue #158)][pull-system.org, "Files: Three Pull Modes"]]
 
 ** Saving

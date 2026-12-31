@@ -438,7 +438,8 @@ is.
 =org-canvas-read-only= the push-only findings are held back and
 counted in =suppressed=, unless =--all=.  The links whose targets
 merely lack a Canvas id, which the text report folds into one line,
-are listed, marked =pending_sync=, and every one is also =push_only=.
+are listed, marked =pending_sync=, and every one is also =push_only=;
+they are counted as =pending=, not as warnings.
 =files_checked= and =files_skipped= count distinct files, as the text
 report's closing line does: =modules.org= counts once though modules
 and module items both read it (#693).  Errors and warnings come first,
@@ -452,7 +453,8 @@ under =--all= and is =[]= otherwise (#538).
 {"command": "validate",
  "course": "/home/me/courses/ethics/",  // org-canvas-directory
  "all": false,                          // --all given
- "counts": {"error": 1, "warning": 3, "note": 2},
+ "counts": {"error": 1, "warning": 3, "note": 2,
+            "pending": 4},              // links waiting for a first sync
  "files_checked": 12, "files_skipped": 0,  // distinct files
  "suppressed": 0,                       // push-only findings held back
  "accepted": 1,                         // findings an accept took out
@@ -1301,6 +1303,8 @@ that already has submissions cannot be unpublished, so in that case it reports
 the discrepancy and leaves the quiz alone -- open it in Canvas and save to
 regenerate the totals by hand.
 
+A new quiz with a question that failed stays unpublished, so students never open a quiz with a question missing; the sync says so, and the next one that sends every question publishes it.  A quiz already on Canvas that you unpublished there stays unpublished while its heading writes no =PUBLISHED=; write =PUBLISHED: true= to publish it.
+
 *** Quiz Properties
 
 | Property                   | Type      | Description                                                |
@@ -1313,7 +1317,7 @@ regenerate the totals by hand.
 | =UNLOCK_AT=                  | timestamp | When the quiz becomes available                            |
 | =LOCK_AT=                    | timestamp | When the quiz closes                                       |
 | =ACCESS_CODE=                | string    | Password required to take the quiz                         |
-| =SHOW_CORRECT_ANSWERS=       | boolean   | Show correct answers after submission (default: true)      |
+| =SHOW_CORRECT_ANSWERS=       | boolean   | Show correct answers after submission; left out, Canvas keeps what it has (true on a new quiz) |
 | =SHOW_CORRECT_ANSWERS_AT=    | timestamp | When to start showing correct answers                      |
 | =HIDE_CORRECT_ANSWERS_AT=    | timestamp | When to stop showing correct answers                       |
 | =HIDE_RESULTS=               | string    | =always= or =until_after_last_attempt=                         |
@@ -1365,6 +1369,8 @@ push time, rather than first seen in the next drift report.
 | =text_only_question=               | Body text only (instructions/headers)    |
 
 A =TYPE= outside this table (a typo such as =mutliple_answers_question=) is refused: that question fails with an error naming the valid types, sends nothing, and the quiz's other questions still sync (#692).  A quiz with a failed question or group counts as failed, so the run exits non-zero and the next push sends it again (#757).
+
+A classic quiz shows students a question's text, never its heading, so write the question under the heading, above the answers.  When nothing is written there, the heading is sent as the text.  Questions are kept in the order of the file: one that failed and is created later is moved to its place.
 
 A pull writes each type in the same format, so a quiz pulled from one
 course re-pushes into another with its answer keys: a matching
@@ -1513,40 +1519,48 @@ names when =people.org= is there to resolve them, and =#id= otherwise.
 
 This exam covers chapters 1-5.
 
-,** What is 2 + 2?
+,** Addition
 :PROPERTIES:
 :TYPE: multiple_choice_question
 :POINTS: 5
 :END:
+
+What is 2 + 2?
 
 - [X] 4
 - [ ] 3
 - [ ] 5
 - [ ] 22
 
-,** Python is a compiled language.
+,** Compiled or not
 :PROPERTIES:
 :TYPE: true_false_question
 :POINTS: 5
 :END:
 
+Python is a compiled language.
+
 - [ ] True
 - [X] False
 
-,** What keyword defines a function in Python?
+,** Function keyword
 :PROPERTIES:
 :TYPE: short_answer_question
 :POINTS: 5
 :END:
 
+What keyword defines a function in Python?
+
 - [X] def
 - [X] function
 
-,** Explain the concept of polymorphism.
+,** Polymorphism
 :PROPERTIES:
 :TYPE: essay_question
 :POINTS: 20
 :END:
+
+Explain the concept of polymorphism.
 
 ,** Vocabulary Bank
 :PROPERTIES:
@@ -2458,7 +2472,7 @@ Supported link formats:
 
 *** What a Change Costs
 
-Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted and the run names the files whose module items that cost. A file deleted on Canvas (the read is a 404) is uploaded fresh, with nothing deleted, and its heading takes the new id. When Canvas cannot say which folder the file is in for any other reason (the read times out or is refused), the file is not taken for moved: its heading fails with that error, nothing is deleted or uploaded, and the next push tries again.
+Canvas has no endpoint that edits a file's bytes, so a content change uploads the file again, into the folder it already lives in, asking Canvas to overwrite the file of the same name. Canvas mints a new file id, which the heading's =CANVAS_ID= takes, but it keeps the old id resolving to the new file and moves the module items onto it, so a link typed into a Page or Announcement body, a syllabus link or a student's bookmark still works. Nothing is deleted first: deleting before the upload is what took module items out of their modules (issues #71, #77). The one exception is a content change together with a move to another folder: there is no file of that name at the destination to overwrite, so the old Canvas file is deleted once the new one is up, and the run's last line names the files whose module links that cost and says to run =org-canvas-sync-modules=.  An upload that fails deletes nothing. A file deleted on Canvas (the read is a 404) is uploaded fresh, with nothing deleted, and its heading takes the new id. When Canvas cannot say which folder the file is in for any other reason (the read times out or is refused), the file is not taken for moved: its heading fails with that error, nothing is deleted or uploaded, and the next push tries again.
 
 Everything else is one =PUT= and keeps the id.  Renaming a heading, moving a
 file to a different folder, flipping =PUBLISHED= or =HIDDEN=, changing the
@@ -3934,7 +3948,7 @@ Until its date a module goes to Canvas unpublished, and so does each assignment,
 - Canvas does not release the week by itself: run =org-canvas-sync= after the date (or let a scheduled job run it).  Until then the week stays hidden.
 - A heading that writes =PUBLISHED: true= is published at once, whatever the date.  If a module is already live and you add a =PUBLISH_AT= ahead of now, the next sync takes it and its content down unless they say =PUBLISHED: true=.
 - Content that another module already shows stays published.  So does the front page.
-- A New Quiz is not covered: a push never sends its publish state, so check it on Canvas.
+- A New Quiz is not covered: a push never sends its publish state or its dates, and warns when the heading writes any, so set them on Canvas.
 
 =M-x org-canvas-apply-scheduled-releases= runs the same pass on its own.
 
@@ -5880,7 +5894,7 @@ deliberately tolerates rather than re-upload the whole course.
 Each file lands under a new Canvas id.  That is cheap now -- the upload
 overwrites the file where it stands, Canvas repoints the module items itself,
 and the old ids keep resolving -- with one exception: a file whose folder
-changed is deleted and recreated, and its module items come back on the next
+changed is uploaded to its new folder and then deleted from the old one, and its module items come back on the next
 modules sync.  Run =org-canvas-sync= rather than the files sync alone if any
 entry has moved.
 
@@ -6732,7 +6746,7 @@ settings sync has no headings to list one by one, so it prints
 write the run would send, keeping the per-feature lines adding up to the
 global total (#636).
 
-Note for files specifically: a real sync of a file whose content changed uploads the new content over the old file, and Canvas gives it a new ID while keeping the old one working and its module items pointing at it; the old file is deleted first only when the file moved to another folder (see "When a File Is Re-uploaded" in =architecture/api-interaction.org=).  A dry run reports this as "Would REPLACE" and performs neither step.
+Note for files specifically: a real sync of a file whose content changed uploads the new content over the old file, and Canvas gives it a new ID while keeping the old one working and its module items pointing at it; the old file is deleted, after the new one is up, only when the file moved to another folder (see "When a File Is Re-uploaded" in =architecture/api-interaction.org=).  A dry run reports this as "Would REPLACE" and performs neither step.
 
 ** Unmanaged Assignment Groups
 
@@ -7201,7 +7215,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =DUE_AT= | timestamp |  |  | Due date |
 | =UNLOCK_AT= | timestamp |  |  | When the quiz becomes available |
 | =LOCK_AT= | timestamp |  |  | When the quiz closes |
-| =SHOW_CORRECT_ANSWERS= | boolean | true, false |  | Show correct answers after submission (default: true) |
+| =SHOW_CORRECT_ANSWERS= | boolean | true, false |  | Show correct answers after submission (left out: as Canvas has it, true on a new quiz) |
 | =SHOW_CORRECT_ANSWERS_AT= | timestamp |  |  | When to start showing correct answers |
 | =HIDE_CORRECT_ANSWERS_AT= | timestamp |  |  | When to stop showing correct answers |
 | =HIDE_RESULTS= | enum | always, until_after_last_attempt |  | When to hide quiz results from students |

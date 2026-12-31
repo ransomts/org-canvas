@@ -207,6 +207,44 @@ when previewing."
      'PUT (format "%s/api/v1/files/%s" org-canvas-base-url file-id)
      :data (org-canvas--file-build-settings-payload data))))
 
+(defun org-canvas--file-restricted-p (data)
+  "Return non-nil when students are not to see DATA's file, or not yet."
+  (or (not (plist-get data :published))
+      (plist-get data :hidden)
+      (plist-get data :unlock-at)
+      (plist-get data :lock-at)))
+
+(defun org-canvas--file-settle-visibility (file-id data &optional ctx)
+  "Apply DATA's visibility to FILE-ID, just uploaded; return the reply.
+A fresh upload is open to students until this lands, so for a file
+they are not to see it is tried again at once.  When that fails too the
+file is noted under CTX's :file-exposed and the error says what it
+means, since \"failed\" alone reads as \"not there\"."
+  (condition-case err
+      (condition-case first
+          (org-canvas--file-apply-settings file-id data)
+        (error
+         (unless (org-canvas--file-restricted-p data)
+           (signal (car first) (cdr first)))
+         (org-canvas--log-warning org-canvas--logger
+           "[Stage 3: Settings] '%s' is uploaded but not yet hidden (%s); trying again"
+           (plist-get data :display-name) (error-message-string first))
+         (org-canvas--file-apply-settings file-id data)))
+    (error
+     (if (not (org-canvas--file-restricted-p data))
+         (signal (car err) (cdr err))
+       (org-canvas--ctx-push ctx :file-exposed (plist-get data :display-name))
+       (org-canvas--signal 'org-canvas-api-error
+         "'%s' is on Canvas and may be visible to students: hiding it failed (%s).  Sync it again now, or unpublish it in the web interface"
+         (plist-get data :display-name) (error-message-string err))))))
+
+(defun org-canvas--file-dates-kept (data response)
+  "Warn of dates in RESPONSE that are not in DATA, a file's heading."
+  (org-canvas--warn-dates-kept
+   (plist-get data :display-name) response
+   `(("UNLOCK_AT" unlock_at . ,(plist-get data :unlock-at))
+     ("LOCK_AT" lock_at . ,(plist-get data :lock-at)))))
+
 ;;;; 3. Stage: Execution (3-step upload)
 
 (defconst org-canvas--file-upload-confirm-retries 3
@@ -442,11 +480,10 @@ it.  A failed read other than a 404 signals; it never reads as a move."
 See `org-canvas--file-replacement-route'."
   (eq (org-canvas--file-replacement-route canvas-id folder-id) 'overwrite))
 
-(defun org-canvas--file-clear-way-for-upload (data canvas-id folder-id &optional ctx)
-  "Prepare Canvas to receive a replacement upload of DATA.
+(defun org-canvas--file-upload-route (canvas-id folder-id)
+  "Return and log the route of a replacement upload; delete nothing.
 CANVAS-ID is the file being replaced and FOLDER-ID its destination.
-CTX is the run context; a file deleted here is noted in its
-:file-recreated-ids so the run can say whose module items it lost.
+Returns the route of `org-canvas--file-replacement-route'.
 
 An upload into the folder the file already lives in replaces it: the
 preflight carries `on_duplicate=overwrite', and Canvas then repoints the
@@ -456,40 +493,72 @@ file — that is what removed module item 5832544 from its module and
 left the week with a hole in it (issues #71, #77).  The id rotates
 either way; only the collateral differs.
 
-A file that moved folders still deletes: there is no same-named file at
-the destination for the overwrite to replace, so skipping the delete
-would leave the old object behind with the module items still on it.
+A file that moved folders is still deleted, after its replacement is on
+Canvas (`org-canvas--file-delete-moved'): there is no same-named file
+at the destination for the overwrite to replace, so the old object
+would stay behind with the module items still on it.
 A file Canvas answers with a 404 is gone, so it is uploaded fresh with
 nothing deleted.  A file whose current folder cannot be read otherwise
 is not taken for moved: the read's error propagates before any DELETE
 or upload (#691)."
-  (pcase (org-canvas--file-replacement-route canvas-id folder-id)
-    ('overwrite
-     (org-canvas--log-debug org-canvas--logger
-       "[Stage 3: Execute] Overwriting file ID %s in place; Canvas repoints its module items"
-       canvas-id))
-    ('gone
-     (org-canvas--log-info org-canvas--logger
-       "[Stage 3: Execute] File ID %s is gone from Canvas; uploading it fresh"
-       canvas-id))
-    (_
-     (org-canvas--file-delete-moved data canvas-id ctx))))
+  (let ((route (org-canvas--file-replacement-route canvas-id folder-id)))
+    (pcase route
+      ('overwrite
+       (org-canvas--log-debug org-canvas--logger
+         "[Stage 3: Execute] Overwriting file ID %s in place; Canvas repoints its module items"
+         canvas-id))
+      ('gone
+       (org-canvas--log-info org-canvas--logger
+         "[Stage 3: Execute] File ID %s is gone from Canvas; uploading it fresh"
+         canvas-id)))
+    route))
 
 (defun org-canvas--file-delete-moved (data canvas-id ctx)
-  "Delete CANVAS-ID, the old object of DATA's file, before a move.
-CTX is the run context, where the file is noted as recreated.  A failed
-DELETE is a warning, and the upload goes on."
+  "Delete CANVAS-ID, the old object of DATA's file, now replaced elsewhere.
+Called once the new copy is on Canvas, never before: an upload that is
+refused must leave students the file they have.  CTX is the run
+context, where the file is noted as recreated, so the run can say whose
+module items it lost.  A failed DELETE is a warning: both copies stay."
   (org-canvas--log-debug org-canvas--logger
-    "[Stage 3: Execute] Replacing existing file ID: %s (moved folders, so the old object is deleted)"
+    "[Stage 3: Execute] Deleting file ID %s: its replacement is in another folder"
     canvas-id)
-  (org-canvas--ctx-push ctx :file-recreated-ids (plist-get data :display-name))
   (condition-case err
-      (org-canvas-api-request
-       'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url canvas-id))
+      (progn
+        (org-canvas-api-request
+         'DELETE (format "%s/api/v1/files/%s" org-canvas-base-url canvas-id))
+        (org-canvas--ctx-push ctx :file-recreated-ids (plist-get data :display-name)))
     (error
      (org-canvas--log-warning org-canvas--logger
-       "[Stage 3: Execute] Could not delete old file: %s"
-       (error-message-string err)))))
+       "[Stage 3: Execute] Could not delete old file: %s.  '%s' is on Canvas twice now; delete id %s there"
+       (error-message-string err) (plist-get data :display-name) canvas-id))))
+
+(defun org-canvas--file-run-upload (data folder-id)
+  "Upload DATA's file into folder FOLDER-ID, in Canvas's three requests.
+Returns the new file object.  An upload that failed part-way may be on
+Canvas all the same (`org-canvas--file-recover-upload-id'); one that is
+not signals its error."
+  (let ((display-name (plist-get data :display-name))
+        (local-path (plist-get data :local-path))
+        (folder-path (plist-get data :folder-path))
+        (payload (org-canvas--file-build-upload-request data folder-id)))
+    (condition-case err
+        (let* ((_ (message "Files: '%s' step 1/3 (notifying Canvas)..." display-name))
+               (step1-response (org-canvas--file-upload-step1-notify folder-id payload))
+               (_ (message "Files: '%s' step 2/3 (uploading %s)..."
+                           display-name (file-name-nondirectory local-path)))
+               (step2-response (org-canvas--file-upload-step2-send step1-response local-path))
+               (_ (message "Files: '%s' step 3/3 (confirming)..." display-name))
+               (final-response (org-canvas--file-upload-step3-confirm step2-response)))
+          (org-canvas--log-info org-canvas--logger "[Stage 3: Execute] Upload complete for '%s'" display-name)
+          final-response)
+      (error
+       (org-canvas--log-error org-canvas--logger
+         "[Stage 3: Execute] Upload failed for '%s' (path: %s, folder: %s): %s"
+         display-name local-path
+         (if (string-empty-p folder-path) "root" folder-path)
+         (error-message-string err))
+       (or (org-canvas--file-recover-upload-id data folder-id)
+           (signal (car err) (cdr err)))))))
 
 (cl-defun org-canvas--file-push-to-api (data &optional ctx)
   "Execute the full 3-step upload process for DATA.
@@ -498,10 +567,8 @@ Returns the dry-run sentinel `org-canvas--dry-run-response' without
 contacting Canvas when `org-canvas--dry-run' is non-nil.  The guard sits
 here rather than at the call site so a single check covers both the
 DELETE of the old file object and the 3-step upload."
-  (let* ((canvas-id (plist-get data :canvas-id))
-         (display-name (plist-get data :display-name))
-         (local-path (plist-get data :local-path))
-         (folder-path (plist-get data :folder-path)))
+  (let ((canvas-id (plist-get data :canvas-id))
+        (display-name (plist-get data :display-name)))
 
     (when org-canvas--dry-run
       (org-canvas--log-info org-canvas--logger "[DRY-RUN] Would %s '%s'"
@@ -511,37 +578,17 @@ DELETE of the old file object and the 3-step upload."
     (org-canvas--log-info org-canvas--logger "[Stage 3: Execute] Uploading '%s'" display-name)
 
     ;; Get or create the target folder
-    (let ((folder-id (org-canvas--file-target-folder-id folder-path)))
-
-      (org-canvas--log-debug org-canvas--logger "[Stage 3: Execute] Target folder ID: %s" folder-id)
-
-      (when canvas-id
-        (org-canvas--file-clear-way-for-upload data canvas-id folder-id ctx))
-
-      ;; Build upload payload
-      (let ((payload (org-canvas--file-build-upload-request data folder-id)))
-
-        ;; Execute 3-step upload
-        (condition-case err
-            (let* ((_ (message "Files: '%s' step 1/3 (notifying Canvas)..." display-name))
-                   (step1-response (org-canvas--file-upload-step1-notify folder-id payload))
-                   (_ (message "Files: '%s' step 2/3 (uploading %s)..."
-                        display-name (file-name-nondirectory local-path)))
-                   (step2-response (org-canvas--file-upload-step2-send step1-response local-path))
-                   (_ (message "Files: '%s' step 3/3 (confirming)..." display-name))
-                   (final-response (org-canvas--file-upload-step3-confirm step2-response)))
-              (org-canvas--log-info org-canvas--logger "[Stage 3: Execute] Upload complete for '%s'" display-name)
-              final-response)
-          (error
-           (org-canvas--log-error org-canvas--logger
-             "[Stage 3: Execute] Upload failed for '%s' (path: %s, folder: %s): %s"
-             display-name local-path
-             (if (string-empty-p folder-path) "root" folder-path)
-             (error-message-string err))
-           ;; The old file object is already gone by now, so before giving
-           ;; up check whether Canvas stored the upload anyway.
-           (or (org-canvas--file-recover-upload-id data folder-id)
-               (signal (car err) (cdr err)))))))))
+    (let* ((folder-id (org-canvas--file-target-folder-id
+                       (plist-get data :folder-path)))
+           (_ (org-canvas--log-debug org-canvas--logger
+                "[Stage 3: Execute] Target folder ID: %s" folder-id))
+           (route (and canvas-id
+                       (org-canvas--file-upload-route canvas-id folder-id)))
+           (response (org-canvas--file-run-upload data folder-id)))
+      (when (and (eq route 'moved)
+                 (not (equal (format "%s" (alist-get 'id response)) canvas-id)))
+        (org-canvas--file-delete-moved data canvas-id ctx))
+      response)))
 
 (defun org-canvas--file-search-by-name (display-name folder-path &optional folder-id)
   "Search for a file with DISPLAY-NAME in FOLDER-PATH on Canvas.
@@ -568,14 +615,14 @@ file elsewhere in the course could be mistaken for this one."
   "Look up DATA's file on Canvas in FOLDER-ID after a failed upload.
 An upload that errors part-way — a timeout on a large file, or step 3
 exhausting its confirmation retries — can still have been stored by
-Canvas.  The old file object was already deleted at that point, so
-giving up would leave CANVAS_ID pointing at a dead id while a live file
-sits under a new one; the next sync would then upload a duplicate.
+Canvas.  Giving up would leave CANVAS_ID pointing at the old object
+while a live file sits under a new id; the next sync would then upload
+a duplicate.
 
 Returns the recovered Canvas file object, or nil when nothing usable was
 found.  A match carrying the *old* id is rejected: that means the upload
-never landed (and the delete did not either), so the entry must stay
-dirty rather than be recorded as synced."
+never landed, so the entry must stay dirty rather than be recorded as
+synced."
   (let* ((display-name (plist-get data :display-name))
          (old-id (plist-get data :canvas-id))
          (found (org-canvas--file-search-by-name

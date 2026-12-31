@@ -833,12 +833,39 @@ stays ox-html's, which a pull knows to drop."
                    "\"")))
        text t t))))
 
+(defvar org-canvas--body-export-source nil
+  "The course file's buffer while a copy of one of its headings is exported.
+Nil when the export runs in that buffer itself.")
+
+(defun org-canvas--body-export-option (key)
+  "Return what the course file's #+OPTIONS line gives KEY, or nil.
+KEY is \"toc\" or \"num\".  Only the lines above the first heading are
+read: a body is exported from a copy of its heading, which never saw
+them.  Nil, Canvas's reader getting neither, is the default whatever
+Org's own is."
+  (with-current-buffer (or org-canvas--body-export-source (current-buffer))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((case-fold-search t)
+           (end (save-excursion
+                  (if (re-search-forward "^\\*+ " nil t) (point) (point-max))))
+           (value nil))
+       (while (re-search-forward
+               (format "^#\\+OPTIONS:.*[ \t]%s:\\([^ \t\n]+\\)" (regexp-quote key))
+               end t)
+         (setq value (car (read-from-string (match-string 1)))))
+       value))))
+
 (defmacro org-canvas--with-body-export-settings (&rest body)
   "Run BODY, an Org to HTML export, the way a pushed body is exported.
 Sub- and superscripts stay literal and a heading block comes back as
-the `<hN>' it was pulled from (issue #175)."
+the `<hN>' it was pulled from (issue #175).  Sub-headings bring neither
+a table of contents nor section numbers unless the file's own #+OPTIONS
+line asks for them."
   (declare (indent 0))
   `(let ((org-export-with-sub-superscripts nil)
+         (org-export-with-toc (org-canvas--body-export-option "toc"))
+         (org-export-with-section-numbers (org-canvas--body-export-option "num"))
          (org-export-filter-special-block-functions
           (cons #'org-canvas--html-heading-block-filter
                 org-export-filter-special-block-functions))
@@ -882,7 +909,8 @@ link to a file not uploaded yet is recorded there, not warned about."
            (end (save-excursion (org-end-of-subtree t) (point)))
            (content (buffer-substring beg end))
            (source-dir (file-name-directory
-                        (or (buffer-file-name) default-directory))))
+                        (or (buffer-file-name) default-directory)))
+           (org-canvas--body-export-source (current-buffer)))
       (with-temp-buffer
         (let ((default-directory source-dir))
           (insert content)

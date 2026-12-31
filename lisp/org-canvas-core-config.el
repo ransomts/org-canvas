@@ -1226,7 +1226,7 @@ the sync had already written (issue #97)."
     :pull-item-fn :conflict-apply-all :duplicate-apply-all :remote-touched
     :module-items-moved :module-items-pending :module-items-adopted
     :module-items-relocated
-    :file-changed-ids :file-recreated-ids :prepared :hash-fn :dry-run-in-push
+    :file-changed-ids :file-recreated-ids :file-exposed :prepared :hash-fn :dry-run-in-push
     :dry-run-uncompared :dry-run-preview-fn
     :outcome :heading-report :heading-payload :file-links-unsynced
     :registry-name :recreated :gone)
@@ -1246,7 +1246,8 @@ by a finalize post-fn that wrote to Canvas again, issue #124),
 :module-items-moved, :module-items-pending and :module-items-adopted
 \(modules), :module-items-relocated (modules: (ITEM-ID . MODULE-ID)
 string pairs moved by GraphQL this run, issue #352), :file-changed-ids
-and :file-recreated-ids (files), :prepared (what the spec's :prepare
+and :file-recreated-ids (files), :file-exposed (files a push could not
+hide), :prepared (what the spec's :prepare
 function returned before the first entry; the root outcome group id
 for outcomes), :hash-fn and :dry-run-in-push (the spec's :hash and
 whether its :dry-run is `push'), :dry-run-uncompared (the parts of the

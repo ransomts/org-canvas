@@ -355,20 +355,20 @@ A stamped heading whose =PAYLOAD_HASH= is a single hash, not the split form, mus
 
 ** Replacing a File Canvas Holds
 
-*** FILE-26 A re-upload overwrites in place and never deletes first, unless the file moved
+*** FILE-26 A re-upload overwrites in place, and never deletes before its replacement is up
 :PROPERTIES:
 :CUSTOM_ID: file-26
 :END:
 
-A re-upload of a stamped file into the folder Canvas holds it in must replace it there through =on_duplicate= =overwrite= and must never send a DELETE. A DELETE of the old file before the upload must happen only when a read of the file shows Canvas holding it in another folder than its heading now names. A read answered with a 404 means the file is gone from Canvas: it must be uploaded fresh with no DELETE, and the heading must take the new id. A read that fails any other way (a timeout, a 403) leaves the folder unknown, never moved: the heading must fail with the read's error, counted as a failure with one error line, and no DELETE and no upload may be sent, so its =CANVAS_ID= and =PAYLOAD_HASH= stay as they were. A failed DELETE must be a warning, and the upload must go on.
+A re-upload of a stamped file into the folder Canvas holds it in must replace it there through =on_duplicate= =overwrite= and must never send a DELETE. A DELETE of the old file must be sent only when a read of the file shows Canvas holding it in another folder than its heading now names, and only after the new copy is on Canvas under another id: an upload that is refused must leave the file students have. A read answered with a 404 means the file is gone from Canvas: it must be uploaded fresh with no DELETE, and the heading must take the new id. A read that fails any other way (a timeout, a 403) leaves the folder unknown, never moved: the heading must fail with the read's error, counted as a failure with one error line, and no DELETE and no upload may be sent, so its =CANVAS_ID= and =PAYLOAD_HASH= stay as they were. A failed DELETE must be a warning naming the id left behind, and the push must go on.
 
-- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-clear-way-for-upload"
+- Verified: =test/org-canvas-files-upload-test.el= › "replacing a file whose heading may have moved"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-replace-in-place-p"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api delete warning" › "logs warning when delete of old file fails"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "sends no DELETE and no upload when the file's folder cannot be read"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "overwrites in place when the read shows the same folder"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "uploads fresh with no DELETE when the read is a 404"
-- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "deletes first when the read shows another folder"
+- Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-push-to-api replacement requests" › "deletes the old copy last when the read shows another folder"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas--file-replacement-route"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas-sync-files with an unreadable file folder" › "fails the heading, sends no DELETE or upload, and keeps its stamps"
 - Verified: =test/org-canvas-files-upload-test.el= › "org-canvas-sync-files with an unreadable file folder" › "uploads a file gone from Canvas afresh and stamps the new id"
@@ -379,12 +379,13 @@ A re-upload of a stamped file into the folder Canvas holds it in must replace it
 :CUSTOM_ID: file-27
 :END:
 
-At the end of a files push, the files that were uploaded again under a new id must be named in one info line, and the files deleted and recreated (FILE-26) in one warning that says Canvas dropped their module items and a modules sync restores them. A file whose id did not change must not be named. A files push must never edit =modules.org=: a module whose item links a re-uploaded file must come out changed at the next modules push, because the item's resolved id changed, with its stored =PAYLOAD_HASH= left as it was.
+At the end of a files push, the files that were uploaded again under a new id must be named in one info line, and the files deleted and recreated (FILE-26) in one warning, and in the run's last message, saying that Canvas removed their module links and that =org-canvas-sync-modules= puts them back. A file whose id did not change must not be named. A files push must never edit =modules.org=: a module whose item links a re-uploaded file must come out changed at the next modules push, because the item's resolved id changed, with its stored =PAYLOAD_HASH= left as it was.
 
 - Verified: =test/org-canvas-files-test.el= › "files on the sync macro" › "reports changed and recreated ids from the context in :after-sync"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry unchanged skip" › "records the display name when the Canvas file ID changes"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-sync-parsed-entry unchanged skip" › "does not record a change when the ID stays the same"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas--file-warn-recreated-ids" › "says the module items are gone and how they come back"
+- Verified: =test/org-canvas-files-upload-test.el= › "the last message of a files sync" › "names the files whose module links went and what restores them"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-sync-files ID-change propagation" › "keeps module hashes intact; the items digest picks up the new ID"
 - Source: #71, #77
 
@@ -393,7 +394,7 @@ At the end of a files push, the files that were uploaded again under a new id mu
 :CUSTOM_ID: file-28
 :END:
 
-=org-canvas-files-force-reupload= (every file) and =org-canvas-force-reupload-file-at-point= (one) must ask first, saying new file ids will be minted (=org-canvas-assume-yes= and batch answer yes), do nothing on a no, and on a yes upload each file whatever its hash, with no conflict check and no legacy comparison, following FILE-26 for the delete. The force must end with the command; nothing may set it for later pushes. The at-point form must warn when its file had to be recreated.
+=org-canvas-files-force-reupload= (every file) and =org-canvas-force-reupload-file-at-point= (one) must ask first, naming the file as students see it and saying that what Canvas holds is replaced even if it changed there (=org-canvas-assume-yes= and batch answer yes), do nothing on a no, and on a yes upload each file whatever its hash, with no conflict check and no legacy comparison, following FILE-26 for the delete. The force must end with the command; nothing may set it for later pushes. The at-point form must refuse a folder heading, and a heading of another file, before it asks; it must say in its last message when the module links went (FILE-27), and must not say that a file was uploaded when it was not.
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-files-force-reupload"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-force-reupload-file-at-point"
@@ -422,9 +423,10 @@ A dry run of a files push must send no request but GETs, create no folder (it na
 :CUSTOM_ID: file-30
 :END:
 
-A files push must count each heading exactly once, as =:success= (uploaded or updated), =:skip= (unchanged, migrated, a folder heading, or a duplicate of FILE-22), =:conflict= or =:pulled= (FILE-23), =:fail=, =:dry-run= or =:dry-run-conflict=, and a failure must never stop the headings after it.
+A files push must count each heading exactly once, as =:success= (uploaded or updated), =:skip= (unchanged, migrated, or a duplicate of FILE-22), =:conflict= or =:pulled= (FILE-23), =:fail=, =:dry-run= or =:dry-run-conflict=, and a failure must never stop the headings after it. A folder heading is no file and must not be counted.
 
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-sync-files reported counts" › "counts each outcome exactly once"
+- Verified: =test/org-canvas-files-upload-test.el= › "the last message of a files sync" › "does not count the folder heading as a skipped file"
 - Verified: =test/org-canvas-files-test.el= › "files follow the pipeline's conflict rules (issue #691)" › "reports each in the run's counts"
 - Verified: =test/org-canvas-files-test.el= › "files on the sync macro" › "maps the tiers' outcomes onto the runner's push results"
 - Verified: =test/org-canvas-files-test.el= › "org-canvas-sync-files (mocked)" › "continues processing after individual file errors"
@@ -642,6 +644,27 @@ When =settings.org= gives =COURSE_IMAGE= as a local file, a settings push that i
 - Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "says a dry run would upload a changed image, and uploads nothing"
 - Verified: =test/org-canvas-settings-test.el= › "the course image hash (issue #691)" › "stamps no hash when nothing was uploaded"
 - Verified: =test/org-canvas-settings-test.el= › "a URL course image through a whole settings push (FILE-46, issue #725)" › "sends the URL unchanged as image_url and uploads nothing"
+
+** What Students Can Open
+
+*** FILE-47 A file that could not be hidden is said to be open
+:PROPERTIES:
+:CUSTOM_ID: file-47
+:END:
+
+A fresh upload is open to students until the visibility write of FILE-16 lands. When that write fails for a heading that is unpublished, hidden or dated, the push must send it once more at once; when it fails again, the heading's error and the run's last message must name the file and say that students may be able to open it. The heading's =CANVAS_ID= must be saved before the write. FILE-15 says what is kept for the next push.
+
+- Verified: =test/org-canvas-files-upload-test.el= › "hiding a file just uploaded (H-A17)"
+- Verified: =test/org-canvas-files-upload-test.el= › "the last message of a files sync" › "names the files students may see though their headings hide them"
+
+*** FILE-48 A date Canvas keeps is named
+:PROPERTIES:
+:CUSTOM_ID: file-48
+:END:
+
+When Canvas's reply to a file's settings holds an =UNLOCK_AT= or =LOCK_AT= the heading does not write, one warning must name it, as QUIZ-09 says of a quiz.
+
+- Verified: =test/org-canvas-files-upload-test.el= › "a file's dates Canvas keeps (H-A7)"
 
 * Left Open
 

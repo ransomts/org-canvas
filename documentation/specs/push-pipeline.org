@@ -780,6 +780,35 @@ When a heading that changed shares its Canvas id with another heading of its fil
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is refused at point, with the way out"
 - Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is found by a page's address too"
 
+*** PUSH-80 A child heading copied with its Canvas id is not pushed over another
+:PROPERTIES:
+:CUSTOM_ID: push-80
+:END:
+
+A quiz question, a question group or a New Quiz item that shares its Canvas id with another child of the same quiz must be sent by neither heading: both must fail, naming each other. Under a quiz that this push creates, the ids its children carry belong to another quiz: they must be forgotten and the children created. A New Quiz whose =CANVAS_ASSIGNMENT_ID= another heading carries is held back as PUSH-58 says.
+
+- Verified: =test/org-canvas-quiz-safety-test.el= › "a question heading copied with its id"
+- Verified: =test/org-canvas-quiz-safety-test.el= › "a New Quiz heading copied with its id"
+
+*** PUSH-81 A misspelled property name is warned about at the push
+:PROPERTIES:
+:CUSTOM_ID: push-81
+:END:
+
+When a heading about to be sent carries a property that nothing reads ([[file:validation.org::#val-73][VAL-73]]) and whose name is close to one its file's headings do read, the push must warn once, in the log and the echo area, naming both, and go on. An unchanged heading is not looked at.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "pushing a heading with a property name nobody reads (H-A15)"
+
+*** PUSH-82 A body carries no table of contents and no section numbers unless its file asks
+:PROPERTIES:
+:CUSTOM_ID: push-82
+:END:
+
+A body with sub-headings must reach Canvas without a table of contents and without numbers on its headings. When the =#+OPTIONS:= lines above the first heading of the file set =toc= or =num=, those settings must be followed.
+
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--export-subtree-body-to-html" › "exports the children, without contents or numbers, when not asked to drop them"
+- Verified: =test/org-canvas-core-html-test.el= › "org-canvas--export-subtree-body-to-html" › "gives a body contents and numbers when the file's options line asks"
+
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.

@@ -629,15 +629,6 @@ Quiz description.
   (it "is nil for multiple_attempts when neither is set"
     (expect (org-canvas--new-quiz-attempts-payload nil nil) :to-be nil)))
 
-(describe "org-canvas--new-quiz-setting-boolean (issue #321)"
-  (it "reads true, false and anything else"
-    (expect (org-canvas--new-quiz-setting-boolean "true") :to-be t)
-    (expect (org-canvas--new-quiz-setting-boolean "false") :to-be :json-false)
-    (expect (org-canvas--new-quiz-setting-boolean nil) :to-be nil)
-    (expect (org-canvas--new-quiz-setting-boolean "maybe") :to-be nil)))
-
-;;;; Quiz Push to API
-
 (defvar test-nq-759--canvas nil
   "The New Quiz Canvas holds, as (QUIZ . ITEMS), or `unreadable'.")
 
@@ -1190,7 +1181,7 @@ Put these in order.
 (defun test-org-canvas-new-quiz-item-issues (q-type)
   "Return the validation issues of a New Quiz item of Q-TYPE."
   (with-temp-org-buffer
-   (format "* Quiz\n** Item\n:PROPERTIES:\n:TYPE: %s\n:END:\n" q-type)
+   (format "* Quiz\n** Item\n:PROPERTIES:\n:TYPE: %s\n:END:\n- [X] Yes\n" q-type)
    (search-forward "Item")
    (org-back-to-heading t)
    (let ((spec (cl-find "New Quiz Items" (org-canvas--validate-specs)

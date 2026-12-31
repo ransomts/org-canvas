@@ -982,7 +982,7 @@ The course owner discovers that Canvas serves the wrong content for a file and r
 
 *** Main success scenario
 1. The course owner places point on the file heading and runs =org-canvas-force-reupload-file-at-point=, or runs =org-canvas-files-force-reupload= for every file in =files.org=.
-2. org-canvas asks for confirmation and states that new file ids will be minted.
+2. org-canvas asks for confirmation, naming the file and stating that what Canvas holds is replaced even if it changed there.
 3. The owner confirms; org-canvas prepares the files push as usual, running its course access check, ensuring every folder =files.org= names exists, and announcing any headings with legacy hashes.
 4. org-canvas uploads each targeted file whatever its hash, with no conflict check and no legacy comparison, creating a replacement in the same folder and sending no DELETE first.
 5. Canvas stores the upload and answers with a new file object; org-canvas stamps the heading's new =CANVAS_ID= and =CANVAS_UPDATED_AT= from =modified_at=, applies visibility and any declared usage rights, and writes the split =PAYLOAD_HASH= last.
@@ -997,11 +997,11 @@ The course owner discovers that Canvas serves the wrong content for a file and r
 - 2a. The owner runs a dry run of the files push (=org-canvas-sync-files= under =org-canvas--dry-run=): org-canvas sends only GET requests, creates no folder but names each one, writes nothing to =files.org=, and logs for each file whether it would upload, replace, update metadata or adopt a split hash, counting the first three as would sync.
 - 3a. A folder =files.org= names cannot be found or created: org-canvas stops the files push with an API error naming the folder before any upload; inside a course sync that counts as the files type failing and the rest of the course continues.
 - 3b. The course access check before the files push fails: org-canvas warns naming the error and goes on rather than stopping.
-- 3c. Point is on a folder heading: a push at point refuses with a user error saying it is a folder before any preparation; =org-canvas-sync-file-at-point= on a file heading runs the same folder and legacy-hash preparation as a whole files push.
+- 3c. Point is on a folder heading: a push at point, forced or not, refuses with a user error saying it is a folder before any question or preparation; =org-canvas-sync-file-at-point= on a file heading runs the same folder and legacy-hash preparation as a whole files push.
 - 4a. The local file is missing or larger than =org-canvas-max-file-size-mb=: that heading fails with an error naming the file before any request, counts as a failure rather than a skip, and the push goes on to the next heading.
 - 4b. A file is new and its target folder holds a file of the same name: org-canvas adopts the single twin, updates it in place when the bytes agree, uploads over it when they differ or when forced, and skips as a duplicate naming their ids when several twins exist; a dry run adopts nothing.
 - 4c. The file's Canvas folder read fails for a reason other than 404: org-canvas fails that heading, sends no DELETE and no upload, and leaves its id and hash as they were; a 404 means the file is gone, so it uploads fresh with no DELETE and takes the new id.
-- 4d. The file moved to another folder and Canvas still holds it in the old one: org-canvas sends a DELETE of the old copy first; a failed DELETE is a warning and the upload goes on; Canvas's folder read shows another folder only after a real read, since unknown is never treated as moved.
+- 4d. The file moved to another folder and Canvas still holds it in the old one: org-canvas uploads the new copy first and then sends a DELETE of the old one; a failed upload deletes nothing, and a failed DELETE is a warning; Canvas's folder read shows another folder only after a real read, since unknown is never treated as moved.
 - 5a. The upload times out: org-canvas fails with an error naming =org-canvas-upload-timeout= and saying Canvas may have stored the file anyway, then searches the target folder for the same name; a match under a new id is adopted and stamped, while a match under the old id or no match fails the heading with its original stamps.
 - 5b. The confirmation GET fails: org-canvas retries with growing waits for up to three attempts, refuses any =Location= off Canvas's host before sending the token, and signals the last error when all attempts fail.
 - 5c. Visibility or usage-rights writes fail after the upload: a failed visibility write fails the heading but keeps the new id and withholds =PAYLOAD_HASH= so the next push resends; a failed usage-rights write is only a warning and withholds the hash so the rights are retried.
@@ -3864,7 +3864,7 @@ The course needs a quiz, or an existing one needs a change.
 6. For a classic quiz, the system applies =PUBLISHED= last, so Canvas computes the totals with the questions in place.
 
 *** Extensions and alternate flows
-- 2a. A question type cannot be built: that question fails with the reason, the others are still sent, and the quiz counts as failed.
+- 2a. A question type cannot be built: that question fails with the reason, the others are still sent, and the quiz counts as failed. A classic quiz not yet published stays unpublished until every question is on Canvas.
 - 5a. An unstamped question matches one the quiz already holds: the system updates that one instead of creating a second.
 - 5b. A classic question group fails: its questions are not sent and the quiz is not published in that push.
 - 5c. A question was removed from Org: the push never deletes it on Canvas.
