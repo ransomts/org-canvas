@@ -11,7 +11,7 @@
 ;; marked :CONFLICT: and skipped (issue #431's rule, issue #440's
 ;; resolution).
 ;;
-;; `t' takes Canvas's version of the heading, `k' keeps the one in the
+;; C-c C-v t takes Canvas's version of the heading, k keeps the one in the
 ;; file; both rewrite the heading and its baseline and clear the mark,
 ;; so the next push goes through.  Nothing here sends anything to
 ;; Canvas.
@@ -75,7 +75,7 @@
 (declare-function org-canvas--submissions-notes-end "org-canvas-submissions-render"
                   ())
 (declare-function org-canvas--submissions-offer-to-post "org-canvas-submissions-push"
-                  (count))
+                  (count &optional line))
 (declare-function org-canvas--submissions-only-rows "org-canvas-submissions-comment-items"
                   (only rows))
 (declare-function org-canvas--submissions-partition-conflicts "org-canvas-submissions-push"
@@ -84,6 +84,10 @@
                   (assignment-id &optional only))
 (declare-function org-canvas--submissions-post-comment "org-canvas-submissions-entry"
                   (assignment-id user-id text &optional files))
+(declare-function org-canvas--submissions-comment-arrived-p "org-canvas-submissions-entry"
+                  (assignment-id user-id text files since))
+(declare-function org-canvas--submissions-read-live "org-canvas-submissions-push"
+                  (assignment-id))
 (declare-function org-canvas--submissions-push-all "org-canvas-submissions-push"
                   (assignment-id plan))
 (declare-function org-canvas--submissions-push-bulk-grades "org-canvas-submissions-push"
@@ -104,6 +108,7 @@
                   (submission))
 (declare-function org-canvas--submissions-trailing-grade-fields "org-canvas-submissions-push"
                   (change))
+(defvar org-canvas--submissions-live)
 (declare-function org-canvas--submissions-visibility-of "org-canvas-submissions-push"
                   (rows))
 (declare-function org-canvas--submissions-user-ids "org-canvas-submissions-push"
@@ -194,7 +199,7 @@ typed; nil when none of them is present."
          (rows (seq-filter (lambda (r) (or (nth 3 r) (nth 4 r)))
                            (org-canvas--submissions-rubric-rows)))
          (parts (delq nil
-                      (list (and score (format "SCORE %s" score))
+                      (list (and score (not (string-blank-p score)) (format "SCORE %s" score))
                             (and late (format "LATE_STATUS %s" late))
                             (and rows
                                  (concat "Rubric "
@@ -347,6 +352,36 @@ CONFLICT."
                 ""))
     ""))
 
+(defun org-canvas--submissions-over-maximum-p (change)
+  "Return the column's points when CHANGE scores more than them, else nil.
+Nil too in a column worth no points, where every score is extra."
+  (let ((points (org-canvas--submissions-file-property "POINTS_POSSIBLE"))
+        (score (plist-get change :new-score)))
+    (and points score (> (string-to-number points) 0)
+         (not (equal score (plist-get change :old-score)))
+         (> (string-to-number score) (string-to-number points))
+         points)))
+
+(defun org-canvas--submissions-describe-over-maximum (change)
+  "Return the note CHANGE's line gets for a score above the maximum, or \"\"."
+  (if-let* ((points (org-canvas--submissions-over-maximum-p change)))
+      (format " -- ABOVE THE MAXIMUM of %s" points)
+    ""))
+
+(defun org-canvas--submissions-over-maximum-note (diffs)
+  "Return the question's note counting DIFFS above the maximum, or \"\"."
+  (let ((over (cl-count-if #'org-canvas--submissions-over-maximum-p diffs)))
+    (if (> over 0) (format ", %d ABOVE THE MAXIMUM" over) "")))
+
+(defun org-canvas--submissions-foreign-files-note (drafts)
+  "Return the question's note on DRAFTS with another student's file, or \"\"."
+  (let ((count (cl-count-if
+                (lambda (d) (cl-some (lambda (f) (plist-get f :foreign)) (plist-get d :files)))
+                drafts)))
+    (if (> count 0)
+        (format ", %d WITH A FILE FROM ANOTHER STUDENT'S FOLDER" count)
+      "")))
+
 (defun org-canvas--submissions-describe-new-score (change)
   "Return the new score of CHANGE, spelled for its line.
 A cleared grade reads clear, never nil (issue #417)."
@@ -357,7 +392,7 @@ A cleared grade reads clear, never nil (issue #417)."
 (defun org-canvas--submissions-describe-changes (diffs)
   "Return DIFFS as one line per student: old and new score, rubric, lateness."
   (mapconcat (lambda (ch)
-               (format "  %s: %s → %s%s%s%s"
+               (format "  %s: %s → %s%s%s%s%s%s"
                        (plist-get ch :name)
                        (or (plist-get ch :old-score) "nil")
                        (org-canvas--submissions-describe-new-score ch)
@@ -365,7 +400,9 @@ A cleared grade reads clear, never nil (issue #417)."
                            (format " (%s)" reason)
                          "")
                        (org-canvas--submissions-describe-rubric ch)
-                       (org-canvas--submissions-describe-late ch)))
+                       (org-canvas--submissions-describe-late ch)
+                       (org-canvas--submissions-describe-over-maximum ch)
+                       (org-canvas--submissions-describe-group ch)))
              diffs "\n"))
 
 (defun org-canvas--submissions-send-batch (assignment-id diffs fields-fn what)
@@ -373,13 +410,24 @@ A cleared grade reads clear, never nil (issue #417)."
 One diff goes as a PUT, which is `completed' once it returns; several
 go through the bulk endpoint, whose background job is waited for
 \(`org-canvas--submissions-await-progress', issue #382).  WHAT names
-the diffs in the echo area while the job runs."
-  (if (cdr diffs)
-      (org-canvas--submissions-await-progress
-       (org-canvas--submissions-push-bulk-grades assignment-id diffs fields-fn)
-       (format "%d %s to assignment %s" (length diffs) what assignment-id))
-    (org-canvas--submissions-push-single-grade assignment-id (car diffs) fields-fn)
-    (list :state 'completed)))
+the diffs in the echo area while the job runs.  A request Canvas
+refused is `failed', and one it never answered `unconfirmed': the push
+goes on, so a late status it stored before is recorded and the closing
+line names what happened."
+  (condition-case err
+      (if (cdr diffs)
+          (org-canvas--submissions-await-progress
+           (org-canvas--submissions-push-bulk-grades assignment-id diffs fields-fn)
+           (format "%d %s to assignment %s" (length diffs) what assignment-id))
+        (org-canvas--submissions-push-single-grade assignment-id (car diffs) fields-fn)
+        (list :state 'completed))
+    (org-canvas-api-error
+     (org-canvas--log-error org-canvas--logger
+       "[Submissions] %s of %s not sent: %s" what
+       (mapconcat (lambda (d) (plist-get d :name)) diffs "; ") (error-message-string err))
+     (list :state (if (org-canvas--timeout-error-p err) 'unconfirmed 'failed)
+           :message (format "%s; %s" (mapconcat (lambda (d) (plist-get d :name)) diffs ", ")
+                            (org-canvas--api-error-message err))))))
 
 (defun org-canvas--submissions-send-grades (assignment-id diffs)
   "Send DIFFS for ASSIGNMENT-ID: one PUT, or the bulk endpoint for several.
@@ -619,12 +667,85 @@ the late statuses alone when not.  Return the names
       (format "; late policy lowers %d score(s), see FINAL_SCORE" (length lowered))
     ""))
 
+(defconst org-canvas--submissions-sending-property "COMMENT_SENDING"
+  "Student-heading property holding when a drafted comment's request began.
+Written and saved before the request, and removed with the draft.  Left
+behind, it marks a comment Canvas never confirmed, which the next push
+looks for before it sends the draft again.")
+
+(defconst org-canvas--submissions-sending-wait 300
+  "Seconds an unanswered comment is left alone before it is sent again.
+Canvas may still be working on the request it did not answer.")
+
+(defun org-canvas--submissions-mark-sending (user-id since)
+  "Set USER-ID's COMMENT_SENDING to SINCE, or remove it when nil, and save."
+  (save-excursion
+    (when (org-canvas--submissions-goto-user user-id)
+      (org-canvas--submissions-put-or-delete
+       org-canvas--submissions-sending-property since)))
+  (when buffer-file-name
+    (org-canvas--save-buffer)))
+
+(defun org-canvas--submissions-record-draft (draft)
+  "Move DRAFT, now on Canvas, under its student's Comments, and save.
+The save comes before the next comment goes out, so a push that is
+stopped sends only the rest the next time."
+  (save-excursion
+    (when (org-canvas--submissions-goto-user (plist-get draft :user-id))
+      (org-canvas--submissions-append-comment-to-buffer
+       (plist-get draft :name) (plist-get draft :text)
+       (mapcar (lambda (f) (plist-get f :name)) (plist-get draft :files)))
+      (org-canvas--submissions-reset-draft)))
+  (org-canvas--submissions-mark-sending (plist-get draft :user-id) nil))
+
+(defun org-canvas--submissions-draft-landed-p (assignment-id draft)
+  "Return non-nil when an earlier push already delivered DRAFT.
+Only a heading with COMMENT_SENDING is looked up on ASSIGNMENT-ID.  One
+Canvas does not show, and whose request is younger than
+`org-canvas--submissions-sending-wait', signals: it may still arrive."
+  (let* ((user-id (plist-get draft :user-id))
+         (since (save-excursion
+                  (and (org-canvas--submissions-goto-user user-id)
+                       (org-entry-get (point) org-canvas--submissions-sending-property)))))
+    (when since
+      (or (org-canvas--submissions-comment-arrived-p
+           assignment-id user-id (plist-get draft :text) (plist-get draft :files) since)
+          (when (time-less-p (current-time)
+                             (time-add (date-to-time since)
+                                       org-canvas--submissions-sending-wait))
+            (org-canvas--signal 'org-canvas-api-error
+              "Canvas did not answer when it was sent a few minutes ago, and may still deliver it; push again after %d minutes"
+              (/ org-canvas--submissions-sending-wait 60)))))))
+
+(defun org-canvas--submissions-deliver-draft (assignment-id draft)
+  "Send DRAFT to ASSIGNMENT-ID once, marked as under way while it is.
+A refusal removes the mark.  Without an answer Canvas is asked whether
+the comment is there; when it is not, the mark stays and the error is
+signalled, so the draft stays drafted."
+  (let ((user-id (plist-get draft :user-id))
+        (text (plist-get draft :text))
+        (files (plist-get draft :files))
+        (since (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))
+    (org-canvas--submissions-mark-sending user-id since)
+    (condition-case err
+        (org-canvas--submissions-post-comment assignment-id user-id text files)
+      (error
+       (cond ((not (org-canvas--timeout-error-p err))
+              (org-canvas--submissions-mark-sending user-id nil)
+              (signal (car err) (cdr err)))
+             ((not (org-canvas--submissions-comment-arrived-p
+                    assignment-id user-id text files since))
+              (signal (car err) (cdr err))))))))
+
 (defun org-canvas--submissions-post-draft (assignment-id draft)
   "Post DRAFT to ASSIGNMENT-ID and record it under its student's Comments.
-The draft is reset to the template once its comment is posted.  Its
+The draft is reset to the template once its comment is posted, and the
+file saved.  Its
 :files are uploaded and sent with it, and named in the record; a draft
 :refused for an attachment signals before anything is sent, a dry run
-included (issue #701).  Under `org-canvas--dry-run' nothing is sent,
+included (issue #701).  A draft an earlier, unanswered request already
+delivered is recorded without being sent again.  Under
+`org-canvas--dry-run' nothing is sent,
 uploaded or written: the draft stays where it is, for the real push to
 send (issue #442), and the log names its files and their sizes."
   (when-let* ((why (plist-get draft :refused)))
@@ -633,15 +754,9 @@ send (issue #442), and the log names its files and their sizes."
       (org-canvas--log-info org-canvas--logger
         "[DRY-RUN] Would send a comment to %s%s" (plist-get draft :name)
         (org-canvas--submissions-describe-draft-files (plist-get draft :files)))
-    (org-canvas--submissions-post-comment
-     assignment-id (plist-get draft :user-id) (plist-get draft :text)
-     (plist-get draft :files))
-    (save-excursion
-      (when (org-canvas--submissions-goto-user (plist-get draft :user-id))
-        (org-canvas--submissions-append-comment-to-buffer
-         (plist-get draft :name) (plist-get draft :text)
-         (mapcar (lambda (f) (plist-get f :name)) (plist-get draft :files)))
-        (org-canvas--submissions-reset-draft)))))
+    (unless (org-canvas--submissions-draft-landed-p assignment-id draft)
+      (org-canvas--submissions-deliver-draft assignment-id draft))
+    (org-canvas--submissions-record-draft draft)))
 
 (defun org-canvas--submissions-post-drafts (assignment-id drafts)
   "Post each of DRAFTS to ASSIGNMENT-ID, recording it under Comments as it lands.
@@ -706,8 +821,10 @@ Bank items to send, and COMMENTS the sent comments to edit or delete
    " and "))
 
 ;;;###autoload
-(defun org-canvas-submissions-push-grades ()
+(defun org-canvas-submissions-push-grades (&optional student)
   "Push every changed score, rubric table, and drafted comment in this buffer.
+With STUDENT, a prefix argument, only the student point is under is
+pushed, as `org-canvas-submissions-push-at-point' does.
 In a grading file a change is a SCORE that differs from its
 CANVAS_SCORE or a Rubric table whose rows differ from its
 CANVAS_RUBRIC; a drafted comment is text under a student's Comment to
@@ -731,7 +848,14 @@ under a student's Comments heading (issue #419).  The push is confirmed through
 `org-canvas--confirm'; under a manual post policy posting is offered
 afterwards, interactively only.  A script calls
 `org-canvas-push-submission-grades' instead (issue #381)."
-  (interactive)
+  (interactive "P")
+  (if student
+      (org-canvas-submissions-push-at-point)
+    (org-canvas--submissions-push-column)))
+
+(defun org-canvas--submissions-push-column ()
+  "Push the grading buffer at hand after asking, then offer to post.
+The body of `org-canvas-submissions-push-grades'."
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
   (org-canvas--submissions-ensure-context)
@@ -740,7 +864,8 @@ afterwards, interactively only.  A script calls
   (condition-case err
       (let ((result (org-canvas--submissions-push-current t)))
         (when (org-canvas--submissions-push-landed-p result)
-          (org-canvas--submissions-offer-to-post (plist-get result :pushed))))
+          (org-canvas--submissions-offer-to-post (plist-get result :pushed)
+                                                 (plist-get result :line))))
     (user-error (signal (car err) (cdr err)))
     (error (org-canvas--user-message "Error pushing: %s" (error-message-string err)))))
 
@@ -748,7 +873,7 @@ afterwards, interactively only.  A script calls
 (defun org-canvas-submissions-push-at-point ()
   "Push the student heading at point alone, after confirming.
 Its score, Rubric rows, late status, drafted comment and sent-comment
-edits go up through the push `S' runs, restricted to this student
+edits go up through the push of the whole column, restricted to this student
 \(`org-canvas--submissions-push-current' with ONLY, issue #441): the
 same conflict check, the same question through `org-canvas--confirm',
 the same baselines recorded and the file saved.  No Comment Bank item
@@ -769,16 +894,18 @@ Return the push's plist, nil when declined."
 (defconst org-canvas--submissions-changes-buffer-name "*canvas-push-changes*"
   "Name of the buffer that lists the changes while their push is confirmed.")
 
-(defun org-canvas--submissions-confirm-list (text question)
+(defun org-canvas--submissions-confirm-list (text question &optional ask)
   "Ask QUESTION with TEXT, the list it is about, in a window; return the answer.
 The echo area cannot hold both, and the question used to hide the
 list (finding C-F6).  The window goes away with the answer, and the
-list stays in the *Messages* buffer.  The question goes through
-`org-canvas--confirm', so when nobody is asked no window opens."
+list stays in the *Messages* buffer.  ASK is the function that asks, by
+default `org-canvas--confirm', which answers for a batch Emacs and
+`org-canvas-assume-yes', and then no window opens."
   (unless (string-empty-p text)
     (message "%s" text))
-  (if (or (string-empty-p text) noninteractive org-canvas-assume-yes)
-      (org-canvas--confirm question)
+  (if (or (string-empty-p text)
+          (and (not ask) (or noninteractive org-canvas-assume-yes)))
+      (funcall (or ask #'org-canvas--confirm) question)
     (save-window-excursion
       (with-current-buffer (get-buffer-create org-canvas--submissions-changes-buffer-name)
         (let ((inhibit-read-only t))
@@ -791,7 +918,7 @@ list stays in the *Messages* buffer.  The question goes through
                              '((display-buffer-reuse-window display-buffer-below-selected)))))
           (set-window-start window (point-min))
           (fit-window-to-buffer window (/ (frame-height) 2))))
-      (unwind-protect (org-canvas--confirm question)
+      (unwind-protect (funcall (or ask #'org-canvas--confirm) question)
         (kill-buffer org-canvas--submissions-changes-buffer-name)))))
 
 (defun org-canvas--submissions-push-list (diffs drafts conflicts comments refused)
@@ -836,7 +963,7 @@ and a batch Emacs answer it yes."
   (let ((seen (org-canvas--submissions-visibility-of (append diffs drafts))))
     (org-canvas--submissions-confirm-list
      (org-canvas--submissions-push-list diffs drafts conflicts comments refused)
-     (format "Push %s%s%s%s%s? "
+     (format "Push %s%s%s%s%s%s%s? "
              (org-canvas--submissions-describe-push diffs drafts bank (car comments))
              (if conflicts
                  (format ", skipping %d conflict(s)" (length conflicts))
@@ -847,6 +974,8 @@ and a batch Emacs answer it yes."
              (if (cdr comments)
                  (format ", leaving %d comment change(s) unsent" (length (cdr comments)))
                "")
+             (org-canvas--submissions-over-maximum-note diffs)
+             (org-canvas--submissions-foreign-files-note drafts)
              (if seen (format " (%s)" seen) "")))))
 
 (defun org-canvas--submissions-only-leftovers (only touched)
@@ -888,6 +1017,9 @@ the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
                 (org-canvas--submissions-split-refused
                  (org-canvas--submissions-only-rows
                   only (org-canvas--submissions-collect-grade-changes))))
+               (`(,collected . ,mixed)
+                (org-canvas--submissions-split-mixed-groups collected))
+               (refused (append refused mixed))
                (`(,pending ,drafts ,held)
                 (org-canvas--submissions-hold-conflicted
                  collected
@@ -895,6 +1027,8 @@ the :missing and :unchanged of `org-canvas--submissions-only-leftovers'."
                   refused
                   (org-canvas--submissions-only-rows
                    only (org-canvas--submissions-collect-comment-drafts)))))
+               (_ (when (or pending drafts)
+                    (org-canvas--submissions-read-live assignment-id)))
                (`(,changes . ,found)
                 (org-canvas--submissions-partition-conflicts assignment-id pending))
                (conflicts (append held found))
@@ -944,9 +1078,12 @@ marked only once the push goes ahead, with nothing to send included:
 a declined push changes nothing in the file (issue #690)."
   (org-canvas--submissions-ensure-context)
   (org-with-wide-buffer
-   (let ((assignment-id org-canvas-submissions--assignment-id))
+   (let ((assignment-id org-canvas-submissions--assignment-id)
+         (org-canvas--submissions-live nil))
      (unless assignment-id
        (user-error "No CANVAS_ASSIGNMENT_ID in this buffer"))
+     (when (eq org-canvas-submissions--current-view 'summary)
+       (user-error "The summary table is read-only; press v for the grading file and push from there"))
      ;; Grading is the \"submissions\" word of the allowlist, its own
      ;; axis beside the files: checked before the plan and the question,
      ;; so a scoped identity is refused before any read or send (#550).

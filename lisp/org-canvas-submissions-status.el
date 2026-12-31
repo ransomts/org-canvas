@@ -656,23 +656,24 @@ standard output.  Return the outcomes, plists of :name, :next,
 
 ;; A column graded outside Org (a paper exam scored on Gradescope and
 ;; sent to Canvas, a journal synced in) has no grading file, so neither
-;; P nor `org-canvas-push-submission-grades' can post it; the queue
-;; still lists it as post (N).  The command below posts columns by id
-;; or name, no grading file needed, through the same GraphQL mutation
-;; as P (`org-canvas--submissions-post-assignment').  Posting is what
-;; students see, so nothing here posts a column it was not given: the
-;; queue form posts the rows whose Next is post, and only when asked.
+;; `org-canvas-submissions-post-grades' nor
+;; `org-canvas-push-submission-grades' can post it; the queue still lists
+;; it as post (N).  The command below posts columns by id or name, no
+;; grading file needed, through the same GraphQL mutation
+;; (`org-canvas--submissions-post-assignment').  Posting is what students
+;; see, so nothing here posts a column it was not given: the queue form
+;; posts the rows whose Next is post, and only when asked.
 
 (defun org-canvas--submissions-post-one (assignment &optional ask)
   "Post the grades of the column ASSIGNMENT names; return its outcome.
 ASSIGNMENT is an id or an exact name, as
 `org-canvas--submissions-resolve-assignment' takes it, nil asking for
 the name.  With ASK the column and how many students will newly see a
-grade are named and the post confirmed.  The outcome is a plist of
-:id, :name and :state: `posted' when Canvas has posted them, `dry-run'
-under `org-canvas--dry-run', `declined' on a no, or `failed' or
-`unconfirmed', with :message saying why \(redacted).  A failure is
-reported and leaves the next column alone."
+grade are named and the post confirmed with a typed yes.  The outcome is a
+plist of :id, :name and :state: `posted' when Canvas has posted them,
+`dry-run' under `org-canvas--dry-run', `declined' on a no or with nothing
+to post, or `failed' or `unconfirmed', with :message saying why
+\(redacted).  A failure is reported and leaves the next column alone."
   (condition-case err
       (let* ((selected (org-canvas--submissions-resolve-assignment assignment))
              (id (format "%s" (alist-get 'id selected)))
@@ -697,14 +698,14 @@ reported and leaves the next column alone."
 ASSIGNMENTS is a Canvas assignment id (an integer or a string of
 digits), an assignment's exact name, or a list of them; nil, and an
 interactive call, read one name in the minibuffer.  No grading file is
-needed: this is the gradebook's Post Grades, the GraphQL mutation P
-sends, for a column graded anywhere (issue #495).  With ASK, which an
-interactive call sets, each column is confirmed first, by name and
-with how many students will newly see a grade.  Under
-`org-canvas--dry-run' nothing is sent; a course marked read-only is
-refused before anything is read.  Return one plist per column, in
-order, of :id, :name and :state: `posted' when Canvas has finished
-posting, `dry-run', `declined', or `failed' or `unconfirmed' with
+needed: this is the gradebook's Post Grades, the GraphQL mutation
+`org-canvas-submissions-post-grades' sends, for a column graded
+anywhere (issue #495).  With ASK, which an interactive call sets, each column is
+confirmed first, by name and with how many students will newly see a
+grade.  Under `org-canvas--dry-run' nothing is sent; a course marked
+read-only is refused before anything is read.  Return one plist per
+column, in order, of :id, :name and :state: `posted' when Canvas has
+finished posting, `dry-run', `declined', or `failed' or `unconfirmed' with
 :message; so a script posts the two halves of an exam with
 
   (org-canvas-post-grades \\='(\"2499696\" \"2499697\"))"

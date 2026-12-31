@@ -81,6 +81,7 @@ Hurts the whole class at once, and a release cannot be taken back from org-canva
 - Checked: run (S5, S5b). The stub's submissions carried =posted_at=, the conflict check had just read them, and the question still said hidden. No request reads the assignment's policy.
 - Smallest fix: take =posted_at= from the column the conflict check already reads, and re-read =post_manually= with it; after =P= completes, stamp the headings or mark the file as posted. When neither is known, say "as of the last pull".
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the question reads =posted_at= and the post policy from Canvas before it says who sees the grade, and posting writes =POSTED_AT= back
 
 *** H-G9 Releasing a half-graded column also releases every grade given later
 :PROPERTIES:
@@ -93,6 +94,7 @@ Hurts the whole class at once, and a release cannot be taken back from org-canva
 - Checked: read, and run for the payload. The contract file lists an optional =gradedOnly= on =PostAssignmentGradesInput=, and the code never sends it. The effect on Canvas needs one sandbox probe.
 - Smallest fix: count the ungraded in the question ("60 are ungraded; their grades will show as soon as they are pushed"), or send =gradedOnly: true=.
 - Multi-request?: one mutation, then waiting for a job
+- Status: fixed on 2026-12-31, posting sends =gradedOnly: true=, so only students with a grade are released (the effect on Canvas was not measured)
 
 *** H-G16 =post= by name releases the first of two columns with that name
 :PROPERTIES:
@@ -105,6 +107,7 @@ Hurts the whole class at once, and a release cannot be taken back from org-canva
 - Checked: run (T6): with ids 70 and 77 under one name, 70 was posted and nothing was said.
 - Smallest fix: refuse a name that matches more than one assignment and list the ids.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, a name that two columns have is refused with the ids, by =post=, pull, open and push alike
 
 ** Harm: a student gets a wrong, lost or cleared grade, comment, rubric assessment, late status or final grade override
 
@@ -132,6 +135,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (T1, P2). The table was exactly as the pull writes it; the mutations set enrollment 103 to 88 and cleared 104.
 - Smallest fix: write =#id= when a name is not unique in =people.org=, and make the resolver refuse a title that matches two headings. The resolver is shared with extensions, quiz accommodations and messages, so one fix covers them all.
 - Multi-request?: =org-canvas-sync-final-grade-overrides=: one mutation per student, all sets, then all clears
+- Status: fixed on 2026-12-31, the pull writes =#id= for a name two people have, the resolver refuses a name two headings carry and lists their ids, and extensions, accommodations and messages use the same resolver
 
 *** H-G2 A slow answer sends the same message or comment up to four times
 :PROPERTIES:
@@ -144,6 +148,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S11, S12, S6). With =plz= stubbed to time out three times, four identical POSTs to =/conversations= and four identical comment PUTs were made. That Canvas finishes a request after the client leaves is general knowledge, not measured.
 - Smallest fix: retry after a timeout, a dropped answer, 502 or 504 only when the request can be repeated safely (GET, and PUTs that set a value). For a message or comment, say "Canvas may have it", read back the inbox or the submission's comments, and send only if it is missing. This also affects every other POST that creates something.
 - Multi-request?: yes, see the list at the end
+- Status: fixed on 2026-12-31, a request that carries a comment or a message is never repeated, and after a lost answer Canvas is read to see whether it arrived
 
 *** H-G3 A line starting with bold text cuts the comment, and a refresh deletes the rest
 :PROPERTIES:
@@ -156,6 +161,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S9). The PUT carried only "Good start."; after a refresh the bold line and the line below it were gone from the file.
 - Smallest fix: end a section at a real heading only (=^\*+ = with a space). Refuse a draft, naming the student, when text would be left behind.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, only stars followed by a space end a draft; a draft that a heading cuts short is held back, and a refresh keeps every line
 
 *** H-G4 Two columns whose names make one file name share one grading file, and scores move to the wrong column
 :PROPERTIES:
@@ -168,6 +174,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S2). A 9 and "Feedback on quiz 77", typed for column 77, were sent to column 78; the refresh said "no changes".
 - Smallest fix: when the file named after a column carries another column's id, do not reuse it; add the id to the new file's name.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the second column's file carries its id in its name, and each column is found by its id
 
 *** H-G6 Group work graded together: one member's score is given to all, and the file does not know
 :PROPERTIES:
@@ -180,6 +187,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S10) for our side: two scores sent for one group, both recorded as Canvas's, no note. That Canvas spreads the grade is known from its documentation and source, not measured. =org-canvas-submissions-verify= would show the difference if someone runs it.
 - Smallest fix: write the group's name on each heading and a header property when the column is graded by group; refuse a push in which members of one group differ; say "applies to the whole group" in the question.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the file says that the column is graded by group and names each group; members given different grades are held back, and the question says whom one grade reaches (what Canvas does was not measured)
 
 *** H-G7 A 0 typed for missing work lands on work handed in since
 :PROPERTIES:
@@ -192,6 +200,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (T10, T10b). Both sent the 0; after the refresh the heading had SCORE 0, ATTEMPT 1 and no CONFLICT.
 - Smallest fix: treat a missing =ATTEMPT= as 0 in the conflict check and in the refresh when a score is typed, and mark CONFLICT "submitted since you typed this".
 - Multi-request?: no
+- Status: fixed on 2026-12-31, a heading without an attempt counts as attempt 0, so work handed in since holds the typed grade back as a conflict
 
 *** H-G11 The completion rule gives 0 to students whose work is not due yet
 :PROPERTIES:
@@ -204,6 +213,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S7): a student due in 2099 was given 0 and it was pushed. The window rule was read.
 - Smallest fix: give 0 to =missing= only; count =unsubmitted= apart as "not due or no due date, left alone".
 - Multi-request?: no
+- Status: fixed on 2026-12-31, only work Canvas marks missing gets a 0; the rest stays unscored and is counted in the closing line
 
 *** H-G12 An old overrides table undoes what a colleague did since the pull
 :PROPERTIES:
@@ -216,6 +226,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (T1): 90 went back to 70, and an 85 with no row was cleared.
 - Smallest fix: record each pulled value and skip, by name, rows Canvas changed since; never clear in batch a student who was not in the pulled table.
 - Multi-request?: as H-G1
+- Status: fixed on 2026-12-31, the pull records the overrides it saw, and one changed or added on Canvas since is held back and named
 
 *** H-G13 When the grade fails after the late status, the student keeps the penalty and the file blames Canvas
 :PROPERTIES:
@@ -228,6 +239,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S8): the second push sent nothing and named one conflict.
 - Smallest fix: turn a failed single PUT into the same =failed= outcome the bulk path gives, so late statuses are recorded and the message names the row. Also treat a live status equal to the typed one as no conflict even when the score still differs.
 - Multi-request?: yes, see the list
+- Status: fixed on 2026-12-31, each late status is recorded and saved when Canvas stored it, so a failed grade stays a change and the next push sends it
 
 *** H-G14 A push or send stopped halfway sends the same comments and messages again
 :PROPERTIES:
@@ -240,6 +252,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (T2, T2b): the first student's comment was sent twice; =SENT_AT= was not on disk after the first message.
 - Smallest fix: save after each comment and each message.
 - Multi-request?: yes, see the list
+- Status: fixed on 2026-12-31, each comment and message is marked before it is sent and saved as sent before the next request
 
 *** H-G15 The editable summary table gives one namesake the other's score, and overwrites newer grades
 :PROPERTIES:
@@ -252,6 +265,7 @@ Hurts one student or a few, sometimes at the registrar, and usually without the 
 - Checked: run (S4, S4b). An unedited table gave the change 5 → 6 and sent it; a score Canvas had raised to 10 was overwritten with 7 and no read was made first.
 - Smallest fix: make the table read-only and send people to the grading file, or carry the user id on each row and run the conflict check.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, the summary table is read-only, and grades are pushed from the grading file only
 
 ** Harm: one student's work, grade, feedback or name reaches another student or the public
 
@@ -277,6 +291,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (S1): group 901 (Lab groups) was used, not 955; user 11, not 12.
 - Smallest fix: refuse a title that matches two headings, listing them with their group set and =#id=; name the set and the people in the question.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, a name that two groups or two people have is refused with the ids, by the resolver of H-G1
 
 *** H-G10 Students whose names have no Latin letters share one download folder, so one is graded on another's work
 :PROPERTIES:
@@ -289,6 +304,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (S3): both links opened the same content.
 - Smallest fix: add the user id to the folder name.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, each student's download folder ends in the user id, and an old folder that two students share is no longer linked
 
 *** H-G17 A teaching assistant limited to grading can message the whole class
 :PROPERTIES:
@@ -301,6 +317,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (T17): the POST to =course_42_students= went out.
 - Smallest fix: check a =messages= word before resolving anything.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, messages need their own allowlist word, =messages=
 
 *** H-G18 Unfinished messages go out, and a thread everyone can read is not announced
 :PROPERTIES:
@@ -313,6 +330,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (S1): "# note to self: check with dean" went to the class as a group conversation.
 - Smallest fix: skip =COMMENT= headings and drop =#= lines, as the grading file does; say "one shared thread, everyone sees names and replies" and the number of people.
 - Multi-request?: no
+- Status: fixed on 2026-12-31, a =COMMENT= heading is skipped and =# = lines are left out, and the question names the people and says when all of them share one thread
 
 *** H-G19 The log holds names, scores and comment text, and git is not told to ignore it
 :PROPERTIES:
@@ -337,6 +355,7 @@ Hurts the student whose work or case is shown, and may be a FERPA matter.
 - Checked: run (T14, S10).
 - Smallest fix: warn when an attachment lies under another student's download folder; mark scores over =POINTS_POSSIBLE= in the list and count them in the question.
 - Multi-request?: the attachment, see the list
+- Status: fixed on 2026-12-31, the list marks a score above the maximum, the question counts it, and a file from another student's folder is named there and refused in batch
 
 ** Commands to stop at every step
 

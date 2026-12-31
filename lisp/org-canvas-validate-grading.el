@@ -21,6 +21,19 @@
 is defined in org-canvas-grading-periods.el, which validate must not
 require (issue #245).")
 
+(defun org-canvas--validate-shared-name (names var property row-loc)
+  "Return an issue for the first of NAMES that two headings share, or nil.
+VAR and PROPERTY are as in `org-canvas--resolve-title-or-id'; the push
+refuses such a name, so the issue lists the #ids to write instead.
+ROW-LOC locates the row."
+  (let ((problem (cl-some (lambda (name)
+                            (org-canvas--title-or-id-ambiguity
+                             name var property "LEVEL=2"))
+                          names)))
+    (when problem
+      (org-canvas--validate-push-only
+       (org-canvas--validate-make-issue 'warning row-loc nil problem)))))
+
 (defun org-canvas--validate-override-students (text row-loc)
   "Check TEXT, the names in a `Students:' override row; return an issue or nil.
 A name people.org does not hold is reported first; otherwise a name
@@ -33,8 +46,11 @@ push-only.  ROW-LOC locates the row."
                      (org-canvas--resolve-title-or-id
                       name 'org-canvas-people-file "USER_ID" "LEVEL=2"))
                    names))
+         (shared (org-canvas--validate-shared-name
+                  missing 'org-canvas-people-file "USER_ID" row-loc))
          (departed (and (null missing) (org-canvas--validate-departed-people names))))
     (cond
+     (shared shared)
      (missing
       (org-canvas--validate-push-only
        (org-canvas--validate-make-issue
@@ -55,6 +71,8 @@ literal #id; so is one a groups pull marked CANVAS_DELETED, since the
 override would reach none of the students it was written for (issue
 #736).  Both push-only.  ROW-LOC locates the row."
   (cond
+   ((org-canvas--validate-shared-name
+     (list title) 'org-canvas-groups-file "CANVAS_ID" row-loc))
    ((not (org-canvas--resolve-title-or-id
           title 'org-canvas-groups-file "CANVAS_ID" "LEVEL=2"))
     (org-canvas--validate-push-only

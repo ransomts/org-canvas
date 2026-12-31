@@ -87,6 +87,10 @@
                   (submission))
 (declare-function org-canvas--submissions-user-sortable-name "org-canvas-submissions-render"
                   (submission))
+(declare-function org-canvas--submissions-fetch-student "org-canvas-submissions-conflict"
+                  (assignment-id user-id))
+(declare-function org-canvas--submissions-confirm-list "org-canvas-submissions-conflict"
+                  (text question &optional ask))
 (declare-function org-canvas--submissions-visit-grading-file "org-canvas-submissions-entry"
                   (path))
 
@@ -289,15 +293,43 @@ refusal leaves the others sent and its heading still a change."
     (dolist (change diffs)
       (when (plist-get change :late-status)
         (condition-case err
-            (push (cons (plist-get change :user-id)
-                        (org-canvas--submissions-push-late-status assignment-id change))
-                  sent)
+            (let ((stored (org-canvas--submissions-push-late-status assignment-id change)))
+              (push (cons (plist-get change :user-id) stored) sent)
+              (unless (eq stored 'dry-run)
+                (org-canvas--submissions-note-late-status assignment-id change stored)))
           (error
            (org-canvas--log-warning org-canvas--logger
              "[Submissions] Late status for %s not set: %s"
              (plist-get change :name) (error-message-string err))
            (push (plist-get change :name) failed)))))
     (cons (nreverse sent) (nreverse failed))))
+
+(defun org-canvas--submissions-note-late-status (assignment-id change stored)
+  "Write what Canvas STORED for CHANGE as the file's baseline, and save.
+Before the grades go, so a push that stops between the two does not
+find its own late status on Canvas and take it for somebody else's.  A
+missing status may give a row nobody graded the late policy's score,
+which is read from ASSIGNMENT-ID and becomes the baseline too when a
+grade is still to follow."
+  (save-excursion
+    (when (org-canvas--submissions-goto-user (plist-get change :user-id))
+      (org-canvas--submissions-put-or-delete
+       "CANVAS_LATE_STATUS" (if stored (plist-get stored :status)
+                              (plist-get change :late-status)))
+      (when (and (equal (plist-get change :late-status) "missing")
+                 (null (plist-get change :old-score))
+                 (org-canvas--submissions-change-sends-grade-p change))
+        (condition-case err
+            (org-canvas--submissions-put-or-delete
+             "CANVAS_SCORE" (org-canvas--submissions-shown-score
+                             (org-canvas--submissions-fetch-student
+                              assignment-id (plist-get change :user-id))))
+          (error
+           (org-canvas--log-warning org-canvas--logger
+             "[Submissions] Score of %s not read after its late status: %s"
+             (plist-get change :name) (error-message-string err)))))))
+  (when buffer-file-name
+    (org-canvas--save-buffer)))
 
 (defun org-canvas--submissions-record-days-late (seconds)
   "Rewrite DAYS_LATE of the entry at point from SECONDS, Canvas's lateness.
@@ -447,6 +479,14 @@ grade at all (issue #417)."
         (t (user-error "%s: SCORE %S is not a number, EX, or none to clear the grade"
                        name text))))
 
+(defun org-canvas--submissions-attempt-at-point ()
+  "Return the attempt on the heading at point, a number, or nil.
+0 when a pull wrote the heading, which the STATUS tells, and it has no
+ATTEMPT: nothing was handed in."
+  (let ((attempt (org-entry-get (point) "ATTEMPT")))
+    (cond (attempt (string-to-number attempt))
+          ((org-entry-get (point) "STATUS") 0))))
+
 (defun org-canvas--submissions-clear-change (old-score new-score)
   "Return (:clear t) when NEW-SCORE takes away OLD-SCORE, else nil.
 A clear where Canvas holds no grade is no change at all."
@@ -454,11 +494,13 @@ A clear where Canvas holds no grade is no change at all."
 
 (defun org-canvas--submissions-collect-grade-changes ()
   "Return a list of grade diffs from the current buffer.
-Each element is a plist (:user-id ID :name NAME :old-score OLD :new-score NEW)."
-  (org-with-wide-buffer
-   (if (eq org-canvas-submissions--current-view 'detail)
-       (org-canvas--submissions-collect-detail-changes)
-     (org-canvas--submissions-collect-summary-changes))))
+Each element is a plist (:user-id ID :name NAME :old-score OLD :new-score NEW).
+Only the detail view holds any: the summary table is read-only, since a
+row there names no user id and nothing checks it for a conflict
+\(finding H-G15)."
+  (and (eq org-canvas-submissions--current-view 'detail)
+       (org-with-wide-buffer
+        (org-canvas--submissions-collect-detail-changes))))
 
 (defun org-canvas--submissions-collect-detail-changes ()
   "Return grade diffs from the detail view.
@@ -505,6 +547,87 @@ row cannot hold back the rest of the column (issue #706)."
   (let ((refused (seq-filter (lambda (c) (plist-get c :refused)) collected)))
     (cons (seq-remove (lambda (c) (plist-get c :refused)) collected) refused)))
 
+;;;; Group Work Graded Together
+
+;; An assignment with a group category and without
+;; `grade_group_students_individually' has one grade per group: what is
+;; sent for one member Canvas gives to all.  The pull writes the
+;; column's GRADED_BY_GROUP and each heading's GROUP, so the push can
+;; refuse members given different grades and name the others a grade
+;; also reaches.
+
+(defun org-canvas--submissions-graded-by-group-p ()
+  "Return non-nil when this grading file's column is graded by group."
+  (equal (org-canvas--submissions-file-property "GRADED_BY_GROUP") "true"))
+
+(defun org-canvas--submissions-group-of (user-id)
+  "Return the GROUP of USER-ID's heading, or nil in a column graded singly."
+  (and (org-canvas--submissions-graded-by-group-p)
+       (save-excursion
+         (and (org-canvas--submissions-goto-user user-id)
+              (org-entry-get (point) "GROUP")))))
+
+(defun org-canvas--submissions-group-differs-p (changes)
+  "Return non-nil when one group's members are given different grades.
+CHANGES are theirs.  The scores must agree, and so must the assessments
+where both send one."
+  (or (cdr (delete-dups (mapcar (lambda (c) (plist-get c :new-score)) changes)))
+      (cdr (delete-dups (mapcar (lambda (c) (plist-get c :new-rubric))
+                                (seq-filter (lambda (c) (plist-get c :triples)) changes))))))
+
+(defun org-canvas--submissions-refuse-group (group changes)
+  "Return the differing grades of GROUP's members as refused rows.
+CHANGES are those grades."
+  (let ((given (mapconcat (lambda (c)
+                            (format "%s %s" (plist-get c :name)
+                                    (or (plist-get c :new-score) "none")))
+                          changes "; ")))
+    (mapcar (lambda (c)
+              (list :user-id (plist-get c :user-id) :name (plist-get c :name)
+                    :refused (format "%s: %s is graded as a group and Canvas gives every member the same grade, but its members were given different ones (%s)"
+                                     (plist-get c :name) group given)))
+            changes)))
+
+(defun org-canvas--submissions-split-mixed-groups (changes)
+  "Split grades to send into (SENDABLE . REFUSED) by group.
+CHANGES are the grades to send.  REFUSED are the changes of a group
+whose members are given different grades, each saying so; Canvas would keep whichever came last for all."
+  (let ((groups nil) (refused nil))
+    (dolist (c changes)
+      (when-let* ((group (org-canvas--submissions-group-of (plist-get c :user-id))))
+        (push c (alist-get group groups nil nil #'equal))))
+    (dolist (entry groups)
+      (when (org-canvas--submissions-group-differs-p (cdr entry))
+        (setq refused (append (org-canvas--submissions-refuse-group
+                               (car entry) (reverse (cdr entry)))
+                              refused))))
+    (let ((ids (mapcar (lambda (r) (plist-get r :user-id)) refused)))
+      (cons (seq-remove (lambda (c) (memql (plist-get c :user-id) ids)) changes)
+            refused))))
+
+(defun org-canvas--submissions-group-mates (user-id group)
+  "Return the names of the students in GROUP other than USER-ID."
+  (let ((names nil))
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (while (re-search-forward "^\\* " nil t)
+       (when (and (equal (org-entry-get (point) "GROUP") group)
+                  (not (equal (org-entry-get (point) "USER_ID") (format "%s" user-id))))
+         (push (org-get-heading t t t t) names))))
+    (nreverse names)))
+
+(defun org-canvas--submissions-describe-group (change)
+  "Return the note CHANGE's line gets when its grade reaches a group, or \"\"."
+  (let* ((user-id (plist-get change :user-id))
+         (group (org-canvas--submissions-group-of user-id)))
+    (cond (group
+           (let ((mates (org-canvas--submissions-group-mates user-id group)))
+             (format " -- applies to the whole group %s%s" group
+                     (if mates (format ", also %s" (string-join mates "; ")) ""))))
+          ((org-canvas--submissions-graded-by-group-p)
+           " -- applies to the student's whole group, if there is one")
+          (t ""))))
+
 (defun org-canvas--submissions-rows-refused-note (refused)
   "Return the note a push message ends with for REFUSED rows, or \"\".
 Each refusal's own words name the student and what to fix."
@@ -541,7 +664,6 @@ one sent after the assessment (`org-canvas--submissions-grade-after')."
                       (alist-get user-id org-canvas-submissions--original-scores)))
          (new-score (org-canvas--submissions-typed-score
                      (org-entry-get (point) "SCORE") old-score name))
-         (attempt (org-entry-get (point) "ATTEMPT"))
          (rubric (and user-id (org-canvas--submissions-rubric-change-at-point name)))
          (late (and user-id (org-canvas--submissions-days-late-change-at-point
                              name (org-canvas--submissions-late-status-change-at-point name))))
@@ -553,66 +675,12 @@ one sent after the assessment (`org-canvas--submissions-grade-after')."
                     :name name
                     :old-score old-score
                     :new-score score
-                    :attempt (and attempt (string-to-number attempt)))
+                    :attempt (org-canvas--submissions-attempt-at-point))
               (org-canvas--submissions-clear-change old-score new-score)
               derived
               (org-canvas--submissions-grade-after rubric score)
               rubric
               late))))
-
-(defun org-canvas--submissions-summary-change (user-id name cell old-score)
-  "Return the change of NAME's (USER-ID) Score CELL against OLD-SCORE, or nil.
-A CELL that is no score refuses its row alone, as
-\(:user-id USER-ID :name NAME :refused WHY), logged as a warning
-\(issue #706)."
-  (condition-case err
-      (let ((new-score (org-canvas--submissions-typed-score cell old-score name)))
-        (unless (equal new-score old-score)
-          (append (list :user-id user-id :name name
-                        :old-score old-score :new-score new-score)
-                  (org-canvas--submissions-clear-change old-score new-score))))
-    (user-error
-     (let ((why (error-message-string err)))
-       (org-canvas--log-warning org-canvas--logger "[Grades] Not sent: %s" why)
-       (list :user-id user-id :name name :refused why)))))
-
-(defun org-canvas--submissions-collect-summary-changes ()
-  "Return grade diffs from summary view by parsing org-table rows.
-A blank Score cell leaves the grade alone and a clear word takes it
-away, as SCORE does in the grading file.  A cell that is no score
-refuses its row alone (issue #706)."
-  (let ((changes nil)
-        (name-to-uid (org-canvas--submissions-build-name-uid-map)))
-    (save-excursion
-      (goto-char (point-min))
-      (while (re-search-forward "^|[^-+]" nil t)
-        (beginning-of-line)
-        (let ((line (buffer-substring-no-properties
-                     (line-beginning-position) (line-end-position))))
-          (when (string-match
-                 "^| *\\([^|]+?\\) *| [^|]* | [^|]* | *\\([^|]*?\\) *|\\(?:[^|]*|\\)?$"
-                 line)
-            (let* ((name (string-trim (match-string 1 line)))
-                   (score-cell (string-trim (match-string 2 line)))
-                   (user-id (and (not (equal name "Student"))
-                                 (cdr (assoc name name-to-uid))))
-                   (old-score (when user-id
-                                (alist-get user-id
-                                           org-canvas-submissions--original-scores)))
-                   (change (and user-id
-                                (org-canvas--submissions-summary-change
-                                 user-id name score-cell old-score))))
-              (when change
-                (push change changes)))))
-        (forward-line 1)))
-    (nreverse changes)))
-
-(defun org-canvas--submissions-build-name-uid-map ()
-  "Build an alist of (sortable-name . user-id) from cached submission data."
-  (mapcar (lambda (sub)
-            (cons (org-canvas--submissions-user-sortable-name sub)
-                  (org-canvas--submissions-user-id sub)))
-          org-canvas-submissions--data))
 
 (defun org-canvas--submissions-change-sends-grade-p (change)
   "Return non-nil when CHANGE carries a grade to send.
@@ -806,19 +874,47 @@ says whether the wait ran out or the progress could not be read)."
             state (org-canvas--submissions-progress-state progress)))
     (org-canvas--submissions-progress-outcome state progress waited)))
 
+(defvar org-canvas--submissions-live nil
+  "What Canvas answered the current push's re-read, as a plist, or nil.
+:baselines is the alist of `org-canvas--submissions-live-baselines',
+:assignment the assignment object.  `org-canvas--submissions-push-current'
+binds it, so the question and the closing line tell who sees a grade
+from what Canvas holds now and not from the last pull.")
+
 (defun org-canvas--submissions-live-baselines (assignment-id)
-  "Fetch ASSIGNMENT-ID's submissions as (user-id . (score attempt rubric late)).
+  "Fetch ASSIGNMENT-ID's submissions as (ID . BASELINE), one per student.
+BASELINE is (score attempt rubric late posted).
 The score is spelled as the buffer shows it (a number or EX), or nil
 when ungraded; the rubric is the CANVAS_RUBRIC digest of the
 assessment Canvas holds, or nil; late is its late policy status, or
-nil."
+nil; posted is t when the student can see the grade."
   (mapcar (lambda (sub)
             (cons (org-canvas--submissions-user-id sub)
                   (list (org-canvas--submissions-shown-score sub)
                         (alist-get 'attempt sub)
                         (org-canvas--submissions-submission-rubric-digest sub)
-                        (org-canvas--submissions-late-status sub))))
+                        (org-canvas--submissions-late-status sub)
+                        (and (org-canvas--submissions-posted-at sub) t))))
           (org-canvas--submissions-fetch-for-assignment assignment-id)))
+
+(defun org-canvas--submissions-same-attempt-p (change live)
+  "Return non-nil when CHANGE was typed on the attempt in LIVE.
+A heading without ATTEMPT had nothing handed in, attempt 0
+\(`org-canvas--submissions-attempt-at-point'), so a first submission
+since then is a new attempt too: a 0 typed for missing work must not
+land on it."
+  (let ((typed (plist-get change :attempt))
+        (now (nth 1 live)))
+    (or (null typed) (not (numberp now)) (= typed now))))
+
+(defun org-canvas--submissions-own-late-status-p (change live)
+  "Return non-nil when LIVE has the late status CHANGE is about to set.
+A push stopped after it set the status leaves this: Canvas holds the
+typed status, and with it the score its late policy gives a missing row
+nobody had graded.  Neither is somebody else's change."
+  (and (plist-get change :late-status)
+       (equal (nth 3 live) (plist-get change :late-status))
+       (not (equal (nth 3 live) (plist-get change :old-late-status)))))
 
 (defun org-canvas--submissions-live-holds-change-p (change live)
   "Return non-nil when CHANGE would send nothing new to LIVE.
@@ -831,8 +927,7 @@ rather than held as a conflict, and its baselines are then recorded."
   (and live
        (equal (org-canvas--submissions-parse-score (nth 0 live))
               (org-canvas--submissions-parse-score (plist-get change :new-score)))
-       (let ((attempt (plist-get change :attempt)))
-         (or (null attempt) (not (numberp (nth 1 live))) (= attempt (nth 1 live))))
+       (org-canvas--submissions-same-attempt-p change live)
        (or (null (plist-get change :triples))
            (equal (nth 2 live) (plist-get change :new-rubric)))
        (or (null (plist-get change :late-status))
@@ -852,16 +947,20 @@ holds is no conflict (`org-canvas--submissions-live-holds-change-p')."
   (let ((live-score (nth 0 live))
         (live-attempt (nth 1 live))
         (live-rubric (nth 2 live))
-        (attempt (plist-get change :attempt)))
+        (own-late (org-canvas--submissions-own-late-status-p change live)))
     (cond ((org-canvas--submissions-live-holds-change-p change live) nil)
-          ((not (equal live-score (plist-get change :old-score)))
+          ((not (or (equal live-score (plist-get change :old-score))
+                    (and own-late (null (plist-get change :old-score)))))
            (format "score: Canvas has %s" (or live-score "no grade")))
-          ((and attempt (numberp live-attempt) (/= attempt live-attempt))
-           (format "attempt: Canvas has %s" live-attempt))
+          ((not (org-canvas--submissions-same-attempt-p change live))
+           (if (zerop (plist-get change :attempt))
+               (format "attempt: %s submitted since you typed this" live-attempt)
+             (format "attempt: Canvas has %s" live-attempt)))
           ((and (plist-get change :triples)
                 (not (equal live-rubric (plist-get change :old-rubric))))
            "rubric: assessed on Canvas since the pull")
           ((and (plist-get change :late-status)
+                (not own-late)
                 (not (equal (nth 3 live) (plist-get change :old-late-status))))
            (format "late status: Canvas has %s" (or (nth 3 live) "no status"))))))
 
@@ -873,7 +972,9 @@ Only a buffer visiting a saved grading file is checked, and only when
 diff is pushable.  A conflicting diff carries a :conflict reason."
   (if (not (and diffs buffer-file-name org-canvas-submissions-check-conflicts))
       (cons diffs nil)
-    (let ((live (org-canvas--submissions-live-baselines assignment-id))
+    (let ((live (if org-canvas--submissions-live
+                    (plist-get org-canvas--submissions-live :baselines)
+                  (org-canvas--submissions-live-baselines assignment-id)))
           (ok nil)
           (bad nil))
       (dolist (change diffs)
@@ -905,7 +1006,7 @@ It names the students held back and carries the way out of a
 CONFLICT, which the property value does not (issue #264): the two
 commands of issue #440."
   (if conflicts
-      (format "; %d conflict(s) not sent (%s): resolve each with t (take Canvas's) or k (keep mine)"
+      (format "; %d conflict(s) not sent (%s): on each heading, C-c C-v t takes Canvas's and C-c C-v k keeps mine"
               (length conflicts) (org-canvas--submissions-conflict-names conflicts))
     ""))
 
@@ -1175,12 +1276,12 @@ Return a plist: :pushed, the grades Canvas stored (0 when they did not
 land); :state, the grade send's (`completed', `failed', `unconfirmed',
 `dry-run', or nil when no grade was sent) and :message its reason;
 :late and :comments, the late statuses set and the comments posted;
-the keys of `org-canvas--submissions-plan-result' (:conflicts,
-:conflict-names, :rows-refused, :rows-refused-why, :missing,
-:unchanged) and of
+:line, the closing message; the keys of
+`org-canvas--submissions-plan-result' (:conflicts, :conflict-names,
+:rows-refused, :rows-refused-why, :missing, :unchanged) and of
 `org-canvas--submissions-comment-edit-result'; and under a dry run
-:would-send, one (:user-id :name :line) per student.  Posting is left
-to the caller."
+:would-send, one (:user-id :name :line) per student.  Posting is left to
+the caller."
   (let* ((changes (plist-get plan :changes))
          (drafts (plist-get plan :drafts))
          (comments (plist-get plan :comments))
@@ -1195,9 +1296,11 @@ to the caller."
          (saved (and bank (org-canvas--submissions-push-bank assignment-id)))
          (applied (org-canvas--submissions-grades-applied-p outcome))
          (lowered (org-canvas--submissions-record-all
-                   assignment-id changes (car late) applied)))
-    (org-canvas--user-message
-     "%s%s and %d comment(s)%s%s%s%s%s%s%s%s%s"
+                   assignment-id changes (car late) applied))
+         (line nil))
+    (setq line
+          (format
+           "%s%s and %d comment(s)%s%s%s%s%s%s%s%s%s"
      (org-canvas--submissions-grades-note (length grading) outcome)
      (if (car late) (format ", %d late status(es)" (length (car late))) "")
      (car posted)
@@ -1210,51 +1313,88 @@ to the caller."
      (org-canvas--submissions-describe-bank saved bank)
      (org-canvas--submissions-conflicts-note (plist-get plan :conflicts))
      (org-canvas--submissions-rows-refused-note (plist-get plan :rows-refused))
-     (org-canvas--submissions-only-note plan))
+     (org-canvas--submissions-only-note plan)))
+    (org-canvas--user-message "%s" line)
     (append (list :pushed (if applied (length grading) 0)
                   :state (plist-get outcome :state)
                   :message (plist-get outcome :message)
                   :late (length (car late))
-                  :comments (car posted))
+                  :comments (car posted)
+                  :line line)
             (org-canvas--submissions-plan-result plan)
             (org-canvas--submissions-comment-edit-result edited comments)
             (and rows (list :would-send rows)))))
 
 ;;;; Posting Grades
 
+(defun org-canvas--submissions-read-live (assignment-id)
+  "Read ASSIGNMENT-ID's column and assignment for the push at hand.
+Sets `org-canvas--submissions-live'.  Nothing is read for a buffer that
+is no saved grading file, or while
+`org-canvas-submissions-check-conflicts' is nil.  An assignment that
+cannot be read leaves the policy to the file."
+  (when (and buffer-file-name org-canvas-submissions-check-conflicts)
+    (setq org-canvas--submissions-live
+          (list :baselines (org-canvas--submissions-live-baselines assignment-id)
+                :assignment
+                (condition-case err
+                    (org-canvas-api-request
+                     'GET (org-canvas-api-course-endpoint "assignments/%s" assignment-id))
+                  (error
+                   (org-canvas--log-warning org-canvas--logger
+                     "[Submissions] Could not read assignment %s: %s"
+                     assignment-id (error-message-string err))
+                   nil))))))
+
+(defun org-canvas--submissions-post-policy ()
+  "Return the column's post policy, \"manual\" or \"automatic\", or nil.
+The assignment the current push has read decides, then the POST_POLICY
+keyword the pull wrote."
+  (or (org-canvas--post-manually-to-policy
+       (alist-get 'post_manually (plist-get org-canvas--submissions-live :assignment)))
+      (org-canvas--submissions-file-property "POST_POLICY")))
+
 (defun org-canvas--submissions-post-manually-p ()
   "Return non-nil when this grading file's grades are held until posted.
-Reads the POST_POLICY keyword the pull wrote from the assignment's
-effective policy; a file without it, pulled before the keyword
-existed, answers nil and nothing is offered."
-  (equal (org-canvas--submissions-file-property "POST_POLICY") "manual"))
+See `org-canvas--submissions-post-policy'; a file without the keyword,
+pulled before it existed, answers nil and nothing is offered."
+  (equal (org-canvas--submissions-post-policy) "manual"))
 
 (defun org-canvas--submissions-visibility (rows posted)
   "Say who can see what is sent to ROWS students, POSTED of them posted.
-The words follow the file's POST_POLICY keyword.  Under an automatic
-policy everything shows at once; under a manual one a row shows only
-once its grade is posted.  A file without the keyword cannot tell."
-  (pcase (org-canvas--submissions-file-property "POST_POLICY")
-    ("automatic" "visible to students at once")
-    ("manual"
-     (cond ((zerop posted) "hidden until posted")
-           ((= posted rows) "already posted, so visible to students at once")
-           (t (format "%d of %d already posted and visible at once, the rest hidden until posted"
-                      posted rows))))
-    (_ "visible to students at once unless this column posts manually")))
+The words follow `org-canvas--submissions-post-policy'.  Under an
+automatic policy everything shows at once; under a manual one a row
+shows only once its grade is posted.  Without a policy nobody can tell.
+What rests on the file and not on a read of Canvas says so."
+  (let ((as-of (if (plist-get org-canvas--submissions-live :assignment) ""
+                 ", as of the last pull")))
+    (pcase (org-canvas--submissions-post-policy)
+      ("automatic" "visible to students at once")
+      ("manual"
+       (concat
+        (cond ((zerop posted) "hidden until posted")
+              ((= posted rows) "already posted, so visible to students at once")
+              (t (format "%d of %d already posted and visible at once, the rest hidden until posted"
+                         posted rows)))
+        as-of))
+      (_ "visible to students at once unless this column posts manually"))))
+
+(defun org-canvas--submissions-posted-p (user-id)
+  "Return non-nil when USER-ID's grade is posted.
+From what the current push read, else the heading's POSTED_AT."
+  (let ((live (assq user-id (plist-get org-canvas--submissions-live :baselines))))
+    (if live
+        (nth 5 live)
+      (save-excursion
+        (and (org-canvas--submissions-goto-user user-id)
+             (org-entry-get (point) "POSTED_AT"))))))
 
 (defun org-canvas--submissions-visibility-of (rows)
   "Return `org-canvas--submissions-visibility' for ROWS, or nil without any.
-ROWS are plists with a :user-id; a student counts once, and as posted
-when the heading carries POSTED_AT."
+ROWS are plists with a :user-id; a student counts once."
   (when-let* ((ids (delete-dups (mapcar (lambda (r) (plist-get r :user-id)) rows))))
     (org-canvas--submissions-visibility
-     (length ids)
-     (cl-count-if (lambda (id)
-                    (save-excursion
-                      (and (org-canvas--submissions-goto-user id)
-                           (org-entry-get (point) "POSTED_AT"))))
-                  ids))))
+     (length ids) (cl-count-if #'org-canvas--submissions-posted-p ids))))
 
 (defun org-canvas--submissions-visibility-note (outcome rows)
   "Return the push message's note on who can see what was sent to ROWS.
@@ -1264,59 +1404,121 @@ Nothing is said of a grade send whose OUTCOME is not that it landed."
       (concat "; " seen)
     ""))
 
-(defun org-canvas--submissions-count-unposted (assignment-id)
-  "Return how many students of ASSIGNMENT-ID have a grade not yet posted.
-The column is read from Canvas now, since the file only knows the
-state of its last pull."
-  (plist-get (org-canvas--submissions-status-counts
-              (org-canvas--submissions-fetch-for-assignment assignment-id) nil)
-             :unposted))
+(defun org-canvas--submissions-column-buffer (assignment-id)
+  "Return the buffer of ASSIGNMENT-ID's grading file, or nil without one.
+The current buffer when it is that file, else the one file on disk whose
+header names the column."
+  (if (and org-canvas-submissions-mode
+           (equal (format "%s" org-canvas-submissions--assignment-id)
+                  (format "%s" assignment-id)))
+      (current-buffer)
+    (let ((files (org-canvas--submissions-files-for-id assignment-id)))
+      (and files (null (cdr files))
+           (org-canvas--submissions-visit-grading-file (car files))))))
 
-(defun org-canvas--submissions-confirm-post (assignment-id name)
+(defun org-canvas--submissions-unsent-count (assignment-id)
+  "Return how many students have typed work not sent to ASSIGNMENT-ID.
+Grade changes and drafted comments in the column's grading file count,
+one per student; 0 without a file."
+  (if-let* ((buf (org-canvas--submissions-column-buffer assignment-id)))
+      (org-canvas--submissions-in-file buf
+        (length (delete-dups
+                 (mapcar (lambda (x) (plist-get x :user-id))
+                         (append (org-canvas--submissions-collect-grade-changes)
+                                 (and (eq org-canvas-submissions--current-view 'detail)
+                                      (org-canvas--submissions-collect-comment-drafts)))))))
+    0))
+
+(defun org-canvas--submissions-post-question (assignment-id name)
+  "Return the question to ask before posting ASSIGNMENT-ID, called NAME.
+Nil when no student has a grade that is not posted yet.  The column is
+read from Canvas now, since the file only knows its last pull.  The
+question counts who newly sees a grade, who has none and stays hidden,
+and whose typed work Canvas does not have yet."
+  (let* ((subs (org-canvas--submissions-fetch-for-assignment assignment-id))
+         (counts (org-canvas--submissions-status-counts subs nil))
+         (unposted (plist-get counts :unposted))
+         (ungraded (- (length subs) (plist-get counts :graded)))
+         (unsent (org-canvas--submissions-unsent-count assignment-id)))
+    (when (> unposted 0)
+      (format "Post the grades of %s, the whole column, so %d student(s) newly see a grade?%s%s  This cannot be undone here. "
+              name unposted
+              (if (> ungraded 0)
+                  (format "  %d without a grade stay hidden." ungraded) "")
+              (if (> unsent 0)
+                  (format "  %d student(s) have typed changes that were NOT SENT and will not be posted."
+                          unsent)
+                "")))))
+
+(defun org-canvas--submissions-typed-yes-p (question)
+  "Ask QUESTION and return non-nil only for a typed yes.
+Input that is already waiting is dropped first, and a `use-short-answers'
+does not turn the question into a single key: a sentence being typed
+answered y to it once and released a class's grades (finding G-F1)."
+  (discard-input)
+  (let ((use-short-answers nil))
+    (yes-or-no-p question)))
+
+(defun org-canvas--submissions-confirm-post (assignment-id name &optional context)
   "Ask whether to post the grades of ASSIGNMENT-ID, called NAME.
-The question says how many students will newly see a grade.  Posting
-is what students see and org-canvas cannot take it back, so
-`org-canvas-assume-yes' does not answer it.  A batch Emacs, which
-cannot be asked, and a dry run, which posts nothing, are not asked."
+See `org-canvas--submissions-post-question'; with nothing to post it is
+only said, and the value is nil.  CONTEXT, the closing line of the push
+before it, stays in a window while the question is open.  Posting is
+what students see and org-canvas cannot take it back, so
+`org-canvas-assume-yes' does not answer it, and only a typed yes does.
+A batch Emacs, which cannot be asked, and a dry run, which posts
+nothing, are not asked."
   (or noninteractive
       org-canvas--dry-run
-      (y-or-n-p
-       (format "Post the grades of %s, the whole column, so %d student(s) newly see a grade? "
-               name (org-canvas--submissions-count-unposted assignment-id)))))
+      (if-let* ((question (org-canvas--submissions-post-question assignment-id name)))
+          (or (org-canvas--submissions-confirm-list
+               (or context "") question #'org-canvas--submissions-typed-yes-p)
+              (progn (message "Grades of %s not posted" name) nil))
+        (message "%sNothing to post: %s has no grade its student cannot see already"
+                 (if context (concat context "; ") "") name)
+        nil)))
 
-(defun org-canvas--submissions-offer-to-post (count)
+(defun org-canvas--submissions-offer-to-post (count &optional line)
   "Offer to post the COUNT grades just pushed, under a manual policy.
-Under a manual post policy a pushed grade stays hidden from the
-student until it is posted (issue #202).  Posting is what students
-see, so it is never assumed: a batch Emacs, which cannot be asked,
-leaves the grades held and says how to post them, and
+LINE, the push's closing line, is kept in view: it alone says what was
+not sent (finding G-F4).  Under a manual post policy a pushed grade
+stays hidden from the student until it is posted (issue #202).  Posting
+is what students see, so it is never assumed: a batch Emacs, which
+cannot be asked, leaves the grades held and says how to post them, and
 `org-canvas-assume-yes' does not answer the question (issue #381).
 Somebody whose `org-canvas-write-allowlist' lacks the word posting is
 not asked to decide it (finding C-F8)."
   (when (and (> count 0) (org-canvas--submissions-post-manually-p))
-    (cond (noninteractive
-           (message "Grades held under the manual post policy; post them with (org-canvas-push-submission-grades ASSIGNMENT t) or P"))
-          ((org-canvas--write-scope-refused-p "posting")
-           (message "Grades pushed and hidden until posted; posting them is not in your org-canvas-write-allowlist"))
-          (t (org-canvas-submissions-post-grades t)))))
+    (let ((before (if line (concat line "; ") "")))
+      (cond (noninteractive
+             (message "Grades held under the manual post policy; post them with (org-canvas-push-submission-grades ASSIGNMENT t) or M-x org-canvas-submissions-post-grades"))
+            ((org-canvas--write-scope-refused-p "posting")
+             (message "%s" (concat before "posting is not in your org-canvas-write-allowlist, so they stay hidden until somebody posts them")))
+            (t (org-canvas-submissions-post-grades t line))))))
 
 (defconst org-canvas--submissions-post-grades-mutation
-  "mutation ($assignmentId: ID!) { postAssignmentGrades(input: {assignmentId: $assignmentId}) { progress { _id state } } }"
+  "mutation ($assignmentId: ID!) { postAssignmentGrades(input: {assignmentId: $assignmentId, gradedOnly: true}) { progress { _id state } } }"
   "The GraphQL mutation that posts an assignment's grades to its students.
+`gradedOnly' leaves the students without a grade as they are.  Without
+it Canvas may mark them posted too, and each grade given later would
+show the moment it is pushed.
 Checked against the Canvas schema by the GraphQL contract test
 \(issue #269), which names it by this symbol.")
 
 ;;;###autoload
-(defun org-canvas-submissions-post-grades (&optional ask)
+(defun org-canvas-submissions-post-grades (&optional ask context)
   "Post this grading file's assignment grades, so students can see them.
 The gradebook's Post Grades for the assignment, as the GraphQL
 mutation `postAssignmentGrades' (issue #202).  Needed only under a
-manual post policy; harmless otherwise.  It covers the whole column,
-rows held back from the push included, so the command asks first,
-naming the column and how many students will newly see a grade; from
-Lisp only a non-nil ASK does.  Canvas posts in a background job, which
-is waited for.  Press g afterwards to see each student's POSTED_AT.
-Return non-nil when Canvas has posted them."
+manual post policy; harmless otherwise.  It covers every graded student
+of the column, rows held back from the push included, so the command
+asks first and takes only a typed yes, naming the column, how many
+students will newly see a grade and how many have typed changes that
+were never sent; from Lisp only a non-nil ASK does.  No key runs it,
+since it cannot be taken back.  CONTEXT is shown while the question is
+open.  Canvas posts in a background job, which is waited for, and each
+student's POSTED_AT is then read back into the file.  Return non-nil
+when Canvas has posted them."
   (interactive "p")
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
@@ -1328,12 +1530,10 @@ Return non-nil when Canvas has posted them."
     (org-canvas--check-write-feature 'posting "posting grades")
     (unless org-canvas--dry-run
       (org-canvas--check-writable 'POST "posting grades"))
-    (if (or (not ask) (org-canvas--submissions-confirm-post assignment-id name))
-        (eq (plist-get (org-canvas--submissions-post-assignment assignment-id name)
-                       :state)
-            'completed)
-      (message "Grades of %s not posted" name)
-      nil)))
+    (and (or (not ask) (org-canvas--submissions-confirm-post assignment-id name context))
+         (eq (plist-get (org-canvas--submissions-post-assignment assignment-id name)
+                        :state)
+             'completed))))
 
 (defun org-canvas--submissions-post-progress (reply)
   "Return the background job REPLY, the post mutation's, as a Progress object.
@@ -1352,7 +1552,7 @@ that anybody can see a grade yet.  Say how the job ended, and return
 its outcome as `org-canvas--submissions-await-progress' does: :state
 is `completed', `failed' or `unconfirmed', with :message saying why.
 Under `org-canvas--dry-run' nothing is sent and :state is `dry-run'."
-  ;; The one post path every poster reaches: P, the post commands of
+  ;; The one post path every poster reaches: the menu, the post commands of
   ;; the status table, and a script's POST argument (issue #550).
   (org-canvas--check-write-feature 'posting "posting grades")
   (let* ((name (or name (format "assignment %s" assignment-id)))
@@ -1365,15 +1565,37 @@ Under `org-canvas--dry-run' nothing is sent and :state is `dry-run'."
       (let ((outcome (org-canvas--submissions-await-progress
                       (org-canvas--submissions-post-progress reply)
                       (format "the posting of %s" name))))
+        (when (eq (plist-get outcome :state) 'completed)
+          (org-canvas--submissions-stamp-posted assignment-id))
         (org-canvas--user-message
          "%s" (org-canvas--submissions-post-line name outcome))
         outcome))))
+
+(defun org-canvas--submissions-stamp-posted (assignment-id)
+  "Read POSTED_AT back into ASSIGNMENT-ID's grading file, if there is one.
+Without it the next push would promise that a grade stays hidden which
+its student sees at once.  A failed read is one warning: the push reads
+the column again before it says anything about it."
+  (condition-case err
+      (when-let* ((buf (org-canvas--submissions-column-buffer assignment-id)))
+        (let ((subs (org-canvas--submissions-fetch-for-assignment assignment-id)))
+          (org-canvas--submissions-in-file buf
+            (dolist (sub subs)
+              (when (org-canvas--submissions-goto-user (org-canvas--submissions-user-id sub))
+                (org-canvas--submissions-put-or-delete
+                 "POSTED_AT" (org-canvas--submissions-posted-at sub))))
+            (when buffer-file-name
+              (org-canvas--save-buffer)))))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Submissions] Posted, but POSTED_AT was not read back: %s"
+       (error-message-string err)))))
 
 (defun org-canvas--submissions-post-line (name outcome)
   "Return the closing line of a post of the column NAME that ended in OUTCOME."
   (pcase (plist-get outcome :state)
     ('completed
-     (format "Grades of %s posted; g in its grading file shows who can see them" name))
+     (format "Grades of %s posted; POSTED_AT in its grading file shows who can see them" name))
     ('failed
      (format "Canvas did not post the grades of %s (%s)" name (plist-get outcome :message)))
     (_ (format "Canvas was asked to post the grades of %s and has not confirmed it (%s); g in its grading file shows who can see them"

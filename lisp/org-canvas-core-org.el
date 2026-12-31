@@ -1029,14 +1029,74 @@ reader may not require, so it reads them by name when they exist."
   "Return the digits of TEXT when it is a literal #123, else nil."
   (and (string-match "\\`#\\([0-9]+\\)\\'" text) (match-string 1 text)))
 
+(defun org-canvas--headings-by-title (file title property &optional match)
+  "Return (ID . PARENT) for each heading of FILE titled TITLE.
+ID is the heading's PROPERTY; a heading without it is left out, and one
+ID is listed once.  PARENT is the title of the heading above it, a
+group's set or a person's role, or nil.  MATCH limits the search as in
+`org-canvas--heading-property-by-title'; nil when FILE is nil or missing.
+More than one entry means the title names more than one person or group."
+  (when (and file (file-exists-p file))
+    (let ((found nil))
+      (with-current-buffer (org-canvas--find-file-noselect file)
+        (org-with-wide-buffer
+         (org-map-entries
+          (lambda ()
+            (let ((id (and (equal (org-get-heading t t t t) title)
+                           (org-entry-get (point) property))))
+              (when (and id (not (assoc id found)))
+                (push (cons id (save-excursion
+                                 (and (org-up-heading-safe)
+                                      (org-get-heading t t t t))))
+                      found))))
+          match 'file)))
+      (nreverse found))))
+
+(defun org-canvas--title-or-id-ambiguity (text var property match)
+  "Describe why TEXT names more than one heading, or return nil.
+TEXT, VAR, PROPERTY and MATCH are as in `org-canvas--resolve-title-or-id'.
+The description lists the #ids to choose from, each with the heading
+above it."
+  (let ((found (and (not (org-canvas--literal-id text))
+                    (org-canvas--headings-by-title
+                     (org-canvas--bound-file var) text property match))))
+    (when (cdr found)
+      (format "'%s' is the name of %d headings in %s; write one of %s instead"
+              text (length found)
+              (file-name-nondirectory (org-canvas--bound-file var))
+              (mapconcat (lambda (h)
+                           (concat "#" (car h) (and (cdr h) (format " (%s)" (cdr h)))))
+                         found ", ")))))
+
 (defun org-canvas--resolve-title-or-id (text var property match)
   "Resolve TEXT, a heading title or #id, to PROPERTY of that heading.
 A literal #id is its own answer.  A title is looked up under MATCH in
 the file VAR names (`org-canvas--bound-file'); nil when VAR is unbound,
-its file is missing or no heading carries the title (issue #667)."
+its file is missing or no heading carries the title (issue #667).
+A title that names two people or groups resolves to nothing, with one
+warning that lists their #ids: the first match would be a guess, and it
+gave one student another's grade, message or extension."
   (or (org-canvas--literal-id text)
-      (org-canvas--heading-property-by-title
-       (org-canvas--bound-file var) text property match)))
+      (let ((found (org-canvas--headings-by-title
+                    (org-canvas--bound-file var) text property match)))
+        (if (cdr found)
+            (progn (org-canvas--log-warning org-canvas--logger "%s"
+                     (org-canvas--title-or-id-ambiguity text var property match))
+                   nil)
+          (car (car found))))))
+
+(defun org-canvas--title-or-literal-id (var property value match)
+  "Return the name a written table gives the heading whose PROPERTY is VALUE.
+Its title when `org-canvas--resolve-title-or-id' reads that back as
+VALUE, else #VALUE: a person or group without a heading in the file VAR
+names, or one who shares the title with another."
+  (let* ((file (org-canvas--bound-file var))
+         (title (org-canvas--heading-title-by-property file property value match)))
+    (if (and title
+             (equal (mapcar #'car (org-canvas--headings-by-title file title property match))
+                    (list (format "%s" value))))
+        title
+      (format "#%s" value))))
 
 (defun org-canvas--table-columns-by-title (header specs)
   "Return the column indexes in HEADER of the cells SPECS names.

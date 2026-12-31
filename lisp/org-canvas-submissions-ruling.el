@@ -261,7 +261,7 @@ An id no student heading carries gives (:user-id USER-ID :unmatched t)."
      (if (plist-get result :dry-run) "would change" "changed")
      (length (plist-get result :unmatched)) (length (plist-get result :skipped))
      (if (or (plist-get result :dry-run) (null (plist-get result :changed)))
-         "" "; press S to push"))))
+         "" "; press C-c C-s to push"))))
 
 ;;;; Command
 

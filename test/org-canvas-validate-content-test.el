@@ -910,6 +910,16 @@ Inline @@html:<b>bold</b>@@ snippet.
           (expect (cadr messages) :to-match "'lots' is not a whole number")
           (expect (plist-get (cadr issues) :severity) :to-equal 'error)))))
 
+  (it "warns about a name two students share, listing the ids"
+    (test-validate-accommodations-with-people
+      (with-temp-file org-canvas-people-file
+        (insert "* Students\n** Kim, Min\n:PROPERTIES:\n:USER_ID: 1\n:END:\n"
+                "** Kim, Min\n:PROPERTIES:\n:USER_ID: 2\n:END:\n"))
+      (let ((issues (org-canvas--validate-accommodation-row
+                     '("Kim, Min" "30" "") '(1 2) (list :file "quizzes.org" :line 9 :heading "Quiz"))))
+        (expect (length issues) :to-equal 1)
+        (expect (plist-get (car issues) :message) :to-match "write one of #1 (Students), #2 (Students)"))))
+
   (it "warns, push-only, about a student people.org marks as gone (issue #290)"
     (test-validate-accommodations-with-people
       (with-temp-file org-canvas-people-file

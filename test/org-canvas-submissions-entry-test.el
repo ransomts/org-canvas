@@ -322,8 +322,8 @@
         (expect said :to-match "^Downloaded 1 file(s) to ")
         (expect said :to-match
                 (regexp-quote "; 1 Attachments line(s) not on https://test.canvas.example.com were not downloaded: Adams, Alice (b.pdf, https://elsewhere.example.org/files/2/download)"))
-        (expect (buffer-string) :to-match "file:files/HW/Adams__Alice/a\\.pdf")
-        (expect (buffer-string) :not :to-match "file:files/HW/Adams__Alice/b\\.pdf"))))
+        (expect (buffer-string) :to-match "file:files/HW/Adams__Alice-5001/a\\.pdf")
+        (expect (buffer-string) :not :to-match "file:files/HW/Adams__Alice-5001/b\\.pdf"))))
   (it "names a student whose only line is off the instance in the bulk download"
     (with-grading-file (concat test-grading-file-header
                                "* Adams, Alice\n:PROPERTIES:\n:USER_ID: 5001\n:END:\n\n** Attachments\n"
@@ -605,51 +605,37 @@
                             written)
                 :to-equal nil)))))
 
-(describe "the summary table still guards unpushed edits"
-  (defun test-summary--buffer-with-edit ()
-    "Insert a summary table whose one score was edited, with its context."
-    (insert "#+TITLE: Submissions: HW\n#+PROPERTY: CANVAS_ASSIGNMENT_ID 1001\n\n")
-    (insert "| Student | Status | Submitted At | Score |\n")
-    (insert "|---------+--------+--------------+-------|\n")
-    (insert "| Adams, Alice | submitted | <2026-02-15> | 95 |\n")
-    (org-table-align)
-    (setq-local org-canvas-submissions--assignment-name "HW")
-    (setq-local org-canvas-submissions--assignment-id "1001")
-    (setq-local org-canvas-submissions--current-view 'summary)
-    (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-    (setq-local org-canvas-submissions--data (list (test-org-canvas-make-submission)))
-    (org-canvas-submissions-mode 1))
-  (it "refuses when the grader declines to lose edits"
+(describe "the summary table (finding H-G15)"
+  (it "is read-only, in both views of its buffer, and refreshes without a question"
     (with-org-canvas-test-config
-      (let ((fetched nil)
-            (noninteractive nil))
-        (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
-                   (lambda (_id) (setq fetched t) nil))
-                  ((symbol-function 'y-or-n-p) (lambda (_) nil)))
-          (with-temp-buffer
-            (org-mode)
-            (test-summary--buffer-with-edit)
-            (expect (org-canvas-submissions-refresh) :to-throw 'user-error)))
-        (expect fetched :to-be nil))))
-  (it "goes ahead under noninteractive, saying what is lost"
-    (with-org-canvas-test-config
-      (let ((fetched nil)
-            (messages nil)
-            (noninteractive t))
+      (let ((shown nil) (noninteractive nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-fetch-reports) #'ignore)
                   ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
-                   (lambda (_id) (setq fetched t) (list (test-org-canvas-make-submission))))
-                  ((symbol-function 'org-canvas--submissions-fetch-assignment) (lambda (_id) nil))
-                  ((symbol-function 'switch-to-buffer) (lambda (b) b))
-                  ((symbol-function 'message)
-                   (lambda (fmt &rest args) (push (apply #'format fmt args) messages)))
+                   (lambda (_id) (list (test-org-canvas-make-submission))))
+                  ((symbol-function 'org-canvas--submissions-fetch-assignment) #'ignore)
+                  ((symbol-function 'switch-to-buffer) (lambda (b) (setq shown b)))
                   ((symbol-function 'y-or-n-p) (lambda (_) (error "must not ask"))))
-          (with-temp-buffer
-            (org-mode)
-            (test-summary--buffer-with-edit)
-            (org-canvas-submissions-refresh)))
-        (expect fetched :to-be-truthy)
-        (expect messages :to-contain "1 unpushed score change(s) lost by Refresh")))))
+          (org-canvas--submissions-display
+           "HW" "1001" (list (test-org-canvas-make-submission)) 'summary)
+          (unwind-protect
+              (with-current-buffer shown
+                (expect buffer-read-only :to-be t)
+                (org-canvas-submissions-refresh)
+                (expect buffer-read-only :to-be t)
+                (org-canvas-submissions-toggle-view)
+                (expect org-canvas-submissions--current-view :to-be 'detail)
+                (expect buffer-read-only :to-be t))
+            (kill-buffer shown))))))
+
+  (it "is refused by a push, which sends people to the grading file"
+    (with-temp-buffer
+      (org-mode)
+      (insert "| Student | Status | Submitted At | Score |\n| Adams, Alice | submitted | - | 95 |\n")
+      (setq-local org-canvas-submissions--assignment-id "1001")
+      (setq-local org-canvas-submissions--current-view 'summary)
+      (org-canvas-submissions-mode 1)
+      (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)
+      (expect (org-canvas-submissions-push-grades) :to-throw 'user-error))))
 
 ;;;; What a refresh changed (issue #282)
 
@@ -729,6 +715,20 @@
         (setq-local org-canvas-submissions--last-refresh "stale")
         (test-refresh--run (list (test-org-canvas-make-submission)))
         (expect org-canvas-submissions--last-refresh :to-be nil))))
+  (it "says what changed after the save, whose own message would hide it (finding G-F3)"
+    (with-org-canvas-test-config
+      (with-grading-file (concat test-grading-file-header
+                                 (test-refresh--student "Beta, Bob" 5002
+                                                        ":STATUS: graded\n:SCORE: 92\n:CANVAS_SCORE: 92\n:ATTEMPT: 1\n:SUBMITTED_AT: <2026-02-15 Sun 23:45>\n"))
+        (let ((save (symbol-function 'org-canvas--save-visited-file)))
+          (cl-letf (((symbol-function 'org-canvas--save-visited-file)
+                     (lambda (&rest args)
+                       (prog1 (apply save args)
+                         (push "Wrote HW.org" test-refresh--messages)))))
+            (test-refresh--run (list (test-refresh--bob '((posted_at . "2026-02-20T10:00:00Z"))))))
+          (expect (car test-refresh--messages) :to-equal "Refreshed HW: 1 posted")
+          (expect test-refresh--messages :to-contain "Wrote HW.org")))))
+
   (it "drops a departed student with nothing under their heading, and says so"
     (with-org-canvas-test-config
       (with-grading-file (concat test-grading-file-header
@@ -1218,7 +1218,7 @@ the header.  Return the path."
              (org-canvas-submissions-download-attachments)
              (expect calls :to-equal 1)
              (expect (buffer-string)
-                     :to-match "- \\[\\[file:files/HW/Adams__Alice/hw\\.pdf\\]\\[hw\\.pdf\\]\\] (\\[\\[https://test\\.canvas\\.example\\.com/files/1/download\\]\\[Canvas\\]\\])\n\n\\*\\* Comments")
+                     :to-match "- \\[\\[file:files/HW/Adams__Alice-5001/hw\\.pdf\\]\\[hw\\.pdf\\]\\] (\\[\\[https://test\\.canvas\\.example\\.com/files/1/download\\]\\[Canvas\\]\\])\n\n\\*\\* Comments")
              (expect (buffer-modified-p) :to-be nil)
              (org-canvas-submissions-download-attachments)
              (expect calls :to-equal 1)))
@@ -1466,7 +1466,7 @@ the header.  Return the path."
       (expect (org-canvas--submissions-section-text org-canvas--submissions-notes-heading)
               :to-equal "Asked for more time.")))
 
-  (it "pushes the whole column with S, and stays narrowed"
+  (it "pushes the whole column, and stays narrowed"
     (test-narrow--at-alice
       (let ((plan nil) (org-canvas-submissions-check-conflicts nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-push-all)
@@ -1552,6 +1552,116 @@ the header.  Return the path."
       (org-canvas--submissions-retitle "Essay" file file nil)
       (widen)
       (expect (buffer-string) :to-match "^#\\+TITLE: Submissions: Essay$"))))
+
+;;;; Columns, Files and Folders Under One Name (hazards.org, H-G)
+
+(defun test-names--column (name id)
+  "Write and return a grading file for column NAME, ID, in the form of a pull."
+  (let ((file (org-canvas--submissions-grading-file-for name id)))
+    (with-temp-file file
+      (insert (format "#+PROPERTY: CANVAS_ASSIGNMENT_ID %s\n#+PROPERTY: CANVAS_ASSIGNMENT_NAME %s\n"
+                      id name)))
+    file))
+
+(describe "two columns whose names make one file name (finding H-G4)"
+  (it "get a file each, the second with its id in the name, found again by either"
+    (with-submissions-dir
+      (let ((one (test-names--column "Quiz 1" "77"))
+            (two (test-names--column "Quiz?1" "78")))
+        (expect (file-name-nondirectory one) :to-equal "Quiz_1.org")
+        (expect (file-name-nondirectory two) :to-equal "Quiz_1-78.org")
+        (expect (org-canvas--submissions-grading-file-for "Quiz 1" "77") :to-equal one)
+        (expect (org-canvas--submissions-grading-file-for "Quiz?1" "78") :to-equal two)
+        (expect (org-canvas--submissions-named-grading-file "Quiz?1") :to-equal two)
+        ;; It keeps its name when the first is gone.
+        (delete-file one)
+        (expect (file-truename (org-canvas--submissions-grading-file-for "Quiz?1" "78"))
+                :to-equal (file-truename two)))))
+
+  (it "are refused by a name both carry"
+    (with-submissions-dir
+      (test-names--column "Quiz 1" "77")
+      (test-names--column "Quiz 1" "78")
+      (expect (org-canvas--submissions-named-grading-file "Quiz 1") :to-throw 'user-error)))
+
+  (it "keep their downloads apart"
+    (with-submissions-dir
+      (test-names--column "Quiz 1" "77")
+      (with-current-buffer (org-canvas--find-file-noselect (test-names--column "Quiz?1" "78"))
+        (unwind-protect
+            (expect (org-canvas--submissions-column-folder "Quiz?1") :to-equal "Quiz_1-78")
+          (kill-buffer)))
+      (with-temp-buffer
+        (expect (org-canvas--submissions-column-folder "Quiz?1") :to-equal "Quiz_1")))))
+
+(describe "an assignment name two columns have (finding H-G16)"
+  (it "is refused with the ids, and one name still resolves"
+    (cl-letf (((symbol-function 'org-canvas--submissions-fetch-assignments)
+               (lambda () '(((id . 70) (name . "Quiz 1")) ((id . 77) (name . "Quiz 1"))
+                            ((id . 80) (name . "Essay"))))))
+      (condition-case err
+          (progn (org-canvas--submissions-resolve-assignment "Quiz 1") (expect nil :to-be t))
+        (user-error (expect (cadr err) :to-equal "2 assignments are named Quiz 1; give the id: 70, 77")))
+      (expect (alist-get 'id (org-canvas--submissions-resolve-assignment "Essay")) :to-equal 80)
+      (expect (org-canvas--submissions-resolve-assignment "None") :to-throw 'user-error))))
+
+(describe "students whose names make one folder name (finding H-G10)"
+  (defun test-names--two (folders)
+    "Render two students with one spelling and FOLDERS on disk; return the text."
+    (with-submissions-dir
+      (dolist (folder folders)
+        (let ((path (expand-file-name (format "files/HW/%s/hw.pdf" folder)
+                                      org-canvas-submissions-directory)))
+          (make-directory (file-name-directory path) t)
+          (with-temp-file path (insert "x"))))
+      (with-temp-buffer
+        (org-mode)
+        (org-canvas--submissions-render-detail
+         "HW" "1001"
+         (mapcar (lambda (s)
+                   (test-org-canvas-make-submission
+                    `((user_id . ,(car s)) (user . ((id . ,(car s)) (sortable_name . ,(cdr s))))
+                      (attachments . [((display_name . "hw.pdf") (url . "https://x.test/f/1"))]))))
+                 '((5001 . "王, 伟") (5002 . "李, 娜") (5003 . "Cole, Cy"))))
+        (buffer-string))))
+
+  (it "have a folder each, by their id"
+    (let ((text (test-names--two '("____-5001" "____-5002"))))
+      (expect text :to-match "files/HW/____-5001/hw\\.pdf")
+      (expect text :to-match "files/HW/____-5002/hw\\.pdf")))
+
+  (it "are not linked to the folder they shared before, and others still are"
+    (let ((text (test-names--two '("____" "Cole__Cy"))))
+      (expect text :not :to-match "files/HW/____/")
+      (expect text :to-match "files/HW/Cole__Cy/hw\\.pdf"))))
+
+(describe "the completion rule on work not handed in (finding H-G11)"
+  (it "gives 0 to missing work alone, and counts the rest apart"
+    (with-grading-file (concat test-grading-file-header
+                               (test-refresh--student "A" 1 ":STATUS: missing\n:SCORE:\n")
+                               (test-refresh--student "B" 2 ":STATUS: unsubmitted\n:SCORE:\n")
+                               (test-refresh--student "C" 3 ":STATUS: submitted\n:SCORE:\n"))
+      (let ((said nil))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas-submissions-apply-completion-rule 5))
+        (expect (mapcar (lambda (id) (org-canvas--submissions-goto-user id)
+                          (org-entry-get (point) "SCORE"))
+                        '(1 2 3))
+                :to-equal '("0" "" "5"))
+        (expect said :to-match "1 at 0 .*, 1 not handed in and not due, or without a due date, left alone")))))
+
+(describe "a student without a grade (finding G-F6)"
+  (it "has an empty SCORE line to type in, which a push leaves alone"
+    (with-temp-buffer
+      (org-mode)
+      (org-canvas--submissions-render-detail-entry
+       (test-org-canvas-make-submission '((score) (entered_score))) "HW" "1001")
+      (expect (buffer-string) :to-match "^:SCORE:$")
+      (setq org-canvas-submissions--current-view 'detail)
+      (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)
+      (goto-char (point-min))
+      (expect (org-canvas--submissions-typed-record) :to-be nil))))
 
 (provide 'org-canvas-submissions-entry-test)
 ;;; org-canvas-submissions-entry-test.el ends here

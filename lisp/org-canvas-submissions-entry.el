@@ -73,6 +73,10 @@
                   (submissions))
 (declare-function org-canvas--submissions-user-id "org-canvas-submissions-render"
                   (submission))
+(declare-function org-canvas--submissions-draft-to-keep "org-canvas-submissions-render"
+                  ())
+(declare-function org-canvas--submissions-comment-attachment-names "org-canvas-submissions-render"
+                  (comment))
 (declare-function org-canvas--submissions-visibility "org-canvas-submissions-push"
                   (rows posted))
 (declare-function org-canvas--submissions-user-sortable-name "org-canvas-submissions-render"
@@ -122,7 +126,7 @@ SCORE shown is the grader's and not what Canvas holds (issue #281)."
     "LATE_STATUS" "CANVAS_LATE_STATUS" "SCORE" "CANVAS_SCORE"
     "CANVAS_RUBRIC" "FINAL_SCORE" "ATTEMPT" "SUBMITTED_AT" "POSTED_AT"
     "SIMILARITY" "AI_WRITING" "CANVAS_COMMENTS"
-    "CONFLICT" "GRADED_ATTEMPT" "SAME_AS")
+    "CONFLICT" "GRADED_ATTEMPT" "SAME_AS" "GROUP")
   "Student-heading properties a refresh writes itself (issue #715).
 The render writes them from Canvas, the score and late status come
 back through their own carry-over against a baseline, SAME_AS through
@@ -172,7 +176,7 @@ PROPS every other typed property, see
         (org-back-to-heading t)
         (let ((user-id (org-entry-get (point) "USER_ID"))
               (notes (org-canvas--submissions-section-text org-canvas--submissions-notes-heading))
-              (draft (org-canvas--submissions-section-text org-canvas--submissions-draft-heading))
+              (draft (org-canvas--submissions-draft-to-keep))
               (rubric (org-canvas--submissions-rubric-carryover))
               (score (org-canvas--submissions-score-carryover))
               (late (org-canvas--submissions-late-carryover))
@@ -397,6 +401,23 @@ score no longer describes the file; a successful push clears it."
                          (format "attempt: %s submitted after grading"
                                  (alist-get 'attempt sub))))))))
 
+(defun org-canvas--submissions-mark-overtaken (previous new carry)
+  "Mark CONFLICT where work arrived under a grade typed for none.
+NEW are (user-id . name) pairs with work that PREVIOUS, the file before
+the refresh, may not have had; CARRY says who has a typed score or
+Rubric rows.  A heading that says CONFLICT already keeps its reason."
+  (save-excursion
+    (dolist (pair new)
+      (let ((carried (cdr (assoc (car pair) carry)))
+            (before (alist-get (car pair) (plist-get previous :students))))
+        (when (and (plist-get before :status)
+                   (or (plist-get carried :score) (plist-get carried :rubric))
+                   (org-canvas--submissions-goto-user (car pair))
+                   (not (org-entry-get (point) "CONFLICT")))
+          (org-entry-put (point) "CONFLICT"
+                         (format "attempt: %s submitted since you typed this"
+                                 (or (org-entry-get (point) "ATTEMPT") "1"))))))))
+
 (defconst org-canvas--submissions-change-labels
   '((:new . "new") (:resubmitted . "resubmitted after grading")
     (:regraded . "scored on Canvas since the pull") (:posted . "posted")
@@ -445,13 +466,14 @@ Each is (STUDENT FILENAME OLDER), OLDER non-nil when a copy under that
 name is on disk but is not the attachment listed, an earlier attempt's
 \(`org-canvas--submissions-stale-copy-p').  ASSIGNMENT-NAME locates the
 download folder."
-  (let ((name (org-get-heading t t t t)))
+  (let* ((name (org-get-heading t t t t))
+         (dirs (org-canvas--submissions-student-dirs
+                assignment-name name (org-entry-get (point) "USER_ID"))))
     (mapcar (lambda (entry)
               (list name (plist-get entry :name)
-                    (file-exists-p
-                     (expand-file-name
-                      (plist-get entry :name)
-                      (org-canvas--submissions-attachment-dir assignment-name name)))))
+                    (cl-some (lambda (dir)
+                               (file-exists-p (expand-file-name (plist-get entry :name) dir)))
+                             dirs)))
             (cl-remove-if (lambda (entry) (plist-get entry :local))
                           (org-canvas--submissions-attachment-entries)))))
 
@@ -463,7 +485,7 @@ folder exists: a column nobody downloaded is not missing anything, and
 every refresh would say otherwise (issue #457)."
   (when (file-directory-p
          (expand-file-name
-          (format "files/%s/" (org-canvas--submissions-sanitize-filename assignment-name))
+          (format "files/%s/" (org-canvas--submissions-column-folder assignment-name))
           (org-canvas--submissions-dir)))
     (let ((missing nil))
       (save-excursion
@@ -544,13 +566,14 @@ line carries the label of its kind."
 PREVIOUS is what the file recorded before (nil on a first pull, which
 reports nothing), SUBMISSIONS the fetched ones and CARRY the work
 carried over.  Resubmissions on graded rows are marked on their
-headings, every change is logged per student, and the counts go to
-the echo area.  With ASSIGNMENT-ID each resubmission also names the
-attempt its score was given on (`org-canvas--submissions-report-attempts').
-Return the summary line, or nil on a first pull."
+headings, and every change is logged per student.  With ASSIGNMENT-ID
+each resubmission also names the attempt its score was given on, see
+`org-canvas--submissions-report-attempts'.  Return the summary line,
+which the caller shows once the file is saved, or nil on a first pull."
   (when previous
     (let ((changes (org-canvas--submissions-changes-since previous submissions carry)))
       (org-canvas--submissions-mark-resubmitted (plist-get changes :resubmitted) submissions)
+      (org-canvas--submissions-mark-overtaken previous (plist-get changes :new) carry)
       (setq changes (plist-put changes :conflicted
                                (org-canvas--submissions-conflicted-headings)))
       (setq changes (plist-put changes :undownloaded
@@ -561,9 +584,7 @@ Return the summary line, or nil on a first pull."
       (when assignment-id
         (org-canvas--submissions-report-attempts
          assignment-id (plist-get changes :resubmitted)))
-      (let ((line (org-canvas--submissions-describe-refresh name previous changes)))
-        (message "%s" line)
-        line))))
+      (org-canvas--submissions-describe-refresh name previous changes))))
 
 ;;;; Comment Writing
 
@@ -573,7 +594,7 @@ Return the summary line, or nil on a first pull."
 The question and the closing line say whether the student sees it at
 once or once the grades are posted.  Prompts for the text; for
 comments written while grading, use the student's Comment to post
-heading and `S' instead.  Under
+heading and \\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades] instead.  Under
 `org-canvas--dry-run' nothing is posted and nothing written: the
 comment is only named (hard rule 1, issue #690)."
   (interactive)
@@ -603,8 +624,7 @@ comment is only named (hard rule 1, issue #690)."
             "[DRY-RUN] Would send a comment to %s" user-name)
           (message "Dry run: would send a comment to %s" user-name))
          (t
-          (org-canvas--submissions-post-comment
-           org-canvas-submissions--assignment-id user-id text)
+          (org-canvas--submissions-send-comment-now user-id user-name text)
           (org-canvas--submissions-append-comment-to-buffer user-name text)
           (when buffer-file-name (org-canvas--save-visited-file))
           (message "Comment sent to %s; %s" user-name seen)))))))
@@ -634,9 +654,62 @@ before the comment is sent."
         (ids (mapcar (lambda (file)
                        (org-canvas--submissions-upload-comment-file assignment-id user-id file))
                      files)))
-    (org-canvas-api-request 'PUT url
-      :data `((comment . (,@(and text `((text_comment . ,text)))
-                          ,@(and ids `((file_ids . ,(vconcat ids))))))))))
+    ;; A PUT that adds: sent again after a slow answer it would post the
+    ;; comment a second time.
+    (let ((org-canvas--request-repeatable nil))
+      (org-canvas-api-request 'PUT url
+        :data `((comment . (,@(and text `((text_comment . ,text)))
+                            ,@(and ids `((file_ids . ,(vconcat ids)))))))))))
+
+(defun org-canvas--submissions-comment-arrived-p (assignment-id user-id text files since)
+  "Return non-nil when USER-ID's submission carries the comment just sent.
+TEXT and FILES are what went to ASSIGNMENT-ID at SINCE, an ISO 8601
+time, in a request without an answer.  A comment made then or later with
+the same text, or without text the same file names, is that comment.  A
+failed read counts as not there."
+  (condition-case err
+      (let ((sub (org-canvas-api-request
+                  'GET (org-canvas-api-course-endpoint
+                        "assignments/%s/submissions/%s" assignment-id user-id)
+                  :params '(("include[]" . "submission_comments"))))
+            ;; Canvas's clock and this one may differ a little.
+            (after (time-subtract (date-to-time since) 60)))
+        (cl-some (lambda (comment)
+                   (org-canvas--submissions-comment-is-p comment text files after))
+                 (append (org-canvas--alist-get-non-null 'submission_comments sub) nil)))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Submissions] Could not read the comments of user %s back: %s"
+       user-id (error-message-string err))
+     nil)))
+
+(defun org-canvas--submissions-comment-is-p (comment text files after)
+  "Return non-nil when COMMENT, from Canvas, has TEXT or FILES and is AFTER."
+  (let ((at (org-canvas--alist-get-non-null 'created_at comment))
+        (squeeze (lambda (s) (string-trim (replace-regexp-in-string "[ \t\r\n]+" " " (or s ""))))))
+    (and (stringp at)
+         (not (time-less-p (date-to-time at) after))
+         (if text
+             (equal (funcall squeeze (org-canvas--alist-get-non-null 'comment comment))
+                    (funcall squeeze text))
+           (equal (org-canvas--submissions-comment-attachment-names comment)
+                  (mapcar (lambda (f) (plist-get f :name)) files))))))
+
+(defun org-canvas--submissions-send-comment-now (user-id name text)
+  "Send TEXT to USER-ID, called NAME, on this buffer's column, once.
+Without an answer Canvas is asked whether the comment is there; when it
+is not, a `user-error' says to look before sending it again, and TEXT is
+left in the kill ring."
+  (let ((id org-canvas-submissions--assignment-id)
+        (since (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))
+    (condition-case err
+        (org-canvas--submissions-post-comment id user-id text)
+      (org-canvas-api-error
+       (cond ((not (org-canvas--timeout-error-p err)) (signal (car err) (cdr err)))
+             ((not (org-canvas--submissions-comment-arrived-p id user-id text nil since))
+              (kill-new text)
+              (user-error "Canvas did not answer, and does not show the comment to %s yet; press g in a few minutes and send it again only if it is not there (the text is in the kill ring)"
+                          name)))))))
 
 (defun org-canvas--submissions-append-comment-to-buffer (_user-name text &optional names)
   "Record posted comment TEXT under the Comments heading of the entry at point.
@@ -692,7 +765,8 @@ Entries already downloaded are skipped."
     (org-back-to-heading t)
     (let* ((user-name (org-get-heading t t t t))
            (assignment-name org-canvas-submissions--assignment-name)
-           (dir (org-canvas--submissions-attachment-dir assignment-name user-name))
+           (user-id (org-entry-get (point) "USER_ID"))
+           (dir (org-canvas--submissions-attachment-dir assignment-name user-name user-id))
            (entries (org-canvas--submissions-attachment-entries))
            (fetched 0))
       (unless entries
@@ -705,7 +779,8 @@ Entries already downloaded are skipped."
           (org-canvas--submissions-download-file (plist-get e :url) dir (plist-get e :name))
           (cl-incf fetched)
           (plist-put e :local (org-canvas--submissions-local-attachment
-                               assignment-name user-name (plist-get e :name)))))
+                               assignment-name user-name (plist-get e :name)
+                               nil user-id))))
       (when (> fetched 0)
         (let ((inhibit-read-only t))
           (org-canvas--submissions-rewrite-attachments entries))
@@ -767,10 +842,12 @@ nothing uploaded, and the error names the lines (issue #676)."
 (defun org-canvas--submissions-completion-score (points window)
   "Return the score the completion rule gives the entry at point.
 POINTS for a submission within WINDOW days of lateness, 0 for a later
-one or a missing one, nil when there is nothing to grade."
+one or a missing one, nil when there is nothing to grade.  Work that is
+not handed in and not missing is not due yet, or has no due date: it
+gets no 0 either."
   (let ((status (org-entry-get (point) "STATUS"))
         (days (org-entry-get (point) "DAYS_LATE")))
-    (cond ((member status '("missing" "unsubmitted")) "0")
+    (cond ((equal status "missing") "0")
           ((and days (> (string-to-number days) window)) "0")
           ((member status '("submitted" "late" "graded" "pending_review"))
            (org-canvas--submissions-format-number points))
@@ -785,7 +862,9 @@ one or a missing one, nil when there is nothing to grade."
 (defun org-canvas-submissions-apply-completion-rule (&optional points overwrite)
   "Score every ungraded student in this grading file by completion.
 A submission within `org-canvas-submissions-late-window-days' of the
-due date gets POINTS, a later or missing one gets 0.  Only headings with
+due date gets POINTS, a later or missing one gets 0.  A student with
+nothing handed in who is not missing, whose work is not due yet or has no
+due date, is left alone and counted apart.  Only headings with
 an empty SCORE are touched, so hand grading is never overwritten, unless
 OVERWRITE (the prefix argument) is given; excused rows are always left
 alone, and so is a student who left the course (STATUS left), since
@@ -793,9 +872,10 @@ there is nothing to push for them.  On an assignment with a rubric,
 full credit also fills every
 row of the student's Rubric table with its Max, so the rubric cells the
 student sees are populated too; a 0 leaves the rows empty.  Nothing is
-pushed: review the scores, then press S.  When POINTS is nil it is read
-from the minibuffer, after the buffer checks, with the file's
-POINTS_POSSIBLE as the default."
+pushed: review the scores, then press
+\\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades].
+When POINTS is nil it is read from the minibuffer, after the buffer
+checks, with the file's POINTS_POSSIBLE as the default."
   ;; Bare `(interactive)' rather than `(interactive (list ...))': a sexp
   ;; argument to `interactive' makes edebug skip the defun, which blanks
   ;; undercover's line counts for the whole body (see
@@ -811,7 +891,7 @@ POINTS_POSSIBLE as the default."
                               (or (org-canvas--submissions-default-points) 0))
           overwrite current-prefix-arg))
   (let ((window org-canvas-submissions-late-window-days)
-        (full 0) (zero 0) (skipped 0))
+        (full 0) (zero 0) (waiting 0) (skipped 0))
     (org-with-wide-buffer
      (goto-char (point-min))
      (while (re-search-forward "^\\* " nil t)
@@ -822,6 +902,9 @@ POINTS_POSSIBLE as the default."
          (cond ((or (not (org-entry-get (point) "USER_ID"))
                     (org-canvas--submissions-left-p))
                 nil)
+               ((and (null score) (not has)
+                     (equal (org-entry-get (point) "STATUS") "unsubmitted"))
+                (cl-incf waiting))
                ((or (equal (and has (org-canvas--submissions-parse-score current)) "EX")
                     (and has (not overwrite))
                     (null score))
@@ -832,8 +915,8 @@ POINTS_POSSIBLE as the default."
                     (org-canvas--submissions-rubric-fill-full)
                     (cl-incf full)))))
        (forward-line 1)))
-    (message "Completion rule: %d at %s, %d at 0 (missing or more than %d day(s) late), %d left as they were; press S to push"
-             full (org-canvas--submissions-format-number points) zero window skipped)))
+    (message "Completion rule: %d at %s, %d at 0 (missing or more than %d day(s) late), %d not handed in and not due, or without a due date, left alone, %d left as they were; press C-c C-s to push"
+             full (org-canvas--submissions-format-number points) zero window waiting skipped)))
 
 ;;;###autoload
 (defun org-canvas-submissions-download-all-attachments ()
@@ -909,7 +992,9 @@ goes only to the instance and the redirect it issues (issue #690)."
   "Return the Canvas assignment object ASSIGNMENT names.
 An integer, or a string of digits, is an id and costs one request; any
 other string is an exact name, found in the course's assignment list;
-nil asks for the name in the minibuffer.  Signal a `user-error' when
+nil asks for the name in the minibuffer.  A name several assignments
+have is refused with their ids, since the first would be pulled, or
+posted, in silence.  Signal a `user-error' when
 nothing matches, so a script is told its mistake instead of pulling
 the wrong column."
   (if (or (integerp assignment)
@@ -919,19 +1004,47 @@ the wrong column."
     (let* ((assignments (org-canvas--submissions-fetch-assignments))
            (names (mapcar (lambda (a) (alist-get 'name a)) assignments))
            (name (or assignment (completing-read "Assignment: " names nil t))))
-      (or (cl-find-if (lambda (a) (equal (alist-get 'name a) name)) assignments)
-          (user-error "No assignment named %s in this course" name)))))
+      (org-canvas--submissions-assignment-named name assignments))))
+
+(defun org-canvas--submissions-assignment-named (name assignments)
+  "Return the one of ASSIGNMENTS called NAME, or signal a `user-error'."
+  (let ((found (seq-filter (lambda (a) (equal (alist-get 'name a) name)) assignments)))
+    (cond ((null found) (user-error "No assignment named %s in this course" name))
+          ((cdr found)
+           (user-error "%d assignments are named %s; give the id: %s" (length found) name
+                       (mapconcat (lambda (a) (format "%s" (alist-get 'id a))) found ", ")))
+          (t (car found)))))
+
+(defun org-canvas--submissions-files-named (name)
+  "Return the grading files whose header has NAME for their column."
+  (seq-filter (lambda (file)
+                (equal name (with-temp-buffer
+                              (insert-file-contents file nil 0 4096)
+                              (org-canvas--submissions-file-property
+                               "CANVAS_ASSIGNMENT_NAME"))))
+              (org-canvas--submissions-header-files)))
+
+(defun org-canvas--submissions-unique-file-named (name)
+  "Return the one grading file of the column called NAME, or nil.
+Several are a `user-error' naming them."
+  (let ((files (org-canvas--submissions-files-named name)))
+    (when (cdr files)
+      (user-error "Grading files %s are all for a column named %s; give the file name or the id"
+                  (mapconcat #'file-name-nondirectory files " and ") name))
+    (car files)))
 
 (defun org-canvas--submissions-named-grading-file (file)
   "Return the grading file the name or path FILE spells, or signal.
 FILE is an absolute path, or a name under the submissions directory
 with or without its .org: the file's own name, or the assignment's,
-which the pull spelled into a file name."
+which the header holds and the pull spelled into a file name."
   (let* ((dir (org-canvas--submissions-dir))
          (given (if (string-suffix-p ".org" file) file (concat file ".org")))
          (candidates (list (expand-file-name given dir)
                            (org-canvas--submissions-file-path file))))
-    (or (cl-find-if #'file-exists-p candidates)
+    (or (and (file-exists-p (car candidates)) (car candidates))
+        (org-canvas--submissions-unique-file-named file)
+        (cl-find-if #'file-exists-p candidates)
         (user-error "No grading file %s in %s" file dir))))
 
 (defun org-canvas--submissions-choose-grading-file ()
@@ -1035,8 +1148,6 @@ The body of `org-canvas-submissions-refresh', shared with
         (view org-canvas-submissions--current-view))
     (unless id
       (user-error "No assignment ID in this buffer"))
-    (when (eq view 'summary)
-      (org-canvas--submissions-guard-unpushed "Refresh"))
     (message "Refreshing submissions for %s..." name)
     (let ((submissions (org-canvas--submissions-fetch-with-reports id)))
       (org-canvas--submissions-display
@@ -1046,9 +1157,8 @@ The body of `org-canvas-submissions-refresh', shared with
 (defun org-canvas-submissions-refresh ()
   "Re-fetch and re-render the submissions for the current buffer.
 A grading file keeps what was typed in it — scores, Rubric rows, notes
-and drafted comments — across the re-render.  The summary table does
-not, so there the command asks first when it holds score edits that
-were never pushed."
+and drafted comments — across the re-render; the summary table is
+read-only and holds nothing typed."
   (interactive)
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
@@ -1150,7 +1260,11 @@ student's.  Return the buffer."
                     (org-canvas--submissions-snapshot-scores submissions))
         (org-canvas-submissions-mode 1)
         (when buffer-file-name
-          (org-canvas--save-visited-file))))
+          (org-canvas--save-visited-file))
+        (setq buffer-read-only (not detail))
+        ;; Saving says "Wrote ..." over what the refresh found.
+        (when changed
+          (message "%s" changed))))
     (switch-to-buffer buf)
     buf))
 

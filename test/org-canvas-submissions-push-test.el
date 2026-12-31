@@ -115,90 +115,7 @@ rest (issue #706)."
      (setq-local org-canvas-submissions--current-view 'detail)
      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
      (let ((changes (org-canvas--submissions-collect-grade-changes)))
-       (expect (length changes) :to-equal 1))))
-
-  (it "dispatches to summary collector in summary view"
-    (with-temp-buffer
-      (org-mode)
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | submitted | <2026-02-15> | 99 |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)))
-      (let ((changes (org-canvas--submissions-collect-grade-changes)))
-        (expect (length changes) :to-equal 1)))))
-
-;;;; Change Detection — Summary View
-
-(describe "org-canvas--submissions-collect-summary-changes"
-  (it "detects changed score in table"
-    (with-temp-buffer
-      (org-mode)
-      (insert "#+TITLE: Submissions: HW\n\n")
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | submitted | <2026-02-15> | 95/100 |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)))
-      (let ((changes (org-canvas--submissions-collect-summary-changes)))
-        (expect (length changes) :to-equal 1)
-        (expect (plist-get (car changes) :new-score) :to-equal "95"))))
-
-  (it "ignores unchanged scores in table"
-    (with-temp-buffer
-      (org-mode)
-      (insert "#+TITLE: Submissions: HW\n\n")
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | submitted | <2026-02-15> | 92/100 |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)))
-      (let ((changes (org-canvas--submissions-collect-summary-changes)))
-        (expect (length changes) :to-equal 0))))
-
-  (it "maps student name to user ID via cached data"
-    (with-temp-buffer
-      (org-mode)
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | submitted | <2026-02-15> | 99 |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)))
-      (let ((changes (org-canvas--submissions-collect-summary-changes)))
-        (expect (plist-get (car changes) :user-id) :to-equal 5001))))
-
-  (it "refuses a cell that is no score for its row alone (issue #706)"
-    (with-temp-buffer
-      (org-mode)
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | submitted | <2026-02-15> | 9O |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)))
-      (let* ((warnings nil)
-             (changes (cl-letf (((symbol-function 'org-canvas--log-warning)
-                                 (lambda (_logger fmt &rest args)
-                                   (push (apply #'format fmt args) warnings))))
-                        (org-canvas--submissions-collect-summary-changes))))
-        (expect (length changes) :to-equal 1)
-        (expect (plist-get (car changes) :user-id) :to-equal 5001)
-        (expect (plist-get (car changes) :refused) :to-match "\\`Adams, Alice: SCORE")
-        (expect (length warnings) :to-equal 1)))))
+       (expect (length changes) :to-equal 1)))))
 
 ;;;; Push Functions
 
@@ -298,8 +215,14 @@ rest (issue #706)."
                         '((score . nil) (attempt . nil)
                           (user . ((id . 5002) (sortable_name . "Beta, Bob")))))))))
       (let ((live (org-canvas--submissions-live-baselines "1001")))
-        (expect (alist-get 5001 live) :to-equal '("5" 2 nil nil))
-        (expect (alist-get 5002 live) :to-equal '(nil nil nil nil)))))
+        (expect (alist-get 5001 live) :to-equal '("5" 2 nil nil nil))
+        (expect (alist-get 5002 live) :to-equal '(nil nil nil nil nil)))))
+  (it "tells whose grade is posted"
+    (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+               (lambda (_id) (list (test-org-canvas-make-submission
+                                    '((posted_at . "2026-12-01T10:00:00Z")))))))
+      (expect (nth 4 (alist-get 5001 (org-canvas--submissions-live-baselines "1001")))
+              :to-be t)))
   (it "carries the digest of each student's assessment"
     (let ((sub (test-org-canvas-make-submission
                 '((rubric_assessment . ((_7104 . ((points . 2)))))))))
@@ -419,7 +342,7 @@ rest (issue #706)."
                 :to-be t)
         (test-refresh--from-canvas '((score . nil) (entered_score . nil)))
         (org-canvas--submissions-goto-user 5001)
-        (expect (org-entry-get (point) "SCORE") :to-be nil)
+        (expect (org-entry-get (point) "SCORE") :to-equal "")
         (expect (org-entry-get (point) "CONFLICT") :to-be nil))))
 
   (it "marks a typed clear when Canvas's grade moved under it"
@@ -430,27 +353,6 @@ rest (issue #706)."
         (org-canvas--submissions-goto-user 5001)
         (expect (org-entry-get (point) "SCORE") :to-equal "none")
         (expect (org-entry-get (point) "CONFLICT") :to-equal "score: Canvas has 93"))))
-
-  (it "reads a clear word and a blank cell in the summary table"
-    (with-temp-buffer
-      (org-mode)
-      (insert "| Student | Status | Submitted At | Score |\n")
-      (insert "|---------+--------+--------------+-------|\n")
-      (insert "| Adams, Alice | graded | <2026-02-15> | none |\n")
-      (insert "| Beta, Bob | graded | <2026-02-15> |  |\n")
-      (org-table-align)
-      (setq-local org-canvas-submissions--current-view 'summary)
-      (setq-local org-canvas-submissions--original-scores '((5001 . "92") (5002 . "80")))
-      (setq-local org-canvas-submissions--data
-                  (list (test-org-canvas-make-submission)
-                        (test-org-canvas-make-submission
-                         '((user . ((id . 5002) (sortable_name . "Beta, Bob")))))))
-      (let ((changes (org-canvas--submissions-collect-grade-changes)))
-        (expect (length changes) :to-equal 1)
-        (expect (plist-get (car changes) :user-id) :to-equal 5001)
-        (expect (plist-get (car changes) :clear) :to-be t)
-        (expect (org-canvas--submissions-grade-fields (car changes))
-                :to-equal '((posted_grade . ""))))))
 
   (it "refuses a clear beside changed Rubric rows that set the grade"
     (with-rubric-file (concat test-rubric-file-header
@@ -521,8 +423,10 @@ rest (issue #706)."
   (it "offers to post after a push only under a manual policy, and posts on yes"
     (with-grading-file (concat test-grading-file-header "#+PROPERTY: POST_POLICY manual\n* A\n:PROPERTIES:\n:USER_ID: 1\n:END:\n")
       (let ((asked nil) (posted nil) (noninteractive nil))
-        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq asked t) t))
-                  ((symbol-function 'org-canvas--submissions-fetch-for-assignment) #'ignore)
+        (cl-letf (((symbol-function 'org-canvas--submissions-typed-yes-p)
+                   (lambda (_) (setq asked t) t))
+                  ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                   (lambda (_) '(((user_id . 1) (score . 5)))))
                   ((symbol-function 'org-canvas--submissions-post-assignment)
                    (lambda (&rest _) (setq posted t) (list :state 'completed))))
           (org-canvas--submissions-offer-to-post 1)
@@ -533,7 +437,8 @@ rest (issue #706)."
           (expect asked :to-be nil))))
     (with-grading-file (concat test-grading-file-header "* A\n:PROPERTIES:\n:USER_ID: 1\n:END:\n")
       (let ((asked nil) (noninteractive nil))
-        (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) (setq asked t) t)))
+        (cl-letf (((symbol-function 'org-canvas--submissions-typed-yes-p)
+                   (lambda (_) (setq asked t) t)))
           (org-canvas--submissions-offer-to-post 1))
         (expect asked :to-be nil))))
 
@@ -558,6 +463,8 @@ rest (issue #706)."
                    (lambda (what doc vars) (setq seen (list what doc vars)) nil)))
           (org-canvas-submissions-post-grades))
         (expect (nth 1 seen) :to-match "postAssignmentGrades")
+        ;; A grade given later must stay hidden (finding H-G9).
+        (expect (nth 1 seen) :to-match "gradedOnly: true")
         (expect (alist-get 'assignmentId (nth 2 seen)) :to-equal "1001"))))
 
   (it "asks when called as a command, naming the column and who will newly see a grade"
@@ -566,7 +473,7 @@ rest (issue #706)."
       (let ((asked nil) (answer nil) (sent 0) (noninteractive nil)
             ;; Set for scripts; posting is still asked about.
             (org-canvas-assume-yes t))
-        (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (push p asked) answer))
+        (cl-letf (((symbol-function 'org-canvas--submissions-typed-yes-p) (lambda (p) (push p asked) answer))
                   ((symbol-function 'message) #'ignore)
                   ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
                    (lambda (_)
@@ -581,7 +488,7 @@ rest (issue #706)."
           (expect (call-interactively #'org-canvas-submissions-post-grades) :to-be nil)
           (expect sent :to-equal 0)
           (expect (car asked)
-                  :to-equal "Post the grades of Essay 1, the whole column, so 2 student(s) newly see a grade? ")
+                  :to-equal "Post the grades of Essay 1, the whole column, so 2 student(s) newly see a grade?  1 without a grade stay hidden.  This cannot be undone here. ")
           (setq answer t)
           (expect (call-interactively #'org-canvas-submissions-post-grades) :to-be t)
           (expect sent :to-equal 1)
@@ -600,7 +507,7 @@ rest (issue #706)."
                   ((symbol-function 'message)
                    (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
           (org-canvas--submissions-offer-to-post 1))
-        (expect said :to-match "posting them is not in your org-canvas-write-allowlist"))))
+        (expect said :to-match "posting is not in your org-canvas-write-allowlist"))))
 
   (it "refuses outside a grading buffer and without an assignment id"
     (with-temp-buffer
@@ -613,8 +520,13 @@ rest (issue #706)."
       (expect (org-canvas--submissions-push-current nil) :to-throw 'user-error)
       (expect (org-canvas-submissions-post-grades) :to-throw 'user-error)))
 
-  (it "binds P in the grading file and lists it in the menu"
-    (expect (test-org-canvas-grading-key "P") :to-be #'org-canvas-submissions-post-grades)))
+  (it "is in the menu, and on no key of the grading file"
+    (expect (test-org-canvas-transient-has-command-p
+             'org-canvas-dispatch 'org-canvas-submissions-post-grades)
+            :to-be-truthy)
+    (expect (where-is-internal #'org-canvas-submissions-post-grades
+                               org-canvas-submissions-mode-map)
+            :to-be nil)))
 
 
 ;;;; Rubric Assessments From the Grading File (issue #250)
@@ -628,8 +540,7 @@ rest (issue #706)."
                                                            '(("_7104" "2" "Sharp") ("_7105" "2" nil))))
                                                   '(("_7104" "Thesis" 2 "2.0" "Sharp") ("_7105" "Evidence" 3 2 nil)
                                                     ("_7106" "Style" 1 nil nil))))
-      (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)
-      (expect (org-canvas--submissions-pending-count) :to-equal 0)))
+      (expect (org-canvas--submissions-collect-grade-changes) :to-be nil)))
   (it "reports edited rows with their digests, total, and how many are scored"
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001 ""
@@ -692,13 +603,6 @@ rest (issue #706)."
                                (test-rubric-entry "Adams, Alice" 5001 ""
                                                   '(("_7104" "Thesis" 2 "EX" nil))))
       (expect (length (test-submissions-refusals)) :to-equal 1)))
-  (it "does not count rubric edits, or the score they derive, as edits a re-pull loses"
-    (with-rubric-file (concat test-rubric-file-header
-                               (test-rubric-entry "Adams, Alice" 5001 ":SCORE: 3\n:CANVAS_SCORE: 3\n"
-                                                  '(("_7104" "Thesis" 2 2 nil) ("_7105" "Evidence" 3 3 nil)))
-                               "* Beta, Bob\n:PROPERTIES:\n:USER_ID: 5002\n:SCORE: 4\n:CANVAS_SCORE: 2\n:END:\n")
-      (expect (length (org-canvas--submissions-collect-grade-changes)) :to-equal 2)
-      (expect (org-canvas--submissions-pending-count) :to-equal 1)))
   (it "refuses a table emptied by hand over an assessment, naming none"
     (with-rubric-file (concat test-rubric-file-header
                                (test-rubric-entry "Adams, Alice" 5001
@@ -744,8 +648,7 @@ REPLIES is the mock API's response alist."
         (expect (assq 'posted_grade fields) :to-be nil)
         (expect (assq 'rubric_assessment fields) :to-be-truthy)
         (expect (org-canvas--submissions-trailing-grade-fields change)
-                :to-equal '((posted_grade . "5")))
-        (expect (org-canvas--submissions-pending-count) :to-equal 0))))
+                :to-equal '((posted_grade . "5"))))))
 
   (it "sends a typed score after the rows, and nothing after them on an ungraded row"
     (with-rubric-file (concat test-rubric-file-header
@@ -1666,9 +1569,11 @@ Return a plist: :calls, :waits, :asked (the post offer was made),
               (noninteractive nil)
               (asked nil) (said nil))
           (test-progress--with-replies replies
-            (cl-letf (((symbol-function 'y-or-n-p)
-                       (lambda (prompt)
-                         (if (string-match-p "\\`Post the grades of" prompt) (progn (setq asked t) nil) t)))
+            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                      ((symbol-function 'org-canvas--submissions-fetch-for-assignment)
+                       (lambda (_) '(((user_id . 5001) (score . 95)))))
+                      ((symbol-function 'org-canvas--submissions-typed-yes-p)
+                       (lambda (_) (setq asked t) nil))
                       ((symbol-function 'org-canvas--user-message)
                        (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
               (org-canvas-submissions-push-grades))
@@ -1766,7 +1671,7 @@ Return a plist: :calls, :waits, :asked (the post offer was made),
     (let ((r (test-progress--push
               (list '((id . 9) (workflow_state . "queued"))
                     '((id . 9) (workflow_state . "completed"))))))
-      (expect (mapcar #'car (plist-get r :calls)) :to-equal '(POST GET GET))
+      (expect (mapcar #'car (plist-get r :calls)) :to-equal '(POST GET))
       (expect (plist-get r :scores) :to-equal '("95" "80"))
       (expect (plist-get r :asked) :to-be t)
       (expect (plist-get r :said) :to-match "^Pushed 2 grade(s)")))
@@ -1980,8 +1885,8 @@ Progress by default).  No prompt may be asked.  Return a plist:
                     '((id . 7) (workflow_state . "completed")))
             (let ((outcome (org-canvas--submissions-post-assignment "1001" "Essay 1")))
               (expect (plist-get outcome :state) :to-be 'completed))
-            (expect (cadr (car calls)) :to-equal (org-canvas--submissions-progress-url 7))
-            (expect said :to-match "\\`Grades of Essay 1 posted; g "))
+            (expect (mapcar #'cadr calls) :to-contain (org-canvas--submissions-progress-url 7))
+            (expect said :to-match "\\`Grades of Essay 1 posted; "))
           (test-progress--with-replies
               (list '((id . 7) (workflow_state . "failed") (message . "no")))
             (expect (plist-get (org-canvas--submissions-post-assignment "1001" "Essay 1") :state)
@@ -2180,8 +2085,8 @@ Progress by default).  No prompt may be asked.  Return a plist:
         (expect (org-canvas-push-submission-comment-edits) :to-throw 'user-error)
         (expect (test-org-canvas-api-call-count) :to-equal 0))))
 
-  (it "is bound to C in a grading file and in the dispatch menu"
-    (expect (test-org-canvas-grading-key "C")
+  (it "is on C-c C-v C in a grading file and in the dispatch menu"
+    (expect (test-org-canvas-grading-key "C-c C-v C")
             :to-equal #'org-canvas-push-submission-comment-edits)
     (expect (test-org-canvas-transient-has-command-p
              'org-canvas-dispatch 'org-canvas-push-submission-comment-edits)
@@ -2319,8 +2224,7 @@ Progress by default).  No prompt may be asked.  Return a plist:
                     (org-canvas--submissions-collect-grade-changes))))
         (expect (mapcar (lambda (c) (plist-get c :user-id)) sendable) :to-equal '(5002))
         (expect (mapcar (lambda (c) (plist-get c :user-id)) refused) :to-equal '(5001))
-        (expect (plist-get (car refused) :name) :to-equal "Adams, Alice"))
-      (expect (org-canvas--submissions-pending-count) :to-equal 2)))
+        (expect (plist-get (car refused) :name) :to-equal "Adams, Alice"))))
 
   (it "reads past a heading that is no student"
     (with-grading-file (concat test-grading-file-header

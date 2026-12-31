@@ -120,7 +120,8 @@
         (expect text :to-match "^| Section +| Students +| Mean current +| Mean final +| Missing +|$")
         (expect (test-gradebook--row "Lecture") :to-equal '("2" "80.8" "76.6" "3"))
         (expect (test-gradebook--row "Recitation") :to-equal '("2" "91.5" "88.0" "0"))
-        (expect text :not :to-match "user_id\\|:PROPERTIES:")
+        (expect (car (split-string text "^\\* Final grade overrides"))
+                :not :to-match "user_id\\|:PROPERTIES:")
         (expect text :to-match "^#\\+LAST_SYNCED:"))))
 
   (it "leaves no gradebook.org~ behind when it pulls the grades again (issue #684)"
@@ -353,15 +354,28 @@
            "^#\\+NAME: final-grade-overrides\n\\(\\(?:.*\n\\)*?\\)\n" text)
       (match-string 1 text))))
 
-(defun test-gradebook--write-overrides-table (rows)
-  "Write gradebook.org's overrides table with ROWS, (NAME . CELL) pairs."
+(defun test-gradebook--write-overrides-table (rows &optional pulled)
+  "Write gradebook.org's overrides table with ROWS, (NAME . CELL) pairs.
+PULLED is the PULLED_OVERRIDES the last pull recorded, if any."
   (with-temp-file org-canvas-gradebook-file
     (insert "* Final grade overrides\n"
+            (if pulled (format ":PROPERTIES:\n:PULLED_OVERRIDES: %s\n:END:\n" pulled) "")
             "#+NAME: final-grade-overrides\n"
             "| Student | Override |\n"
             "|---+---|\n")
     (dolist (row rows)
       (insert (format "| %s | %s |\n" (car row) (cdr row))))))
+
+(defun test-gradebook--sync-overrides ()
+  "Run the override sync; return what it sent, (ENROLLMENT-ID . SCORE) pairs."
+  (let ((sent nil))
+    (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
+               (lambda (_what _doc vars)
+                 (push (cons (alist-get 'enrollmentId vars) (alist-get 'overrideScore vars)) sent)
+                 `((setOverrideScore
+                    . ((grades . ((overrideScore . ,(alist-get 'overrideScore vars))))))))))
+      (org-canvas-sync-final-grade-overrides))
+    (nreverse sent)))
 
 (describe "the Students table's override column"
   (it "shows the override the enrollment carries beside Final, one per student"
@@ -407,7 +421,7 @@
       (org-canvas-pull-gradebook)
       (expect (test-gradebook--overrides-table) :to-match "^| #5 +| +70.0 |$")))
 
-  (it "says none when no student has one, replacing a stale table"
+  (it "is empty, its name and header lines there to type under, when no student has one"
     (test-gradebook--with-course
         (list (test-gradebook--with-override
                (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0) 93.5))
@@ -419,8 +433,9 @@
       (org-canvas-pull-gradebook)
       (let ((text (test-gradebook--file)))
         (expect text :to-match "^\\* Final grade overrides\n")
-        (expect text :to-match "No final grade overrides")
-        (expect text :not :to-match "#\\+NAME: final-grade-overrides")
+        (expect text :to-match
+                "#\\+NAME: final-grade-overrides\n| Student | Override |\n|-+\\+-+|\n")
+        (expect text :to-match ":PULLED_OVERRIDES: +none$")
         (expect text :not :to-match "Adams, Alice +| 93"))))
 
   (it "a student's pull removes the heading a teacher pull left"
@@ -448,7 +463,8 @@
         nil
       (test-gradebook--write-people dir)
       (test-gradebook--write-overrides-table
-       '(("Adams, Alice" . "93.5") ("Beta, Bob" . "") ("#4" . "70")))
+       '(("Adams, Alice" . "93.5") ("Beta, Bob" . "") ("#4" . "70"))
+       "1=93.5 3=88.0")
       (let ((sent nil))
         (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
                    (lambda (what doc vars)
@@ -478,7 +494,7 @@
         nil
       (test-gradebook--write-people dir)
       (test-gradebook--write-overrides-table
-       '(("Adams, Alise" . "93.5") ("Beta, Bob" . "80")))
+       '(("Adams, Alise" . "93.5") ("Beta, Bob" . "80")) "1=93.5")
       (let ((sent nil) (warned nil) (said nil))
         (cl-letf (((symbol-function 'org-canvas--graphql-mutate)
                    (lambda (_what _doc vars) (push vars sent)
@@ -502,7 +518,7 @@
         '(((id . 10) (name . "Lecture")))
         nil
       (test-gradebook--write-people dir)
-      (test-gradebook--write-overrides-table '(("Adams, Alice" . "93.5")))
+      (test-gradebook--write-overrides-table '(("Adams, Alice" . "93.5")) "2=70.0")
       (let ((said nil))
         (cl-letf (((symbol-function 'org-canvas--graphql-send)
                    (lambda (&rest _)
@@ -607,6 +623,77 @@
         (expect (cl-find-if (lambda (l) (string-match-p "\\[DRY-RUN\\].*Adams, Alice" l))
                             lines)
                 :to-be-truthy))))
+
+  (it "takes a percentage with its sign, typed in the empty table a pull wrote"
+    (test-gradebook--with-course
+        (list (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (org-canvas-pull-gradebook)
+      (with-current-buffer (org-canvas--find-file-noselect org-canvas-gradebook-file)
+        (goto-char (point-min))
+        (re-search-forward "^| Student | Override |\n|.*\n")
+        (insert "| Adams, Alice | 93% |\n"))
+      (expect (test-gradebook--sync-overrides) :to-equal '(("1101" . 93)))))
+
+  (it "tells two students of one name apart: the pull writes their ids"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 1 "Kim, Min" 10 91.5 88.0) 60.0)
+              (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Kim, Min" 10 70.0 65.0) 88.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (with-temp-file org-canvas-people-file
+        (insert "* Students\n** Kim, Min\n:PROPERTIES:\n:USER_ID: 1\n:END:\n"
+                "** Kim, Min\n:PROPERTIES:\n:USER_ID: 2\n:END:\n"))
+      (org-canvas-pull-gradebook)
+      (expect (test-gradebook--overrides-table) :to-match "^| #1 +| +60.0 |\n| #2 +| +88.0 |$")
+      (expect (test-gradebook--sync-overrides) :to-equal nil)))
+
+  (it "leaves an override alone that somebody changed or added on Canvas since the pull"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 1 "Adams, Alice" 10 91.5 88.0) 90.0)
+              (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 65.0) 85.0)
+              (test-gradebook--with-override
+               (test-gradebook--enrollment 3 "Cruz, Cal" 10 88.0 88.0) 60.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      ;; Pulled as Adams 70 and Cruz 60; Adams was raised and Bob added since.
+      (test-gradebook--write-overrides-table '(("Adams, Alice" . "70") ("#3" . "65")) "1=70.0 3=60.0")
+      (let ((said nil))
+        (cl-letf (((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (expect (test-gradebook--sync-overrides) :to-equal '(("1103" . 65))))
+        (expect said :to-match "1 set, 0 cleared, 0 failed\\.  2 NOT SENT")
+        (expect said :to-match "Adams, Alice: 90.0 → 70; Beta, Bob: 85.0 → cleared"))
+      ;; What was sent is the baseline now, what was held is not.
+      (expect (test-gradebook--file) :to-match ":PULLED_OVERRIDES: +\\(?:3=65 1=70\\|1=70\\(?:\\.0\\)? 3=65\\)")))
+
+  (it "clears nobody for want of a row where nobody is asked and no pull recorded the overrides"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 65.0) 85.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table nil)
+      (expect (test-gradebook--sync-overrides) :to-equal nil)))
+
+  (it "clears everybody the last pull listed when the table was emptied"
+    (test-gradebook--with-course
+        (list (test-gradebook--with-override
+               (test-gradebook--enrollment 2 "Beta, Bob" 10 70.0 65.0) 85.0))
+        '(((id . 10) (name . "Lecture")))
+        nil
+      (test-gradebook--write-people dir)
+      (test-gradebook--write-overrides-table nil "2=85.0")
+      (expect (test-gradebook--sync-overrides) :to-equal '(("1102")))
+      (expect (test-gradebook--file) :to-match ":PULLED_OVERRIDES: +none")))
 
   (it "sends when run as a command, once the overrides to set and to clear are confirmed"
     (test-gradebook--with-course

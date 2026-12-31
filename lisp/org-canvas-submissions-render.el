@@ -436,7 +436,8 @@ heading is rendered from (`org-canvas--submissions-departed-entries')."
 
 (defun org-canvas--submissions-compute-stats (submissions)
   "Compute summary statistics from SUBMISSIONS list.
-Returns a plist with :submitted :missing :late :graded :average :total :points."
+Returns a plist with :submitted :missing :late :graded :average :total
+:points."
   (let ((submitted 0) (missing 0) (late 0) (graded 0)
         (scores nil) (total (length submissions))
         (points nil))
@@ -603,7 +604,9 @@ assignment object when at hand, supplies the rubric header."
     (org-canvas--submissions-render-bank-heading)
     (insert "\n")
     (let ((criteria (org-canvas--submissions-rubric-criteria assignment))
-          (org-canvas--submissions-comment-cache (make-hash-table :test 'equal)))
+          (org-canvas--submissions-comment-cache (make-hash-table :test 'equal))
+          (org-canvas--submissions-shared-folders
+           (org-canvas--submissions-shared-folder-names sorted)))
       (dolist (sub sorted)
         (org-canvas--submissions-render-detail-entry
          sub assignment-name assignment-id criteria)))))
@@ -636,7 +639,8 @@ differ from the entered one; nil for an excused submission."
 
 (defun org-canvas--submissions-render-detail-entry (submission &optional assignment-name assignment-id criteria)
   "Render a single SUBMISSION as an Org heading with properties.
-SCORE is the editable grade (a number, or EX for excused); CANVAS_SCORE
+SCORE is the editable grade (a number, EX for excused, or empty where
+Canvas holds none); CANVAS_SCORE
 is the same value as pulled, the baseline a later push compares against.
 CANVAS_RUBRIC is the same baseline for the Rubric table, a digest of
 the assessment as pulled, present only when Canvas holds one.
@@ -672,6 +676,9 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
     (when sub-id
       (insert (format ":SUBMISSION_ID: %s\n" sub-id)))
     (insert (format ":STATUS: %s\n" status))
+    (when-let* ((group (org-canvas--alist-get-non-null
+                        'name (org-canvas--alist-get-non-null 'group submission))))
+      (insert (format ":GROUP: %s\n" group)))
     (when days-late
       (insert (format ":DAYS_LATE: %s\n" days-late)))
     (when-let* ((due (org-canvas--submissions-due-at submission)))
@@ -679,7 +686,9 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
     (when days-late
       (insert (format ":CANVAS_DAYS_LATE: %s\n" days-late)))
     (org-canvas--submissions-insert-late-status submission)
-    (when shown
+    ;; An empty SCORE is a line to type in, and the push leaves it alone.
+    (if (not shown)
+        (insert ":SCORE:\n")
       (insert (format ":SCORE: %s\n" shown))
       (insert (format ":CANVAS_SCORE: %s\n" shown)))
     (when-let* ((digest (org-canvas--submissions-rubric-digest
@@ -691,10 +700,8 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
       (insert (format ":ATTEMPT: %s\n" attempt)))
     (when (not (string-empty-p submitted-at))
       (insert (format ":SUBMITTED_AT: %s\n" submitted-at)))
-    (let ((posted-at (org-canvas--alist-get-non-null 'posted_at submission)))
-      (when (stringp posted-at)
-        (insert (format ":POSTED_AT: %s\n"
-                        (or (org-canvas--iso8601-to-org-timestamp posted-at) posted-at)))))
+    (when-let* ((posted-at (org-canvas--submissions-posted-at submission)))
+      (insert (format ":POSTED_AT: %s\n" posted-at)))
     (org-canvas--submissions-insert-report-properties submission)
     (org-canvas--submissions-insert-comment-baseline comments)
     (insert ":END:\n")
@@ -703,7 +710,7 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
                       (org-canvas--submissions-speedgrader-url assignment-id user-id))))
     (when-let* ((text (org-canvas--submissions-body-text body)))
       (insert "\n" text "\n"))
-    (org-canvas--submissions-render-attachments attachments assignment-name name)
+    (org-canvas--submissions-render-attachments attachments assignment-name name user-id)
     (org-canvas--submissions-render-comments comments)
     (org-canvas--submissions-render-rubric criteria rubric)
     (org-canvas--submissions-render-notes)
@@ -731,7 +738,8 @@ CRITERIA, the assignment's rubric criteria, shape the Rubric table."
 (defun org-canvas--submissions-section-region (heading)
   "Return (START . END) of the body under HEADING within the entry at point.
 START is the line after HEADING; END the next heading or the end of the
-student's subtree.  Nil when the entry has no such heading.  A
+student's subtree.  A line that starts with bold text is no heading:
+only stars and a space are.  Nil when the entry has no such heading.  A
 HEADING that ends the subtree with nothing under it gives an empty
 region at the end of its own line (issue #438)."
   (save-excursion
@@ -742,7 +750,7 @@ region at the end of its own line (issue #438)."
         (goto-char (min (point) end))
         (cons (point)
               (save-excursion
-                (if (re-search-forward "^\\*" end t) (line-beginning-position) end)))))))
+                (if (re-search-forward "^\\*+ " end t) (line-beginning-position) end)))))))
 
 (defun org-canvas--submissions-section-text (heading)
   "Return what is written under HEADING in the entry at point, or nil.
@@ -778,7 +786,7 @@ Either may be nil.  Does nothing when the entry has no such heading."
         (delete-region (car region) (cdr region))
         (when template (insert template "\n"))
         (when text (insert text "\n"))
-        (when (looking-at "^\\*") (insert "\n"))))))
+        (when (looking-at "^\\*+ ") (insert "\n"))))))
 
 (defun org-canvas--submissions-notes-end ()
   "Return the position for a new line at the end of the entry's Notes.
@@ -803,6 +811,19 @@ The Notes heading is added at the end of the entry when it has none."
 (defun org-canvas--submissions-comment-draft ()
   "Return the drafted comment of the heading at point, or nil when empty."
   (org-canvas--submissions-section-text org-canvas--submissions-draft-heading))
+
+(defun org-canvas--submissions-draft-to-keep ()
+  "Return the draft of the heading at point as a refresh must keep it.
+That is with a heading typed in it and what follows, which a push
+refuses to send."
+  (let ((text (org-canvas--submissions-comment-draft)))
+    (if (not (org-canvas--submissions-draft-cut))
+        text
+      (let ((from (cdr (org-canvas--submissions-section-region
+                        org-canvas--submissions-draft-heading)))
+            (end (save-excursion (org-back-to-heading t) (org-end-of-subtree t) (point))))
+        (concat text (and text "\n")
+                (string-trim (buffer-substring-no-properties from end)))))))
 
 (defun org-canvas--submissions-reset-draft ()
   "Put the template back under the Comment to post heading at point."
@@ -918,11 +939,14 @@ kept heading, since Canvas has nowhere to post it (issue #282)."
       (while (re-search-forward "^\\* " nil t)
         (org-back-to-heading t)
         (let ((text (org-canvas--submissions-comment-draft))
+              (cut (org-canvas--submissions-draft-cut))
               (user-id (org-entry-get (point) "USER_ID")))
-          (when (and text user-id (not (org-canvas--submissions-left-p)))
-            (push (append (list :user-id (string-to-number user-id)
+          (when (and (or text cut) user-id (not (org-canvas--submissions-left-p)))
+            (push (append cut
+                          (list :user-id (string-to-number user-id)
                                 :name (org-get-heading t t t t))
-                          (org-canvas--submissions-draft-parts text))
+                          (org-canvas--submissions-draft-parts
+                           (or text "") (org-canvas--submissions-own-folders)))
                   drafts)))
         (forward-line 1)))
     (nreverse drafts)))
@@ -941,6 +965,23 @@ kept heading, since Canvas has nowhere to post it (issue #282)."
   "\\`[ \t]*\\[\\[file:\\([^]\n]+\\)\\]\\(?:\\[[^]\n]*\\]\\)?\\][ \t]*\\'"
   "Match a draft line holding a file link alone, an attachment (issue #701).
 Group 1 is the link's path.")
+
+(defconst org-canvas--submissions-own-headings
+  '("** Attachments" "** Comments" "** Rubric" "** Notes" "** Comment to post")
+  "The headings a grading file writes under a student.")
+
+(defun org-canvas--submissions-draft-cut ()
+  "Return (:refused WHY) when a heading cuts the draft at point short.
+A heading typed under it that is none of the file's own ends the
+comment there, and the rest would not be sent."
+  (save-excursion
+    (when-let* ((region (org-canvas--submissions-section-region
+                         org-canvas--submissions-draft-heading)))
+      (goto-char (cdr region))
+      (when (and (looking-at "\\*\\*+ +\\(.*\\)$")
+                 (not (member (match-string 0) org-canvas--submissions-own-headings)))
+        (list :refused (format "the line \"%s\" starts with stars and a space, which ends the comment there; write it without the stars"
+                               (match-string 1)))))))
 
 (defun org-canvas--submissions-split-draft (draft)
   "Return DRAFT, a drafted comment's text, as (TEXT . PATHS).
@@ -966,20 +1007,39 @@ directory, which may lie outside it."
                                org-canvas-directory)
                           (org-canvas--submissions-dir)))))
 
-(defun org-canvas--submissions-draft-file (path roots)
+(defun org-canvas--submissions-foreign-folder (abs own)
+  "Return the download folder ABS lies in when it is another student's.
+ABS is a file's truename and OWN the student's own folders.  A file
+outside files/COLUMN/STUDENT/ under the submissions directory is
+nobody's, and nil."
+  (let* ((root (file-truename (expand-file-name "files/" (org-canvas--submissions-dir))))
+         (parts (and (file-in-directory-p abs root)
+                     (split-string (file-relative-name abs root) "/" t))))
+    (when (and (nth 2 parts) (not (member (nth 1 parts) own)))
+      (nth 1 parts))))
+
+(defun org-canvas--submissions-draft-file (path roots &optional own)
   "Return PATH, a drafted attachment's link, as (:path :name :size).
 PATH is read against the grading file's directory.  One outside ROOTS
-or naming no file is returned as (:refused WHY) instead."
-  (let ((abs (file-truename (expand-file-name path))))
+or naming no file is returned as (:refused WHY) instead.  With OWN, the
+student's download folders, one in another student's folder carries
+:foreign, that folder's name; it is shown in the question, and refused
+where nobody is asked, since it may hand one student's work to another."
+  (let* ((abs (file-truename (expand-file-name path)))
+         (foreign (and own (org-canvas--submissions-foreign-folder abs own))))
     (cond ((not (seq-some (lambda (root) (file-in-directory-p abs root)) roots))
            (list :refused (format "attachment %s is outside the course directory" path)))
           ((not (file-regular-p abs))
            (list :refused (format "attachment %s is missing" path)))
-          (t (list :path abs :name (file-name-nondirectory abs)
-                   :size (file-attribute-size (file-attributes abs)))))))
+          ((and foreign (or noninteractive org-canvas-assume-yes))
+           (list :refused (format "attachment %s is in the folder of another student" path)))
+          (t (append (list :path abs :name (file-name-nondirectory abs)
+                           :size (file-attribute-size (file-attributes abs)))
+                     (and foreign (list :foreign foreign)))))))
 
-(defun org-canvas--submissions-draft-parts (draft)
+(defun org-canvas--submissions-draft-parts (draft &optional own)
   "Return DRAFT, a drafted comment's text, as a plist for the push.
+OWN are the student's own download folders, by name.
 It holds :text, the comment's text or nil; with attachment links, also
 :files, each (:path :name :size), and :refused, the reasons a link
 cannot be sent joined by \"; \", or nil."
@@ -988,7 +1048,7 @@ cannot be sent joined by \"; \", or nil."
     (if (null paths)
         (list :text (car split))
       (let* ((roots (org-canvas--submissions-attachment-roots))
-             (files (mapcar (lambda (p) (org-canvas--submissions-draft-file p roots))
+             (files (mapcar (lambda (p) (org-canvas--submissions-draft-file p roots own))
                             paths))
              (refused (delq nil (mapcar (lambda (f) (plist-get f :refused)) files))))
         (list :text (car split)
@@ -1000,8 +1060,11 @@ cannot be sent joined by \"; \", or nil."
   (if files
       (concat " with "
               (mapconcat (lambda (f)
-                           (format "%s (%s)" (plist-get f :name)
-                                   (file-size-human-readable (plist-get f :size))))
+                           (format "%s (%s)%s" (plist-get f :name)
+                                   (file-size-human-readable (plist-get f :size))
+                                   (if-let* ((folder (plist-get f :foreign)))
+                                       (format " FROM ANOTHER STUDENT'S FOLDER, %s" folder)
+                                     "")))
                          files ", "))
     ""))
 
@@ -1027,11 +1090,11 @@ cannot be sent joined by \"; \", or nil."
   "Return \" (attached: NAME, ...)\" for a Comments label, or \"\" without NAMES."
   (if names (format " (attached: %s)" (string-join names ", ")) ""))
 
-(defun org-canvas--submissions-render-attachments (attachments &optional assignment-name student-name)
+(defun org-canvas--submissions-render-attachments (attachments &optional assignment-name student-name user-id)
   "Render ATTACHMENTS as a sub-heading with links.
-With ASSIGNMENT-NAME and STUDENT-NAME, an attachment already downloaded
-links to the local copy first, with the Canvas link beside it.  An
-earlier attempt's copy under the same name is not that download, and
+With ASSIGNMENT-NAME, STUDENT-NAME and USER-ID, an attachment already
+downloaded links to the local copy first, with the Canvas link beside it.
+An earlier attempt's copy under the same name is not that download, and
 the entry links Canvas alone until D fetches it (issue #457)."
   (when (and attachments (> (length attachments) 0))
     (insert "\n** Attachments\n")
@@ -1042,7 +1105,7 @@ the entry links Canvas alone until D fetches it (issue #457)."
           (insert (org-canvas--submissions-attachment-line
                    filename url
                    (org-canvas--submissions-local-attachment
-                    assignment-name student-name filename att))))))))
+                    assignment-name student-name filename att user-id))))))))
 
 (defun org-canvas--submissions-comment-org-text (comment)
   "Return COMMENT's text for its Comments item, or an empty string.
@@ -1102,7 +1165,8 @@ the inline conversion flattened them to one line (issue #264)."
   "Toggle between the summary table and the detail headings.
 In a saved grading file the summary opens as a separate read-only
 buffer derived from the headings, so it reflects unpushed edits, and
-`v' there returns to the file.  An ephemeral buffer re-renders in place."
+`v' there returns to the file.  An ephemeral buffer re-renders in place,
+read-only in both views: grading happens in the grading file."
   (interactive)
   (unless org-canvas-submissions-mode
     (user-error "Not in a submissions buffer"))
@@ -1128,7 +1192,8 @@ buffer derived from the headings, so it reflects unpushed edits, and
       (if (eq new-view 'summary)
           (org-canvas--submissions-render-summary name id subs)
         (org-canvas--submissions-render-detail name id subs))
-      (setq org-canvas-submissions--current-view new-view)
+      (setq org-canvas-submissions--current-view new-view
+            buffer-read-only t)
       (goto-char (point-min))
       (message "Switched to %s view" new-view))))
 

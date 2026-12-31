@@ -909,7 +909,7 @@ Any other id or name is unknown."
             (noninteractive nil) (asked nil) (outcomes nil))
         (cl-letf (((symbol-function 'org-canvas--submissions-fetch-for-assignment)
                    (lambda (id) (make-list (if (equal id "2499696") 3 1) '((score . 5)))))
-                  ((symbol-function 'y-or-n-p)
+                  ((symbol-function 'org-canvas--submissions-typed-yes-p)
                    (lambda (p) (push p asked) (not (string-match-p "part 1" p))))
                   ((symbol-function 'org-canvas-submissions-status-rows)
                    (lambda (&rest _) (list (list :id "2499696" :next '("post" 3))
@@ -920,8 +920,8 @@ Any other id or name is unknown."
         (expect (length test-spost--mutations) :to-equal 1)
         (expect (nreverse asked)
                 :to-equal
-                '("Post the grades of Exam, part 1, the whole column, so 3 student(s) newly see a grade? "
-                  "Post the grades of Exam, part 2, the whole column, so 1 student(s) newly see a grade? ")))))
+                '("Post the grades of Exam, part 1, the whole column, so 3 student(s) newly see a grade?  This cannot be undone here. "
+                  "Post the grades of Exam, part 2, the whole column, so 1 student(s) newly see a grade?  This cannot be undone here. ")))))
 
   (it "gives a column whose job failed or never finished its reason, redacted"
     (test-spost--with-fakes

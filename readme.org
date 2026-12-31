@@ -233,25 +233,24 @@ org-canvas includes a submissions viewer for reviewing student work, posting com
 M-x org-canvas-pull-submissions
 #+end_src
 
-This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode=, whose keys work at the start of a heading line and insert their letter elsewhere:
+This prompts for an assignment, fetches submissions from Canvas, saves them as a grading file under =org-canvas-submissions-directory= (reopen one later with =org-canvas-open-submissions=), and turns on =org-canvas-submissions-mode=, whose =C-c= keys work anywhere in the file, and whose single letters work at the start of a heading line and insert their letter elsewhere:
 
-| Key | Action                               |
-|-----+--------------------------------------|
-| =v= | Toggle between summary table and detail view |
-| =c= | Send a comment to the student at point        |
-| =d= | Download the attachments of the student at point |
-| =D= | Download every student's attachments          |
-| =S= | Push modified grades to Canvas                |
-| =P= | Post the grades so students can see them (asks) |
-| =C= | Push only the edits made to sent comments |
-| =s= | Push the student heading at point alone |
-| =t= | Take Canvas's grade on a CONFLICT heading, the typed one kept under Notes |
-| =k= | Keep the typed grade against Canvas's baseline |
-| =g= | Refresh submissions from Canvas               |
-| =B= | Read the comment bank into the Comment Bank section |
-| =x= | Delete the saved comment at point from the bank |
+| Key         | Action                                                                    |
+|-------------+---------------------------------------------------------------------------|
+| =v=         | Toggle between summary table and detail view                              |
+| =C-c C-v c= | Send a comment to the student at point                                    |
+| =d=         | Download the attachments of the student at point                          |
+| =D=         | Download every student's attachments                                      |
+| =C-c C-s=   | Push modified grades to Canvas                                            |
+| =C-c C-v C= | Push only the edits made to sent comments                                 |
+| =C-c C-v s= | Push the student heading at point alone                                   |
+| =C-c C-v t= | Take Canvas's grade on a CONFLICT heading, the typed one kept under Notes |
+| =C-c C-v k= | Keep the typed grade against Canvas's baseline                            |
+| =g=         | Refresh submissions from Canvas                                           |
+| =B=         | Read the comment bank into the Comment Bank section                       |
+| =C-c C-v x= | Delete the saved comment at point from the bank                           |
 
-In detail view, edit the =:SCORE:= property on any student heading and press =S= to push grade changes. org-canvas detects which scores changed and confirms before pushing.
+In detail view, edit the =:SCORE:= property on any student heading and press =C-c C-s= to push grade changes; =M-x org-canvas-submissions-post-grades= releases them to students, after a typed =yes=. org-canvas detects which scores changed and confirms before pushing.
 
 * Documentation
 

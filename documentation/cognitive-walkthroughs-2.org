@@ -893,6 +893,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: with point on =Comment to post=, =M-}= goes to the first star of the next student's heading, a natural way to reach the end of the section. Typing the sentence there runs =P= at the first letter. The question is =y-or-n-p=, so "lease cite " is swallowed with "Please answer y or n", and the y of "your" answers yes. The posting request was sent, and the text "your sources." landed in front of the heading, which is then no heading. The question was on screen for part of a second. org-canvas cannot hide grades again.
 - Checked: run (terminal, twice; the post mutation was recorded).
 - Smallest fix: ask the posting questions with =yes-or-no-p=, and drop input that is already waiting. Better, take =P= off the single letters.
+- Status: fixed on 2026-12-31, =P= is no key any more: posting is in the menu and on =M-x=, and takes a typed =yes= after dropping the keys already waiting; every other key that sends or settles is behind =C-c C-v=
 
 *** G-F2 S pressed where one has just typed goes into the comment, and the student gets it
 :PROPERTIES:
@@ -904,6 +905,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: finish a comment, press =S=: nothing is said and an S is typed. The user then goes to the heading, presses =S= again, and "Please cite.S" is sent. The list shows it, as the last letter of a long quoted text. After a score, =9S= is held back and named, which is safe. The first press gives no sign that the key needs a heading.
 - Checked: run (terminal and batch; the PUT carried the S).
 - Smallest fix: give the push a key that works anywhere, such as =C-c C-c= or =C-c C-s=, and name it first in the guides and in the template text, which today says only "S posts every drafted comment".
+- Status: fixed on 2026-12-31, =C-c C-s= pushes from anywhere in the file, and is named first in the template and the guides
 
 *** G-F3 What a refresh found is overwritten by "Wrote ..."
 :PROPERTIES:
@@ -915,6 +917,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: the line with the counts and "CONFLICT on 1: Brown, Bob (score: Canvas has 8)" is shown before the file is saved, so the save's own message replaces it at once. Only "Wrote .../Essay_1.org" is seen. The manual promises that the echo area gets the counts.
 - Checked: run (terminal).
 - Smallest fix: show the line again after the save, as the push does.
+- Status: fixed on 2026-12-31, the line with the counts is shown again after the save
 
 *** G-F4 The question about posting covers the line that says what was not sent
 :PROPERTIES:
@@ -926,6 +929,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: under a manual policy, "Pushed 1 grade(s) and 0 comment(s); ... comment not sent to Adams, Alice (still drafted, see the log)" is replaced at once by the posting question, and then by "Grades ... posted". Failed comments, failed late statuses and the hint to use =t= or =k= are in that line only. For a TA the allowlist message replaces it in the same way.
 - Checked: run (the messages in order); read for the TA case.
 - Smallest fix: put the result line in the window while the posting question is open, or repeat what was not sent in the question; join the TA's message to the result line.
+- Status: fixed on 2026-12-31, the push's closing line stays in a window while the posting question is open, and is repeated after it
 
 *** G-F5 With no override on Canvas there is no table to edit, and one typed by hand is not found
 :PROPERTIES:
@@ -937,6 +941,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: the usual case at the end of a term is no override yet. The pull then writes only "No final grade overrides." The guide says to edit the table the pull wrote. A table typed under the heading without =#+NAME: final-grade-overrides= gives "No final grade overrides table in gradebook.org; nothing to sync". Only the manual shows the line that is missing. Also, =93%= is refused with "Override cell '93%' is not a percentage".
 - Checked: run.
 - Smallest fix: always write the empty table with its name line, with a header and no rows. An emptied table clears everyone, so that must first be told apart from one never filled. Accept a percent sign.
+- Status: fixed on 2026-12-31, the pull always writes the named table, empty when there is no override, and =93%= is read
 
 *** G-F6 The guide says to edit a :SCORE: line that ungraded students do not have
 :PROPERTIES:
@@ -948,6 +953,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: the pull writes =SCORE= only where Canvas holds a grade. On a new column nobody has it, and searching for SCORE finds the first graded student instead.
 - Checked: run.
 - Smallest fix: write an empty =:SCORE:= line, which the push already leaves alone, or say in the guide to add it.
+- Status: fixed on 2026-12-31, an ungraded student has an empty =:SCORE:= line
 
 *** G-F7 The manual's quiz example sends every question with an empty text
 :PROPERTIES:
@@ -983,6 +989,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: with a score typed and not pushed, =P= asks only "so 1 student(s) newly see a grade?" and posts. The typed scores stay behind, and the next =S= shows them to students at once while saying "hidden until posted" (H-G5). With nothing to post it still asks, about 0 students, and says "posted".
 - Checked: run.
 - Smallest fix: count the typed, unsent rows in the question; say "nothing to post" at 0.
+- Status: fixed on 2026-12-31, the posting question says how many students have typed work that was not sent
 
 *** G-F10 A late deduction without its ENABLED line does nothing, and nothing says so
 :PROPERTIES:
