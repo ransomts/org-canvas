@@ -1921,9 +1921,9 @@ Page content.
     (expect (org-canvas--assignment-tristate nil) :to-be nil))
 
   (it "reads a New Quiz setting in any letter case"
-    (expect (org-canvas--new-quiz-setting-boolean "TRUE") :to-be t)
-    (expect (org-canvas--new-quiz-setting-boolean "False") :to-be :json-false)
-    (expect (org-canvas--new-quiz-setting-boolean nil) :to-be nil))
+    (expect (org-canvas--interpret-tristate "TRUE") :to-be t)
+    (expect (org-canvas--interpret-tristate "False") :to-be :json-false)
+    (expect (org-canvas--interpret-tristate nil) :to-be nil))
 
   (it "finds no drift between TRUE and a true Canvas value"
     (expect (org-canvas--diff-values-equal-p 'boolean "TRUE" t) :to-be-truthy)

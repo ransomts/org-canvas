@@ -58,6 +58,9 @@
 
 ;;;; Configuration
 
+(declare-function org-canvas--validate-outcome-ratings
+                  "org-canvas-validate-content" (loc))
+
 (defcustom org-canvas-outcomes-file (org-canvas--path "outcomes.org")
   "Path to the outcomes.org file."
   :type 'file
@@ -101,6 +104,7 @@ The root group alone has no parent group (issue #98)."
   :label "Outcomes"
   :file-var 'org-canvas-outcomes-file
   :query "LEVEL=2"
+  :structural-fn #'org-canvas--validate-outcome-ratings
   :properties
   `((:org-prop "CALCULATION_METHOD" :data-key :calculation_method :type enum
      :values ,org-canvas--valid-calculation-methods
@@ -248,7 +252,10 @@ ID via `string-to-number'.  Pass-through keys: :canvas-id,
     (list :title (org-canvas--strip-statistics-cookie (plist-get raw :title-raw))
           :description (plist-get raw :description)
           :canvas-id (plist-get raw :canvas-id)
-          :calculation_method (plist-get raw :calculation-method)
+          :calculation_method (org-canvas--validate-property
+                               (plist-get raw :calculation-method)
+                               org-canvas--valid-calculation-methods
+                               "CALCULATION_METHOD")
           :calculation_int (when calc-int-raw
                              (org-canvas--safe-string-to-number calc-int-raw "CALCULATION_INT"))
           :mastery_points (when mastery-raw

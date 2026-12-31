@@ -138,7 +138,9 @@ Returns DATA with :rules added and raw drop fields removed."
          (rules (delq nil
                   (list (when dl `(drop_lowest . ,dl))
                         (when dh `(drop_highest . ,dh))
-                        (when nd `(never_drop . ,(mapcar #'string-to-number
+                        (when nd `(never_drop . ,(mapcar (lambda (id)
+                                                           (org-canvas--safe-string-to-number
+                                                            id "NEVER_DROP"))
                                                          (split-string nd "," t " "))))))))
     (plist-put data :rules rules)
     ;; Default weight to 0.0 if absent

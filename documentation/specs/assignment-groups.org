@@ -74,7 +74,7 @@ The body of a group's create or update must be a flat JSON object carrying =name
 :CUSTOM_ID: agrp-03
 :END:
 
-=DROP_LOWEST=, =DROP_HIGHEST= and =NEVER_DROP= must be sent together as one =rules= object (=drop_lowest= and =drop_highest= as numbers, =never_drop= as an array of the comma-separated assignment ids as numbers), holding only the rules the heading writes. They must be sent only when the heading carries a =CANVAS_ID=, so a create (POST) never carries =rules=. An update of a heading that writes no drop rule must send an empty =rules= object (={}=), so a rule removed from the file is removed from Canvas; a create that writes none sends no =rules= key.
+=DROP_LOWEST=, =DROP_HIGHEST= and =NEVER_DROP= must be sent together as one =rules= object (=drop_lowest= and =drop_highest= as numbers, =never_drop= as an array of the comma-separated assignment ids as numbers, one that is no number holding the group back), holding only the rules the heading writes. They must be sent only when the heading carries a =CANVAS_ID=, so a create (POST) never carries =rules=. An update of a heading that writes no drop rule must send an empty =rules= object (={}=), so a rule removed from the file is removed from Canvas; a create that writes none sends no =rules= key.
 
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-transform-props" › "builds drop rules"
 - Verified: =test/org-canvas-assignment-groups-test.el= › "org-canvas--assignment-group-transform-props" › "parses never-drop comma list"

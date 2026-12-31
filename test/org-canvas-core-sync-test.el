@@ -1993,7 +1993,7 @@ Returns the :remote-titles of the run context the push received."
         (expect called :to-be nil)
         (expect (plist-get (plist-get ctx :counters) :dry-run) :to-equal 1))))
 
-  (it "counts a heading the parser declines as a skip, not a failure"
+  (it "leaves a heading the parser declines out of every count"
     (test-sync-hash--with-file "* Folder\n* File\n:PROPERTIES:\n:CANVAS_ID: 1\n:END:\n"
       (let* ((pushed nil)
              (spec (test-sync-hash--spec file :push (lambda (data &rest _)
@@ -2006,7 +2006,8 @@ Returns the :remote-titles of the run context the push received."
                                                   :canvas-id "1" :pom (point-marker)))))
                     (org-canvas--sync-run-pipeline spec))))
         (expect pushed :to-equal '("File"))
-        (expect (plist-get (plist-get ctx :counters) :skip) :to-equal 1)
+        (expect (plist-get (plist-get ctx :counters) :skip) :to-equal 0)
+        (expect (plist-get ctx :total-count) :to-equal 1)
         (expect (plist-get (plist-get ctx :counters) :fail) :to-equal 0)
         (expect (plist-get (plist-get ctx :counters) :success) :to-equal 1))))
 

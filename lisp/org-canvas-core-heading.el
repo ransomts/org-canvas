@@ -179,6 +179,7 @@ when it returns rather than applied to every later push at point
           (org-canvas--log-info org-canvas--logger "[Skip] '%s' unchanged" title)
           (org-canvas--push-at-point-say-unchanged feature-name title ctx))
       (org-canvas--sync-refuse-copied (org-canvas--ctx-feature ctx))
+      (org-canvas--warn-misspelled title)
       (org-canvas--log-info org-canvas--logger "[Stage 3: Push] '%s' (%s)"
         title (if canvas-id "UPDATE" "CREATE"))
       (let ((response (if (org-canvas--sync-refuse-fragment-p canvas-id title)

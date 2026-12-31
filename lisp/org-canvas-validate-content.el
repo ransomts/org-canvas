@@ -767,5 +767,134 @@ Returns a list of issues, one per duplicated id."
                 issues))))
     (nreverse issues)))
 
+;;;; Questions Without a Right Answer, and Outcomes Without Ratings
+
+(declare-function org-canvas--quiz-parse-nested-blanks "org-canvas-quizzes" ())
+(declare-function org-canvas--quiz-question-heading-p "org-canvas-quizzes" ())
+(declare-function org-canvas--new-quiz-parse-ordering-list
+                  "org-canvas-new-quiz-items" ())
+(declare-function org-canvas--new-quiz-parse-categorization-list
+                  "org-canvas-new-quiz-items" ())
+(declare-function org-canvas--new-quiz-unsent-names "org-canvas-new-quizzes" ())
+(declare-function org-canvas--new-quiz-unsent-text "org-canvas-new-quizzes" (names))
+(declare-function org-canvas--outcome-parse-ratings "org-canvas-outcomes" ())
+
+(defun org-canvas--validate-checked-answer-p ()
+  "Return non-nil when an answer of the question at point is marked right."
+  (cl-some #'cdr (org-canvas--parse-checkbox-list)))
+
+(defun org-canvas--validate-blanks-answered-p ()
+  "Return non-nil when every blank of the question at point has an answer."
+  (let ((blanks (org-canvas--quiz-parse-nested-blanks)))
+    (and blanks
+         (cl-every (lambda (blank) (cl-some #'cdr (cdr blank))) blanks))))
+
+(defun org-canvas--validate-matching-pair-p ()
+  "Return non-nil when the matching question at point has a pair."
+  (cl-some #'cdr (org-canvas--parse-matching-list)))
+
+(defconst org-canvas--validate-right-answers
+  (let ((checked "mark one with [X]"))
+    `(("multiple_choice_question" org-canvas--validate-checked-answer-p ,checked)
+      ("true_false_question" org-canvas--validate-checked-answer-p ,checked)
+      ("multiple_answers_question" org-canvas--validate-checked-answer-p ,checked)
+      ("short_answer_question" org-canvas--validate-checked-answer-p ,checked)
+      ("fill_in_multiple_blanks_question" org-canvas--validate-blanks-answered-p
+       "mark one with [X] under every blank")
+      ("multiple_dropdowns_question" org-canvas--validate-blanks-answered-p
+       "mark one with [X] under every blank")
+      ("matching_question" org-canvas--validate-matching-pair-p
+       "write the pairs as `- left = right'")
+      ("numerical_question" org-canvas--parse-numerical-answer
+       "write it as `- [X] 42'")
+      ("choice" org-canvas--validate-checked-answer-p ,checked)
+      ("true-false" org-canvas--validate-checked-answer-p ,checked)
+      ("multi-answer" org-canvas--validate-checked-answer-p ,checked)
+      ("short-answer" org-canvas--validate-checked-answer-p ,checked)
+      ("matching" org-canvas--validate-matching-pair-p
+       "write the pairs as `- left = right'")
+      ("numerical" org-canvas--parse-numerical-answer "write it as `- [X] 42'")
+      ("ordering" org-canvas--new-quiz-parse-ordering-list
+       "write the items as a numbered list, in the right order")
+      ("categorization" org-canvas--new-quiz-parse-categorization-list
+       "write the lines as `- Category: item, item'")))
+  "How each question type shows its right answer: (TYPE PREDICATE HINT).
+PREDICATE is called with point on the question and says whether it has
+one.  A type not listed, such as an essay, needs none.")
+
+(defun org-canvas--validate-answer-issue (type loc)
+  "Return an error when the question at point, of TYPE, has no right answer.
+LOC is a (:file :line :heading) plist.  Every student who answers such
+a question is marked wrong; one worth no points marks nobody, so it is
+left alone."
+  (pcase-let ((`(,predicate ,hint)
+               (cdr (assoc type org-canvas--validate-right-answers)))
+              (points (org-entry-get (point) "POINTS")))
+    (when (and predicate
+               (not (and points (org-canvas--number-string-p points)
+                         (zerop (string-to-number points))))
+               (not (funcall predicate)))
+      (org-canvas--validate-make-issue
+       'error loc "TYPE"
+       (format "No right answer is marked, so every student would be marked wrong; %s"
+               hint)))))
+
+(defun org-canvas--validate-question-answer (loc)
+  "Return the finding for the classic quiz question at point, in a list.
+LOC is a (:file :line :heading) plist.  A survey has no right answers,
+and a heading that is no question is not looked at."
+  (let ((survey (save-excursion
+                  (while (org-up-heading-safe))
+                  (member (org-entry-get (point) "QUIZ_TYPE")
+                          org-canvas--validate-survey-quiz-types))))
+    (when (and (not survey) (org-canvas--quiz-question-heading-p))
+      (delq nil
+            (list (org-canvas--validate-answer-issue
+                   (or (org-entry-get (point) "TYPE")
+                       (org-entry-get (point) "QUESTION_TYPE")
+                       "multiple_choice_question")
+                   loc))))))
+
+(defun org-canvas--validate-new-quiz-item (loc)
+  "Return the findings for the New Quiz item at point.
+A type a push refuses, or no right answer; an ITEM_KIND heading, whose
+answers live in Canvas, is asked for none.  LOC is a
+\(:file :line :heading) plist."
+  (nconc (org-canvas--validate-new-quiz-item-type loc)
+         (unless (org-entry-get (point) "ITEM_KIND")
+           (delq nil (list (org-canvas--validate-answer-issue
+                            (or (org-entry-get (point) "TYPE") "choice") loc))))))
+
+(defun org-canvas--validate-new-quiz-unsent (loc)
+  "Return an error when the New Quiz at point has properties never sent.
+Dates and publish state: the instructor believes the exam is scheduled,
+and on Canvas it is not.  LOC is a (:file :line :heading) plist."
+  (when-let* ((names (org-canvas--new-quiz-unsent-names)))
+    (list (org-canvas--validate-make-issue
+           'error loc (car names) (org-canvas--new-quiz-unsent-text names)))))
+
+(defun org-canvas--validate-outcome-ratings (loc)
+  "Return the warnings for the ratings of the outcome at point.
+A rating written without its brackets is read as description, and
+mastery above the highest rating can never be reached.  LOC is a
+\(:file :line :heading) plist."
+  (let* ((ratings (org-canvas--outcome-parse-ratings))
+         (mastery (org-entry-get (point) "MASTERY_POINTS"))
+         (highest (and ratings
+                       (apply #'max (mapcar (lambda (rating)
+                                              (alist-get 'points rating))
+                                            ratings)))))
+    (cond
+     ((null ratings)
+      (list (org-canvas--validate-make-issue
+             'warning loc nil
+             "Outcome has no rating; write each as `- [5] Exceeds' (without the brackets it is part of the description)")))
+     ((and mastery (org-canvas--number-string-p mastery)
+           (> (string-to-number mastery) highest))
+      (list (org-canvas--validate-make-issue
+             'warning loc "MASTERY_POINTS"
+             (format "MASTERY_POINTS is %s but the highest rating is %s, so nobody can reach mastery"
+                     mastery highest)))))))
+
 (provide 'org-canvas-validate-content)
 ;;; org-canvas-validate-content.el ends here

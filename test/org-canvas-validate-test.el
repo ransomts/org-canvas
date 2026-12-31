@@ -660,6 +660,7 @@ the batch exit are kept off the terminal."
   `(("assignments.org"
      . ,(concat
          "* Past HW\n:PROPERTIES:\n:DUE_AT: <2001-01-05 Fri>\n:END:\n"
+         "* Slip HW\n:PROPERTIES:\n:CANVAS_ID: 9\n:PUBLISH: false\n:WEEK: 3\n:END:\n"
          "* Owned HW\n:PROPERTIES:\n:DOCUMENT_PROCESSOR: turnitin\n:END:\n"
          "* Grouped HW\n:PROPERTIES:\n:CANVAS_ID: 10\n"
          ":GROUP: [[file:assignment-groups.org::*Homework][Homework]]\n:END:\n"
@@ -740,6 +741,8 @@ Each finding it lists as push-only, and each it says never is one.")
 (defconst test-725-rv--push-only-findings
   '(;; Push-only, as VAL-15 lists them.
     ("assignments.org" "DUE_AT: timestamp <2001-01-05 Fri> is in the past" t)
+    ("assignments.org" "Property PUBLISH is not read by anything; did you mean PUBLISHED?" t)
+    ("assignments.org" "Property WEEK is not one org-canvas or Org reads" t)
     ("assignments.org" "GROUP: link target has no CANVAS_ID" t)
     ("rubrics.org" "'Thinking' outcome link has no CANVAS_ID" t)
     ("modules.org" "Module item target 'Critical thinking' has no CANVAS_ID" t)
@@ -890,11 +893,14 @@ Each finding it lists as push-only, and each it says never is one.")
           (expect content :to-match "RUBRIC_LINK: link target has no CANVAS_ID")
           (expect content :not :to-match "pending first sync); C-u"))))
 
-    (it "still counts pending warnings in the totals"
+    (it "counts pending warnings apart from the warnings"
+      (spy-on 'message)
       (org-canvas-validate)
+      (expect 'message :to-have-been-called-with
+              "%s" "Validation: 1 error(s), 0 warning(s), 2 link(s) pending first sync")
       (with-current-buffer "*canvas-validate*"
         (expect (buffer-string)
-                :to-match "1 error(s), 2 warning(s)")))))
+                :to-match "1 error(s), 0 warning(s) across .* file(s) (2 pending first sync)")))))
 
 (describe "org-canvas-validate front-page rule integration"
   (it "reports the unpublished front page through the full validate run"

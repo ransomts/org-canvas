@@ -334,6 +334,7 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
      ((org-canvas--sync-refuse-fragment-p canvas-id title)
       (org-canvas--sync-count-fragment title ctx progress))
      ((org-canvas--sync-refuse-copied (org-canvas--ctx-feature ctx)))
+     ((org-canvas--warn-misspelled title))
      ((and org-canvas--dry-run (not (org-canvas--ctx-get ctx :dry-run-in-push)))
       (org-canvas--sync-dry-run-entry canvas-id title ctx)
       (org-canvas--sync-dry-run-preview data ctx))
@@ -603,10 +604,10 @@ pipeline functions, :feature-name and :feature-upper for the log,
                 (let ((data (funcall parse-fn)))
                   (if (null data)
                       ;; A heading the parser declines is not an entry: a
-                      ;; folder heading in files.org.  Counted as a skip so
-                      ;; the tally still adds up to the headings walked.
+                      ;; folder heading in files.org.  Not counted: "1
+                      ;; skipped" reads as a file that was not sent.
                       (progn
-                        (plist-put counters :skip (1+ (plist-get counters :skip)))
+                        (plist-put ctx :total-count (1- total-count))
                         (org-canvas--log-info org-canvas--logger
                           "[Skip] '%s' is not a %s entry" heading-title feature-name))
                     (org-canvas--sync-execute-pipeline
@@ -720,6 +721,9 @@ and :dry-run counts."
           "Created again: %d (deleted on Canvas since the last push)"
           (plist-get counters :recreated)))
       (org-canvas--sync-log-refused feature-name counters)
+      (when-let* ((note (plist-get counters :closing-note)))
+        (org-canvas--user-message "%s sync: %d success, %d failed.  %s"
+          (capitalize feature-name) success-count fail-count note))
       (let ((failed-titles (plist-get counters :failed-titles)))
         (when failed-titles
           (org-canvas--log-warning org-canvas--logger "Failed items: %s"

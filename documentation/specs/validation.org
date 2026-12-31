@@ -110,11 +110,12 @@ When no finding is listed and no pending link is folded, the report must say =No
 :CUSTOM_ID: val-08
 :END:
 
-A warning whose only fault is that a link's target has no Canvas id yet (pending first sync) must not be listed by default: the report must name how many there are in one line pointing at =C-u M-x org-canvas-validate=, and the closing line must add =(N pending first sync)=. With a prefix argument each must be listed like any other finding. Folded or listed, each must count as a warning in the totals.
+A warning whose only fault is that a link's target has no Canvas id yet (pending first sync) must not be listed by default: the report must name how many there are in one line pointing at =C-u M-x org-canvas-validate=, and the closing line must add =(N pending first sync)=. With a prefix argument each must be listed like any other finding. Folded or listed, none may count as a warning: the echo area must name them apart, =N link(s) pending first sync=, and =validate --json= must give their number as =pending= among its counts.
 
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "collapses pending-sync warnings into a single summary line"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "lists pending warnings individually with a verbose argument"
-- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "still counts pending warnings in the totals"
+- Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate pending-first-sync collapse" › "counts pending warnings apart from the warnings"
+- Verified: =test/org-canvas-validate-gaps-test.el= › "links that only wait for a first sync (F-F13)"
 - Source: [[file:../architecture/design.org::*One Registry Entry per Feature][design.org, "One Registry Entry per Feature"]]
 
 *** VAL-09 The report reaches its reader, interactively or in batch
@@ -192,7 +193,7 @@ When =org-canvas-read-only= is set, =org-canvas-validate= must leave out every p
 :CUSTOM_ID: val-15
 :END:
 
-These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39, VAL-72); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); the late-window findings on a column already past due (VAL-56); and a file heading pushed under the same name into the same folder as an earlier one ([[file:files.org::#file-21][FILE-21]], #691). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
+These findings, and only these, must be marked push-only: a timestamp in the past (VAL-27); every warning pending first sync (VAL-08): a link property's, a rubric criterion's =OUTCOME= link's, a module item's and an override section link's whose target has no id yet (VAL-31, [[file:rubrics.org::#rub-04][RUB-04]], VAL-38, VAL-39), and a body link's to a file not uploaded yet (VAL-40); a rubric criterion's =OUTCOME= link whose target does not exist (RUB-04); a body link to a local file a push cannot resolve (VAL-40); a Canvas-owned property typed on a heading not yet on Canvas (VAL-29); a new survey that does not say whether it is anonymous, and an accommodations student people.org does not hold or marks as gone (VAL-45); an override row's group or students people.org or groups.org cannot resolve, or marks as gone (VAL-39, VAL-72); a page's =PUBLISH_AT= beside =PUBLISHED: false= or on the front page (VAL-44); a module item that links content and declares =PUBLISHED= (VAL-70); a New Quiz item type the push refuses (VAL-52); a property name nobody reads (VAL-73); a settings sub-heading the push leaves behind and a raw-HTML syllabus (VAL-50); the late-window findings on a column already past due (VAL-56); and a file heading pushed under the same name into the same folder as an earlier one ([[file:files.org::#file-21][FILE-21]], #691). Every other finding, those about the course's own state above all (title twins, date order, foreign links, body fragments, a heading Canvas deleted, module coverage and reach, malformed values, a link property or module item whose target file or heading does not exist), must never be marked push-only.
 
 - Verified: =test/org-canvas-validate-test.el= › "read-only validation (issue #168)" › "marks a pre-first-sync link warning, which no read-only course can act on"
 - Verified: =test/org-canvas-validate-content-test.el= › "org-canvas--validate-module-item-link" › "returns a push-only warning pending first sync when target heading has no CANVAS_ID (issue #693)"
@@ -876,6 +877,53 @@ When the =Group: TITLE= cell of an override row names a level-2 heading of =grou
 
 - Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a group groups.org marks as deleted on Canvas (issue #736)"
 - Source: #732, #736; [[file:validation.org::#val-39][VAL-39]]
+
+** What Used to Pass
+
+*** VAL-73 A property name nobody reads is reported
+:PROPERTIES:
+:CUSTOM_ID: val-73
+:END:
+
+A property of any heading that is in no registry entry of any file, is no stamp or other name org-canvas reads, and is not one of Org's own must be a push-only finding: a warning with the nearest name when it is one or two letters off a name its file's headings read, or that name without its last word (=UNLOCK= for =UNLOCK_AT=); otherwise a note, since a course may keep properties of its own.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "a property name nobody reads (H-A15)"
+
+*** VAL-74 A question with no right answer is an error
+:PROPERTIES:
+:CUSTOM_ID: val-74
+:END:
+
+A classic quiz question or a New Quiz item whose type needs a right answer and has none marked must be an error: no =[X]=, no pair, no ordered or categorized item, or a blank with no right answer. An essay, a file upload, a text, an =ITEM_KIND= heading, a question of a survey and one with =POINTS: 0= need none.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "a question with no right answer (G-F8)"
+
+*** VAL-75 Dates or a publish state on a New Quiz are an error
+:PROPERTIES:
+:CUSTOM_ID: val-75
+:END:
+
+A New Quiz heading that writes a property QUIZ-61 lists must be an error that names each and says where to set it.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "dates on a New Quiz (H-A20)"
+
+*** VAL-76 An assignment group at the top level is an error
+:PROPERTIES:
+:CUSTOM_ID: val-76
+:END:
+
+A level-1 heading of =assignment-groups.org= that writes =WEIGHT= must be an error saying that a group is a level-2 heading, since no push reads it.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "an assignment group at the top level (E-F8)"
+
+*** VAL-77 An outcome's ratings must exist and reach its mastery
+:PROPERTIES:
+:CUSTOM_ID: val-77
+:END:
+
+An outcome with no rating must be a warning that shows how one is written, and so must a =MASTERY_POINTS= above its highest rating.
+
+- Verified: =test/org-canvas-validate-gaps-test.el= › "an outcome's ratings (HW-F15)"
 
 * Left Open
 

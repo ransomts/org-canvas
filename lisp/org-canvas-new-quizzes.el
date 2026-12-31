@@ -54,7 +54,8 @@
 (require 'org-canvas-new-quiz-items)
 (require 'ox-html)
 (require 'cl-lib)
-(declare-function org-canvas--validate-new-quiz-item-type "org-canvas-validate-content")
+(declare-function org-canvas--validate-new-quiz-item "org-canvas-validate-content")
+(declare-function org-canvas--validate-new-quiz-unsent "org-canvas-validate-content")
 
 ;;;; Configuration
 
@@ -223,6 +224,7 @@ never resets what Canvas holds (issue #321)."
   :label "New Quizzes"
   :file-var 'org-canvas-new-quizzes-file
   :query "LEVEL=1"
+  :structural-fn #'org-canvas--validate-new-quiz-unsent
   ;; The instructions are the text above the first item (#309); the
   ;; drift report compares them as text (#313).
   :body-api-key "instructions"
@@ -267,7 +269,7 @@ never resets what Canvas holds (issue #321)."
   :label "New Quiz Items"
   :file-var 'org-canvas-new-quizzes-file
   :query "LEVEL=2"
-  :structural-fn #'org-canvas--validate-new-quiz-item-type
+  :structural-fn #'org-canvas--validate-new-quiz-item
   ;; The drift report compares an item's body as text: the heading and
   ;; its prompt, against `item_body' wherever the reply nests it (#322).
   :body-api-key "item_body"
@@ -370,15 +372,28 @@ Returns a plist of raw values with no transformations applied."
           :body-text body-text
           :pom pom)))
 
-(defun org-canvas--new-quiz-setting-boolean (raw)
-  "Return the JSON boolean for the property string RAW, or nil.
-\"true\" is t and \"false\" `:json-false', which the payload sends; any
-other value, absence included, is nil and is left out, so a heading
-that does not set a setting never resets it on Canvas (issue #321).
-Letter case is ignored (issue #693)."
-  (pcase (and raw (downcase raw))
-    ("true" t)
-    ("false" :json-false)))
+(defconst org-canvas--new-quiz-unsent-properties
+  '("DUE_AT" "UNLOCK_AT" "LOCK_AT" "PUBLISHED" "PUBLISH_AT")
+  "Properties an assignment has and a New Quiz's heading cannot set.
+The New Quizzes API takes no publish state, and its dates belong to
+the assignment behind the quiz, which org-canvas does not write.")
+
+(defun org-canvas--new-quiz-unsent-text (names)
+  "Say that NAMES, properties of a New Quiz, go nowhere, and where they can."
+  (format "%s: never sent for a New Quiz, so Canvas does not have it; set the dates and the publish state on the quiz's page in the Canvas web interface"
+          (string-join names ", ")))
+
+(defun org-canvas--new-quiz-unsent-names ()
+  "Return the properties the New Quiz heading at point writes in vain."
+  (cl-remove-if-not (lambda (name) (org-entry-get (point) name))
+                    org-canvas--new-quiz-unsent-properties))
+
+(defun org-canvas--new-quiz-warn-unsent (title)
+  "Warn of what the New Quiz heading at point, TITLE, writes in vain."
+  (let ((names (org-canvas--new-quiz-unsent-names)))
+    (when names
+      (org-canvas--log-warning org-canvas--logger
+        "'%s': %s" title (org-canvas--new-quiz-unsent-text names)))))
 
 (defun org-canvas--new-quiz-transform-props (props)
   "Apply pure transformations to raw PROPS plist.
@@ -386,10 +401,10 @@ No buffer access — only string/number/boolean conversions."
   (let* ((title (org-canvas--strip-statistics-cookie
                  (plist-get props :title-raw)))
          (time-limit-raw (plist-get props :time-limit-raw))
-         (shuffle (org-canvas--new-quiz-setting-boolean
-                   (plist-get props :shuffle-raw)))
-         (one-at-a-time (org-canvas--new-quiz-setting-boolean
-                         (plist-get props :one-at-a-time-raw)))
+         (shuffle (org-canvas--interpret-tristate
+                   (plist-get props :shuffle-raw) "SHUFFLE_ANSWERS"))
+         (one-at-a-time (org-canvas--interpret-tristate
+                         (plist-get props :one-at-a-time-raw) "ONE_AT_A_TIME"))
          (attempts-raw (plist-get props :attempts-raw))
          (scoring-policy (org-canvas--validate-property
                           (plist-get props :scoring-policy-raw)
@@ -430,6 +445,7 @@ Reads raw properties, transforms them, and exports description to HTML."
 
     (org-canvas--log-info org-canvas--logger "[New Quiz Parse] Quiz: '%s' (ID: %s)"
       title (or canvas-id "NEW"))
+    (org-canvas--new-quiz-warn-unsent title)
 
     ;; Replace :body-text with HTML :description in final result
     (plist-put data :description
@@ -677,6 +693,11 @@ as required by the New Quizzes API.
 Returns response with assignment_id, or under a dry run the sentinel
 `org-canvas--dry-run-response', having sent nothing (issue #692)."
   (let* ((title (plist-get data :title))
+         (_ (when (plist-get data :pom)
+              (org-with-point-at (plist-get data :pom)
+                (unless (org-before-first-heading-p)
+                  (org-canvas--sync-refuse-copied
+                   '(:id-property "CANVAS_ASSIGNMENT_ID"))))))
          (guard (org-canvas--new-quiz-guard-duplicate data title ctx))
          (id (plist-get data :canvas-id))
          (method (if id 'PATCH 'POST))
@@ -718,15 +739,25 @@ Returns response with assignment_id, or under a dry run the sentinel
 
 ;;;; Quiz Finalize
 
-(defun org-canvas--new-quiz-sync-children (data response &optional _ctx)
+(defun org-canvas--new-quiz-forget-item-ids (pom)
+  "Drop the item ids of the headings under the quiz just created at POM."
+  (let ((markers (org-canvas--new-quiz-item-markers pom)))
+    (org-canvas--child-forget-ids markers "CANVAS_ITEM_ID")
+    (dolist (m markers) (set-marker m nil))))
+
+(defun org-canvas--new-quiz-sync-children (data response &optional ctx)
   "Sync items and associate rubric for the new quiz in DATA/RESPONSE.
-CTX, the run context, is accepted for the post-fn contract and unused.
+CTX is the run context.  An item id under a quiz this push created came
+with a copy of the headings, and is dropped first.
 Signal an error at the end when an item failed, so the quiz is not
 reported synced and is pushed again (issue #757)."
   (let* ((quiz-id (or (alist-get 'assignment_id response)
                       (alist-get 'id response)
                       (plist-get data :canvas-id)))
          (marker (point-marker))
+         (_ (when (or (null (plist-get data :canvas-id))
+                      (org-canvas--ctx-get ctx :recreated))
+              (org-canvas--new-quiz-forget-item-ids marker)))
          (items (and quiz-id (org-canvas--sync-new-quiz-items marker quiz-id)))
          (rubric-id (plist-get data :rubric-id)))
     ;; Associate rubric if RUBRIC_LINK is set
@@ -734,14 +765,52 @@ reported synced and is pushed again (issue #757)."
       (org-canvas--associate-rubric
        (alist-get 'assignment_id response) rubric-id "Assignment"))
     (when (and quiz-id (plist-get data :pom))
-      (org-canvas--new-quiz-restamp data quiz-id))
+      (org-canvas--new-quiz-restamp
+       data quiz-id (and (consp items) (zerop (cdr items)))))
     (when (and (consp items) (> (cdr items) 0))
       (org-canvas--signal 'org-canvas-api-error
         "%d question(s) of New Quiz '%s' did not sync; the log names each"
         (cdr items) (plist-get data :title)))))
 
-(defun org-canvas--new-quiz-restamp (data quiz-id)
+(defun org-canvas--new-quiz-move-item (quiz-id item position)
+  "Put ITEM of New Quiz QUIZ-ID at POSITION, and nothing else about it."
+  (org-canvas-api-request
+   'PATCH (org-canvas--new-quiz-api-endpoint
+           "quizzes/%s/items/%s" quiz-id (alist-get 'id item))
+   :data `((item . ((position . ,position))))))
+
+(defun org-canvas--new-quiz-settle-order (quiz-id pom items)
+  "Put the ITEMS of New Quiz QUIZ-ID in the order of the headings at POM.
+Canvas adds an item it is sent at the end, so one that failed once, or
+was written between two others, stood last for good.  An item no
+heading describes keeps its place, and only an item out of place is
+sent.  Nothing is, when an item says no position.  A failure is a
+warning: the items are there."
+  (let* ((current (org-canvas--pull-sort-items items))
+         (first (alist-get 'position (car current)))
+         (ours (mapcar (lambda (pair) (set-marker (car pair) nil) (cdr pair))
+                       (org-canvas--new-quiz-pushed-items pom items))))
+    (when (cl-every (lambda (item) (numberp (alist-get 'position item))) items)
+      (condition-case err
+          (cl-loop for item in (org-canvas--child-merge-order current ours)
+                   for index from 0
+                   unless (eq item (nth index current))
+                   do (org-canvas--log-info org-canvas--logger
+                        "[Order] Moving item %s of New Quiz %s to place %d"
+                        (alist-get 'id item) quiz-id (1+ index))
+                   (org-canvas--new-quiz-move-item quiz-id item (+ first index))
+                   (setq current (remq item current)
+                         current (append (cl-subseq current 0 index) (list item)
+                                         (nthcdr index current))))
+        (org-canvas-api-error
+         (org-canvas--log-warning org-canvas--logger
+           "[Order] The questions of New Quiz %s are not in the order of the headings, and Canvas did not take it (%s); drag them into place there"
+           quiz-id (error-message-string err)))))))
+
+(defun org-canvas--new-quiz-restamp (data quiz-id &optional complete)
   "Stamp digests of New Quiz QUIZ-ID on DATA's heading and its questions.
+With COMPLETE, when every question was sent, their order is settled too
+\(`org-canvas--new-quiz-settle-order').
 The quiz is read back after the push has written everything, so the
 next push's conflict check does not stop at this push's own writes.  A
 failed read removes the quiz's and questions' stamps: with none, the
@@ -764,7 +833,9 @@ next push has nothing to compare and goes ahead (issue #759)."
           (org-canvas-org-set-property
            (car pair) org-canvas--prop-remote-hash
            (org-canvas--new-quiz-item-digest (cdr pair)))
-          (set-marker (car pair) nil))))))
+          (set-marker (car pair) nil))
+        (when complete
+          (org-canvas--new-quiz-settle-order quiz-id pom (cdr copy)))))))
 
 (defun org-canvas--new-quiz-forget-digests (pom)
   "Remove the digest stamps of the New Quiz at POM and of its questions."
@@ -866,6 +937,8 @@ hot-spot question (issue #757)."
          (counts (org-canvas--sync-children
                   item-markers label
                   (lambda ()
+                    (org-canvas--child-refuse-copied
+                     "CANVAS_ITEM_ID" #'org-canvas--new-quiz-item-heading-p)
                     (if (org-canvas--new-quiz-item-mirrored-as)
                         (progn (push (org-canvas--new-quiz-item-skip-read-only)
                                      read-only)
@@ -986,7 +1059,8 @@ when Canvas's copy changed since the last sync."
   (org-canvas--push-at-point-check-file "New Quizzes")
   (org-canvas--sync-refuse-deleted)
   (org-canvas--sync-preflight)
-  (let* ((data (org-canvas--new-quiz-parse-entry))
+  (let* ((org-canvas--strict-values t)
+         (data (org-canvas--new-quiz-parse-entry))
          (payload (org-canvas--new-quiz-build-payload data))
          (response (org-canvas--new-quiz-push-to-api data payload)))
     (when (eq response 'duplicate)

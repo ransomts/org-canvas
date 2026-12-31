@@ -768,8 +768,8 @@ The cross-course link scan runs once per distinct file rather than
 once per spec: two features can register the same file (modules and
 module items both name modules.org), and the scan reads the whole file
 either way, so a per-spec call would report every foreign link twice
-\(issue #172).  So do the body-fragment, local-file-link and
-duplicate-level-id scans.
+\(issue #172).  So do the body-fragment, local-file-link,
+duplicate-level-id and property-name scans.
 The module check reads the modules file against the content files
 once, after the specs (issue #413), and the assignments' reach check
 reads it once for the run (issue #675).
@@ -794,7 +794,8 @@ distinct files, not content types (issue #693)."
                              (org-canvas--validate-cross-course-links file)
                              (org-canvas--validate-body-fragments file)
                              (org-canvas--validate-local-file-links file)
-                             (org-canvas--validate-duplicate-level-ids file)))))
+                             (org-canvas--validate-duplicate-level-ids file)
+                             (org-canvas--validate-property-names file)))))
           (cl-pushnew file missing :test #'equal))))
     (setq all-issues (nconc all-issues (org-canvas--validate-module-coverage)))
     (list :issues all-issues :checked (length scanned)
@@ -807,17 +808,23 @@ distinct files, not content types (issue #693)."
     ""))
 
 (defun org-canvas--validate-format-summary (error-count warning-count
-                                                        &optional note-count)
+                                                        &optional note-count
+                                                        pending-count)
   "Return a summary message string for ERROR-COUNT and WARNING-COUNT.
-NOTE-COUNT, when positive, is named after them."
-  (let ((notes (org-canvas--validate-format-notes note-count)))
+NOTE-COUNT, when positive, is named after them, and so is
+PENDING-COUNT, the links that only wait for a first sync."
+  (let* ((pending (or pending-count 0))
+         (notes (concat (org-canvas--validate-format-notes note-count)
+                        (if (> pending 0)
+                            (format ", %d link(s) pending first sync" pending)
+                          ""))))
     (cond
      ((> error-count 0)
       (format "Validation: %d error(s), %d warning(s)%s"
               error-count warning-count notes))
      ((> warning-count 0)
       (format "Validation: %d warning(s), no errors%s" warning-count notes))
-     ((> (or note-count 0) 0)
+     ((not (string-empty-p notes))
       (format "Validation: no errors or warnings%s" notes))
      (t
       "Validation passed: no issues found"))))
@@ -909,8 +916,9 @@ a course marked `org-canvas-read-only' the push-only ones are held
 back unless ALL.  ACCEPTED are the findings a VALIDATE_ACCEPT or an
 Accept cell took out of ISSUES (issue #538), each with its `:accepted'
 reason.  STATS is (:errors :warnings :notes :checked :skipped
-:suppressed :accepted), the severity counts taken over ISSUES.  The
-read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
+:suppressed :accepted :pending), the severity counts taken over ISSUES
+without the pending links, which are correct new work and are counted
+under :pending.  The read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
   (let* ((result (org-canvas--validate-run-all-specs))
          (found (plist-get result :issues))
          (kept (if (and org-canvas-read-only (not all))
@@ -918,19 +926,22 @@ read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
                  found))
          (accepted-p (lambda (i) (plist-get i :accepted)))
          (accepted (cl-remove-if-not accepted-p kept))
-         (issues (cl-remove-if accepted-p kept)))
+         (issues (cl-remove-if accepted-p kept))
+         (pending-p (lambda (i) (plist-get i :pending-sync)))
+         (counted (cl-remove-if pending-p issues)))
     (list :issues issues
           :accepted accepted
-          :stats (list :errors (cl-count 'error issues
+          :stats (list :errors (cl-count 'error counted
                                          :key #'org-canvas--validate-severity)
-                       :warnings (cl-count 'warning issues
+                       :warnings (cl-count 'warning counted
                                            :key #'org-canvas--validate-severity)
-                       :notes (cl-count 'note issues
+                       :notes (cl-count 'note counted
                                         :key #'org-canvas--validate-severity)
                        :checked (plist-get result :checked)
                        :skipped (plist-get result :skipped)
                        :suppressed (- (length found) (length kept))
-                       :accepted (length accepted)))))
+                       :accepted (length accepted)
+                       :pending (- (length issues) (length counted))))))
 
 (defun org-canvas--validate-json-bool (value)
   "Return VALUE as `json-encode' writes a boolean."
@@ -972,7 +983,8 @@ the report's.  The accepted findings are counted, and listed under
           (cons 'all (org-canvas--validate-json-bool all))
           (cons 'counts (list (cons 'error (plist-get stats :errors))
                               (cons 'warning (plist-get stats :warnings))
-                              (cons 'note (plist-get stats :notes))))
+                              (cons 'note (plist-get stats :notes))
+                              (cons 'pending (plist-get stats :pending))))
           (cons 'files_checked (plist-get stats :checked))
           (cons 'files_skipped (plist-get stats :skipped))
           (cons 'suppressed (plist-get stats :suppressed))
@@ -1028,7 +1040,8 @@ it; see `org-canvas-validate-batch'."
         (and all (plist-get data :accepted))))
      #'org-canvas-validate-mode)
     (message "%s" (org-canvas--validate-format-summary
-                   error-count warning-count note-count))
+                   error-count warning-count note-count
+                   (plist-get stats :pending)))
     error-count))
 
 ;;;###autoload

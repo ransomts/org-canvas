@@ -602,5 +602,40 @@ list of issues."
          issues accepts loc (cons org-canvas--validate-accept-property ""))
       issues)))
 
+;;;; 8. Property Names
+
+(defun org-canvas--validate-property-names (file)
+  "Return a finding for each property in FILE unknown to everyone.
+Nobody is no registry entry, stamp or part of Org.  One that looks like
+a name FILE's headings do read is a warning with that name; any other
+may be the course's own and is a note.  Push-only: what such a line
+costs is what a push leaves out."
+  (with-current-buffer (org-canvas--find-file-noselect file)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (let ((names (org-canvas--file-property-names file)))
+       (apply #'append
+              (org-map-entries
+               (lambda ()
+                 (let ((loc (list :file file :line (line-number-at-pos)
+                                  :heading (org-get-heading t t t t))))
+                   (mapcar (lambda (unknown)
+                             (org-canvas--validate-name-issue
+                              (car unknown) (cdr unknown) loc))
+                           (org-canvas--unknown-properties names))))
+               nil 'file))))))
+
+(defun org-canvas--validate-name-issue (name nearest loc)
+  "Return the finding for the unread property NAME at LOC.
+NEAREST is the name it looks like, or nil."
+  (org-canvas--validate-push-only
+   (org-canvas--validate-make-issue
+    (if nearest 'warning 'note) loc name
+    (if nearest
+        (format "Property %s is not read by anything; did you mean %s?"
+                name nearest)
+      (format "Property %s is not one org-canvas or Org reads; nothing is sent for it"
+              name)))))
+
 (provide 'org-canvas-validate-issue)
 ;;; org-canvas-validate-issue.el ends here

@@ -1123,7 +1123,17 @@ The first checked item is the answer: an exact value, returned as
                     :start (string-to-number (match-string 1 text))
                     :end (string-to-number (match-string 2 text)))
             (list :type 'exact
-                  :value (string-to-number text))))))))
+                  :value (org-canvas--answer-number text))))))))
+
+(defun org-canvas--answer-number (text)
+  "Return the number a numerical question's answer line TEXT writes.
+A line that is no number (\"1,000\", \"ten\") is refused through
+`org-canvas--bad-value': read as 1 or 0, it would grade every right
+answer wrong."
+  (unless (string-match-p
+           "\\`[-+]?\\(?:[0-9]+\\.?[0-9]*\\|\\.[0-9]+\\)\\(?:[eE][-+]?[0-9]+\\)?\\'" text)
+    (org-canvas--bad-value text "The right answer" "a number or a [low, high] range"))
+  (string-to-number text))
 
 (defun org-canvas--publish-at-scheduled-p (pom)
   "Return non-nil when the heading at POM carries a non-blank PUBLISH_AT.

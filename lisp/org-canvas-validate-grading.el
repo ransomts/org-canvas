@@ -726,9 +726,28 @@ a push that skips the heading.  Headings Canvas deleted are left out."
                   "No WEIGHT, so this is not an assignment group: a push skips it and nothing counts it; write WEIGHT (0 for an unweighted group)"))))
             "LEVEL=2-WEIGHT={.}" 'file)))))
 
+(defun org-canvas--validate-top-level-groups (file)
+  "Return an error for each level-1 heading of FILE that writes a WEIGHT.
+Every other course file has its items at level 1; here a group is read
+at level 2 only, so such a heading is not sent, its assignments lose
+their group, and the sync says that all went well."
+  (with-current-buffer (org-canvas--find-file-noselect file)
+    (org-with-wide-buffer
+     (goto-char (point-min))
+     (org-map-entries
+      (lambda ()
+        (org-canvas--validate-make-issue
+         'error
+         (list :file file :line (line-number-at-pos)
+               :heading (org-get-heading t t t t))
+         "WEIGHT"
+         "An assignment group is a level-2 heading, so this one is never sent; put it under a level-1 heading such as `* Assignment Groups'"))
+      "LEVEL=1+WEIGHT={.}" 'file))))
+
 (defun org-canvas--validate-assignment-groups-file (file)
   "Return the file-level findings for the assignment groups FILE."
-  (nconc (org-canvas--validate-weight-sum file)
+  (nconc (org-canvas--validate-top-level-groups file)
+         (org-canvas--validate-weight-sum file)
          (org-canvas--validate-unweighted-groups file)))
 
 (defun org-canvas--validate-format-weight (weight)

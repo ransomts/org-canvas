@@ -1046,6 +1046,55 @@ a New Quiz's items are read this way (issue #667)."
          label what (error-message-string err) noun)
        'unknown))))
 
+;; A child heading copied with its drawer has the danger PUSH-58 names
+;; for a top heading: the copy's push rewrites the item it came from.
+
+(defun org-canvas--child-refuse-copied (id-property child-p)
+  "Signal when the child heading at point shares its id with another child.
+ID-PROPERTY holds the id, and CHILD-P, called with point on a heading,
+says whether that one is a child of the same kind: a quiz, a question
+group and a question may carry one number without being one item."
+  (let ((id (org-entry-get (point) id-property))
+        (here (save-excursion (org-back-to-heading t) (point)))
+        (case-fold-search t)
+        (other nil))
+    (when (and id (not (string-blank-p id)))
+      (org-with-wide-buffer
+       (goto-char (point-min))
+       (while (and (not other)
+                   (re-search-forward
+                    (format "^[ \t]*:%s:[ \t]+%s[ \t]*$"
+                            (regexp-quote id-property) (regexp-quote id))
+                    nil t))
+         (save-excursion
+           (org-back-to-heading t)
+           (when (and (/= (point) here) (funcall child-p))
+             (setq other (org-get-heading t t t t)))))))
+    (when other
+      (org-canvas--signal 'org-canvas-validation-error
+        "'%s' was not sent: '%s' has the same %s, so one would overwrite the other.  In the heading that is a copy, delete %s to create a new question"
+        (org-get-heading t t t t) other id-property id-property))))
+
+(defun org-canvas--child-forget-ids (markers id-property)
+  "Delete ID-PROPERTY from the child headings at MARKERS.
+For children of an item this push has just created: it holds none yet,
+so an id one carries belongs to the item the headings were copied from."
+  (dolist (m markers)
+    (org-with-point-at m
+      (when (org-entry-get (point) id-property)
+        (org-canvas--log-info org-canvas--logger
+          "[Copy] '%s' came with the %s of another item's question; it is created anew"
+          (org-get-heading t t t t) id-property)
+        (org-entry-delete (point) id-property)))))
+
+(defun org-canvas--child-merge-order (current ours)
+  "Return CURRENT, the remote children in order, with OURS in their own order.
+OURS holds the children the file describes, as its headings are
+ordered.  Any other child of CURRENT keeps its place."
+  (let ((rest ours))
+    (mapcar (lambda (child) (if (member child ours) (pop rest) child))
+            current)))
+
 (defun org-canvas--sync-children (markers label item-fn)
   "Run ITEM-FN at each heading at MARKERS and count the outcomes.
 ITEM-FN is called with point on the heading, in the heading's own
@@ -1622,6 +1671,130 @@ Save the Canvas ID and LAST_SYNCED timestamp to the Org entry."
       (org-canvas--log-error org-canvas--logger "[Finalize] No ID in response for '%s'!" title)
       (org-canvas--signal 'org-canvas-api-error
         "No %s in API response for '%s'" id-field title))))
+
+;;;; Dates a Push Leaves on Canvas
+
+(defun org-canvas--warn-dates-kept (title reply dates)
+  "Warn of dates in Canvas's REPLY for TITLE that are not in its heading.
+DATES lists (PROPERTY . REPLY-KEY . WRITTEN), WRITTEN being what the
+heading sends for PROPERTY.  A property that is not written is no
+opinion and is never sent as null, so deleting LOCK_AT from a heading
+leaves the item locked on Canvas; this says so."
+  (let ((kept (cl-loop for date in dates
+                       for held = (org-canvas--alist-get-non-null (cadr date) reply)
+                       when (and held (not (cddr date)))
+                       collect (format "%s %s" (car date) held))))
+    (when kept
+      (org-canvas--log-warning org-canvas--logger
+        "'%s': Canvas still holds %s, which its heading does not write, so it stays.  Write it in the heading, or clear it in the Canvas web interface"
+        title (string-join kept ", ")))))
+
+;;;; Misspelled Property Names
+;;
+;; The readers take the names they know, so DELAYED_POST for
+;; DELAYED_POST_AT posted an announcement at once and said nothing.
+;; Validation reports every name nobody reads; a push warns of the ones
+;; that look like a slip.
+
+(defconst org-canvas--unregistered-property-names
+  '((org-canvas-announcements-file "SPECIFIC_SECTIONS")
+    (org-canvas-discussions-file "SPECIFIC_SECTIONS")
+    (org-canvas-quizzes-file "ACCESS_CODE" "IP_FILTER" "QUESTION_TYPE")
+    (org-canvas-modules-file "EXTERNAL_URL" "ITEM_TYPE")
+    (org-canvas-rubrics-file "OUTCOME" "HIDE_SCORE_TOTAL")
+    (org-canvas-sections-file "START_AT" "END_AT" "RESTRICT_TO_DATES")
+    (org-canvas-settings-file "TIME_ZONE" "COURSE_IMAGE" "COURSE_IMAGE_HASH")
+    (org-canvas-files-file "SIZE" "CONTENT_TYPE"))
+  "Names a file's headings may carry that its registry entries leave out.
+Each element is (FILE-VAR NAME...).")
+
+(defconst org-canvas--known-property-names
+  '("CANVAS_DELETED" "CANVAS_ROOT_GROUP" "CANVAS_ENTRY_ID" "CANVAS_RUBRIC_ID"
+    "CANVAS_ASSIGNMENT_NAME" "CANVAS_COMMENTS" "CANVAS_COMMENT_BANK"
+    "CANVAS_DAYS_LATE" "CANVAS_LATE_STATUS" "CANVAS_RUBRIC"
+    "CANVAS_RUBRIC_USE_FOR_GRADING" "CANVAS_SCORE" "VALIDATE_ACCEPT"
+    "NO_MODULE" "CONFLICT" "SAME_AS" "PULLED_AT" "ATTEMPT" "GRADED_ATTEMPT"
+    "DAYS_LATE" "LATE_STATUS" "SCORE" "SCORE_REASON" "STATUS"
+    "SUBMISSION_ID" "SUBMITTED_AT" "POINTS_POSSIBLE")
+  "Names org-canvas writes or reads in any file, beside the registry's.")
+
+(defconst org-canvas--org-property-names-regexp
+  (concat "\\`\\(?:"
+          (regexp-opt '("ID" "CATEGORY" "EFFORT" "COLUMNS" "CREATED" "ATTACH_DIR" "DIR"
+                        "CLASS" "LAST_REPEAT" "BLOCKER" "TRIGGER" "TABLE_EXPORT_FILE"
+                        "TABLE_EXPORT_FORMAT"))
+          "\\|\\(?:EXPORT_\\|HEADER-ARGS\\|ARCHIVE_\\|BEAMER_\\|HTML_\\|LATEX_"
+          "\\|ROAM_\\|NOTER_\\|DATA-\\).*\\|.*_ALL\\)\\'")
+  "Regexp of names Org and its companions use beside `org-default-properties'.")
+
+(defun org-canvas--file-property-names (file)
+  "Return the property names known on the headings of FILE."
+  (let ((ours-p (lambda (var)
+                  (let ((other (org-canvas--bound-file var)))
+                    (and other (file-equal-p other file))))))
+    (append
+     (cl-loop for plist being the hash-values of org-canvas--registry
+              when (funcall ours-p (plist-get plist :file-var))
+              append (mapcar (lambda (spec) (plist-get spec :org-prop))
+                             (plist-get plist :properties)))
+     (cl-loop for (var . names) in org-canvas--unregistered-property-names
+              when (funcall ours-p var) append names))))
+
+(defun org-canvas--property-name-known-p (name)
+  "Return non-nil when NAME, in upper case, is read by anyone at all.
+By org-canvas in any of its files, or by Org itself."
+  (or (member name org-canvas--known-property-names)
+      (member name (org-canvas--delete-cleared-property-names))
+      (let ((case-fold-search t))
+        (string-match-p org-canvas--org-property-names-regexp name))
+      (member-ignore-case name (append org-special-properties
+                                       org-default-properties
+                                       (mapcar #'car org-global-properties)))
+      (cl-loop for (_var . names) in org-canvas--unregistered-property-names
+               thereis (member name names))
+      (cl-loop for plist being the hash-values of org-canvas--registry
+               thereis (cl-find name (plist-get plist :properties)
+                                :key (lambda (spec) (plist-get spec :org-prop))
+                                :test #'equal))))
+
+(defun org-canvas--nearest-property-name (name names)
+  "Return the one of NAMES that NAME may be a slip of, or nil.
+One or two letters off, by the length of NAME, or the name with its
+last word left out (UNLOCK for UNLOCK_AT)."
+  (let* ((limit (if (< (length name) 5) 1 2))
+         (steps (lambda (candidate)
+                  (if (string-prefix-p (concat name "_") candidate)
+                      1
+                    (string-distance name candidate))))
+         (near (cl-remove-if (lambda (candidate)
+                               (> (funcall steps candidate) limit))
+                             names)))
+    (car (cl-stable-sort near #'< :key steps))))
+
+(defun org-canvas--unknown-properties (names)
+  "Return the properties of the heading at point unknown to everyone.
+Each is (NAME . NEAREST), NEAREST being the one of NAMES it looks like,
+or nil.  NAMES are the file's (`org-canvas--file-property-names')."
+  (cl-loop for (raw . _value) in (org-entry-properties (point) 'standard)
+           for name = (string-remove-suffix "+" (upcase raw))
+           unless (or (member name names)
+                      (org-canvas--property-name-known-p name))
+           collect (cons name (org-canvas--nearest-property-name name names))))
+
+(defun org-canvas--warn-misspelled (title)
+  "Warn of each probable slip in the property names of TITLE, at point.
+Returns nil."
+  (when buffer-file-name
+    (pcase-dolist (`(,name . ,nearest)
+                   (org-canvas--unknown-properties
+                    (org-canvas--file-property-names buffer-file-name)))
+      (when nearest
+        (org-canvas--log-warning org-canvas--logger
+          "'%s': property %s is not read; did you mean %s?  It is sent without it"
+          title name nearest)
+        (message "Warning: '%s' has %s, which nothing reads; did you mean %s?"
+                 title name nearest))))
+  nil)
 
 (provide 'org-canvas-core-push)
 ;;; org-canvas-core-push.el ends here
