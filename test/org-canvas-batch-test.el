@@ -425,6 +425,9 @@
 
 ;;;; Dispatch
 
+;; Bound by the spec of an empty course directory.
+(defvar org-canvas-batch-test--no-file)
+
 (describe "org-canvas-batch-main"
   (it "prints the help and exits 0 without touching the course"
     (let ((setup nil))
@@ -812,12 +815,30 @@
   (it "exits with validation's verdict, holding nothing back under --all"
     (let ((errors 0) (all-seen 'unset))
       (cl-letf (((symbol-function 'org-canvas-validate)
-                 (lambda (_verbose all) (setq all-seen all) errors)))
+                 (lambda (_verbose all) (setq all-seen all) errors))
+                ((symbol-function 'org-canvas--validate-any-file-p)
+                 (lambda () t)))
         (expect (test-batch--run '("validate")) :to-equal 0)
         (expect all-seen :to-be nil)
         (setq errors 2)
         (expect (test-batch--run '("validate" "--all")) :to-equal 1)
         (expect all-seen :to-be t))))
+
+  (it "exits 3 when validate finds no course file, naming the directory"
+    (let ((messages nil)
+          (org-canvas-batch-test--no-file "/nonexistent-xyzzy/assignments.org"))
+      (cl-letf (((symbol-function 'org-canvas--validate-specs)
+                 (lambda () '((:file org-canvas-batch-test--no-file)))))
+        (test-batch--quietly messages
+          (expect (test-batch--run '("validate")) :to-equal 3)
+          (expect (car messages)
+                  :to-match (concat "no course files in "
+                                    (regexp-quote org-canvas-directory)))
+          (let ((out (with-output-to-string
+                       (cl-letf (((symbol-function 'org-canvas-batch-setup) #'ignore))
+                         (expect (org-canvas-batch-main '("--json" "validate"))
+                                 :to-equal 3)))))
+            (expect out :to-match "\"files_checked\":0"))))))
 
   (it "refuses validate with another argument"
     (let (messages)
@@ -833,7 +854,99 @@
         (expect dry :to-be t)
         (setq fail 1)
         (expect (test-batch--run '("sync")) :to-equal 1)
-        (expect dry :to-be nil)))))
+        (expect dry :to-be nil))))
+
+  (it "exits 1 when a sync left a conflict unpushed"
+    (let ((conflict 0))
+      (cl-letf (((symbol-function 'org-canvas-sync)
+                 (lambda ()
+                   (list :success 1 :skip 1 :fail 0 :conflict conflict))))
+        (expect (test-batch--run '("sync")) :to-equal 0)
+        (setq conflict 1)
+        (expect (test-batch--run '("sync")) :to-equal 1)))))
+
+(describe "options after the command"
+  (it "sets the dry run wherever --dry-run stands, for every command that has one"
+    (dolist (command org-canvas-batch--commands)
+      (when (org-canvas-batch--command-flag-p command 'dry-run)
+        (let ((words (make-list (nth 2 command) "x")))
+          (dolist (flag '("-n" "--dry-run"))
+            (dolist (line (list (append (list flag (car command)) words)
+                                (append (list (car command) flag) words)
+                                (append (list (car command)) words (list flag))))
+              (let ((parsed (org-canvas-batch-parse-args line)))
+                (expect (plist-get parsed :dry-run) :to-be t)
+                (expect (plist-get parsed :args) :to-equal words))))))))
+
+  (it "refuses --dry-run where the command would ignore it"
+    (dolist (command org-canvas-batch--commands)
+      (unless (org-canvas-batch--command-flag-p command 'dry-run)
+        (let ((words (make-list (nth 2 command) "x")))
+          (dolist (line (list (append (list "-n" (car command)) words)
+                              (append (list (car command)) words '("--dry-run"))))
+            (expect (org-canvas-batch-parse-args line)
+                    :to-throw 'org-canvas-batch-usage-error))))))
+
+  (it "refuses an option no command has, for every command"
+    (dolist (command org-canvas-batch--commands)
+      (dolist (option '("--frobnicate" "--frobnicate=1" "-x" "--dryrun"))
+        (expect (org-canvas-batch-parse-args
+                 (append (list (car command)) (make-list (nth 2 command) "x")
+                         (list option)))
+                :to-throw 'org-canvas-batch-usage-error))))
+
+  (it "marks as having a dry run every command whose function reads it"
+    ;; The flag is what lets --dry-run through; a command that binds
+    ;; `org-canvas--dry-run' without it would refuse its own preview.
+    (with-temp-buffer
+      (insert-file-contents
+       (expand-file-name "lisp/org-canvas-batch.el" test-batch--root))
+      (dolist (command org-canvas-batch--commands)
+        (goto-char (point-min))
+        (search-forward (format "(defun %s " (nth 1 command)))
+        (let* ((end (save-excursion (end-of-defun) (point)))
+               (reads (or (search-forward "(plist-get parsed :dry-run)" end t)
+                          (search-forward "org-canvas-batch--set-published" end t))))
+          (expect (list (car command) (and reads t))
+                  :to-equal
+                  (list (car command)
+                        (and (org-canvas-batch--command-flag-p command 'dry-run)
+                             t)))))))
+
+  (it "accepts each option a command's synopsis spells"
+    (dolist (line '(("grades" "--download" "Essay") ("reports" "--save")
+                    ("push-grades" "HW" "--only" "1,2") ("post" "--queue")
+                    ("import-comments" "--posted" "F" "in.json")
+                    ("check-comments" "--ids" "F") ("export-comments" "F" "-")
+                    ("draft-late-notes" "--hold" "1" "F")
+                    ("verify" "--hidden" "HW") ("excuse" "--all" "--overwrite" "F")
+                    ("push" "--conflict=push" "--prune-overrides" "page:A")
+                    ("delete" "-y" "page:A") ("delete" "--yes" "page:A")
+                    ("cleanup-orphans" "-y") ("quiz-regrade" "--score=2" "Q" "T")
+                    ("adopt" "--body" "--overrides" "--all") ("validate" "--all")))
+      (expect (plist-get (org-canvas-batch-parse-args line) :args)
+              :to-equal (cdr line))))
+
+  (it "takes the words after -- as they are"
+    (let ((parsed (org-canvas-batch-parse-args '("search" "--" "-5 points"))))
+      (expect (plist-get parsed :args) :to-equal '("-5 points")))
+    (let ((parsed (org-canvas-batch-parse-args '("post" "-n" "A" "--" "-B" "-n"))))
+      (expect (plist-get parsed :args) :to-equal '("A" "-B" "-n"))
+      (expect (plist-get parsed :dry-run) :to-be t)))
+
+  (it "posts nothing when --dry-run follows post"
+    (let (seen)
+      (cl-letf (((symbol-function 'org-canvas-post-grades)
+                 (lambda (names) (push (cons org-canvas--dry-run names) seen) nil)))
+        (expect (test-batch--run '("post" "--dry-run" "Essay 1")) :to-equal 0)
+        (expect (test-batch--run '("post" "Essay 1" "--dry-run")) :to-equal 0))
+      (expect seen :to-equal '((t "Essay 1") (t "Essay 1")))))
+
+  (it "names in the help every command that has a dry run"
+    (let ((text (replace-regexp-in-string "[ \n]+" " "
+                                          (org-canvas-batch--help-text))))
+      (expect text :to-match
+              (regexp-quote (org-canvas-batch--flag-commands 'dry-run))))))
 
 (describe "the extend command (issue #526)"
   (it "passes its arguments on, a dry run under -n, and exits 1 when nothing was sent"
@@ -1109,7 +1222,7 @@ Fail unless stdout held exactly one line."
               :to-match (regexp-quote "status does not take --json; the commands that do: diff, validate"))))
 
   (it "is marked by a flag on the command table, which the help text names"
-    (expect (org-canvas-batch--json-commands) :to-equal "diff, validate")
+    (expect (org-canvas-batch--flag-commands 'json) :to-equal "diff, validate")
     (expect (org-canvas-batch--help-text)
             :to-match (regexp-quote "--json        print one JSON object on stdout (for diff, validate)")))
 

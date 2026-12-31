@@ -825,6 +825,7 @@ Each finding it lists as push-only, and each it says never is one.")
   (it "exits non-zero when there are errors"
     (let (status)
       (cl-letf (((symbol-function 'org-canvas-validate) (lambda (&rest _) 3))
+                ((symbol-function 'org-canvas--validate-any-file-p) (lambda () t))
                 ((symbol-function 'kill-emacs) (lambda (code) (setq status code))))
         (org-canvas-validate-batch))
       (expect status :to-equal 1)))
@@ -832,9 +833,18 @@ Each finding it lists as push-only, and each it says never is one.")
   (it "exits zero when there are none"
     (let (status)
       (cl-letf (((symbol-function 'org-canvas-validate) (lambda (&rest _) 0))
+                ((symbol-function 'org-canvas--validate-any-file-p) (lambda () t))
                 ((symbol-function 'kill-emacs) (lambda (code) (setq status code))))
         (org-canvas-validate-batch))
       (expect status :to-equal 0)))
+
+  (it "exits 3 when there was no course file to read"
+    (let (status)
+      (cl-letf (((symbol-function 'org-canvas-validate) (lambda (&rest _) 0))
+                ((symbol-function 'org-canvas--validate-any-file-p) #'ignore)
+                ((symbol-function 'kill-emacs) (lambda (code) (setq status code))))
+        (org-canvas-validate-batch))
+      (expect status :to-equal 3)))
 
   (it "counts only errors, never the warnings the report also holds"
     (let (status)
