@@ -232,6 +232,8 @@ typo is reported here rather than scoring a column against no window
 
 (declare-function org-canvas--message-unresolved-advice "org-canvas-messages" (kind))
 
+(declare-function org-canvas--message-quoted-names "org-canvas-messages" (names))
+
 (declare-function org-canvas--message-body "org-canvas-messages" ())
 
 (declare-function org-canvas--message-target-kind "org-canvas-messages" (to))
@@ -261,7 +263,7 @@ is a warning naming what to pull.  Self resolves offline."
       (org-canvas--validate-make-issue
        'warning loc "TO"
        (format "TO: could not resolve %s (%s)"
-               (mapconcat (lambda (n) (format "'%s'" n)) (plist-get target :unresolved) ", ")
+               (org-canvas--message-quoted-names (plist-get target :unresolved))
                (org-canvas--message-unresolved-advice (plist-get target :kind)))))
      ((org-canvas--validate-message-departed to)
       (org-canvas--validate-make-issue
@@ -517,8 +519,10 @@ the sync refuses the table).  ROW-LOC locates the row."
       (push (org-canvas--validate-push-only
              (org-canvas--validate-make-issue
               'warning row-loc nil
-              (format "Accommodation student '%s' is not in people.org (pull people first, or write #id)"
-                      student)))
+              (or (org-canvas--title-or-id-ambiguity
+                   student 'org-canvas-people-file "USER_ID" "LEVEL=2")
+                  (format "Accommodation student '%s' is not in people.org (pull people first, or write #id)"
+                          student))))
             issues))
     (when (org-canvas--validate-departed-people (list student))
       (push (org-canvas--validate-push-only

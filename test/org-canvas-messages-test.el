@@ -160,18 +160,20 @@ messages' authors, author 77 being the token's owner."
   (it "resolves each kind of TO through the pulled files"
     (test-messages--with-course ""
       (expect (org-canvas--message-resolve-target "Students: Adams, Alice; Beta, Bob")
-              :to-equal '(:recipients ("11" "22") :label "2 students"))
+              :to-equal '(:recipients ("11" "22") :label "2 students"
+                          :people ("Adams, Alice" "Beta, Bob")))
       (expect (org-canvas--message-resolve-target "Student: #33")
-              :to-equal '(:recipients ("33") :label "1 student"))
+              :to-equal '(:recipients ("33") :label "1 student" :people ("#33")))
       (expect (org-canvas--message-resolve-target "Section: Lecture 001")
               :to-equal '(:recipients ("section_501") :label "section 'Lecture 001'"))
       (expect (org-canvas--message-resolve-target "Group: Team A")
-              :to-equal '(:recipients ("group_901") :label "group 'Team A'"))
+              :to-equal '(:recipients ("group_901") :label "group 'Team A' of Teams"))
       (expect (org-canvas--message-resolve-target "Group: #7")
               :to-equal '(:recipients ("group_7") :label "group '#7'"))
       (expect (org-canvas--message-resolve-target "Course")
               :to-equal (list :recipients (list (format "course_%s_students" org-canvas-course-id))
-                              :label "every student in the course"))))
+                              :label "every student in the course"
+                              :people '("Adams, Alice" "Beta, Bob")))))
 
   (it "asks Canvas for Self once per run, and not at all offline"
     (test-messages--with-course ""
@@ -279,7 +281,7 @@ Already went out.
                    (lambda (prompt) (push prompt prompts) nil)))
           (expect (org-canvas-send-messages) :to-throw 'user-error))
         (expect (length prompts) :to-equal 1)
-        (expect (car prompts) :to-match "Send 1 message: 'Reminder' to 2 students\\?")
+        (expect (car prompts) :to-match "Send 1 message: 'Reminder' to 2 students (Adams, Alice; Beta, Bob)\\?")
         (expect test-messages--posts :to-be nil))
       (let ((noninteractive nil) (org-canvas-assume-yes nil))
         (cl-letf (((symbol-function 'y-or-n-p) (lambda (_p) t)))
@@ -365,6 +367,220 @@ Text.
       (let ((names (mapcar #'car (apply #'append tiers))))
         (expect (memq 'org-canvas-send-messages names) :to-be nil)
         (expect (memq 'org-canvas-send-message-at-point names) :to-be nil)))))
+
+;;;; Shared Names, Unfinished Messages, Lost Answers (2026-12-31)
+
+(defconst test-messages--two-kims
+  "* Students
+** Kim, Min
+:PROPERTIES:
+:USER_ID: 11
+:END:
+** Kim, Min
+:PROPERTIES:
+:USER_ID: 12
+:END:
+"
+  "A roster on which two students share a name.")
+
+(defconst test-messages--two-team-ones
+  "* Lab groups
+** Team 1
+:PROPERTIES:
+:CANVAS_ID: 901
+:END:
+- Ann
+* Project groups
+** Team 1
+:PROPERTIES:
+:CANVAS_ID: 955
+:END:
+- Bo
+- Cy
+"
+  "Two group sets that each have a Team 1.")
+
+(defun test-messages--entry (to &optional props body)
+  "Return a message heading to TO with PROPS lines and BODY."
+  (format "* Hello\n:PROPERTIES:\n:TO: %s\n%s:END:\n%s\n" to (or props "") (or body "Text.")))
+
+(defun test-messages--question (&rest args)
+  "Send as an interactive user who answers no; return the question.
+ARGS go to `org-canvas-send-messages'."
+  (let ((asked nil) (noninteractive nil) (org-canvas-assume-yes nil))
+    (cl-letf (((symbol-function 'y-or-n-p) (lambda (p) (setq asked p) nil)))
+      (condition-case nil (apply #'org-canvas-send-messages args) (user-error nil)))
+    asked))
+
+(defmacro test-messages--with-lost-answer (sent &rest body)
+  "Run BODY with every POST lost and Canvas's sent folder answering SENT."
+  (declare (indent 1))
+  `(let ((posts 0) (reads nil) (lines nil))
+     (cl-letf* (((symbol-function 'org-canvas-api-request)
+                 (lambda (method url &rest args)
+                   (cond ((eq method 'POST)
+                          (cl-incf posts)
+                          (signal 'org-canvas-api-error '("No answer from Canvas (timeout: x)")))
+                         (t (push (plist-get args :params) reads) ,sent))))
+                ((symbol-function 'org-canvas--log-error)
+                 (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines)))
+                ((symbol-function 'org-canvas--log-warning)
+                 (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines))))
+       ,@body)))
+
+(defun test-messages--conversation (id text &optional at)
+  "Return a sent conversation ID titled Hello with preview TEXT at AT."
+  `((id . ,id) (subject . "Hello") (last_authored_message . ,text)
+    (last_authored_message_at . ,(or at (format-time-string "%Y-%m-%dT%H:%M:%SZ" nil t)))))
+
+(describe "a message to a name two headings share"
+  (it "sends nothing to either student and lists the ids"
+    (let ((test-messages--people test-messages--two-kims))
+      (test-messages--with-course (test-messages--entry "Students: Kim, Min")
+        (let ((lines nil))
+          (cl-letf (((symbol-function 'org-canvas--log-warning)
+                     (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines))))
+            (org-canvas-send-messages))
+          (expect test-messages--posts :to-be nil)
+          (expect (car lines) :to-match "2 headings in people.org; write one of #11 (Students), #12 (Students)")))))
+
+  (it "sends nothing to either group and lists the ids with their sets"
+    (let ((test-messages--groups test-messages--two-team-ones))
+      (test-messages--with-course ""
+        (expect (car (plist-get (org-canvas--message-resolve-target "Group: Team 1") :unresolved))
+                :to-match "#901 (Lab groups), #955 (Project groups)"))))
+
+  (it "goes to the one whose #id is written, named with the set and its members"
+    (let ((test-messages--groups test-messages--two-team-ones))
+      (test-messages--with-course (test-messages--entry "Group: #955")
+        (expect (test-messages--question)
+                :to-equal "Send 1 message: 'Hello' to group '#955' of Project groups (2 people: Bo; Cy)? ")))))
+
+(describe "the question before a send"
+  (it "counts the class and says when everyone shares one thread"
+    (test-messages--with-course (test-messages--entry "Course" ":BULK: false\n")
+      (expect (test-messages--question)
+              :to-equal "Send 1 message: 'Hello' to every student in the course (2 people: Adams, Alice; Beta, Bob) in ONE SHARED THREAD: everyone sees all names and replies? ")))
+
+  (it "shortens a long list"
+    (expect (org-canvas--message-audience
+             '(:bulk t) (list :label "8 students" :people '("a" "b" "c" "d" "e" "f" "g" "h")))
+            :to-equal "8 students (a; b; c; d; e; f; and 2 more)"))
+
+  (it "leaves out what the pulled files do not hold"
+    (expect (org-canvas--message-audience '(:bulk t) '(:label "section 'A'"))
+            :to-equal "section 'A'")
+    (expect (org-canvas--message-audience '(:bulk nil) '(:label "yourself"))
+            :to-equal "yourself")))
+
+(describe "an unfinished message"
+  (it "stays home when its heading is marked COMMENT"
+    (test-messages--with-course
+        (replace-regexp-in-string "^\\* Hello" "* COMMENT Hello" (test-messages--entry "Course"))
+      (org-canvas-send-messages)
+      (expect test-messages--posts :to-be nil)
+      (expect (test-messages--file) :not :to-match "SENT_AT")))
+
+  (it "loses its comment lines and keeps a line that only starts with #1"
+    (test-messages--with-course
+        (test-messages--entry "Self" nil "Hi.\n# note to self: check with dean\n#\n#1 is due.")
+      (org-canvas-send-messages)
+      (expect (alist-get 'body (cdar test-messages--posts)) :to-equal "Hi.\n#1 is due."))))
+
+(describe "the messages word of the write allowlist"
+  (it "is needed before anything is resolved"
+    (test-messages--with-course (test-messages--entry "Self")
+      (let ((org-canvas-write-allowlist '("submissions")))
+        (expect (org-canvas-send-messages) :to-throw 'org-canvas-write-scope-error)
+        (expect test-messages--self-calls :to-equal 0))
+      (let ((org-canvas-write-allowlist '("messages")))
+        (org-canvas-send-messages))
+      (expect (length test-messages--posts) :to-equal 1))))
+
+(describe "a send that stops or gets no answer"
+  (it "has each message stamped on disk before the next request"
+    (test-messages--with-course
+        (concat test-messages--unsent (test-messages--entry "Self"))
+      (let ((on-disk nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (method url &rest args)
+                     (when (eq method 'POST) (push (test-messages--file) on-disk))
+                     (apply #'test-messages--api method url args))))
+          (org-canvas-send-messages))
+        (expect (length on-disk) :to-equal 2)
+        ;; The first is under way in one, sent in the other.
+        (expect (cadr on-disk) :to-match ":SEND_STARTED:")
+        (expect (cadr on-disk) :not :to-match ":SENT_AT:")
+        (expect (car on-disk) :to-match ":SENT_AT:"))
+      (expect (test-messages--file) :not :to-match "SEND_STARTED")))
+
+  (it "is stamped as sent when the sent folder holds it"
+    (test-messages--with-course (test-messages--entry "Course")
+      (test-messages--with-lost-answer (vector (test-messages--conversation 7001 "Text."))
+        (org-canvas-send-messages)
+        (expect posts :to-equal 1)
+        (expect (cdr (assoc "scope" (car reads))) :to-equal "sent"))
+      (expect (test-messages--file) :to-match ":CONVERSATION_IDS: +7001")
+      (expect (test-messages--file) :to-match ":SENT_AT:")
+      (expect (test-messages--file) :not :to-match "SEND_STARTED")))
+
+  (it "stays marked when the sent folder does not hold it, and batch never sends it again"
+    (test-messages--with-course (test-messages--entry "Course")
+      (test-messages--with-lost-answer
+          ;; Another text, another subject, an old one.
+          (vector (test-messages--conversation 7001 "Something else.")
+                  '((id . 7002) (subject . "Other") (last_message . "Text.")
+                    (last_message_at . "2099-01-01T00:00:00Z"))
+                  (test-messages--conversation 7003 "Text." "2020-01-01T00:00:00Z"))
+        (org-canvas-send-messages)
+        (expect posts :to-equal 1)
+        (expect (test-messages--file) :to-match ":SEND_STARTED:")
+        (expect (test-messages--file) :not :to-match "SENT_AT")
+        (org-canvas-send-messages)
+        (expect posts :to-equal 1)
+        (expect (cl-some (lambda (l) (string-match-p "was not sent again" l)) lines) :to-be-truthy))))
+
+  (it "is found on the next run when it arrived late"
+    (test-messages--with-course
+        (test-messages--entry "Course" ":SEND_STARTED: <2026-10-01 Thu 09:00>\n")
+      (test-messages--with-lost-answer
+          (vector (test-messages--conversation 7001 "Text." "2026-10-01T09:00:20Z"))
+        (org-canvas-send-messages)
+        (expect posts :to-equal 0))
+      (expect (test-messages--file) :to-match ":CONVERSATION_IDS: +7001")))
+
+  (it "goes out again only when the user says it never arrived"
+    (test-messages--with-course
+        (test-messages--entry "Course" ":SEND_STARTED: <2026-10-01 Thu 09:00>\n")
+      (let ((noninteractive nil) (org-canvas-assume-yes nil))
+        (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
+                  ((symbol-function 'y-or-n-p) (lambda (_) t)))
+          (org-canvas-send-messages)))
+      (expect (length test-messages--posts) :to-equal 1)))
+
+  (it "is not taken for a conversation another heading holds"
+    (test-messages--with-course
+        (concat (test-messages--entry "Course" ":SENT_AT: <2026-10-01 Thu 09:00>\n:CONVERSATION_IDS: 7001\n")
+                (test-messages--entry "Course"))
+      (test-messages--with-lost-answer (vector (test-messages--conversation 7001 "Text."))
+        (org-canvas-send-messages))
+      (expect (test-messages--heading 1) :to-match "SEND_STARTED")))
+
+  (it "stays marked when the sent folder cannot be read"
+    (test-messages--with-course (test-messages--entry "Course")
+      (test-messages--with-lost-answer (signal 'org-canvas-api-error '("down"))
+        (org-canvas-send-messages)
+        (expect (cl-some (lambda (l) (string-match-p "Could not read your sent" l)) lines)
+                :to-be-truthy))
+      (expect (test-messages--file) :to-match "SEND_STARTED")))
+
+  (it "previews a marked heading without looking for it"
+    (test-messages--with-course
+        (test-messages--entry "Course" ":SEND_STARTED: <2026-10-01 Thu 09:00>\n")
+      (test-messages--with-lost-answer nil
+        (org-canvas-send-messages t)
+        (expect reads :to-be nil)
+        (expect posts :to-equal 0)))))
 
 (describe "org-canvas--message-check-file"
   (it "refuses a missing file"

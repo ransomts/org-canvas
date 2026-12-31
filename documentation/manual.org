@@ -143,7 +143,9 @@ entry reads as its name.
 
 ="posting"= is a second word, for the two things a grader does not decide by default: releasing a column's grades to students (=P=, =org-canvas-post-grades=, the post queue, the POST argument of =org-canvas-push-submission-grades=) and sending final grade overrides. =submissions= alone refuses both, and =S= then does not offer to post. A push can still be seen at once without it: on a column that posts automatically, or on a row already posted, students see a grade as soon as it is pushed, so give a column =POST_POLICY: manual= when its release is yours to decide.
 
-*If you used the allowlist before this word existed*: =submissions= used to cover posting and final grade overrides too. Add ="posting"= to the list of anyone who should still do either; until then they are refused, with a message naming the word. A credentials file with no allowlist is not affected.
+="messages"= is a third word, for sending conversations from =messages.org= to students.
+
+*If you used the allowlist before these words existed*: =submissions= used to cover posting and final grade overrides too. Add ="posting"= to the list of anyone who should still do either; until then they are refused, with a message naming the word. A credentials file with no allowlist is not affected.
 
 A write outside the list is refused before a push starts — a sync, a
 push at point, a delete, a prune, an orphan cleanup, a publish, a
@@ -3443,6 +3445,7 @@ assignment.  One page is enough.
 | =TO=                 | string    | Required.  Who gets it; the kinds are below                        |
 | =BULK=               | boolean   | Default true: one private conversation per recipient.  False sends one group conversation everyone in it can see |
 | =SENT_AT=            | timestamp | Set by the send.  A heading that carries it is never sent again    |
+| =SEND_STARTED=       | timestamp | Set before the send and removed after it.  Left behind, it marks a send Canvas never answered |
 | =RECIPIENTS=         | string    | Set by the send: the user ids or the Canvas context the message went to |
 | =CONVERSATION_IDS=   | string    | Set by the send, when Canvas answers with the conversations it made |
 | =PAYLOAD_HASH=       | string    | Set by the send, so validation can tell an edited message from the one that went out |
@@ -3469,12 +3472,18 @@ A section, group or student may be a literal =#id= instead of a name
 (=Students: #12345; #67890=).  A name that resolves to nothing pulled
 skips the message with a warning naming what to pull; for students it
 is all or nothing, since a message to half the people named would be a
-surprise.
+surprise.  A name that two people or two groups share is refused too, and
+the warning lists the =#id= of each, a group with its group set.
+
+A heading marked =COMMENT= (=C-c ;=) is never sent, and lines that start
+with =# = are left out of the text.
 
 *** Sending
 
 =M-x org-canvas-send-messages= sends every heading without =SENT_AT=,
-after asking once and naming each message and its target.
+after asking once and naming each message and the people it reaches, as
+far as the pulled files list them.  With =BULK: false= the question also
+says that everyone shares one thread and sees all names and replies.
 =org-canvas-send-message-at-point= sends the one heading at point.
 Both take a prefix argument (=C-u=) as a rehearsal: the recipients are
 resolved and logged, nothing is sent.  =TO: Self= is the other
@@ -3483,7 +3492,16 @@ see it.
 
 Sending is deliberately absent from =org-canvas-sync=, =org-canvas-pull-all=
 and every tier: a full sync never mails anyone.  A course marked
-=org-canvas-read-only= refuses the command before anything is resolved.
+=org-canvas-read-only= refuses the command before anything is resolved,
+and so does a =org-canvas-write-allowlist= that does not name =messages=.
+
+Each message is saved as sent before the next one goes out, so a run that
+stops halfway sends only the rest the next time.  When Canvas does not
+answer, the command looks for the message in your sent conversations and
+stamps it if it is there.  If it is not, the heading keeps =SEND_STARTED=:
+the next send looks again, and asks before it sends the message a second
+time (in batch it does not send it, and says so).
+
 To send a message again, add a new heading: editing a stamped one changes
 nothing on Canvas, and =org-canvas-validate= says so when the text no
 longer matches the hash stamped at the send.
@@ -7069,6 +7087,7 @@ After successful sync, =LAST_SYNCED= and =CANVAS_UPDATED_AT= are updated.  On th
 | =TO= | string |  |  | Who gets it: Self, Course, Section: name, Group: name, or Students: name; name (a #id in place of any name) |
 | =BULK= | boolean | true, false | true | One private conversation per recipient; false sends one group conversation |
 | =SENT_AT= | timestamp | set by Canvas (read-only) |  | When the message was sent; a heading that carries it is never sent again |
+| =SEND_STARTED= | timestamp | set by Canvas (read-only) |  | When a send began whose answer never came; the next send looks for the message in your sent conversations before it sends again |
 | =RECIPIENTS= | string | set by Canvas (read-only) |  | The user ids or Canvas context the message was sent to |
 | =CONVERSATION_IDS= | string | set by Canvas (read-only) |  | The conversations Canvas created, when it answered with them |
 

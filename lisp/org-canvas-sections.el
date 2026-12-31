@@ -422,20 +422,16 @@ that say nothing."
 (defun org-canvas--override-group-cell (group-id)
   "Render GROUP-ID as a `Group: <title>' cell, `Group: #id' when unresolved."
   (format "Group: %s"
-          (or (org-canvas--heading-title-by-property
-               (org-canvas--bound-file 'org-canvas-groups-file)
-               "CANVAS_ID" group-id "LEVEL=2")
-              (format "#%s" group-id))))
+          (org-canvas--title-or-literal-id
+           'org-canvas-groups-file "CANVAS_ID" group-id "LEVEL=2")))
 
 (defun org-canvas--override-students-cell (student-ids)
   "Render STUDENT-IDS as a `Students: <name>; <name>' cell, `#id' when unresolved."
-  (let ((file (org-canvas--bound-file 'org-canvas-people-file)))
-    (format "Students: %s"
-            (mapconcat (lambda (id)
-                         (or (org-canvas--heading-title-by-property
-                              file "USER_ID" id "LEVEL=2")
-                             (format "#%s" id)))
-                       student-ids "; "))))
+  (format "Students: %s"
+          (mapconcat (lambda (id)
+                       (org-canvas--title-or-literal-id
+                        'org-canvas-people-file "USER_ID" id "LEVEL=2"))
+                     student-ids "; ")))
 
 (defun org-canvas--override-target-cell (ov)
   "Render who override OV is for: a section link, a group, students, or everyone."

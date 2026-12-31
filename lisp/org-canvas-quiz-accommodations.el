@@ -87,9 +87,8 @@ The result is what `org-table-to-lisp' gives; nil without a table."
 
 (defun org-canvas--accommodation-student-cell (user-id)
   "Render USER-ID as the person's heading title in people.org, or #id."
-  (or (org-canvas--heading-title-by-property
-       (org-canvas--bound-file 'org-canvas-people-file) "USER_ID" user-id "LEVEL=2")
-      (format "#%s" user-id)))
+  (org-canvas--title-or-literal-id
+   'org-canvas-people-file "USER_ID" user-id "LEVEL=2"))
 
 (defun org-canvas--accommodation-columns (header)
   "Return the column indexes of the attempts, time and unlocked cells in HEADER.

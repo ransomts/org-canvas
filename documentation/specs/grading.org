@@ -874,6 +874,45 @@ Every command that reads or writes a grading file must work on the whole file ho
 - Verified: =test/org-canvas-gradebook-test.el= › "org-canvas-sync-final-grade-overrides" › "clears nobody for want of a row while a name in the table matches nobody"
 - Source: #556; [[file:../cognitive-walkthroughs.org::#c-f4][walkthrough finding C-F4]]
 
+** Names
+
+*** GRADE-62 A name two people or two groups share is refused, with their ids
+:PROPERTIES:
+:CUSTOM_ID: grade-62
+:END:
+
+A person or group named in =messages.org=, an overrides table, a =Students:= or =Group:= row or an accommodations table must be looked up among every heading of =people.org= or =groups.org=. When the title belongs to two different ids it must resolve to nobody: nothing may be sent for that row or message, and a warning must list each =#id= with the heading above it (a group's set, a person's role). Validation must say the same. One person listed twice with one id is not ambiguous, and a literal =#id= is always its own answer. A table the package writes must name a person or group by title only when that title reads back as the same id, and by =#id= otherwise.
+
+- Verified: =test/org-canvas-core-org-test.el= › "a title two headings share"
+- Verified: =test/org-canvas-messages-test.el= › "a message to a name two headings share"
+- Verified: =test/org-canvas-validate-grading-test.el= › "override rows for a group or students (issue #224)" › "warns, push-only, about a name two people or two groups share, listing the ids"
+- Verified: =test/org-canvas-validate-content-test.el= › "the accommodations table under a quiz (issue #230)" › "warns about a name two students share, listing the ids"
+- Source: [[file:../hazards.org::#h-g1][H-G1]], [[file:../hazards.org::#h-g8][H-G8]]
+
+** Messages
+
+*** GRADE-63 A message is sent once, however the send ends
+:PROPERTIES:
+:CUSTOM_ID: grade-63
+:END:
+
+=org-canvas-send-messages= and =org-canvas-send-message-at-point= must write =SEND_STARTED= on the heading and save =messages.org= before each request, and replace it with =SENT_AT= and save again after the answer, before the next message goes out. A refusal must remove =SEND_STARTED=. When no answer came, or a run finds =SEND_STARTED= on a heading without =SENT_AT=, the token owner's sent conversations of the course must be read, and a conversation with the same subject and text, newer than =SEND_STARTED= and named by no other heading, must stamp the heading as sent. When none is found the message must not be sent again unless a person at the keyboard says so; batch and =org-canvas-assume-yes= must leave it, and say how to go on.
+
+- Verified: =test/org-canvas-messages-test.el= › "a send that stops or gets no answer"
+- Source: [[file:../hazards.org::#h-g2][H-G2]], [[file:../hazards.org::#h-g14][H-G14]]; transport half: [[file:push-pipeline.org::#push-55][PUSH-55]]
+
+*** GRADE-64 The question before a send names who will read the message, and an unfinished one stays home
+:PROPERTIES:
+:CUSTOM_ID: grade-64
+:END:
+
+Before the first request the question must name each message with its target, the people the pulled files list for it (a group with its group set, a long list shortened, with the count) and, when =BULK= is false, that everyone shares one thread and sees all names and replies. A heading marked =COMMENT= must never be sent, and Org comment lines (=# =) must be left out of the text. With =org-canvas-write-allowlist= set and not naming =messages=, both commands must be refused before anything is resolved.
+
+- Verified: =test/org-canvas-messages-test.el= › "the question before a send"
+- Verified: =test/org-canvas-messages-test.el= › "an unfinished message"
+- Verified: =test/org-canvas-messages-test.el= › "the messages word of the write allowlist"
+- Source: #232; [[file:../hazards.org::#h-g8][H-G8]], [[file:../hazards.org::#h-g17][H-G17]], [[file:../hazards.org::#h-g18][H-G18]]
+
 * Left Open
 
 An implementer may choose any of these; no statement depends on them.

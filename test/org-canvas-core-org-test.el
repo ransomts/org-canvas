@@ -1856,6 +1856,52 @@ Page content.
           (when buf (kill-buffer buf)))
         (delete-file file)))))
 
+(describe "a title two headings share"
+  (defmacro test-org-canvas-with-namesakes (&rest body)
+    "Run BODY with two people named Kim, Min in the people file."
+    `(let ((file (make-temp-file "namesakes-" nil ".org")))
+       (unwind-protect
+           (progn
+             (with-temp-file file
+               (insert "* Students\n** Kim, Min\n:PROPERTIES:\n:USER_ID: 11\n:END:\n"
+                       "** Kim, Min\n:PROPERTIES:\n:USER_ID: 12\n:END:\n"
+                       "** Ada\n:PROPERTIES:\n:USER_ID: 7\n:END:\n"
+                       "* TAs\n** Ada\n:PROPERTIES:\n:USER_ID: 7\n:END:\n** No Id\n"))
+             (let ((test-org-canvas-667-people file)) ,@body))
+         (let ((buf (find-buffer-visiting file)))
+           (when buf (kill-buffer buf)))
+         (delete-file file))))
+
+  (it "resolves to nobody, with one warning listing the ids"
+    (test-org-canvas-with-namesakes
+     (let ((lines nil))
+       (cl-letf (((symbol-function 'org-canvas--log-warning)
+                  (lambda (_l fmt &rest args) (push (apply #'format fmt args) lines))))
+         (expect (org-canvas--resolve-title-or-id
+                  "Kim, Min" 'test-org-canvas-667-people "USER_ID" "LEVEL=2")
+                 :to-be nil))
+       (expect (length lines) :to-equal 1)
+       (expect (car lines) :to-match "write one of #11 (Students), #12 (Students) instead"))))
+
+  (it "still resolves one person listed under two roles"
+    (test-org-canvas-with-namesakes
+     (expect (org-canvas--resolve-title-or-id
+              "Ada" 'test-org-canvas-667-people "USER_ID" "LEVEL=2")
+             :to-equal "7")
+     (expect (org-canvas--title-or-id-ambiguity
+              "Ada" 'test-org-canvas-667-people "USER_ID" "LEVEL=2")
+             :to-be nil)))
+
+  (it "is written as #id, a unique one by its title"
+    (test-org-canvas-with-namesakes
+     (dolist (case '((11 . "#11") (12 . "#12") (7 . "Ada") (99 . "#99")))
+       (expect (org-canvas--title-or-literal-id
+                'test-org-canvas-667-people "USER_ID" (car case) "LEVEL=2")
+               :to-equal (cdr case)))
+     (expect (org-canvas--title-or-literal-id
+              'test-org-canvas-667-unbound "USER_ID" 5 "LEVEL=2")
+             :to-equal "#5"))))
+
 (describe "org-canvas--parse-matching-list (issue #667)"
   (it "reads pairs and distractors in the order they are written"
     (with-temp-org-buffer

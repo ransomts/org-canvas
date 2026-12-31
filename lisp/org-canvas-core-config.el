@@ -315,7 +315,8 @@ rows, late statuses, comments, the Comment Bank — which is separated
 from the content of the same assignments.org by being its own
 commands, so a grader needs no content file to grade (issue #550).
 \"posting\" is releasing: posting a column's grades to its students and
-setting final grade overrides.  It is not part of \"submissions\", so
+setting final grade overrides.  \"messages\" is sending conversations
+from messages.org to students.  Posting is not part of \"submissions\", so
 somebody who grades and posts needs both words.  A grade pushed to a
 column whose post policy is automatic shows at once, whichever words
 are listed.  A symbol entry reads as its name.

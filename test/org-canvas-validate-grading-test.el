@@ -811,6 +811,20 @@ Other findings (date order, targets) are left out."
         (expect (plist-get issue :message) :to-match "group 'Team Z' is not in groups.org")
         (expect (plist-get issue :push-only) :to-be t))))
 
+  (it "warns, push-only, about a name two people or two groups share, listing the ids"
+    (test-validate-override-target-with-files
+      (with-temp-file org-canvas-groups-file
+        (insert "* Labs\n** Team 1\n:PROPERTIES:\n:CANVAS_ID: 55\n:END:\n"
+                "* Projects\n** Team 1\n:PROPERTIES:\n:CANVAS_ID: 56\n:END:\n"))
+      (with-temp-file org-canvas-people-file
+        (insert "* Students\n** Kim, Min\n:PROPERTIES:\n:USER_ID: 1\n:END:\n"
+                "** Kim, Min\n:PROPERTIES:\n:USER_ID: 2\n:END:\n"))
+      (dolist (case '(("Group: Team 1" . "#55 (Labs), #56 (Projects)")
+                      ("Students: Kim, Min" . "#1 (Students), #2 (Students)")))
+        (let ((issue (org-canvas--validate-override-target (car case) loc)))
+          (expect (plist-get issue :message) :to-match (regexp-quote (cdr case)))
+          (expect (plist-get issue :push-only) :to-be t)))))
+
   (it "names the students people.org does not hold and passes the rest"
     (test-validate-override-target-with-files
       (expect (org-canvas--validate-override-target "Students: Adams, Alice; #4" loc) :to-be nil)
