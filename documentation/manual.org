@@ -22,10 +22,11 @@ The primary workflow treats Org files as the "source of truth" -- you design you
 
 ** Prerequisites
 
-- Emacs 28.1 or later
+- Emacs 29.1 or later
 - Org Mode 9.6 or later
 - [[https://github.com/magit/transient][transient]] 0.4+ (built into Emacs 29+)
 - A Canvas LMS instance with API access
+- A course on that instance: org-canvas fills and reads a course, it does not create one
 - A Canvas API token (generate from Account > Settings > Approved Integrations)
 - [[https://pandoc.org/][pandoc]] (optional) -- required for HTML-to-Org conversion when pulling content from Canvas
 
@@ -37,14 +38,16 @@ The easiest way to set up a new course is the setup wizard:
 M-x org-canvas-init
 #+end_src
 
-The wizard prompts for your Canvas URL, API token, and course ID.  It:
+The course must exist on Canvas and the course directory on disk before you run it.  The wizard prompts for the directory, your Canvas URL (the address you use for Canvas; there is no default), API token, and course ID.  It:
 
 - Tests the connection before saving
 - Writes =org-canvas-credentials.el=
 - Warns before overwriting an existing credentials file
 - Validates the URL starts with =https://=
 - Offers to create or update =.gitignore= to protect the credentials file and the student-data files a pull writes (see [[*Privacy][Privacy]])
-- Optionally generates skeleton =.org= files for all content types
+- Asks whether you own the course, and writes =org-canvas-read-only= accordingly: =t= refuses every write
+- Optionally generates skeleton =.org= files for the main content types
+- Asks for a name to register the course under in =org-canvas-courses=, so =M-x org-canvas-activate-course= can load it in a later session
 
 Or create =org-canvas-credentials.el= manually in your course directory:
 
@@ -55,6 +58,7 @@ Or create =org-canvas-credentials.el= manually in your course directory:
 (setq org-canvas-course-id "12345")  ; Found in your Canvas course URL
 (setq org-canvas-base-url "https://your-institution.instructure.com")
 (setq org-canvas-directory "/path/to/your/course/")
+(setq org-canvas-read-only nil)  ; t refuses every write to this course
 
 (provide 'org-canvas-credentials)
 ;;; org-canvas-credentials.el ends here
@@ -75,6 +79,16 @@ credentials file.
 | =org-canvas-submissions-notes-template=     | a one-line reminder       | Text placed under each student's =Notes= heading at pull time; nil omits the heading |
 | =org-canvas-assignment-sort=                | =position=                 | Order assignments within their group on pull: =position= (Canvas's UI order) or =due-at= |
 | =org-canvas-emit-defaults=                  | =nil=                      | When non-nil, write properties whose values are the registry defaults too |
+
+** Loading a Course Again, and Switching
+
+A new Emacs session has no course loaded: opening a course's files does not load it, and a command that needs Canvas stops with "API token not configured".  =M-x org-canvas-activate-course= loads one of the courses registered in =org-canvas-courses=, an alist of names and directories, and is also how you switch.  One course is active at a time and every command works on it.  The wizard and =org-canvas-new-semester= register a course when you give it a name; for a course you never registered, set the variable in your init file, or load that course's =org-canvas-credentials.el= with =M-x load-file=:
+
+#+begin_src elisp
+(setq org-canvas-courses '(("DS 101 Fall" . "/path/to/your/course/")))
+#+end_src
+
+Activating a course takes its token, write allowlist and course from its own credentials file: a token the course before it set is never used for this one.  The read-only mark is the exception.  When the course before was read-only and the new file does not set =org-canvas-read-only=, the session stays read-only, and the message says so; add =(setq org-canvas-read-only nil)= to the file of a course you own and activate it again ([[file:specs/course-lifecycle.org::#life-11][LIFE-11]]).
 
 ** Keeping the Token in authinfo
 
@@ -6284,7 +6298,7 @@ Never part of a sync; see [[*messages.org][messages.org]].
 |---------------------------------+-----------------------------------------------|
 | =org-canvas-test-connection=      | Test API connection (prints course and user)  |
 | =org-canvas-init=                 | Setup wizard for new courses                  |
-| =org-canvas-activate-course=      | Switch to another course in =org-canvas-courses= |
+| =org-canvas-activate-course=      | Load a course in =org-canvas-courses=, after a restart or to switch |
 | =org-canvas-new-semester=         | Carry a copied course directory into its next semester: dry run, then strip every registry-known sync stamp and retarget credentials (local only; see [[*Semester-to-Semester Course Copy][Semester-to-Semester Course Copy]]) |
 | =org-canvas-version=              | Show the org-canvas version                   |
 | =org-canvas-submit-bug-report=    | Open a buffer of diagnostic information for a bug report (the token redacted) |
@@ -6345,14 +6359,14 @@ The menu is organized into groups, each key a single keystroke:
 
 | Group       | Keys                  | Commands                                         |
 |-------------+-----------------------+--------------------------------------------------|
-| Sync        | =s= =d= =f= =@= =b= =B=   | Sync all, dry-run preview, force push, sync at point..., open the heading on Canvas / its edit page |
+| Sync        | =s= =d= =f= =@=   | Sync all, dry-run preview, force push, sync at point... |
 | Files       | =F= =z=                 | Force re-upload of every file / the file at point |
 | Pull        | =p= =P= =u= ~=~ =A=       | Pull all, pull single..., pull the heading at point, show the Canvas version of the heading at point, adopt the Canvas item for the heading at point |
 | Delete      | =D= =O= =X=              | Delete all, cleanup orphans, delete at point...  |
 | Publish     | =m= =M= =n= =N= =R=        | Publish / unpublish a module and its contents, publish / unpublish the heading at point (only the flag), apply =PUBLISH_AT= releases |
 | Submissions | =g= =Q= =U= =y= =o= =q= =w= =a= =W= =K= =H= =I= =Y= =L= =G= =C= =T= =l= | Pull submissions, grading queue, pull the queue, similarity and AI Writing reports, open a grading file, quiz attempts, peer reviews, completion rule, score by section window, check comments, export comments, import comments, verify a push, uploaded text, push grades, push only sent comment edits, post grades, push final grade overrides |
 | Messages    | =e= =E=                 | Send unsent messages / the message at point      |
-| Tools       | =i= =c= =k= =t= =v= =V= =S= =h= =r= =j= =J= =Z= =x= =/= =%= | Init, switch course, new semester, test connection, validate, validate all, status, gradebook what-if, drift report, adopt stamps, stamp moves, adopt all drifts, list external tools, search the live course, list every date it says |
+| Tools       | =i= =c= =k= =b= =B= =t= =v= =V= =S= =h= =r= =j= =J= =Z= =x= =/= =%= | Init, switch course, new semester, open the heading at point on Canvas / its edit page (on a read-only course too), test connection, validate, validate all, status, gradebook what-if, drift report, adopt stamps, stamp moves, adopt all drifts, list external tools, search the live course, list every date it says |
 | Log         | =ll= =ld= =lc=           | Set log level, set log destination, clear log    |
 | Learn       | =?=                     | Demo conflict resolution UI                      |
 
@@ -6376,9 +6390,9 @@ This section provides a concise overview of common end-to-end workflows.
 
 ** New Course from Scratch
 
-Starting a brand-new course that doesn't exist on Canvas yet (or exists but is empty).
+Filling a brand-new, empty course.  Create the empty course on Canvas first ("Start a New Course" on the dashboard, or ask your Canvas office), since org-canvas needs its ID, and make a directory for its files.
 
-1. *Initialize the project.*  Run =M-x org-canvas-init=.  The wizard prompts for your Canvas URL, API token, and course ID, tests the connection, and creates =org-canvas-credentials.el= plus skeleton =.org= files.
+1. *Initialize the project.*  Run =M-x org-canvas-init=.  The wizard prompts for the directory, your Canvas URL, API token, and course ID, tests the connection, and creates =org-canvas-credentials.el= plus skeleton =.org= files.
 
 2. *Configure course settings.*  Edit =settings.org= to set the time zone, license, homepage, and term dates:
 
@@ -6421,7 +6435,7 @@ Starting a brand-new course that doesn't exist on Canvas yet (or exists but is e
 
 Adopting org-canvas for a course that already has content on Canvas.
 
-1. *Initialize.*  Run =M-x org-canvas-init= with the existing course's ID.  Choose *not* to generate skeleton files (the pull will create them).
+1. *Initialize.*  Make the course directory and run =git init= in it before anything is pulled: a pull that writes student data adds its file to =.gitignore= only inside a git repository.  Then run =M-x org-canvas-init= with the existing course's ID.  Accept the =.gitignore= it offers, and choose *not* to generate skeleton files (the pull will create them).  Answer no to "Is this a course you own and will push to?" when it is someone else's.
 
 2. *Install pandoc.*  HTML content (page bodies, assignment descriptions) requires [[https://pandoc.org/][pandoc]] for conversion to Org format.  Without it, HTML is stored as raw markup.
 
@@ -6429,9 +6443,13 @@ Adopting org-canvas for a course that already has content on Canvas.
 
 4. *Review the import.*  Open each =.org= file and verify the converted content.  Fix any pandoc conversion artifacts (e.g., stray HTML tags in complex formatting).
 
-5. *Make your first edit and sync.*  Change a heading in any file, then run =M-x org-canvas-sync=.  Only the modified item will be pushed -- unchanged items are skipped thanks to payload hashing.
+5. *Version control.*  Check that =.gitignore= names =org-canvas-credentials.el= and the student-data files (see [[*Student Data and Version Control][Student Data and Version Control]]), then commit with ~git add '*.org' .gitignore~; the quotes let git leave out the ignored files.  You now have a full history of your course content.
 
-6. *Version control.*  Run =git init= and commit the =.org= files (keep =org-canvas-credentials.el= in =.gitignore=).  You now have a full history of your course content.
+6. *If you do not own the course, stop here.*  Every write is refused.  Use =M-x org-canvas-validate= and =M-x org-canvas-diff= to read the course, and the pull commands to refresh it.
+
+7. *Make your first edit and push that heading alone.*  Change one heading, then, with point on it, run its at-point command, such as =M-x org-canvas-sync-page-at-point=.  Only that item is sent.
+
+   Do not make =M-x org-canvas-sync= the first push.  A pull drops =PAYLOAD_HASH= ([[file:specs/pull.org::#pull-06][PULL-06]]), so the first full sync has nothing to skip by and sends *every* pulled item, edited or not.  Each body goes as the conversion to Org and back wrote it, so HTML that Org has no form for (a wrapping =<div>= with a class, say) is dropped from the live page, and no conflict is raised, because Canvas has not changed since the pull.  Run the full sync once you have looked over the converted bodies and accept them; it stores the hashes, and later syncs skip unchanged items.  While a page still has to stay exactly as it is on Canvas, keep pushing the headings you edit one at a time instead.
 
 ** Semester-to-Semester Course Copy
 
@@ -6439,17 +6457,21 @@ Reusing last semester's Org files for a new section.
 
 1. *Copy the directory.*  Duplicate your course folder, leaving the original as the record of the semester that ended.
 
-2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester= and answer the prompt with the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, and the credentials retarget — and writes nothing until you confirm.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
+2. *Run the rollover.*  In the copy, run =M-x org-canvas-new-semester=, name the copy's directory and give the new course's ID.  It prints a dry run first — every heading whose sync stamps it would strip, the new course ID, the credentials retarget, and last semester's announcements and student data that came along — and writes nothing until you confirm.  The question names the directory, and warns when it is a registered course or the one the session is on, which is the original rather than the copy; a directory without Org files is refused.  The question is its own: =org-canvas-assume-yes= does not answer it, and a batch Emacs writes nothing unless =org-canvas-new-semester-confirmed= is bound to =t=, which answers that question and no other (#695).  On confirmation it strips every sync stamp the property registries name (=CANVAS_ID=, =CANVAS_URL=, the companion id stamps, =CANVAS_UPDATED_AT=, =PAYLOAD_HASH=, the legacy per-entry =LAST_SYNCED= and the =CANVAS_DELETED= mark) from every =.org= file in the directory, drops each file's =#+LAST_SYNCED= header, and retargets =org-canvas-credentials.el= at the new course ID and directory, so the first sync creates every item instead of updating the old course's.  The write allowlist of the session is cleared before the retargeted file loads, as activating a course clears it:
 
    #+begin_src elisp
    M-x org-canvas-new-semester
    #+end_src
 
-3. *Update dates.*  Search for Org timestamps (=<2025-...>=) and update them to the new semester.  Per-section overrides in =assignments.org= need updated dates too.
+   Two questions follow, neither asked in batch.  One offers to set old announcements aside: the strip leaves every announcement looking new, so the first sync posts whatever =announcements.org= still holds to the new course.  A yes renames the file to =announcements-before-<course ID>.org=, which no sync reads; a no leaves it, and the closing message reminds you.  The other asks for a name to register the new course under in =org-canvas-courses=, replacing the old course as the active one; an empty answer registers nothing.
 
-4. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.  The rollover strips its =CANVAS_ID= stamps with the rest; the first sync's sections pull writes each new section into the heading that carries its name and no id, rather than adding a second heading, so the overrides tables' links to those headings keep working (#695).
+3. *Clear out last semester.*  Copy any announcement you will reuse back into =announcements.org= with new dates, and delete the student data the copy brought along (=people.org=, =groups.org=, =gradebook.org=, =gradebook-scores.eld=, =discussion-replies.org=, =submissions/=); the original keeps it.
 
-5. *Validate and push.*  Run =M-x org-canvas-validate=, then =M-x org-canvas-sync=.  Everything is created as new items in the new course.
+4. *Update dates.*  Search for Org timestamps (=<2025-...>=) and update them to the new semester.  Per-section overrides in =assignments.org= need updated dates too.
+
+5. *Update sections.*  Edit =sections.org= with the new semester's section names if they changed.  The rollover strips its =CANVAS_ID= stamps with the rest; the first sync's sections pull writes each new section into the heading that carries its name and no id, rather than adding a second heading, so the overrides tables' links to those headings keep working (#695).
+
+6. *Validate and push.*  Run =M-x org-canvas-validate=, then =M-x org-canvas-sync=.  Everything is created as new items in the new course.
 
 ** Incremental Edits During the Semester
 
@@ -6461,7 +6483,7 @@ Day-to-day workflow for an instructor maintaining a live course.
 
 3. *Sync a single module.*  If you changed several items in one content type, run the per-module sync command (e.g., =M-x org-canvas-sync-pages=) to push just that type.
 
-4. *Full sync after large edits.*  After updating many files, run =M-x org-canvas-sync= to push everything.  Unchanged items are skipped automatically via payload hashing, so this is safe to run frequently.
+4. *Full sync after large edits.*  After updating many files, run =M-x org-canvas-sync= to push everything.  Unchanged items are skipped automatically via payload hashing, so this is safe to run frequently.  The exception is the first full sync after a whole-file pull, which resends every pulled item (see [[*Importing an Existing Canvas Course][Importing an Existing Canvas Course]]).
 
 5. *Audit a date move.*  After sliding a deadline, run =M-x org-canvas-search-live= with the old date (or =org-canvas-search-live-dates= for every date the course says) to find the surface that still names it: a calendar event, a module header, a sentence in a page (see [[*Searching the Live Course][Searching the Live Course]]).  The drift report cannot see a stale value the Org files also hold.
 
@@ -6606,7 +6628,7 @@ The item exists in your Org file but was deleted from Canvas. org-canvas will au
 
 *** "Authentication failed (HTTP 401)"
 
-Your API token has expired or been revoked. Generate a new one at Canvas > Account > Settings > Approved Integrations, and update =org-canvas-credentials.el= or your =~/.authinfo.gpg= entry.
+Canvas did not accept the token. The message names the address that was asked: check that it is the one you use for Canvas, since a good token sent to another instance gets the same answer. If it is, the token has expired or been revoked. Generate a new one at Canvas > Account > Settings > Approved Integrations, and update =org-canvas-credentials.el= or your =~/.authinfo.gpg= entry.
 
 *** "Permission denied (HTTP 403)"
 

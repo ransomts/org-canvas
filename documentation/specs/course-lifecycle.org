@@ -37,9 +37,10 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: life-01
 :END:
 
-=org-canvas-init= must refuse an empty API token or an empty course id with a =user-error=, ask before going on with a base URL that does not start with =https://=, and ask before overwriting an existing =org-canvas-credentials.el=. A no to either question must stop with a =user-error= and write nothing.
+=org-canvas-init= must refuse an empty base URL, an empty API token or an empty course id with a =user-error=, offer no base URL of its own, ask before going on with a base URL that does not start with =https://=, and ask before overwriting an existing =org-canvas-credentials.el=. A no to either question must stop with a =user-error= and write nothing.
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "errors on empty token"
+- Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "offers no base URL of its own and refuses an empty one"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "rejects empty course-id"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init URL validation" › "prompts when URL does not start with https://"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init overwrite warning" › "prompts when credentials file already exists"
@@ -50,17 +51,19 @@ Non-goal: this file does not change behavior. Where the code and an older docume
 :CUSTOM_ID: life-02
 :END:
 
-Before it writes the credentials file, =org-canvas-init= must read the course with the URL, token and course id entered. When the read fails, it must say why and ask whether to save anyway; a no must stop with a =user-error= and write nothing.
+Before it writes the credentials file, =org-canvas-init= must read the course with the URL, token and course id entered. When the read fails, it must say why and ask whether to save anyway; a no must stop with a =user-error= and write nothing. A refused token (HTTP 401), here and in every later request, must be reported with the base URL that was asked, since a good token sent to another Canvas gets the same answer.
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "handles connection failure with user prompt"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "aborts when connection fails and user declines"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-api-request 401 handling" › "provides actionable error message for 401"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas-test-connection error path" › "shows 401 specific message"
 
 *** LIFE-03 The wizard asks whether the course is one to write
 :PROPERTIES:
 :CUSTOM_ID: life-03
 :END:
 
-=org-canvas-init= must ask whether the course is one the user owns and will push to. A no must write =(setq org-canvas-read-only t)= into the credentials file and leave the session read-only; a yes must write no such line and leave the session writable.
+=org-canvas-init= must ask whether the course is one the user owns and will push to. A no must write =(setq org-canvas-read-only t)= into the credentials file and leave the session read-only; a yes must write =(setq org-canvas-read-only nil)= and leave the session writable, so that activating the course after a read-only one makes the session writable too (LIFE-11).
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "records a read-only course in the credentials file (issue #163)"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "leaves a course you own writable (issue #163)"
@@ -104,7 +107,7 @@ When the course directory has no =.gitignore=, =org-canvas-init= must offer to c
 :CUSTOM_ID: life-07
 :END:
 
-When the user asks for them, =org-canvas-init= must create a skeleton Org file, holding a title line and a comment and nothing else, for each content-type file that does not exist, and must leave every existing file byte-identical.
+When the user asks for them, =org-canvas-init= must create a skeleton Org file, holding a title line and a comment and nothing else, for each main content-type file that does not exist, the group categories, the calendar and New Quizzes included, and must leave every existing file byte-identical.
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "creates skeleton files"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "does not overwrite existing files"
@@ -114,10 +117,11 @@ When the user asks for them, =org-canvas-init= must create a skeleton Org file, 
 :CUSTOM_ID: life-08
 :END:
 
-After writing the credentials file, =org-canvas-init= must set the session's course directory, base URL, token, course id and =org-canvas-read-only= to what it wrote, and clear =org-canvas-write-allowlist=. When the user gives a name, it must save the course in =org-canvas-courses= under that name, replacing an entry of the same name, and make it the active course; an empty name must register nothing.
+After writing the credentials file, =org-canvas-init= must set the session's course directory, base URL, token, course id and =org-canvas-read-only= to what it wrote, and clear =org-canvas-write-allowlist=. It must ask for a name, saying that =org-canvas-activate-course= needs one to load the course after a restart. When the user gives a name, it must save the course in =org-canvas-courses= under that name, replacing an entry of the same name, and make it the active course; an empty name must register nothing, and must never leave the name of the course before as the active one.
 
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "creates credentials file and sets variables"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-init course registration" › "registers course when user provides a name"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-init course registration" › "drops the name of the course before when none is given"
 - Verified: =test/org-canvas-core-usability-test.el= › "org-canvas-init" › "clears a write allowlist an earlier course left in the session"
 - Source: #550
 
@@ -128,23 +132,28 @@ After writing the credentials file, =org-canvas-init= must set the session's cou
 :CUSTOM_ID: life-09
 :END:
 
-=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called interactively without a name, it must offer the registered names to choose from.
+=org-canvas-activate-course= must signal a =user-error= and change nothing when the name is not in =org-canvas-courses=, when its directory does not exist, or when the directory holds no =org-canvas-credentials.el=. Called without a name, it must offer the registered names to choose from, or, when no course is registered, stop with a =user-error= saying how to register one. A command that needs Canvas in a session with no course loaded must name =org-canvas-activate-course= before it names the wizard.
 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors on unknown course name"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when directory does not exist"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "errors when credentials file is missing"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "offers completing-read from org-canvas-courses"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says how to register a course when none is"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when API token is empty"
+- Verified: =test/org-canvas-core-api-test.el= › "org-canvas--preflight-check" › "errors when course ID is empty"
 
 *** LIFE-10 Activation starts from that course's credentials alone
 :PROPERTIES:
 :CUSTOM_ID: life-10
 :END:
 
-Activating a course must clear =org-canvas-write-allowlist= before the course's credentials file is loaded (as source, LIFE-05), so a file that sets no allowlist scopes nothing; then load the course's =org-canvas-config.el= when there is one, after the credentials; forget the cached token and the resolved course time zone; clear the log; and name the course as active. Every course file path must then point into the new directory.
+Activating a course must clear =org-canvas-write-allowlist= before the course's credentials file is loaded (as source, LIFE-05), so a file that sets no allowlist scopes nothing. A token an earlier course's credentials file set must be dropped too, so a course that keeps its token in authinfo never sends another course's; a token set outside any credentials file, in an init file, must stay. It must then load the course's =org-canvas-config.el= when there is one, after the credentials; forget the cached token and the resolved course time zone; clear the log; and name the course as active. Every course file path must then point into the new directory.
 
 - Verified: =test/org-canvas-write-scope-test.el= › "org-canvas-activate-course write allowlist"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "loads credentials and recomputes paths on success"
 - Verified: =test/org-canvas-core-api-test.el= › "org-canvas--api-token" › "is forgotten when a course is activated"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "never keeps the token of the course before for one that sets none"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "never keeps a token a credentials file set before any activation"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course forgets the course zone (issue #136)" › "resets the resolved zone when a course is activated"
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "loads the course's org-canvas-config.el after its credentials"
 - Source: #136, #138, #499, #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
@@ -154,9 +163,12 @@ Activating a course must clear =org-canvas-write-allowlist= before the course's 
 :CUSTOM_ID: life-11
 :END:
 
-Activating a course must leave =org-canvas-read-only= as it was unless the loaded credentials file sets it: after a read-only course, activating one whose credentials file does not mention the flag must leave the session read-only. This fails closed and is deliberate.
+Activating a course must leave =org-canvas-read-only= as it was unless the loaded credentials file sets it: after a read-only course, activating one whose credentials file does not mention the flag must leave the session read-only. This fails closed and is deliberate. The closing message must say when the course is read-only, and when the mark was carried over from the course before, it must say so and name the line and the file that clear it.
 
 - Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "leaves the session read-only after a read-only course, when the new file is silent"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says the read-only mark was carried over, and how to clear it"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says a course marked by its own file is read-only"
+- Verified: =test/org-canvas-multicourse-test.el= › "org-canvas-activate-course" › "says nothing of read-only for a course whose file clears the mark"
 - Source: #550; [[file:../architecture/decisions/course-lifecycle.org::*Write Access Is Scoped by the Credentials File, Not the Course (issue #550)][lifecycle decisions, "Write Access Is Scoped by the Credentials File, Not the Course"]]
 
 ** Read-Only and Scoped Courses
@@ -232,11 +244,13 @@ For a classic quiz or a New Quiz, a heading with nothing below its drawer (no te
 :CUSTOM_ID: life-17
 :END:
 
-=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id with a =user-error=. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip. Nothing must be written until the user confirms with a yes-or-no question; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm.
+=org-canvas-new-semester= must ask for the copied course directory and the new course id, and refuse an empty id, or a directory that holds no Org file, with a =user-error=. The directory prompt must never start in the active course's own directory, which is the original. It must then show a report naming the new course id, what will happen to the credentials file, every heading it would strip with the stamps that heading carries, and every file whose =#+LAST_SYNCED= header it would drop, or say there is nothing to strip; and it must name how many old announcements and which student-data files came along in the copy. Nothing must be written until the user confirms with a yes-or-no question that names the directory; when that directory is registered in =org-canvas-courses= or is the one the session is on, the report and the question must warn that it is not a new copy; a no must leave every file in the directory byte-identical. With =org-canvas-new-semester-confirmed= non-nil the confirmation must be taken as yes without asking, and that variable must answer no other question; =org-canvas-assume-yes= must not confirm it. Under =noninteractive= without it, the rollover must write nothing and say how to confirm.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "refuses an empty course id"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "dry run names every heading and the new course ID, writing nothing"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "sections a stamped heading in a file with no #+LAST_SYNCED header"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover names the original when it is handed one"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "reports old announcements and student data that came along"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "reports nothing to strip in a course with no sync state anywhere"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "writes nothing in batch without its own confirmation, saying how to"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "asks outside batch, a no writing nothing"
@@ -273,12 +287,18 @@ The rollover must change only the course id and the course directory in the dire
 :CUSTOM_ID: life-20
 :END:
 
-After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The rollover must never send a request to Canvas, and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
+After applying, the session's course id and course directory must be the new ones, the rewritten credentials file must have been loaded, and the cached token and course time zone forgotten. The active course name must be the one the directory is registered under, never the old course's; when it has none the rollover must ask for a name to register it under, as the wizard does (LIFE-08), except in batch, where it asks nothing. The closing message must say when the course is read-only, as activation's does (LIFE-11). The rollover must never send a request to Canvas, and must leave dates and section names as they are. Before loading the file it must clear =org-canvas-write-allowlist=, as activation does, so a session scoped for the old course is not scoped by it for the new one.
+
+The strip leaves every old announcement looking new, so the first sync would post it to students. When =announcements.org= holds any, the rollover must therefore ask, after the confirmation, whether to set the file aside, naming the count and the course. A yes must rename it to =announcements-before-<course id>.org=, which no sync reads, and delete nothing; a no, or a batch run, which is never asked, must leave the file in place and say in the closing message that a sync posts what it holds.
 
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "strips exactly the registry-known stamps, leaving content"
 - Verified: =test/org-canvas-new-semester-test.el= › "org-canvas-new-semester" › "retargets only the session when the directory has no credentials file"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "clears the write allowlist before loading the copy's credentials"
 - Verified: =test/org-canvas-new-semester-test.el= › "the rollover's confirmation and allowlist (issue #695)" › "sends no request to Canvas while it rolls the course over"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover leaves the old course behind"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "sets the old announcements aside when the user says so"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "keeps them when the user declines, and says a sync posts them"
+- Verified: =test/org-canvas-new-semester-test.el= › "the rollover and last semester's leftovers" › "asks nothing in batch, and leaves announcements.org where it is"
 - Source: #547, #550, #695
 
 ** Publishing One Heading

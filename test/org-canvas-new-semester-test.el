@@ -398,6 +398,9 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
           (let ((noninteractive nil))
             (test-new-semester--run dir "88888" 'unconfirmed)))
         (expect asked :to-match "Strip the sync state of 5 heading(s).*88888")
+        ;; The question names the directory it rewrites.
+        (expect asked :to-match (regexp-quote (file-name-as-directory dir)))
+        (expect asked :not :to-match "WARNING")
         (expect (test-new-semester--checksums dir) :to-equal before))))
 
   (it "clears the write allowlist before loading the copy's credentials"
@@ -416,6 +419,172 @@ UNCONFIRMED it is left unbound, so the batch run writes nothing (issue
           (test-new-semester--run dir "88888")
           (expect org-canvas-course-id :to-equal "88888")
           (expect sent :to-be nil))))))
+
+;;;; Naming the Copy, and What Came Along With It
+
+(defun test-new-semester--interactively (dir name set-aside)
+  "Roll DIR over to course 88888 as a user would, answering each question.
+NAME answers the register question and SET-ASIDE the one about old
+announcements.  Return (REGISTERED SAID ASKED): the courses registered,
+the messages and the questions, each newest first."
+  (let ((said nil) (asked nil))
+    (cl-letf (((symbol-function 'read-directory-name) (lambda (&rest _) dir))
+              ((symbol-function 'read-string)
+               (lambda (prompt &rest _)
+                 (push prompt asked)
+                 (if (string-match-p "Register" prompt) name "88888")))
+              ((symbol-function 'yes-or-no-p)
+               (lambda (prompt) (push prompt asked) t))
+              ((symbol-function 'y-or-n-p)
+               (lambda (prompt) (push prompt asked) set-aside))
+              ((symbol-function 'display-buffer) #'ignore)
+              ((symbol-function 'customize-save-variable)
+               (lambda (var value) (set var value)))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args)
+                 (when fmt (push (apply #'format fmt args) said)))))
+      (let ((noninteractive nil)
+            (org-canvas-new-semester-confirmed nil))
+        (org-canvas-new-semester)))
+    (list org-canvas-courses said asked)))
+
+(defun test-new-semester--add-announcements (dir)
+  "Write two of last semester's announcements into DIR."
+  (with-temp-file (expand-file-name "announcements.org" dir)
+    (insert "#+TITLE: Announcements\n\n* Welcome\n:PROPERTIES:\n:CANVAS_ID: 5\n:END:\nHello.\n\n* Class cancelled Tuesday\n:PROPERTIES:\n:CANVAS_ID: 6\n:END:\n")))
+
+(describe "the rollover leaves the old course behind"
+  (it "asks for a name, and registers the new course under it"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (let ((org-canvas-courses (list (cons "Fall" old-dir))))
+          (setq org-canvas--active-course-name "Fall")
+          (let ((courses (car (test-new-semester--interactively dir "Spring" nil))))
+            (expect (cdr (assoc "Spring" courses))
+                    :to-equal (file-name-as-directory dir))
+            (expect (cdr (assoc "Fall" courses)) :to-equal old-dir)
+            (expect org-canvas--active-course-name :to-equal "Spring"))))))
+
+  (it "drops the old course's name when none is given"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (let ((org-canvas-courses (list (cons "Fall" old-dir))))
+          (setq org-canvas--active-course-name "Fall")
+          (test-new-semester--interactively dir "" nil)
+          (expect org-canvas--active-course-name :to-be nil)
+          (expect (length org-canvas-courses) :to-equal 1)))))
+
+  (it "asks no name in batch, and drops the old one"
+    (test-new-semester--with-course dir
+      (with-org-canvas-course-globals
+        (let ((org-canvas-courses (list (cons "Fall" old-dir))))
+          (setq org-canvas--active-course-name "Fall")
+          (test-new-semester--run dir "88888")
+          (expect org-canvas--active-course-name :to-be nil)
+          (expect (length org-canvas-courses) :to-equal 1)))))
+
+  (it "says when a read-only mark was carried into the new course"
+    (test-new-semester--with-course dir
+      (with-temp-file (expand-file-name "org-canvas-credentials.el" dir)
+        (insert "(setq org-canvas-api-token \"token-1\")\n"))
+      (with-org-canvas-course-globals
+        (setq org-canvas-read-only t)
+        (let* ((org-canvas-courses nil)
+               (said (nth 1 (test-new-semester--interactively dir "" nil))))
+          (expect org-canvas-read-only :to-be t)
+          (expect (car said) :to-match "Still read-only"))))))
+
+(describe "the rollover names the original when it is handed one"
+  (it "warns, in the report and the question, of a registered course"
+    (test-new-semester--with-course dir
+      (let ((org-canvas-courses (list (cons "Fall" dir)))
+            (asked nil))
+        (cl-letf (((symbol-function 'yes-or-no-p)
+                   (lambda (question) (setq asked question) nil))
+                  ((symbol-function 'display-buffer) #'ignore))
+          (let* ((noninteractive nil)
+                 (report (test-new-semester--run dir "88888" 'unconfirmed)))
+            (expect report :to-match "WARNING: .*registered course \"Fall\"")
+            (expect asked :to-match "\\`WARNING: .*registered course \"Fall\""))))))
+
+  (it "warns of the course the session is on"
+    (test-new-semester--with-course dir
+      (let ((org-canvas-courses nil)
+            (org-canvas-directory dir))
+        (expect (test-new-semester--run dir "88888" 'unconfirmed)
+                :to-match "WARNING: .*the course this session is on"))))
+
+  (it "starts the prompt beside the active course, never in it"
+    (test-new-semester--with-course dir
+      (let* ((org-canvas-courses nil)
+             (org-canvas-directory (file-name-as-directory old-dir))
+             (default-directory (file-name-as-directory old-dir)))
+        (expect (org-canvas--semester-default-directory)
+                :to-equal (file-name-directory old-dir)))))
+
+  (it "starts the prompt in the copy when the command is run from it"
+    (test-new-semester--with-course dir
+      (let* ((org-canvas-courses nil)
+             (org-canvas-directory (file-name-as-directory old-dir))
+             (default-directory (file-name-as-directory dir)))
+        (expect (org-canvas--semester-default-directory)
+                :to-equal default-directory))))
+
+  (it "refuses a directory that holds no Org file"
+    (test-new-semester--with-course dir
+      (cl-letf (((symbol-function 'read-directory-name)
+                 (lambda (&rest _) (file-name-directory dir)))
+                ((symbol-function 'read-string) (lambda (&rest _) "88888")))
+        (expect (org-canvas-new-semester) :to-throw 'user-error)))))
+
+(describe "the rollover and last semester's leftovers"
+  (it "reports old announcements and student data that came along"
+    (test-new-semester--with-course dir
+      (test-new-semester--add-announcements dir)
+      (with-temp-file (expand-file-name "people.org" dir) (insert "* A Student\n"))
+      (let ((report (test-new-semester--run dir "88888" 'unconfirmed)))
+        (expect report :to-match "announcements.org holds 2 old announcement(s)")
+        (expect report :to-match "Student data: people.org, discussion-replies.org"))))
+
+  (it "sets the old announcements aside when the user says so"
+    (test-new-semester--with-course dir
+      (test-new-semester--add-announcements dir)
+      (with-org-canvas-course-globals
+        (let* ((org-canvas-courses nil)
+               (result (test-new-semester--interactively dir "" t)))
+          (expect (cl-some (lambda (q)
+                             (string-match-p
+                              "the 2 old announcement(s).*course 88888" q))
+                           (nth 2 result))
+                  :to-be-truthy)
+          (expect (file-exists-p (expand-file-name "announcements.org" dir))
+                  :to-be nil)
+          (expect (test-new-semester--file-text dir "announcements-before-88888.org")
+                  :to-match "Class cancelled Tuesday")
+          ;; A buffer left on the old name would write the file back.
+          (expect (find-buffer-visiting (expand-file-name "announcements.org" dir))
+                  :to-be nil)
+          (expect (car (nth 1 result)) :not :to-match "announcement")))))
+
+  (it "keeps them when the user declines, and says a sync posts them"
+    (test-new-semester--with-course dir
+      (test-new-semester--add-announcements dir)
+      (with-org-canvas-course-globals
+        (let* ((org-canvas-courses nil)
+               (said (nth 1 (test-new-semester--interactively dir "" nil))))
+          (expect (test-new-semester--file-text dir "announcements.org")
+                  :to-match "Welcome")
+          (expect (car said) :to-match "clear old announcements")))))
+
+  (it "asks nothing in batch, and leaves announcements.org where it is"
+    (test-new-semester--with-course dir
+      (test-new-semester--add-announcements dir)
+      (with-org-canvas-course-globals
+        (cl-letf (((symbol-function 'y-or-n-p)
+                   (lambda (&rest _) (error "A batch Emacs cannot ask"))))
+          (test-new-semester--run dir "88888"))
+        (expect (test-new-semester--file-text dir "announcements.org")
+                :to-match "Welcome")))))
 
 (provide 'org-canvas-new-semester-test)
 ;;; org-canvas-new-semester-test.el ends here

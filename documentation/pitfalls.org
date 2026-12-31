@@ -154,7 +154,7 @@ Tips:
 echo "org-canvas-credentials.el" >> .gitignore
 #+end_src
 
-The pulls that write the student-data files add their names to =.gitignore= themselves when the course directory is in a git work tree; add them by hand only for a repository set up before the first pull.
+The pulls that write the student-data files add their names to =.gitignore= themselves when the course directory is in a git work tree; run =git init= before the first pull, or add them by hand if you ran it afterwards.
 
 If you accidentally committed it, revoke the token in Canvas (Account > Settings > Approved Integrations) and generate a new one.
 
