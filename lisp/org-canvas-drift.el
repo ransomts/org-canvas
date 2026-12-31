@@ -535,7 +535,7 @@ the payload hash leaves out."
             where (lambda () (org-canvas--publish-heading-clean-p spec)))))))
 
 (defun org-canvas--drift-confirm-loss (row)
-  "Ask before adopting ROW replaces an edit not pushed yet; nil on a no.
+  "Ask before losing an edit in ROW not pushed yet; nil on a no.
 `A' replaced a due date changed in Org and not yet sent with the old
 one, at once (walkthrough finding B-F11).  Nothing is asked in batch,
 under a dry run, or when the heading is known to hold no such edit."

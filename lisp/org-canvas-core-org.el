@@ -1030,7 +1030,7 @@ the push, the pull and the drift report read one silence one way
   (not (org-canvas--module-content-held-p pom)))
 
 (defun org-canvas--published-raw (pom)
-  "Return PUBLISHED at POM as a push reads it, a string or nil.
+  "Return PUBLISHED at POM for a push, a string or nil.
 A blank value counts as none.  With none, a heading held back for a
 release date (`org-canvas--published-default') answers \"false\"."
   (let ((written (org-entry-get pom "PUBLISHED")))

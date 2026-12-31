@@ -613,7 +613,7 @@ Non-nil, published, unless its own PUBLISH_AT is still ahead."
   (not (org-canvas--module-item-held-p pom t)))
 
 (defun org-canvas--module-published-raw (pom)
-  "Return PUBLISHED at the module or item heading POM as a push reads it.
+  "Return PUBLISHED at the module or item heading POM for a push.
 Its written value; without one, \"false\" while its own PUBLISH_AT is
 still ahead, else nil."
   (let ((written (org-entry-get pom "PUBLISHED")))
