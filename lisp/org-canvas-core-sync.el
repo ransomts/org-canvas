@@ -30,6 +30,7 @@
 ;; this module's macro generates commands over.  They live in the files
 ;; layered above this one, which require it in turn, so they are
 ;; declared here and resolved when a sync actually runs (issue #570).
+(declare-function org-canvas--ctx-feature "org-canvas-core-push" (ctx))
 (declare-function org-canvas--sync-file-baseline "org-canvas-core-push" (sync-file))
 (declare-function org-canvas--sync-fetch-remote-snapshot "org-canvas-core-push" (feature-name))
 (declare-function org-canvas--sync-write-push-header "org-canvas-core-push" (sync-file ctx))
