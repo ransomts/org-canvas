@@ -70,6 +70,15 @@
           (expect (buffer-string) :to-equal "#+CANVAS_COURSE: 7\n* A\n")))
       (expect (car warnings) :to-match "belongs to course 7")))
 
+  (it "stands above the first heading, whatever a body quotes or the last line lacks"
+    (with-org-canvas-test-config
+      (with-temp-org-buffer "#+TITLE: T"
+        (org-canvas--write-file-course)
+        (expect (buffer-string) :to-match "\\`#\\+TITLE: T\n#\\+CANVAS_COURSE: .+\n\\'"))
+      (with-temp-org-buffer "* A\n#+TITLE: quoted\n"
+        (org-canvas--write-file-course)
+        (expect (buffer-string) :to-match "\\`#\\+CANVAS_COURSE: .+\n\\* A\n#\\+TITLE: quoted\n\\'"))))
+
   (it "refuses a sync, a push at point and a delete of another course's file"
     (with-test-course (_ :files '(("pages.org" . "#+CANVAS_COURSE: 7\n* A\n:PROPERTIES:\n:CANVAS_URL: a\n:END:\n")))
       (spy-on 'org-canvas-api-request)

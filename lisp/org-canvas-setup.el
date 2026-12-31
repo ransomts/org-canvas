@@ -235,8 +235,9 @@ If NAME is nil and called interactively, prompt with completion.  A
 directory that is not registered is loaded the same way, and a name to
 register it under is then asked for, so the next session offers it.
 When the credentials file cannot be loaded, or names another
-directory, the course loaded before stays loaded.  The closing message says when the course is read-only, and when that
-mark was left by the course before it, how to clear it."
+directory, the course loaded before stays loaded.  The closing
+message says when the course is read-only, and when that mark was left
+by the course before it, how to clear it."
   ;; Bare `(interactive)' rather than `(interactive (list ...))'.
   ;; A sexp argument to `interactive' confuses edebug enough that
   ;; undercover stops counting hits inside `unless'/`when' bodies in

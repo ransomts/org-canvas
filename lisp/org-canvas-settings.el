@@ -504,7 +504,7 @@ A schedule means manual posting, POST_POLICY or not."
     (plist-get data :post-policy)))
 
 (defun org-canvas--settings-policies-astray (own)
-  "Return the entries of OWN whose policy Canvas holds is not their own.
+  "Return the entries of OWN whose policy in Canvas is not their own.
 OWN is a list of (ID . DATA).  Reads the course's assignments."
   (let ((held (mapcar (lambda (item)
                         (cons (format "%s" (alist-get 'id item))

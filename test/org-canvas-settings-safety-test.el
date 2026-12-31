@@ -21,39 +21,47 @@
   "The policy of each assignment there, an alist (ID . \"manual\"/\"automatic\").")
 (defvar test-settings-safe--fail nil "A regexp of request texts that fail.")
 
-(defun test-settings-safe--canvas (method url &rest args)
-  "Answer METHOD on URL with ARGS as Canvas does, policies included."
-  (let* ((data (plist-get args :data))
-         (query (and (consp data) (alist-get 'query data)))
-         (vars (and query (alist-get 'variables data)))
-         (policy (if (eq (alist-get 'manual vars) t) "manual" "automatic"))
-         (text (format "%s %s %s" method url (or query ""))))
-    (setq test-settings-safe--requests
-          (append test-settings-safe--requests (list (list method url data))))
-    (when (and test-settings-safe--fail
-               (string-match-p test-settings-safe--fail text))
-      (error "Mocked failure"))
+(defun test-settings-safe--graphql (query vars)
+  "Answer the GraphQL QUERY with VARS, keeping the policies it sets."
+  (let ((policy (if (eq (alist-get 'manual vars) t) "manual" "automatic")))
     (cond
-     ((and query (string-match-p "setCoursePostPolicy" query))
+     ((string-match-p "setCoursePostPolicy" query)
       (setq test-settings-safe--course policy)
       (dolist (entry test-settings-safe--policies) (setcdr entry policy))
       '((data . ((setCoursePostPolicy . ((postPolicy . ((postManually . t)))))))))
-     ((and query (string-match-p "setAssignmentPostPolicy" query))
+     ((string-match-p "setAssignmentPostPolicy" query)
       (setf (alist-get (alist-get 'assignmentId vars) test-settings-safe--policies
                        nil nil #'equal)
             policy)
       '((data . ((setAssignmentPostPolicy . ((postPolicy . ((postManually . t)))))))))
-     (query '((data . ((course . ((assignmentsConnection
-                                   . ((nodes . []) (pageInfo . ((hasNextPage . :json-false)))))))))))
-     ((string-match-p "/assignments\\'" url)
-      (vconcat (mapcar (lambda (entry)
-                         (list (cons 'id (string-to-number (car entry)))
-                               (cons 'post_manually
-                                     (if (equal (cdr entry) "manual") t :json-false))))
-                       test-settings-safe--policies)))
-     (t (list '(id . 99999) '(name . "Course")
-              (cons 'post_manually
-                    (if (equal test-settings-safe--course "manual") t :json-false)))))))
+     (t '((data . ((course . ((assignmentsConnection
+                               . ((nodes . [])
+                                  (pageInfo . ((hasNextPage . :json-false))))))))))))))
+
+(defun test-settings-safe--read (url)
+  "Answer a REST request on URL with the policies as they stand."
+  (let ((manual (lambda (policy) (if (equal policy "manual") t :json-false))))
+    (if (string-match-p "/assignments\\'" url)
+        (vconcat (mapcar (lambda (entry)
+                           (list (cons 'id (string-to-number (car entry)))
+                                 (cons 'post_manually (funcall manual (cdr entry)))))
+                         test-settings-safe--policies))
+      (list '(id . 99999) '(name . "Course")
+            (cons 'post_manually (funcall manual test-settings-safe--course))))))
+
+(defun test-settings-safe--canvas (method url &rest args)
+  "Answer METHOD on URL with ARGS as Canvas does, policies included."
+  (let* ((data (plist-get args :data))
+         (query (and (consp data) (alist-get 'query data))))
+    (setq test-settings-safe--requests
+          (append test-settings-safe--requests (list (list method url data))))
+    (when (and test-settings-safe--fail
+               (string-match-p test-settings-safe--fail
+                               (format "%s %s %s" method url (or query ""))))
+      (error "Mocked failure"))
+    (if query
+        (test-settings-safe--graphql query (alist-get 'variables data))
+      (test-settings-safe--read url))))
 
 (defmacro test-settings-safe--with (settings assignments &rest body)
   "Run BODY in a course with the texts SETTINGS and ASSIGNMENTS."

@@ -270,7 +270,7 @@ that was stopped, when a file still belongs to the old one."
                   course-id)))))
 
 (defun org-canvas--semester-course-name (directory course-id)
-  "Return what the report says of COURSE-ID, read with DIRECTORY's token.
+  "Return the report's words on COURSE-ID, read with DIRECTORY's token.
 One read, so that a mistyped id is seen before anything is written: the
 course's name in quotes, or why it could not be read.  The session's
 own course is what it was afterwards."
@@ -313,7 +313,7 @@ own course is what it was afterwards."
     (and file (file-exists-p file) file)))
 
 (defun org-canvas--semester-headings (file match)
-  "Return a marker for each heading of FILE that MATCH, an Org match, finds."
+  "Return a marker for each heading of FILE under MATCH, an Org match."
   (when file
     (with-current-buffer (org-canvas--find-file-noselect file)
       (org-with-wide-buffer (org-map-entries #'point-marker match 'file)))))
@@ -642,7 +642,8 @@ rollover writes nothing (issue #695).")
 (defun org-canvas--semester-confirm (headings directory course-id name)
   "Return non-nil when stripping HEADINGS headings is confirmed.
 The question names DIRECTORY, whose files are rewritten, and COURSE-ID
-with NAME, what Canvas calls it, and warns first when DIRECTORY is a course already in use.
+with NAME, what Canvas calls it, and warns first when DIRECTORY is
+a course already in use.
 Yes without asking when `org-canvas-new-semester-confirmed' is non-nil,
 else the answer `yes-or-no-p' reads; in batch, where nobody reads the
 report, an unconfirmed run writes nothing and says how to

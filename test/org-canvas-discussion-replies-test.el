@@ -94,13 +94,15 @@ under `with-test-course''s temp directory, DIR, which BODY may use."
       (cl-letf (((symbol-function 'process-file)
                  (lambda (_program _in _out _display &rest args)
                    (if (equal (car args) "rev-parse") 0 1))))
-        (org-canvas-pull-discussion-replies))
+        ;; The log's own entry depends on whether an earlier spec began it.
+        (let ((org-canvas--log-new-file-function nil))
+          (org-canvas-pull-discussion-replies)))
       (expect (with-temp-buffer
                 (insert-file-contents
                  (expand-file-name ".gitignore"
                                    (file-name-directory org-canvas-discussion-replies-file)))
                 (buffer-string))
-              :to-equal "org-canvas.log\ndiscussion-replies.org\n")))
+              :to-equal "discussion-replies.org\n")))
 
   (it "fetches replies only for an entry that has some"
     (test-replies--with-course

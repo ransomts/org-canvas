@@ -131,7 +131,8 @@ for (issue #424)."
 DIRECTORY defaults to `default-directory'.  Load the credentials
 file found there, if any, without printing its name or contents,
 after setting `org-canvas-directory' to DIRECTORY, which the file may
-move to a directory below it but not elsewhere; then the course settings file there, if any
+move to a directory below it but not elsewhere; then the course
+settings file there, if any
 \(`org-canvas-load-course-config', issue #499).
 Set `find-file-visit-truename', so a script that opens a course file
 itself gets the buffer org-canvas uses (issue #97).  The

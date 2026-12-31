@@ -500,6 +500,16 @@ heading that *is* a link cannot be relied on for a readable name."
     (and written (not (string-empty-p (string-trim written)))
          (not (org-canvas--interpret-boolean written)))))
 
+(defun org-canvas--module-publish-heading (state keep touched)
+  "Write publish STATE on the heading at point; return what became of it.
+KEEP non-nil leaves a heading that writes PUBLISHED: false alone.  The
+buffer is added to TOUCHED, and the value is `kept', `changed' or
+`unchanged', as `org-canvas--module-publish-item' has them."
+  (push (current-buffer) (car touched))
+  (cond ((and keep (org-canvas--module-kept-back-p (point))) 'kept)
+        ((org-canvas--module-set-published (point) state) 'changed)
+        (t 'unchanged)))
+
 (defun org-canvas--module-publish-item (marker state modules-file-dir touched
                                                &optional scheduled)
   "Apply publish STATE for the module item at MARKER.
@@ -536,12 +546,9 @@ object)."
       ;; SubHeaders and external URLs own their publish state (issue #47).
       (with-current-buffer (if self-owned (current-buffer)
                              (org-canvas--find-file-noselect (car target)))
-        (let ((pom (if self-owned (point) (cdr target))))
-          (push (current-buffer) (car touched))
-          (cons (cond ((and keep (org-canvas--module-kept-back-p pom)) 'kept)
-                      ((org-canvas--module-set-published pom state) 'changed)
-                      (t 'unchanged))
-                title)))))))
+        (cons (org-with-point-at (if self-owned (point) (cdr target))
+                (org-canvas--module-publish-heading state keep touched))
+              title))))))
 
 (defun org-canvas--module-publish-apply (module-pom state &optional scheduled)
   "Set PUBLISHED to STATE on the module at MODULE-POM and everything it lists.
@@ -574,14 +581,14 @@ touched.  Returns a plist (:changed N :titles TITLES :unresolved TITLES
         (dolist (m markers) (set-marker m nil))))
     (dolist (buf (delete-dups (car touched)))
       (with-current-buffer buf (org-canvas--save-buffer)))
-    (cl-flet ((titles (status)
-                (mapcar #'cdr (seq-filter (lambda (r) (eq (car r) status))
-                                          (reverse results)))))
-      (list :changed (+ changed (length (titles 'changed)))
-            :titles (titles 'changed)
-            :unresolved (titles 'unresolved)
-            :held (titles 'held)
-            :kept (titles 'kept)))))
+    (let ((titles (lambda (status)
+                    (mapcar #'cdr (seq-filter (lambda (r) (eq (car r) status))
+                                              (reverse results))))))
+      (list :changed (+ changed (length (funcall titles 'changed)))
+            :titles (funcall titles 'changed)
+            :unresolved (funcall titles 'unresolved)
+            :held (funcall titles 'held)
+            :kept (funcall titles 'kept)))))
 
 (defun org-canvas--module-positions ()
   "Return an alist of (TITLE . POSITION) for the modules in modules.org."

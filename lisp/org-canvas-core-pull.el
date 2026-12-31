@@ -114,7 +114,13 @@ left for the user to see to.  Does not save."
      ((null written)
       (org-with-wide-buffer
        (goto-char (point-min))
-       (if (re-search-forward "^#\\+\\(?:LAST_SYNCED\\|TITLE\\):.*$" nil t)
+       ;; Only above the first heading: a body may quote such a line.
+       (if (re-search-forward
+            "^#\\+\\(?:LAST_SYNCED\\|TITLE\\):.*$"
+            (save-excursion
+              (and (re-search-forward org-outline-regexp-bol nil t)
+                   (line-beginning-position)))
+            t)
            (progn (while (progn (forward-line 1)
                                 (looking-at-p "^#\\+LAST_SYNCED:")))
                   (unless (bolp) (insert "\n"))))

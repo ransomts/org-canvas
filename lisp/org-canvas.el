@@ -241,7 +241,7 @@ Names of files that exist and that `org-canvas-write-allowlist' lacks,
 each once, newest first.")
 
 (defun org-canvas--sync-file-edited-p (file)
-  "Return non-nil when FILE holds something its last push did not send.
+  "Return non-nil when FILE has something its last push did not send.
 That is a heading with no Canvas id, or one whose payload hash no
 longer matches.  A heading a pull wrote carries no hash and tells
 nothing, so it counts as unedited.  Sends nothing."
@@ -285,7 +285,7 @@ share is counted once."
                     (list :not-yours-edited 1)))))))
 
 (defun org-canvas--sync-file-missing-p (err)
-  "Return non-nil when ERR says that a type's own Org file does not exist."
+  "Return non-nil when ERR is about a missing Org file of a type's own."
   (string-match-p "\\(?:file not found\\|no such file\\).*\\.org\\_>"
                   (downcase (error-message-string err))))
 
@@ -379,7 +379,7 @@ and a dry run changes no Org file."
        (string-prefix-p "org-canvas-pull-" (symbol-name fn))))
 
 (defun org-canvas--sync-unsaved-buffers ()
-  "Return the buffers of course files a sync reads that hold unsaved changes."
+  "Return the buffers of unsaved course files for a sync."
   (delq nil
         (mapcar
          (lambda (entry)
@@ -401,7 +401,7 @@ is never pushed in part (`org-canvas--check-file-course')."
         (org-canvas--check-file-course file "This sync")))))
 
 (defun org-canvas--sync-save-course-files ()
-  "Ask once to save the course files with unsaved changes, and save them.
+  "Ask once to save the unsaved course files, and save them.
 A no stops the run with nothing sent.  Each type used to ask for its
 own file as its turn came, so a run left alone stood waiting."
   (when-let* ((buffers (org-canvas--sync-unsaved-buffers)))

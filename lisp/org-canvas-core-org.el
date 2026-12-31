@@ -648,7 +648,7 @@ A course that writes EST means New York, an hour off half the year.")
                 (cons (getenv "TZDIR") org-canvas--zoneinfo-directories))))
 
 (defun org-canvas--time-zone-known-p (zone)
-  "Return non-nil when Emacs reads the zone name ZONE as what it says.
+  "Return non-nil when Emacs knows the zone name ZONE for what it is.
 The system library takes a name it does not know as UTC and says
 nothing, so a deadline moves by hours.  Known are nil (no zone given),
 a name with a time zone file such as America/New_York, a UTC name, and
