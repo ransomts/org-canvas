@@ -591,7 +591,8 @@ CHANGES are those grades."
 (defun org-canvas--submissions-split-mixed-groups (changes)
   "Split grades to send into (SENDABLE . REFUSED) by group.
 CHANGES are the grades to send.  REFUSED are the changes of a group
-whose members are given different grades, each saying so; Canvas would keep whichever came last for all."
+whose members are given different grades, each saying so; Canvas would
+keep whichever came last for all."
   (let ((groups nil) (refused nil))
     (dolist (c changes)
       (when-let* ((group (org-canvas--submissions-group-of (plist-get c :user-id))))

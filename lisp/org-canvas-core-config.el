@@ -11,6 +11,7 @@
 (require 'json)
 (require 'seq)
 (require 'org-canvas-core-log)
+(declare-function org-canvas--nonempty-string-p "org-canvas-core-api" (value))
 
 ;;;; 1. Configuration Layer
 

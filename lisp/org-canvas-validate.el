@@ -927,7 +927,8 @@ Accept cell took out of ISSUES (issue #538), each with its `:accepted'
 reason.  STATS is (:errors :warnings :notes :checked :skipped
 :suppressed :accepted :pending), the severity counts taken over ISSUES
 without the pending links, which are correct new work and are counted
-under :pending.  The read behind `org-canvas-validate' and `org-canvas-validate-json-data'."
+under :pending.  The read behind
+`org-canvas-validate' and `org-canvas-validate-json-data'."
   (let* ((result (org-canvas--validate-run-all-specs))
          (found (plist-get result :issues))
          (kept (if (and org-canvas-read-only (not all))

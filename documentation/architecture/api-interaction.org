@@ -937,7 +937,7 @@ Files sync in three tiers rather than always re-uploading: =PAYLOAD_HASH= stores
 Spec: [[file:../specs/rubrics.org::#rub-20][RUB-20]], [[file:../specs/rubrics.org::#rub-21][RUB-21]], [[file:../specs/rubrics.org::#rub-22][RUB-22]], [[file:../specs/rubrics.org::#rub-24][RUB-24]], [[file:../specs/rubrics.org::#rub-35][RUB-35]]
 
 =org-canvas--associate-rubric= links a rubric to an assignment or
-discussion after both are synced:
+discussion (by the id of the discussion's assignment) after both are synced:
 
 #+begin_src elisp
 (org-canvas--associate-rubric assignment-id rubric-id "Assignment")
@@ -945,14 +945,14 @@ discussion after both are synced:
 ;; Body: { rubric_association: { rubric_id: ..., association_type: ... } }
 #+end_src
 
-This is called as a =:post-fn= callback during finalize. Errors are
-caught and logged as warnings (non-fatal — the assignment still syncs).
+This is called as a =:post-fn= callback during finalize. An error is
+signalled again as an =org-canvas-api-error=, so the heading counts as failed.
 
 The payload always carries =rubric_id=, =association_id=, =association_type= and =purpose: grading=. The optional FLAGS plist adds =use_for_grading= and =hide_score_total= (=t= or =:json-false=) when its =:use-for-grading= or =:hide-score-total= is non-nil; a nil flag is not sent, so Canvas keeps its value. Assignments pass the flags from =RUBRIC_USE_FOR_GRADING= and =RUBRIC_HIDE_SCORE_TOTAL= on every push (issue #118); discussions and New Quizzes pass none.
 
 A New Quiz associates through its backing assignment: both New Quiz finalize paths (=lisp/org-canvas-new-quizzes.el=) call =org-canvas--associate-rubric= with the response's =assignment_id= and type ="Assignment"=.
 
-A failed association is shown in the echo area (=org-canvas--user-message=, "WARNING: Rubric association failed for ...") as well as logged, and the function returns nil; it returns t when the association was written.
+A failed association fails the heading: its id is stamped, no =PAYLOAD_HASH= is stored, and the next sync sends it again. It used to be a warning, and since the heading then counted as synced nothing ever attached the rubric. The function returns t when the association was written. Canvas answers =association_type= =Discussion= with a 500, so a graded discussion's rubric goes on its assignment.
 
 ** A Removed Link Leaves the Rubric On, and Says So (issue #683)
 

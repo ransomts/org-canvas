@@ -108,6 +108,18 @@ The Org property is named after it; the payload key is the shorter
 
 ;;;; 1. Stage: Extraction
 
+(defconst org-canvas--rubric-off-property "CANVAS_RUBRIC_OFF"
+  "Property recording the assignments a rubric update has taken it off.
+Written before the first is taken off and removed when all are back.")
+
+(defconst org-canvas--rubric-association-fields
+  '(association_id association_type title purpose use_for_grading
+    hide_score_total hide_points hide_outcome_results)
+  "The fields of an association its record keeps.")
+
+;; A copied course and a deleted rubric keep no such record.
+(org-canvas-register-id-property org-canvas--rubric-off-property)
+
 (defconst org-canvas--rubric-criterion-id-property "CANVAS_CRITERION_ID"
   "Property on a criterion heading naming the id Canvas gave the criterion.
 Canvas mints a fresh id for every criterion an update does not name,
@@ -421,24 +433,43 @@ Returns total points across all criteria."
 ;;   cannot be garbage-collected — PUTs, and puts them back on the same
 ;;   rubric id with the flags they had, whether or not the PUT succeeded
 ;;   (`org-canvas--rubric-push-update').
+;;
+;; An association taken off loses the rubric scores and comments already
+;; given through it; putting it back does not bring them back (seen on a
+;; sandbox, 2026-12-30).  So the one association that stays on is the
+;; graded one, and a rubric two assignments were graded with is not
+;; updated at all, unless `org-canvas-force-sync-rubric-at-point' is
+;; told to (`org-canvas--rubric-surplus').
+;;
+;; What is off is written on the rubric's heading before the first
+;; request that takes it off and removed as each goes back, so an Emacs
+;; that ends in the middle leaves the next rubric push something to put
+;; back (`org-canvas--rubric-off-property').
 
 (defun org-canvas--rubric-find-by-title (title)
   "Return the Canvas rubric titled TITLE, or nil."
   (org-canvas--search-item "rubrics" title))
 
 (defun org-canvas--rubric-fetch-live (id)
-  "Return rubric ID as Canvas has it, associations included, or nil.
-A failed read is logged and yields nil: the push then pins criterion
-ids from the file alone and cannot count the associations."
+  "Return rubric ID as Canvas has it, associations included.
+Nil, after a warning, when Canvas no longer has it: the push then
+meets the same 404 and creates it again.  Any other failed read is
+signalled, since a push that cannot count the rubric's assignments
+could make a second rubric or lose the scores given with it."
   (condition-case err
       (org-canvas-api-request 'GET
         (org-canvas-api-course-endpoint "rubrics/%s" id)
         :params '(("include[]" . "associations")))
     (error
-     (org-canvas--log-warning org-canvas--logger
-       "[Execute] Could not read rubric %s before updating it (%s): criterion ids come from the file alone, and a rubric several assignments grade with may come back as a copy"
-       id (error-message-string err))
-     nil)))
+     (cond
+      ((org-canvas--404-error-p err)
+       (ignore (org-canvas--log-warning org-canvas--logger
+                 "[Execute] Canvas has no rubric %s any more (%s)"
+                 id (error-message-string err))))
+      ((org-canvas--api-skip-error-p err) (signal (car err) (cdr err)))
+      (t (org-canvas--signal 'org-canvas-api-error
+           "Could not read rubric %s before updating it (%s); nothing was sent"
+           id (error-message-string err)))))))
 
 (defun org-canvas--rubric-live-items (items)
   "Return ITEMS, a JSON array of criteria or ratings, as a list of alists."
@@ -708,9 +739,14 @@ given to one criterion.  Modifies PAYLOAD in place."
    (org-canvas--rubric-live-items (alist-get 'associations live))))
 
 (defun org-canvas--rubric-association-name (assoc)
-  "Return what to call ASSOC's assignment in the log."
-  (or (alist-get 'title assoc)
-      (format "assignment %s" (alist-get 'association_id assoc))))
+  "Return what to call ASSOC's assignment.
+Its heading in assignments.org, else the title Canvas sent, else its id."
+  (let ((file (and (boundp 'org-canvas-assignments-file) org-canvas-assignments-file))
+        (id (format "%s" (alist-get 'association_id assoc))))
+    (or (and file (file-exists-p file)
+             (gethash id (org-canvas--pull-link-index file "CANVAS_ID")))
+        (org-canvas--alist-get-non-null 'title assoc)
+        (format "assignment %s" id))))
 
 (defun org-canvas--rubric-restore-association (rubric-id assoc)
   "Put ASSOC back on rubric RUBRIC-ID with the flags it carried.
@@ -737,39 +773,180 @@ when the association was written."
           t)
       (error
        (org-canvas--log-error org-canvas--logger
-         "[Execute] Could not put rubric %s back on '%s' (%s) — push that assignment again to re-associate it"
+         "[Execute] Could not put rubric %s back on '%s' (%s) — the next push of this rubric puts it back"
          rubric-id name (error-message-string err))
        nil))))
 
-(defun org-canvas--rubric-push-update (data payload live ctx)
+;; The record of what is off (one line of JSON on the rubric heading).
+
+(defun org-canvas--rubric-off-read (pom)
+  "Return the associations the rubric heading at POM records as taken off."
+  (let ((text (and pom (org-entry-get pom org-canvas--rubric-off-property))))
+    (and text (append (json-read-from-string text) nil))))
+
+(defun org-canvas--rubric-off-write (pom assocs)
+  "Record ASSOCS as taken off on the rubric heading at POM, and save.
+None removes the record.  With any, PAYLOAD_HASH goes too: the heading
+is not skipped as unchanged before they are back."
+  (when pom
+    (if (null assocs)
+        (org-entry-delete pom org-canvas--rubric-off-property)
+      (org-entry-put pom org-canvas--rubric-off-property
+                     (json-encode
+                      (vconcat
+                       (mapcar (lambda (assoc)
+                                 (cl-remove-if-not
+                                  (lambda (cell)
+                                    (memq (car cell)
+                                          org-canvas--rubric-association-fields))
+                                  assoc))
+                               assocs))))
+      (org-entry-delete pom org-canvas--prop-payload-hash))
+    (org-canvas--finalize-save-stamp pom)))
+
+(defun org-canvas--rubric-put-back (id assocs pom)
+  "Put each of ASSOCS back on rubric ID; return those that would not go.
+POM is the rubric heading, whose record shrinks as they go back."
+  (let ((left (copy-sequence assocs)))
+    (dolist (assoc assocs left)
+      (when (org-canvas--rubric-restore-association id assoc)
+        (setq left (remq assoc left))
+        (org-canvas--rubric-off-write pom left)))))
+
+(defun org-canvas--rubric-names (assocs)
+  "Return the assignments of ASSOCS as one phrase."
+  (mapconcat (lambda (assoc) (format "'%s'" (org-canvas--rubric-association-name assoc)))
+             assocs ", "))
+
+(defun org-canvas--rubric-finish-earlier (data live)
+  "Put back what an earlier update of DATA's rubric left off.
+LIVE is the rubric as Canvas has it, read again when anything went
+back.  Return the rubric.  Signal when one would not go back."
+  (let* ((pom (plist-get data :pom))
+         (id (plist-get data :canvas-id))
+         (recorded (and live (org-canvas--rubric-off-read pom)))
+         (on (mapcar (lambda (assoc) (format "%s" (alist-get 'association_id assoc)))
+                     (org-canvas--rubric-assignment-associations live)))
+         (off (cl-remove-if (lambda (assoc)
+                              (member (format "%s" (alist-get 'association_id assoc)) on))
+                            recorded)))
+    (cond
+     ((null recorded) live)
+     ((null off) (org-canvas--rubric-off-write pom nil) live)
+     (t (org-canvas--log-warning org-canvas--logger
+          "[Execute] An earlier update of rubric '%s' was cut short and left it off %s; putting it back"
+          (plist-get data :title) (org-canvas--rubric-names off))
+        (when-let* ((left (org-canvas--rubric-put-back id off pom)))
+          (org-canvas--signal 'org-canvas-api-error
+            "Rubric '%s' was taken off %s by an earlier update and could not be put back; nothing else was sent"
+            (plist-get data :title) (org-canvas--rubric-names left)))
+        (org-canvas--rubric-fetch-live id)))))
+
+;; Which association stays on, and whether the others may come off.
+
+(defvar org-canvas--rubric-force nil
+  "Non-nil while the user has asked to update a rubric already graded with.")
+
+(defun org-canvas--rubric-assessments (id)
+  "Return the assessments given with rubric ID, or `unknown'."
+  (condition-case err
+      (let ((rubric (org-canvas-api-request
+                     'GET (org-canvas-api-course-endpoint "rubrics/%s" id)
+                     :params '(("include[]" . "assessments") ("style" . "full")))))
+        (if (alist-get 'id rubric)
+            (append (alist-get 'assessments rubric) nil)
+          'unknown))
+    (error
+     (org-canvas--log-warning org-canvas--logger
+       "[Execute] Could not read whether anyone was graded with rubric %s (%s)"
+       id (error-message-string err))
+     'unknown)))
+
+(defun org-canvas--rubric-graded-among (assocs assessments)
+  "Return those of ASSOCS that ASSESSMENTS were given through.
+All of them when ASSESSMENTS is `unknown', or when an assessment names
+no association."
+  (if (or (eq assessments 'unknown)
+          (cl-notevery (lambda (a) (alist-get 'rubric_association_id a)) assessments))
+      assocs
+    (cl-remove-if-not
+     (lambda (assoc)
+       (cl-find (format "%s" (alist-get 'id assoc)) assessments
+                :key (lambda (a) (format "%s" (alist-get 'rubric_association_id a)))
+                :test #'equal))
+     assocs)))
+
+(defun org-canvas--rubric-allow-loss (title graded known)
+  "Signal unless the user accepts that rubric TITLE loses assessments.
+GRADED are the associations at stake; KNOWN is nil when that could not
+be read.  Only `org-canvas--rubric-force' asks, and never in batch."
+  (let ((names (org-canvas--rubric-names graded)))
+    (unless (and org-canvas--rubric-force
+                 (not noninteractive)
+                 (yes-or-no-p
+                  (format "Students %s graded with rubric '%s' on %s.  Updating it removes their rubric scores and comments on all but one of these; grades stay.  Update it? "
+                          (if known "were" "may have been") title names)))
+      (org-canvas--signal 'org-canvas-validation-error
+        "Rubric '%s' was left alone: students %s graded with it on %s, and an update would remove their rubric scores and comments on all but one of these.  For later assignments, write a new rubric; to update this one all the same, use M-x org-canvas-force-sync-rubric-at-point"
+        title (if known "were" "may have been") names))))
+
+(defun org-canvas--rubric-surplus (data live)
+  "Return the associations of LIVE that must come off to update DATA's rubric.
+That is all but one; the one that stays is one students were graded
+through.  Signal when a second one was (`org-canvas--rubric-allow-loss')."
+  (let ((assocs (org-canvas--rubric-assignment-associations live)))
+    (when (cdr assocs)
+      (let* ((assessments (org-canvas--rubric-assessments (plist-get data :canvas-id)))
+             (graded (org-canvas--rubric-graded-among assocs assessments)))
+        (when (cdr graded)
+          (org-canvas--rubric-allow-loss (plist-get data :title) graded
+                                         (not (eq assessments 'unknown))))
+        (remq (or (car graded) (car assocs)) assocs)))))
+
+(defun org-canvas--rubric-take-off (assoc title note)
+  "Take ASSOC off rubric TITLE, or signal that the update stops here.
+NOTE is called with ASSOC when it came off, or may have."
+  (let ((name (org-canvas--rubric-association-name assoc)))
+    (condition-case err
+        (progn
+          (org-canvas-api-request 'DELETE
+            (org-canvas-api-course-endpoint "rubric_associations/%s" (alist-get 'id assoc)))
+          (org-canvas--log-info org-canvas--logger
+            "[Execute] Took rubric '%s' off '%s' for its update" title name)
+          (funcall note assoc))
+      (error
+       (when (org-canvas--timeout-error-p err) (funcall note assoc))
+       (org-canvas--signal 'org-canvas-api-error
+         "Rubric '%s' was not updated: it could not be taken off '%s' first (%s), and Canvas would have made a second rubric of it"
+         title name (error-message-string err))))))
+
+(defun org-canvas--rubric-push-update (data payload surplus ctx)
   "PUT DATA's rubric as PAYLOAD, keeping Canvas from copying it (issue #255).
-LIVE is the rubric with its associations.  When more than one
-assignment grades with it, every association but the first is taken
-off before the PUT and put back on the same rubric id afterwards —
-also when the PUT fails — so the assignments never lose the rubric
-for longer than the update takes.  CTX is the run context.  Returns
-what `org-canvas--push-to-api' returns."
-  (let* ((id (plist-get data :canvas-id))
-         (title (plist-get data :title))
-         (assocs (org-canvas--rubric-assignment-associations live))
-         (surplus (cdr assocs))
-         (removed nil))
+SURPLUS are the associations to take off before the PUT and to put
+back on the same rubric id afterwards, also when a request in between
+fails.  They are recorded on the heading for as long as they are off.
+CTX is the run context.  Returns what `org-canvas--push-to-api' returns."
+  (let ((id (plist-get data :canvas-id))
+        (title (plist-get data :title))
+        (pom (plist-get data :pom))
+        (off nil))
     (when surplus
       (org-canvas--log-info org-canvas--logger
-        "[Execute] %d assignments grade with rubric '%s', and Canvas answers an update of such a rubric with a copy (issue #255): taking %d of them off first, to be put back after the update"
-        (length assocs) title (length surplus))
-      (dolist (assoc surplus)
-        (when (org-canvas--rubric-delete-association
-               (alist-get 'id assoc) (org-canvas--rubric-association-name assoc))
-          (push assoc removed))))
+        "[Execute] %d assignments use rubric '%s', and Canvas answers an update of such a rubric with a copy (issue #255): taking %d of them off first, to be put back after the update"
+        (1+ (length surplus)) title (length surplus))
+      (org-canvas--rubric-off-write pom surplus))
     (unwind-protect
-        (org-canvas--push-to-api data payload
-                                 (org-canvas--push-options
-                                  :ctx ctx
-                                  :endpoint "rubrics"
-                                  :find-fn #'org-canvas--rubric-find-by-title))
-      (dolist (assoc (nreverse removed))
-        (org-canvas--rubric-restore-association id assoc)))))
+        (progn
+          (dolist (assoc surplus)
+            (org-canvas--rubric-take-off assoc title (lambda (a) (push a off))))
+          (org-canvas--push-to-api data payload
+                                   (org-canvas--push-options
+                                    :ctx ctx
+                                    :endpoint "rubrics"
+                                    :find-fn #'org-canvas--rubric-find-by-title)))
+      (when surplus
+        (org-canvas--rubric-off-write
+         pom (org-canvas--rubric-put-back id (nreverse off) pom))))))
 
 (defun org-canvas--rubric-warn-points-moved (data live response)
   "Warn when the update of DATA's rubric changed its total (issue #255).
@@ -884,7 +1061,9 @@ An update first reads the rubric as Canvas holds it, to send every
 criterion and rating back under the id it already has (issue #256)
 and to take surplus assignment associations off for the duration of
 the PUT, since Canvas copies rather than updates a rubric that more
-than one assignment grades with (issue #255).  The update moves the
+than one assignment grades with (issue #255).  When that would remove
+rubric scores already given, nothing is sent and the heading fails
+\(`org-canvas--rubric-surplus').  The update moves the
 `updated_at' of every assignment grading with the rubric, so each
 assignment heading that agreed with Canvas before it is restamped
 afterwards, whether or not the PUT succeeded, and the next push of
@@ -898,11 +1077,13 @@ run context."
                                   :ctx ctx
                                   :endpoint "rubrics"
                                   :find-fn #'org-canvas--rubric-find-by-title))
-      (let* ((live (org-canvas--rubric-fetch-live id))
+      (let* ((live (org-canvas--rubric-finish-earlier
+                    data (org-canvas--rubric-fetch-live id)))
+             (surplus (org-canvas--rubric-surplus data live))
              (baselines (org-canvas--rubric-clean-baselines live)))
         (org-canvas--rubric-pin-ids payload (plist-get data :criteria) live)
         (unwind-protect
-            (let ((response (org-canvas--rubric-push-update data payload live ctx)))
+            (let ((response (org-canvas--rubric-push-update data payload surplus ctx)))
               (org-canvas--rubric-warn-points-moved data live response)
               response)
           (org-canvas--rubric-restamp-baselines baselines))))))
@@ -947,13 +1128,19 @@ the counts differ, or when a criterion was parsed without a marker."
 CTX is the run context.
 Canvas answers a rubric write with the rubric under a `rubric' key,
 so RESPONSE is unwrapped before the shared finalize sees it.  Each
-criterion heading is then stamped with the id Canvas gave it."
+criterion heading is then stamped with the id Canvas gave it.  Signal
+when the update left the rubric off an assignment, so the heading
+fails and its next push puts it back."
   (org-canvas--log-debug org-canvas--logger "[Stage 4: Finalize] Processing response...")
   (let ((rubric-data (or (alist-get 'rubric response) response)))
     (org-canvas--rubric-warn-recreated data (alist-get 'id rubric-data))
     (org-canvas--finalize-item data rubric-data
                                (org-canvas--finalize-options :ctx ctx))
-    (org-canvas--rubric-stamp-criterion-ids data rubric-data)))
+    (org-canvas--rubric-stamp-criterion-ids data rubric-data)
+    (when-let* ((off (org-canvas--rubric-off-read (plist-get data :pom))))
+      (org-canvas--signal 'org-canvas-api-error
+        "Rubric '%s' could not be put back on %s after its update; the next push puts it back"
+        (plist-get data :title) (org-canvas--rubric-names off)))))
 
 ;;;; Main Sync Functions
 
@@ -965,6 +1152,19 @@ criterion heading is then stamped with the id Canvas gave it."
   :push #'org-canvas--rubric-push-to-api
   :finalize #'org-canvas--rubric-finalize
   :pull-item-fn #'org-canvas--rubric-pull-item)
+
+;;;###autoload
+(defun org-canvas-force-sync-rubric-at-point ()
+  "Push the rubric heading at point although students were graded with it.
+A plain push refuses when the update would remove rubric scores and
+comments already given on another assignment.  This one names those
+assignments and goes ahead once you type yes.  Grades stay as they
+are.  It never runs unattended."
+  (interactive)
+  (when noninteractive
+    (user-error "A rubric already graded with is only forced by hand; nothing was sent"))
+  (let ((org-canvas--rubric-force t))
+    (org-canvas-sync-rubric-at-point)))
 
 ;;;; Rubric Dissociation
 

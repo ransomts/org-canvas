@@ -24,6 +24,19 @@
 (require 'org-canvas-core)
 (require 'org-canvas-modules)
 
+;;;; What the Caller May Decide
+
+(defvar org-canvas-new-semester-publish nil
+  "Whether a rollover marks the copied content unpublished.
+`unpublish' marks it, `keep' leaves it as last semester ended, and nil
+asks.  In batch, where nobody can be asked, nil makes a confirmed
+rollover write nothing and say so.")
+
+(defvar org-canvas-new-semester-announcements nil
+  "What a rollover does with last semester's announcements.
+`aside' renames their file so that no sync posts them, `keep' leaves
+them, and nil asks, or in batch leaves them and says so.")
+
 ;;;; What Gets Stripped
 
 (defun org-canvas--semester-strip-property-names ()
@@ -620,17 +633,6 @@ and student data that came along."
 
 ;;;; The Command
 
-(defvar org-canvas-new-semester-publish nil
-  "Whether a rollover marks the copied content unpublished.
-`unpublish' marks it, `keep' leaves it as last semester ended, and nil
-asks.  In batch, where nobody can be asked, nil makes a confirmed
-rollover write nothing and say so.")
-
-(defvar org-canvas-new-semester-announcements nil
-  "What a rollover does with last semester's announcements.
-`aside' renames their file so that no sync posts them, `keep' leaves
-them, and nil asks, or in batch leaves them and says so.")
-
 (defvar org-canvas-new-semester-confirmed nil
   "When non-nil, answer yes to the rollover's confirmation alone.
 Bind it around a call to `org-canvas-new-semester' to confirm the
@@ -712,7 +714,8 @@ content was left as it was."
   "End the rollover of DIRECTORY: name what is left, offer to register it.
 HEADINGS is how many were stripped, ASIDE non-nil when the old
 announcements were set aside, NOTICE the read-only text of the course
-now loaded, UNPUBLISHED what was marked unpublished.  In batch nothing is asked, so nothing is registered."
+now loaded, UNPUBLISHED what was marked unpublished.  In batch nothing
+is asked, so nothing is registered."
   (unless (or noninteractive org-canvas--active-course-name)
     (org-canvas--offer-register-course directory))
   (org-canvas--user-message

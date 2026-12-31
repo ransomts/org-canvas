@@ -28,6 +28,7 @@
 ;; value it cannot read fails the heading before any request.  Reading it
 ;; as something else is what published work marked "PUBLISHED: no".
 
+(defvar org-canvas--dry-run)               ; org-canvas-core-sync
 (defvar org-canvas--strict-values nil
   "Non-nil while a push reads a heading.
 A property value that cannot be read then signals an
@@ -879,34 +880,49 @@ The caller owns the marker and should set it to nil when done."
         (with-current-buffer (org-canvas--find-file-noselect abs-file)
           (copy-marker point))))))
 
+(defun org-canvas--link-unresolved (link-string why &optional later)
+  "Log WHY LINK-STRING resolves to nothing; return nil.
+While a push reads the heading this holds it back: sent without the
+link, an assignment lands in Canvas's default group and counts as
+synced (H-A26).  LATER non-nil says that the target only waits for its
+own first push, which a dry run cannot give it."
+  (org-canvas--log-warning org-canvas--logger "[Links] %s" why)
+  (when (and org-canvas--strict-values
+             (not (and later org-canvas--dry-run)))
+    (org-canvas--bad-value link-string nil (format "a usable link (%s)" why))))
+
 (defun org-canvas--resolve-link-property (link-string id-property source-file)
   "Resolve LINK-STRING to a property value by following the Org link.
 ID-PROPERTY is the property to retrieve (e.g., \"CANVAS_ID\").
-SOURCE-FILE is the file containing the link, used to resolve relative paths."
-  (when-let* ((target (org-canvas--link-file-and-heading link-string source-file)))
-    (let ((abs-file (car target))
-          (clean-heading (cdr target)))
-      (cond
-       ((not (file-exists-p abs-file))
-        (org-canvas--log-warning org-canvas--logger
-          "[Links] File not found: %s (from link %s)" abs-file link-string)
-        nil)
-       (t
-        (let ((marker (org-canvas--link-target-marker abs-file clean-heading)))
-          (if (not marker)
-              (progn
-                (org-canvas--log-warning org-canvas--logger
-                  "[Links] Heading '%s' not found in %s" clean-heading abs-file)
-                nil)
-            (unwind-protect
-                (with-current-buffer (marker-buffer marker)
-                  (let ((value (org-entry-get marker id-property)))
-                    (unless value
-                      (org-canvas--log-warning org-canvas--logger
-                        "[Links] Property %s not set on '%s' in %s"
-                        id-property clean-heading abs-file))
-                    value))
-              (set-marker marker nil)))))))))
+SOURCE-FILE is the file containing the link, used to resolve relative paths.
+Nil when it does not resolve, or an error while a push reads the heading
+\(`org-canvas--link-unresolved')."
+  (let* ((target (org-canvas--link-file-and-heading link-string source-file))
+         (abs-file (car target))
+         (clean-heading (cdr target))
+         (marker (and target (org-canvas--link-target-marker abs-file clean-heading))))
+    (cond
+     ((or (null link-string) (string-blank-p link-string)) nil)
+     ((null target)
+      (when org-canvas--strict-values
+        (org-canvas--link-unresolved
+         link-string (format "'%s' does not link to a heading of a file" link-string))))
+     (marker
+      (unwind-protect
+          (or (with-current-buffer (marker-buffer marker)
+                (org-entry-get marker id-property))
+              (org-canvas--link-unresolved
+               link-string
+               (format "Property %s not set on '%s' in %s; push or pull that one first"
+                       id-property clean-heading abs-file)
+               t))
+        (set-marker marker nil)))
+     ((not (file-exists-p abs-file))
+      (org-canvas--link-unresolved
+       link-string (format "File not found: %s (from link %s)" abs-file link-string)))
+     (t
+      (org-canvas--link-unresolved
+       link-string (format "Heading '%s' not found in %s" clean-heading abs-file))))))
 
 (defun org-canvas--resolve-link-or-raw (pom property id-property source-file)
   "Get PROPERTY at POM, resolving Org links or returning raw value.
@@ -952,22 +968,33 @@ Returns the ID string, or nil if unresolvable."
     (message "Warning: Cannot resolve section '%s' (no sections file)" name)
     nil)))
 
+(defun org-canvas--split-section-names (names-string)
+  "Return the section names in the comma-separated NAMES-STRING."
+  (mapcar #'string-trim (split-string (or names-string "") "," t "[ \t\n]+")))
+
 (defun org-canvas--resolve-section-names-to-ids (names-string)
   "Resolve comma-separated section NAMES-STRING to comma-separated CANVAS_IDs.
 Look up each name as a heading in the sections file and return its CANVAS_ID.
-Names that are already numeric are passed through unchanged.
-Unresolvable names are warned about and skipped.
+Names that are already numeric are passed through unchanged, and so is
+\"all\", Canvas's word for every section.
+A name that does not resolve is warned about and skipped, except while
+a push reads the heading: left out it would mean everyone, and an
+announcement is mailed at once, so the heading is held back (H-A14).
 Returns the resolved ID string, or nil if nothing resolved."
-  (when (and names-string (not (string-empty-p names-string)))
-    (let* ((sections-file (when (boundp 'org-canvas-sections-file)
-                            (expand-file-name (symbol-value 'org-canvas-sections-file))))
-           (names (mapcar #'string-trim (split-string names-string "," t)))
-           (ids (delq nil (mapcar (lambda (name)
-                                    (org-canvas--resolve-single-section-name
-                                     name sections-file))
-                                  names))))
-      (when ids
-        (mapconcat #'identity ids ",")))))
+  (let* ((sections-file (when (boundp 'org-canvas-sections-file)
+                          (expand-file-name (symbol-value 'org-canvas-sections-file))))
+         (names (org-canvas--split-section-names names-string)))
+    (if (equal (mapcar #'downcase names) '("all"))
+        "all"
+      (let ((ids (delq nil
+                       (mapcar
+                        (lambda (name)
+                          (or (org-canvas--resolve-single-section-name name sections-file)
+                              (org-canvas--bad-value
+                               name "SPECIFIC_SECTIONS"
+                               "a section in sections.org (run M-x org-canvas-pull-sections, or correct the name)")))
+                        names))))
+        (and ids (mapconcat #'identity ids ","))))))
 
 ;;;; Heading Lookup Across Files
 

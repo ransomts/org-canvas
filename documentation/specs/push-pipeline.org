@@ -350,10 +350,11 @@ Pull must be offered only for a feature that can pull one item. Choosing it must
 :CUSTOM_ID: push-26
 :END:
 
-When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused. A failed re-read must only warn.
+When a push writes to Canvas again after the heading's own request (a rubric association, an override), the heading's =CANVAS_UPDATED_AT= must end at Canvas's time after the last write, so the next push does not report a conflict it caused, also when a later request of the same push fails. A failed re-read must only warn.
 
 - Verified: =test/org-canvas-core-push-test.el= › "org-canvas--finalize-item restamps after a post-fn write (issue #124)"
 - Verified: =test/org-canvas-assignments-test.el= › "an override-only push restamps a drifted heading (issue #410)" › "restamps CANVAS_UPDATED_AT when the skipped assignment agrees with Canvas"
+- Verified: =test/org-canvas-web-changes-test.el= › "a push whose later request fails"
 - Source: #124, #410; [[file:../architecture/decisions/push-and-publish.org::*An Override-Only Push Restamps a Drifted Heading (issue #410)][push decisions, "An Override-Only Push Restamps a Drifted Heading"]]
 
 ** Duplicate Titles
@@ -873,6 +874,27 @@ A push must be refused before its first request when the zone in effect (=org-ca
 - Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "warns when this computer's clock is not the course's"
 - Verified: =test/org-canvas-course-line-test.el= › "a course with no TIME_ZONE written (H-A21)" › "is quiet when they agree, or the zone is written"
 - Source: [[file:../hazards.org::#h-a21][hazards, H-A21]]
+
+*** PUSH-76 A link property that leads nowhere holds its heading back
+:PROPERTIES:
+:CUSTOM_ID: push-76
+:END:
+
+While a push reads a heading, a link property (=GROUP=, =RUBRIC_LINK=, a =GROUP_CATEGORY= written as a link, a criterion's =OUTCOME= link) whose file or heading does not exist, whose target has no Canvas id, or which is no link to a heading must hold the heading back as an unreadable value does ([[#push-56][PUSH-56]]), naming the property and which of these it is. Sent without the link, an assignment would land in Canvas's default group and count as synced. In a dry run a target that only waits for its own first push is warned about instead, since the dry run cannot give it an id.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a link that leads nowhere"
+- Verified: =test/org-canvas-assignments-test.el= › "an assignment push through a sync (issue #725)" › "sends no assignment whose GROUP link does not resolve"
+- Source: [[file:../hazards.org::#h-a26][hazards, H-A26]]
+
+*** PUSH-77 A date Canvas keeps although the heading has none is named
+:PROPERTIES:
+:CUSTOM_ID: push-77
+:END:
+
+A push sends no date the drawer does not write, so Canvas keeps the one it has ([[file:assignments.org::#asgn-05][ASGN-05]]). When the reply to the push of an assignment or a discussion carries a due, unlock or lock date and the heading writes none, the push must show and log one line naming the heading, each such date in course time, and that it is cleared on the Canvas website. An unlock date in the past is not named. When the reply says the assignment has overrides, the class's own dates must be read first (=override_assignment_dates=false=), so one student's extension is never named as the class's.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a date Canvas keeps although the heading has none"
+- Source: [[file:../hazards.org::#h-a7][hazards, H-A7]]
 
 *** PUSH-80 A child heading copied with its Canvas id is not pushed over another
 :PROPERTIES:

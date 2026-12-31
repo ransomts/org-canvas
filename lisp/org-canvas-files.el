@@ -57,6 +57,8 @@
 (require 'org-canvas-core)
 (require 'cl-lib)
 (require 'url-util)
+(declare-function org-canvas--file-dates-kept "org-canvas-files-upload" (data response))
+(declare-function org-canvas--file-settle-visibility "org-canvas-files-upload" (file-id data &optional ctx))
 
 (declare-function org-canvas--validate-file-structure "org-canvas-validate-content")
 (declare-function org-canvas--validate-file-name-collisions

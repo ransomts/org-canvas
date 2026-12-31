@@ -311,15 +311,17 @@ G-F1).  Posting grades is not among them.")
     map)
   "Keymap for `org-canvas-submissions-mode'.
 \\<org-canvas-submissions-mode-map>
-\\[org-canvas-submissions-push-grades] pushes from anywhere in the file, and a prefix starts the keys of `org-canvas-submissions-command-map'.  Each bare letter runs its command
-only at the start of a heading line (see
-`org-canvas--submissions-speed-key-p'), and none of those sends anything.")
+\\[org-canvas-submissions-push-grades] pushes from anywhere in the file.
+A prefix starts the keys of `org-canvas-submissions-command-map'.
+Each bare letter runs its command only at the start of a heading line
+\(see `org-canvas--submissions-speed-key-p'), and none sends anything.")
 
 (define-minor-mode org-canvas-submissions-mode
   "Minor mode for grading Canvas submissions.
-\\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades] pushes every change, after asking.  The bare letters are speed
-keys: each runs its command with point at the start of a heading line,
-and is typed anywhere else.
+\\<org-canvas-submissions-mode-map>
+\\[org-canvas-submissions-push-grades] pushes every change, after asking.
+The bare letters are speed keys: each runs its command with point at
+the start of a heading line, and is typed anywhere else.
 \\{org-canvas-submissions-mode-map}"
   :lighter " Submissions"
   :keymap org-canvas-submissions-mode-map)

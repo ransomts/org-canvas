@@ -112,7 +112,7 @@ ANSWER is called with the method, the url and the data."
         (lambda (&rest _) '((id . 5) (published . t) (due_at . :null)
                             (lock_at . "2027-10-05T23:59:00Z")))
       (org-canvas-sync-quizzes)
-      (expect (test-qs--said "'Quiz': Canvas still holds LOCK_AT 2027-10-05T23:59:00Z,")
+      (expect (test-qs--said "'Quiz': Canvas still locks it on 2027-10-0")
               :to-be-truthy)
       (expect (test-qs--said "DUE_AT") :to-be nil)))
 
@@ -120,7 +120,7 @@ ANSWER is called with the method, the url and the data."
     (test-qs--with '(("quizzes.org" . "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 5\n:LOCK_AT: <2027-10-05 Tue 10:00>\n:END:\n"))
         (lambda (&rest _) '((id . 5) (published . t) (lock_at . "2027-10-05T10:00:00Z")))
       (org-canvas-sync-quizzes)
-      (expect (test-qs--said "still holds") :to-be nil))))
+      (expect (test-qs--said "Canvas still") :to-be nil))))
 
 (describe "a new classic quiz whose question failed"
   (let* ((broken nil)

@@ -25,6 +25,7 @@
 (require 'org-canvas-core-macros)
 (require 'org-canvas-core-conflict)
 (require 'org-canvas-core-delete)
+(declare-function org-canvas--warn-misspelled "org-canvas-core-push" (title))
 
 ;; The pipeline below calls the push guards and the by-heading runtimes
 ;; this module's macro generates commands over.  They live in the files

@@ -1844,12 +1844,11 @@ push signalled."
 (describe "a file's dates Canvas keeps (H-A7)"
   (it "are named after the settings of an upload land"
     (let ((warned nil))
-      (cl-letf (((symbol-function 'org-canvas--warn-dates-kept)
-                 (lambda (&rest args) (setq warned args))))
+      (cl-letf (((symbol-function 'org-canvas--log-warning)
+                 (lambda (_logger fmt &rest args) (push (apply #'format fmt args) warned))))
         (org-canvas--file-dates-kept
          '(:display-name "a.pdf" :unlock-at nil :lock-at "2027-05-01T00:00:00Z")
-         '((unlock_at . "2027-01-01T00:00:00Z"))))
-      (expect warned
-              :to-equal '("a.pdf" ((unlock_at . "2027-01-01T00:00:00Z"))
-                          (("UNLOCK_AT" unlock_at)
-                           ("LOCK_AT" lock_at . "2027-05-01T00:00:00Z")))))))
+         '((unlock_at . "2099-01-10T12:00:00Z") (lock_at . "2027-05-01T00:00:00Z"))))
+      (expect (length warned) :to-equal 1)
+      (expect (car warned) :to-match "'a.pdf': Canvas still opens it on 2099-01-10")
+      (expect (car warned) :not :to-match "locks"))))

@@ -105,14 +105,16 @@ A discussion's create or update must always carry =title=, =message=, =published
 :CUSTOM_ID: disc-05
 :END:
 
-A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-08), must send an =assignment= object inside the topic carrying =points_possible=, =grading_type= (=GRADING_TYPE=, or =points= when absent), and, when written, =due_at= from =DUE_AT=, =lock_at= from =LOCK_AT=, =unlock_at= from =AVAILABLE_FROM= and =assignment_group_id= from the =GROUP= link. A graded discussion must not send =lock_at= on the topic itself. A discussion without points or checkpoints is ungraded: it sends no =assignment=, its =LOCK_AT= goes on the topic as =lock_at=, and its =DUE_AT=, =GRADING_TYPE= and =GROUP= are not sent at all. A graded push also warns about dates out of order, as an assignment push does.
+A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-08), must send an =assignment= object inside the topic carrying =points_possible=, =grading_type= (=GRADING_TYPE=, or =points= when absent), and, when written, =due_at= from =DUE_AT=, =lock_at= from =LOCK_AT=, =unlock_at= from =AVAILABLE_FROM= and =assignment_group_id= from the =GROUP= link. A graded discussion must not send =lock_at= on the topic itself. A discussion without points or checkpoints is ungraded: it sends no =assignment=, and its =LOCK_AT= goes on the topic as =lock_at=. One that writes =DUE_AT=, =GROUP=, =RUBRIC_LINK= or a =GRADING_TYPE= other than =not_graded= all the same must be held back, naming the property and =POINTS=, and validation must call it an error: sent, it would be an ungraded topic without its deadline. A graded push also warns about dates out of order, as an assignment push does.
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes assignment for graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "puts dates in assignment sub-object for graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes assignment_group_id for graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "includes lock_at for non-graded discussions"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry GROUP link" › "resolves GROUP link to assignment_group_id"
-- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends neither DUE_AT nor GROUP on an ungraded discussion"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends no discussion with DUE_AT and GROUP but no POINTS"
+- Verified: =test/org-canvas-web-changes-test.el= › "a heading that asks for what Canvas will not do" › "holds a discussion with a due date and no points back"
+- Verified: =test/org-canvas-web-changes-test.el= › "what validation says before such a push" › "calls grading properties without POINTS an error"
 - Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's DUE_AT is after its LOCK_AT"
 - Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns when a graded discussion's AVAILABLE_FROM is after its DUE_AT"
 
@@ -121,13 +123,15 @@ A discussion heading that writes =POINTS=, or any =CHECKPOINT_= property (DISC-0
 :CUSTOM_ID: disc-06
 :END:
 
-On a discussion or an announcement, =SPECIFIC_SECTIONS= must be read as comma-separated section names, each the heading of a section in =sections.org= or a numeric id, and sent as =specific_sections=, the ids joined by commas. A name that does not resolve must be warned about and left out; when none resolves, =specific_sections= must not be sent. A pull never writes =SPECIFIC_SECTIONS=.
+On a discussion or an announcement, =SPECIFIC_SECTIONS= must be read as comma-separated section names, each the heading of a section in =sections.org= or a numeric id, and sent as =specific_sections=, the ids joined by commas. =all= is sent as it is. When any name does not resolve, the heading must be held back, naming it, and validation must call it an error: left out, a section means everyone, and an announcement is mailed at once. A pull never writes =SPECIFIC_SECTIONS=.
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "resolves section names to IDs"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-build-payload" › "passes through numeric IDs in specific_sections"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload SPECIFIC_SECTIONS"
-- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "warns about a section name that does not resolve and sends the rest"
-- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends no specific_sections when no section name resolves"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends no discussion when one section name does not resolve"
+- Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "sends no discussion when no section name resolves"
+- Verified: =test/org-canvas-web-changes-test.el= › "a section name that is not in sections.org"
+- Verified: =test/org-canvas-web-changes-test.el= › "what validation says before such a push" › "calls an unknown section an error on both kinds"
 - Verified: =test/org-canvas-discussions-test.el= › "discussions direct gap tests (issue #725)" › "never writes SPECIFIC_SECTIONS on a pull of a section-specific topic"
 - Verified: =test/org-canvas-announcements-test.el= › "announcements direct gap tests (issue #725)" › "never writes SPECIFIC_SECTIONS on a pull of a section-specific announcement"
 
@@ -136,7 +140,7 @@ On a discussion or an announcement, =SPECIFIC_SECTIONS= must be read as comma-se
 :CUSTOM_ID: disc-07
 :END:
 
-A discussion heading whose =RUBRIC_LINK= resolves must have the rubric associated with the topic after the topic's own write, as [[file:rubrics.org::#rub-20][RUB-20]] says; the association is noted as a remote write so the heading's baseline is re-read ([[file:push-pipeline.org::#push-26][PUSH-26]]).
+A discussion heading whose =RUBRIC_LINK= resolves must have the rubric associated with the topic's assignment after the topic's own write and its checkpoints, as [[file:rubrics.org::#rub-20][RUB-20]] says; the association is noted as a remote write so the heading's baseline is re-read ([[file:push-pipeline.org::#push-26][PUSH-26]]).
 
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-post-finalize"
 - Verified: =test/org-canvas-discussions-test.el= › "org-canvas--discussion-parse-entry RUBRIC_LINK"
@@ -214,7 +218,7 @@ The drift report must compare each =CHECKPOINT_= property a heading writes again
 :CUSTOM_ID: disc-14
 :END:
 
-An announcement's create or update must always carry =title=, =message=, =is_announcement= =true=, =discussion_type= =side_comment=, and =published=, =false= only when =PUBLISHED= is =false=. =DELAYED_POST_AT= must be sent as =delayed_post_at= only when written. =POSTED_AT= and =AUTHOR= are written by a pull and never sent.
+An announcement's create or update must always carry =title=, =message=, =is_announcement= =true=, =discussion_type= =side_comment=, and =published= =true= (=PUBLISHED: false= is held back, DISC-22). =DELAYED_POST_AT= must be sent as =delayed_post_at= only when written. =POSTED_AT= and =AUTHOR= are written by a pull and never sent.
 
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "includes title in payload"
 - Verified: =test/org-canvas-announcements-test.el= › "org-canvas--announcement-build-payload" › "includes message in payload"
@@ -301,6 +305,27 @@ An announcement pull must write =AUTHOR= from the poster's display name, =POSTED
 - Verified: =test/org-canvas-announcements-verify-test.el= › "org-canvas-verify-announcements differences"
 - Verified: =test/org-canvas-announcements-verify-test.el= › "scripts/org-canvas verify announcements:TITLE (issue #502)"
 - Source: #502; hard rule 19
+
+*** DISC-21 Grading Canvas keeps although the heading dropped it is named
+:PROPERTIES:
+:CUSTOM_ID: disc-21
+:END:
+
+A push takes neither the grading nor the checkpoints off a discussion. When Canvas's reply still names an assignment and the heading writes no =POINTS= and no =CHECKPOINT_= property, or the topic still has checkpoints and the heading writes =POINTS= only, the push must show and log one line naming the discussion, what Canvas keeps, and that it is changed on the Canvas website. The heading counts as synced.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "grading Canvas keeps on a discussion"
+- Source: [[file:../cognitive-walkthroughs-2.org::#hw-f12][cognitive walkthroughs, HW-F12]]
+
+*** DISC-22 An announcement written PUBLISHED: false is held back
+:PROPERTIES:
+:CUSTOM_ID: disc-22
+:END:
+
+Canvas refuses an unpublished announcement with a 400. A push must send nothing for one, saying to remove the line and to write =DELAYED_POST_AT= to post it later, and validation must call it an error.
+
+- Verified: =test/org-canvas-web-changes-test.el= › "a heading that asks for what Canvas will not do" › "holds an unpublished announcement back"
+- Verified: =test/org-canvas-web-changes-test.el= › "what validation says before such a push" › "calls PUBLISHED: false on an announcement an error"
+- Source: [[file:../sandbox-runs.org][sandbox-runs.org]]
 
 * Left Open
 

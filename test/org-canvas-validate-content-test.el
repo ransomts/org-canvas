@@ -867,6 +867,18 @@ Inline @@html:<b>bold</b>@@ snippet.
                "/tmp/rubrics.org" (list :file "/tmp/rubrics.org" :line 1 :heading "Essay"))
               :to-be nil))))
 
+(describe "an accommodations table a push refuses (H-A3)"
+  (it "is an error for each unknown title and for an unreadable Unlocked cell"
+    (with-temp-org-buffer
+        "* Quiz\n#+NAME: accommodations\n| Student | Extra time | Extra minutes | Unlocked |\n|---+---+---+---|\n| #9 | 5 | 5 | maybe |\n| #8 | 5 | 5 | no |\n"
+      (org-back-to-heading t)
+      (let ((issues (org-canvas--validate-quiz-accommodations
+                     '(:file "quizzes.org" :line 1 :heading "Quiz"))))
+        (expect (mapcar (lambda (i) (list (plist-get i :severity) (plist-get i :line))) issues)
+                :to-equal '((error 3) (error 5)))
+        (expect (plist-get (nth 0 issues) :message) :to-match "'Extra minutes' is none of")
+        (expect (plist-get (nth 1 issues) :message) :to-match "'maybe' is neither yes nor no")))))
+
 (describe "the accommodations table under a quiz (issue #230)"
   (defmacro test-validate-accommodations-with-people (&rest body)
     "Run BODY with people.org holding Adams, Alice as USER_ID 1."
@@ -951,7 +963,7 @@ Inline @@html:<b>bold</b>@@ snippet.
              '("Student" "A" "B")) :to-equal '(1 2))))
 
 (describe "org-canvas--validate-module-item-ids (issue #105)"
-  (it "warns once per item id claimed by more than one heading, naming the lines"
+  (it "reports once per item id claimed by more than one heading, naming the lines"
     (let ((file (make-temp-file "dup-item-" nil ".org")))
       (unwind-protect
           (progn
@@ -961,7 +973,7 @@ Inline @@html:<b>bold</b>@@ snippet.
                       "** Check 4\n:PROPERTIES:\n:CANVAS_ID: 56\n:END:\n"))
             (let ((issues (org-canvas--validate-module-item-ids file)))
               (expect (length issues) :to-equal 1)
-              (expect (plist-get (car issues) :severity) :to-equal 'warning)
+              (expect (plist-get (car issues) :severity) :to-equal 'error)
               (expect (plist-get (car issues) :line) :to-equal 2)
               (expect (plist-get (car issues) :message)
                       :to-match "CANVAS_ID 55 is claimed by 2 headings (lines 2, 7)")))

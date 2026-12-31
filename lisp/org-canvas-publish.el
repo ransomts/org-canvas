@@ -99,7 +99,7 @@ module, and \"the change\" sent every half-finished edit in the other
 files with it (walkthrough finding B-F9)."
   (when (and (not noninteractive)
              (y-or-n-p (format "Sync all of %s to Canvas now, every unpushed edit in every file included? "
-                               (org-canvas--course-label))))
+                               (org-canvas--course-question-label))))
     (org-canvas-sync)))
 
 ;;;###autoload

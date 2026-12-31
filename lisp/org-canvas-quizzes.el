@@ -295,11 +295,11 @@ field alone; a written false is sent as false (issue #349)."
 
 (defun org-canvas--quiz-dates-kept (data response)
   "Warn of dates in RESPONSE that are not in DATA, a quiz's heading."
-  (org-canvas--warn-dates-kept
-   (plist-get data :title) response
-   `(("DUE_AT" due_at . ,(plist-get data :due_at))
-     ("UNLOCK_AT" unlock_at . ,(plist-get data :unlock_at))
-     ("LOCK_AT" lock_at . ,(plist-get data :lock_at)))))
+  (org-canvas--warn-kept-dates
+   (plist-get data :title)
+   `((due ,(alist-get 'due_at response) ,(plist-get data :due_at))
+     (unlock ,(alist-get 'unlock_at response) ,(plist-get data :unlock_at))
+     (lock ,(alist-get 'lock_at response) ,(plist-get data :lock_at)))))
 
 (defun org-canvas--quiz-transform-props (props)
   "Transform raw PROPS plist into final quiz data (pure, no buffer access)."

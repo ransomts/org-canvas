@@ -60,6 +60,7 @@
 (require 'org-canvas-core)
 (require 'ox-html)
 (declare-function org-canvas--validate-discussion-checkpoints "org-canvas-validate-content")
+(declare-function org-canvas--validate-make-issue "org-canvas-validate-issue")
 
 ;;;; Configuration
 
@@ -149,10 +150,54 @@
      :remote-known-p org-canvas--discussion-checkpoints-known-p
      :compare-p org-canvas--discussion-checkpoints-comparable-p
      :doc "Replies to peers the reply-to-entry checkpoint requires (default 1)"))
-  :structural-fn #'org-canvas--validate-discussion-checkpoints
+  :structural-fn #'org-canvas--validate-discussion-structure
   :date-order '(("AVAILABLE_FROM" "DUE_AT" "LOCK_AT")
                 ("AVAILABLE_FROM" "CHECKPOINT_TOPIC_DUE_AT" "CHECKPOINT_REPLY_DUE_AT")
                 ("AVAILABLE_FROM" "CHECKPOINT_REPLY_DUE_AT" "LOCK_AT")))
+
+;;;; Validation
+
+(defconst org-canvas--discussion-graded-only
+  '(("DUE_AT" . :due_at) ("GROUP" . :assignment_group_id)
+    ("RUBRIC_LINK" . :rubric-id) ("GRADING_TYPE" . :grading_type))
+  "The properties only a graded discussion has, and their data keys.")
+
+(defconst org-canvas--discussion-needs-points
+  "used on a discussion without POINTS, which Canvas does not grade; write POINTS (0 is allowed), or remove it"
+  "What is wrong with a graded-only property on an ungraded discussion.")
+
+(defun org-canvas--validate-section-names (loc)
+  "Check that each name in SPECIFIC_SECTIONS at point is a known section.
+LOC is a (:file :line :heading) plist.  For discussions and announcements."
+  (let ((names (org-entry-get (point) "SPECIFIC_SECTIONS")))
+    (when names
+      (condition-case err
+          (let ((org-canvas--strict-values t))
+            (ignore (org-canvas--resolve-section-names-to-ids names)))
+        (org-canvas-validation-error
+         (list (org-canvas--validate-make-issue
+                'error loc "SPECIFIC_SECTIONS"
+                (concat (replace-regexp-in-string
+                         "\\`.*?SPECIFIC_SECTIONS: \\|; the heading was held back.*\\'" ""
+                         (error-message-string err))
+                        "; a push holds the heading back"))))))))
+
+(defun org-canvas--validate-discussion-structure (loc)
+  "Check the checkpoints, sections and grading of the discussion at point.
+LOC is a (:file :line :heading) plist."
+  (nconc
+   (org-canvas--validate-discussion-checkpoints loc)
+   (org-canvas--validate-section-names loc)
+   (unless (cl-some (lambda (name) (org-entry-get (point) name))
+                    '("POINTS" "CHECKPOINT_TOPIC_POINTS" "CHECKPOINT_TOPIC_DUE_AT"
+                      "CHECKPOINT_REPLY_POINTS" "CHECKPOINT_REPLY_DUE_AT"
+                      "CHECKPOINT_REPLIES_REQUIRED"))
+     (cl-loop for (name) in org-canvas--discussion-graded-only
+              for value = (org-entry-get (point) name)
+              when (and value (not (equal value "not_graded")))
+              collect (org-canvas--validate-make-issue
+                       'error loc name
+                       (format "%s is %s" name org-canvas--discussion-needs-points))))))
 
 ;;;; Checkpoints: the course-wide GraphQL read
 
@@ -414,8 +459,21 @@ Returns an alist for the `assignment' key."
         (:assignment_group_id . assignment_group_id))
       assignment-data)))
 
+(defun org-canvas--discussion-require-points (data)
+  "Hold DATA's heading back when it is half graded.
+With a due date, a group, a rubric or a grading type but no POINTS it
+was posted ungraded, without its deadline and without a word (HW-F5)."
+  (when (and org-canvas--strict-values (not (plist-get data :points_possible)))
+    (cl-loop for (name . key) in org-canvas--discussion-graded-only
+             for value = (plist-get data key)
+             when (and value (not (equal value "not_graded")))
+             do (org-canvas--signal 'org-canvas-validation-error
+                  "%s is %s; the heading was held back"
+                  name org-canvas--discussion-needs-points))))
+
 (defun org-canvas--discussion-build-payload (data)
   "Convert DATA to Canvas payload."
+  (org-canvas--discussion-require-points data)
   (let ((title (plist-get data :title)))
     (org-canvas--log-info org-canvas--logger "[Stage 2: Transform] Building payload for '%s'" title)
 
@@ -527,21 +585,64 @@ the run."
            (plist-get data :title) topic-id))
         t))))
 
+(defun org-canvas--discussion-assignment-id (response)
+  "Return the id of the assignment behind the graded topic RESPONSE, or nil."
+  (or (org-canvas--alist-get-non-null 'assignment_id response)
+      (let ((assignment (alist-get 'assignment response)))
+        (and (consp assignment)
+             (org-canvas--alist-get-non-null 'id assignment)))))
+
+(defun org-canvas--discussion-warn-kept (data response)
+  "Report what is left on DATA's topic that the heading no longer writes.
+RESPONSE is the reply to the push.  A push takes neither grading nor
+checkpoints off, nor a date (HW-F12, H-A7)."
+  (let* ((title (plist-get data :title))
+         (assignment (alist-get 'assignment response))
+         (graded (org-canvas--discussion-assignment-id response))
+         (points (plist-get data :points_possible))
+         (kept (cond
+                ((and graded (not points)) "grades it")
+                ((and graded (plist-get data :canvas-id)
+                      (not (plist-get data :checkpoints))
+                      (org-canvas--discussion-remote-checkpoints response))
+                 "has checkpoints on it"))))
+    (when kept
+      (let ((text (format "'%s': Canvas still %s, which the heading does not write; a push leaves that as it is, so change it on the Canvas website"
+                          title kept)))
+        (org-canvas--log-warning org-canvas--logger "[Verify] %s" text)
+        (org-canvas--user-message "Discussion %s" text)))
+    (org-canvas--warn-kept-dates
+     title
+     (list (list 'due (and points (consp assignment) (alist-get 'due_at assignment))
+                 (or (plist-get data :due_at) (plist-get data :checkpoints)))
+           (list 'unlock (alist-get 'delayed_post_at response)
+                 (plist-get data :delayed_post_at))
+           (list 'lock (or (org-canvas--alist-get-non-null 'lock_at response)
+                           (and (consp assignment) (alist-get 'lock_at assignment)))
+                 (plist-get data :lock_at))))))
+
 (defun org-canvas--discussion-post-finalize (data response &optional ctx)
-  "Associate rubric and set checkpoints after finalize.
+  "Set checkpoints and associate the rubric after finalize.
 DATA is the parsed discussion plist, RESPONSE is the Canvas API response,
 CTX the run context a remote write is declared on."
   (let ((rubric-id (plist-get data :rubric-id))
-        (discussion-id (alist-get 'id response)))
-    (when (and rubric-id
-               (org-canvas--associate-rubric discussion-id rubric-id "Discussion"))
-      ;; The association bumps the topic's updated_at past the stamp
-      ;; finalize just wrote; have it re-read (issue #124).
-      (org-canvas--finalize-note-remote-write ctx))
+        (assignment-id (org-canvas--discussion-assignment-id response)))
+    (org-canvas--discussion-warn-kept data response)
     ;; Checkpoints are GraphQL, not part of the PUT; they touch the
-    ;; topic too, so they are declared the same way (issue #216).
-    (when (org-canvas--discussion-push-checkpoints data discussion-id)
-      (org-canvas--finalize-note-remote-write ctx))))
+    ;; topic, so they are declared as a further write (issue #216).
+    (when (org-canvas--discussion-push-checkpoints data (alist-get 'id response))
+      (org-canvas--finalize-note-remote-write ctx))
+    (when rubric-id
+      (unless assignment-id
+        (org-canvas--signal 'org-canvas-api-error
+          "Canvas names no assignment for the discussion '%s', so its rubric was not attached"
+          (plist-get data :title)))
+      ;; The rubric hangs on the discussion's assignment: Canvas answers
+      ;; an association of type Discussion with a 500.  It bumps the
+      ;; topic's updated_at past the stamp finalize just wrote; have it
+      ;; re-read (issue #124).
+      (when (org-canvas--associate-rubric assignment-id rubric-id "Assignment")
+        (org-canvas--finalize-note-remote-write ctx)))))
 
 (defun org-canvas--discussion-hash-extra (data)
   "Return DATA's checkpoint material for change detection, or \"\".

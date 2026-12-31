@@ -594,8 +594,8 @@ which the caller shows once the file is saved, or nil on a first pull."
 The question and the closing line say whether the student sees it at
 once or once the grades are posted.  Prompts for the text; for
 comments written while grading, use the student's Comment to post
-heading and \\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades] instead.  Under
-`org-canvas--dry-run' nothing is posted and nothing written: the
+heading and \\<org-canvas-submissions-mode-map>\\[org-canvas-submissions-push-grades] instead.
+Under `org-canvas--dry-run' nothing is posted and nothing written: the
 comment is only named (hard rule 1, issue #690)."
   (interactive)
   (unless org-canvas-submissions-mode

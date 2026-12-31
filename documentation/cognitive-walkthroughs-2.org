@@ -683,6 +683,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: Since the fix of B-F7, a module with =PUBLISH_AT= ahead takes its content down with it. A module with =:PUBLISHED: false= does not: the page and the assignment in it were created with =published: true= and can be reached outside Modules. Someone who has seen the first expects the second. Validation says "Validation passed: no issues found".
 - Checked: run (b7.el, c1.el)
 - Smallest fix: a validation note, "'Week 5' is unpublished but 2 of its items are public", and one sentence in the manual naming =org-canvas-unpublish-module=.
+- Status: fixed on 2026-12-31, a validation note, and a sentence in the manual
 
 *** F-F8 After "skip" on a repeated title the message tells you to do what is refused
 :PROPERTIES:
@@ -1245,6 +1246,7 @@ Questions asked: 0.
 - What happens: Canvas always answers this with a 500 (measured). The user gets one line, "WARNING: Rubric association failed for 905: ...", with an id and no title, then "Synced 'With rubric'" and "6 success, 0 failed". The hash is stored, so the next sync says "unchanged" and does not try again. A failed checkpoint in the same place fails the heading and is retried.
 - Checked: run, with the 500 stubbed
 - Smallest fix: attach the rubric to the discussion's assignment (its =assignment_id=) with type Assignment, and check that on the sandbox. Until then fail the heading as checkpoints do, and have validate say that a discussion's rubric must be attached by hand. Add =RUBRIC_LINK= and =PUBLISHED= to the manual's discussion table.
+- Status: fixed on 2026-12-31, the rubric goes on the discussion's assignment, and a refusal fails the heading
 
 *** HW-F5 A discussion with a due date but no points is posted ungraded, with no word said
 :PROPERTIES:
@@ -1256,6 +1258,7 @@ Questions asked: 0.
 - What happens: a heading with =GRADING_TYPE: points=, =DUE_AT= and =GROUP= but no =POINTS= is sent with none of the three. It is published, "Synced", validate has no finding, and students see no deadline and no grade.
 - Checked: run (payload and validate)
 - Smallest fix: a validate error, and a push warning, when =DUE_AT=, =GROUP= or =GRADING_TYPE= stands on a discussion with neither =POINTS= nor checkpoints.
+- Status: fixed on 2026-12-31, held back, and a validation error
 
 *** HW-F6 Every sync after the first asks two questions about a pull the user did not ask for
 :PROPERTIES:
@@ -1303,6 +1306,7 @@ Questions asked: 0.
 - What happens: =extend ... "2027-13-45" -n= says "Would extend Adams, Alice on 'Essay 1' (dry run)", exit 0. The real run then sends 14 February 2028. A date in the past is taken as well, and one without a time gets the present time (H-A6). The preview also hides the lock two days later that the command adds by itself. The real run names both dates, but only after sending.
 - Checked: run
 - Smallest fix: put the due and lock times in the dry-run line; refuse a date that does not read back as typed and a due time in the past.
+- Status: fixed on 2026-12-31, the dry run says due and lock; an impossible or a past date is refused
 
 *** HW-F10 The dry run says "Would update" for an item the sync will create again
 :PROPERTIES:
@@ -1337,6 +1341,7 @@ Questions asked: 0.
 - What happens: with =POINTS=, =DUE_AT= and =GROUP= removed, the PUT has no =assignment= part. With the =CHECKPOINT_= properties replaced by =POINTS= and =DUE_AT=, no checkpoint request goes out. Canvas presumably keeps what it had. This is the pattern of H-A7.
 - Checked: run (requests); the effect on Canvas is judgement
 - Smallest fix: compare with the topic Canvas returns, and warn when it is still graded or checkpointed and the heading is not.
+- Status: fixed on 2026-12-31, one line names the grading or checkpoints Canvas keeps
 
 *** HW-F13 "Checking for Stale Headings" describes a warning that no longer comes
 :PROPERTIES:

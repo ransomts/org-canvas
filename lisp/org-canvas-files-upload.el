@@ -240,10 +240,10 @@ means, since \"failed\" alone reads as \"not there\"."
 
 (defun org-canvas--file-dates-kept (data response)
   "Warn of dates in RESPONSE that are not in DATA, a file's heading."
-  (org-canvas--warn-dates-kept
-   (plist-get data :display-name) response
-   `(("UNLOCK_AT" unlock_at . ,(plist-get data :unlock-at))
-     ("LOCK_AT" lock_at . ,(plist-get data :lock-at)))))
+  (org-canvas--warn-kept-dates
+   (plist-get data :display-name)
+   `((unlock ,(alist-get 'unlock_at response) ,(plist-get data :unlock-at))
+     (lock ,(alist-get 'lock_at response) ,(plist-get data :lock-at)))))
 
 ;;;; 3. Stage: Execution (3-step upload)
 

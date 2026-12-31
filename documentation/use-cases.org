@@ -2111,26 +2111,26 @@ A student asks for more time, or the course owner grants an extension for an app
 
 *** Main success scenario
 1. The owner places point on an assignment heading in =assignments.org= and runs =org-canvas-extend-student=, or calls =org-canvas-extend-student-named= from Lisp or runs =scripts/org-canvas extend ASSIGNMENT STUDENT DUE [LOCK]= from the shell.
-2. The system asks for a student among =people.org='s students, a due time, and a lock time offering the due time plus =org-canvas-extend-student-late-hours= (default 48; 0 locks at the due time), and works out the unlock from the student's own existing row, else their section's row from =people.org=, else the assignment heading's =UNLOCK_AT=.
+2. The system asks for a student among =people.org='s students, a due time, and a lock time offering the due time plus =org-canvas-extend-student-late-hours= (default 48; 0 locks at the due time) or the lock the student has now when that is later, asking for none when nothing locks the assignment for them, and works out the unlock from the student's own existing row, else their section's row from =people.org=, else the assignment heading's =UNLOCK_AT=.
 3. The system writes or replaces the student's =Students: Last, First= row in the heading's =#+NAME: overrides= table, starting the table when none exists and adding any date column a pulled table dropped, and saves the file.
 4. The system resolves who the row names by the override table's rules, creates or updates the override for exactly that student on Canvas (or leaves Canvas's override alone when it already carries the dates), and sends no other row.
 5. The system restamps the heading's =CANVAS_UPDATED_AT= from Canvas when the heading agreed with Canvas before the write, so the next assignment push is not called a conflict; it does not compare the heading's own fields, so a heading that had already drifted keeps its stamp.
 6. The command reports =created=, =updated=, =unchanged= or =dry-run= (or nil when the write failed); the owner can validate with =org-canvas-validate= and later push the assignment or run =org-canvas-sync-overrides= knowing the row is already represented on Canvas.
 
 *** Extensions and alternate flows
-- 1a. The student is not found among =people.org='s students, or the assignment heading is missing its =CANVAS_ID=: the command signals an error naming what did not resolve and sends nothing; a row whose first cell does not resolve is skipped with a warning by the overrides reconcile, and validation reports it beforehand.
+- 1a. The student is not found among =people.org='s students, or the assignment heading is missing its =CANVAS_ID=: the command signals an error naming what did not resolve and sends nothing; a row whose first cell does not resolve holds the whole table back from the overrides reconcile, and validation reports it beforehand.
 - 1b. The course is marked read-only: the command refuses and writes no row; a write allowlist that does not permit =assignments.org= refuses before writing.
 - 1c. A date the owner enters is out of order (unlock after due, or due after lock): validation reports it, and the override is reconciled by the row's dates rather than silently corrected; an extension moving due past the assignment's lock with no row lock warns that the student's column locks before it is due.
 - 2a. The student already has an override row of their own: the command replaces that row rather than adding a second one, and uses its unlock where present; a changed student set is a new override by the overrides rules, with the old one left for a later reconcile rather than deleted by this command.
 - 2b. The student, or a Canvas override that names them, appears in a row beside other students: the command refuses before sending anything and tells the owner to edit that row instead, since a multi-student override cannot be safely replaced as one student's extension.
-- 3a. The owner runs a dry run (prefix argument, =org-canvas--dry-run=, or =-n= in the shell): no row is written and no request is sent, while the command reports =dry-run=.
+- 3a. The owner runs a dry run (prefix argument, =org-canvas--dry-run=, or =-n= in the shell): no row is written and no request is sent, while the command says the due and lock times it would send and reports =dry-run=.
 - 3b. The overrides table has no =#+NAME:= or a date column is missing: the command starts the table or adds the missing column as the manual describes, so a pulled table that dropped an all-empty column still receives the new date.
 - 4a. Canvas refuses the override write: the row stays in the table, the command returns nil or reports the failure, and the next push of the heading or =org-canvas-sync-overrides= sends it.
 - 4b. The override already carries the row's dates: the single-override send is a no-op and the command reports =unchanged= rather than resetting Canvas's timestamp.
-- 4c. A push of the assignment heading later reconciles its table: an override Canvas holds that the table lacks is asked about before deletion interactively, kept in batch or under a dry run, and deleted without asking only under =push --prune-overrides=; the whole-file =org-canvas-sync-overrides= asks once for the file; this command itself never deletes another override.
+- 4c. A push of the assignment heading later reconciles its table: an override Canvas holds that the table lacks, or has with an earlier due or lock date, is asked about before it is deleted or moved interactively, kept in batch or under a dry run, and deleted (never moved) without asking only under =push --prune-overrides=; the whole-file =org-canvas-sync-overrides= asks once for the file; this command itself never deletes another override.
 - 4d. The override read fails when a later push reconciles the heading's table: that reconcile stops with an error naming the assignment before any override is created, updated or deleted, while the assignment itself still counts as synced.
 - 5a. The heading had already drifted from Canvas before the extension: its =CANVAS_UPDATED_AT= stamp is kept, so the next push still reports the conflict; only a fresh write from an agreeing heading moves the stamp.
-- 5b. The shell or Lisp call supplies a due or lock time that is no date, a lock before the due time, or an unknown id: it signals an error naming it without writing or sending anything (ASGN-40).
+- 5b. The shell or Lisp call supplies a due or lock time that is no date or does not exist, a due time in the past, a lock before the due time, or an unknown id: it signals an error naming it without writing or sending anything (ASGN-40).
 - 6a. Another override already exists on Canvas that no row names (for example a web-UI extension): this command leaves it alone; a later push of the heading or whole-file =org-canvas-sync-overrides= asks before deleting it, and keeps it on no or with nobody to ask.
 
 *** Success guarantee
@@ -2141,7 +2141,7 @@ A dry run, read-only course, allowlist refusal, unresolved student, shared-row c
 
 *** Traceability
 - Stories: [[file:user-stories.org::story-author-extend-student][story-author-extend-student]]
-- Specs: [[file:specs/assignments.org::#asgn-28][ASGN-28]], [[file:specs/assignments.org::#asgn-30][ASGN-30]], [[file:specs/assignments.org::#asgn-32][ASGN-32]], [[file:specs/assignments.org::#asgn-33][ASGN-33]], [[file:specs/assignments.org::#asgn-34][ASGN-34]], [[file:specs/assignments.org::#asgn-35][ASGN-35]], [[file:specs/validation.org::#val-39][VAL-39]], [[file:specs/validation.org::#val-57][VAL-57]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]]
+- Specs: [[file:specs/assignments.org::#asgn-28][ASGN-28]], [[file:specs/assignments.org::#asgn-30][ASGN-30]], [[file:specs/assignments.org::#asgn-32][ASGN-32]], [[file:specs/assignments.org::#asgn-33][ASGN-33]], [[file:specs/assignments.org::#asgn-34][ASGN-34]], [[file:specs/assignments.org::#asgn-35][ASGN-35]], [[file:specs/assignments.org::#asgn-40][ASGN-40]], [[file:specs/assignments.org::#asgn-41][ASGN-41]], [[file:specs/validation.org::#val-39][VAL-39]], [[file:specs/validation.org::#val-57][VAL-57]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]]
 - Manual: [[file:manual.org::*One Student's New Deadline][One Student's New Deadline]], [[file:manual.org::*Date Overrides for a Section, a Group or Some Students][Date Overrides for a Section, a Group or Some Students]], [[file:manual.org::*assignments.org][assignments.org]], [[file:manual.org::*Running from the Shell][Running from the Shell]]
 - Commands: =org-canvas-extend-student=, =org-canvas-extend-student-named=, =org-canvas-sync-overrides=, =org-canvas-sync-assignment-at-point=, =org-canvas-validate=; shell =scripts/org-canvas extend=
 - Source: #526, #411, #566
@@ -2176,7 +2176,7 @@ A disability-services letter or instructor accommodation arrives, a student's ex
 1. The owner pulls =quizzes.org= with =org-canvas-pull-quizzes= or a pull at point on one quiz; the system writes a =#+NAME: accommodations= table under each quiz with one row per student holding an extension, named by their =people.org= heading or =#id=, dropping empty columns, replacing an existing table where it stands, and removing the table when no student holds an extension.
 2. The owner edits the table under the quiz heading before the questions: the first column is the student's =people.org= title or =#USER_ID=, and the columns Extra attempts, Extra time (minutes) and Unlocked hold whole numbers or yes/true/x for unlock; a blank number is read as 0.
 3. The owner runs =org-canvas-sync-quiz-accommodations= for the whole file, =org-canvas-sync-quiz-accommodations-at-point= under one quiz, or relies on the master sync's tier after quizzes, optionally with a dry run first; the system reconciles only quiz headings that have both a =CANVAS_ID= and a table, reading the extensions Canvas holds from the quiz's submissions.
-4. For each such quiz the system sends a POST only for rows whose absolute values differ from Canvas's, sending the three values as absolutes and the unlock as a JSON boolean, and sends zeros for every student Canvas holds an extension for and no row names; a row equal to Canvas's sends nothing.
+4. For each such quiz the system sends a POST only for rows whose absolute values differ from Canvas's, sending the three values as absolutes and the unlock as a JSON boolean, and sends zeros for every student Canvas holds an extension for and no row names, having first asked once about everyone who would lose something; a row equal to Canvas's sends nothing.
 5. The system reports the quizzes processed, extensions set and cleared, and failures; a dry run sends nothing and logs each request it would send, and a failed request logs one error line, counts one fail and lets the next row proceed.
 6. The owner may run =org-canvas-validate= before pushing: a student not in =people.org= or marked gone is a push-only warning in the accommodations table, and a cell that is not a whole number is an error for extra attempts or extra time.
 7. When a pull reads the table from Canvas, the accommodations table never becomes part of the quiz description, whether inline or in a =** Description= child, and if Canvas refuses the submissions read the pull summary records the refusal and leaves the table as it stood.
@@ -2184,26 +2184,26 @@ A disability-services letter or instructor accommodation arrives, a student's ex
 *** Extensions and alternate flows
 - 1a. The quiz has no accommodations table: the sync sends nothing for it whatever Canvas holds; =org-canvas-sync-quiz-accommodations-at-point= signals a =user-error= when the quiz lacks a =CANVAS_ID= or a table.
 - 1b. Canvas refuses the quiz's submissions read while pulling: the refusal is recorded in the pull summary and the existing table is left unchanged, since an unreadable list is unknown, never empty.
-- 2a. A student name does not resolve in =people.org=, or a number cell is not a whole number: the whole table for that quiz is refused before anything is sent for that quiz, the quiz counts as a failed quiz with one error line naming the reason, and the sync goes on to the next quiz.
+- 2a. A student name does not resolve in =people.org=, a number cell is not a whole number, an Unlocked cell is neither yes nor no, or a column title is unknown: the whole table for that quiz is refused before anything is sent for that quiz, the quiz counts as a failed quiz with one error line naming the reason, and the sync goes on to the next quiz.
 - 2b. A row names a student people.org does not hold or marks as gone: validation warns push-only about it; when the name cannot resolve to a user at sync time, the whole table is refused per QUIZ-20 and no student's Canvas extension is cleared.
-- 3a. Canvas's extensions cannot be read during the sync: Canvas is treated as unknown, so every row is sent and no student is cleared, violating neither the whole-set rule nor a student's accommodation.
+- 3a. Canvas's extensions cannot be read during the sync: Canvas is treated as unknown, so nothing is sent for that quiz, which counts as failed.
 - 3b. The course is marked read-only or the token's allowlist does not permit the quiz file: the sync and at-point command are refused before reading anything, and the write is refused at the transport on a read-only course.
 - 4a. A Canvas extension request is refused for one row or student: the error is logged with one line, counted as a fail, and the remaining rows/quizzes continue.
-- 4b. The owner removes a row and syncs: Canvas holds an extension for that student and no row names them, so the system posts zeros for extra attempts, extra time and unlock, clearing the extension.
+- 4b. The owner removes a row and syncs: Canvas holds an extension for that student and no row names them, so the system names the student in its question and on a yes posts zeros for extra attempts, extra time and unlock, clearing the extension; on a no, in batch or under a dry run it keeps the extension and says so (QUIZ-62).
 - 5a. The owner runs a dry run: no extension is set or cleared, and the log names each request the sync would send with the same would-be counts.
 - 5b. The sync is part of a course sync: the accommodations run after quizzes in the tier order, alongside assignment overrides and before modules, and a bad table counts as a quiz failure without stopping later content types.
 - 6a. The owner removes the table intending to clear all accommodations: the sync sends nothing because a table-less quiz is left alone; clear rows or remove extensions individually, or rely on zeros from a present table.
 - 7a. A description written directly under the quiz heading is present: a new table goes below that text and above the first child, never between the drawer and the text, and the table never leaks into the description on push or pull.
 
 *** Success guarantee
-For every classic quiz with a =CANVAS_ID= and an accommodations table, Canvas's extensions exactly match the table's rows: differing rows are set to the table's absolute values, unlisted students with Canvas extensions are cleared, and matching rows send nothing; invalid or unresolved tables change nothing for their quiz, failures are counted and named, and the accommodated students' description on Canvas stays free of the table.
+For every classic quiz with a =CANVAS_ID= and an accommodations table, Canvas's extensions exactly match the table's rows: differing rows are set to the table's absolute values, unlisted students with Canvas extensions are cleared once the owner agreed, and matching rows send nothing; invalid or unresolved tables change nothing for their quiz, failures are counted and named, and the accommodated students' description on Canvas stays free of the table.
 
 *** Minimal guarantee
-A quiz with no table is untouched; a table with an unresolved student or non-whole-number cell sends nothing for that quiz and errors on it; an unreadable Canvas extension list sends every row and clears no one; a dry run sends nothing; other quizzes proceed past a failed one.
+A quiz with no table is untouched; a table with an unresolved student or non-whole-number cell sends nothing for that quiz and errors on it; an unreadable Canvas extension list sends nothing for that quiz; a dry run sends nothing; other quizzes proceed past a failed one.
 
 *** Traceability
 - Stories: [[file:user-stories.org::story-grade-accommodations][story-grade-accommodations]]
-- Specs: [[file:specs/quizzes.org::#quiz-02][QUIZ-02]], [[file:specs/quizzes.org::#quiz-18][QUIZ-18]], [[file:specs/quizzes.org::#quiz-19][QUIZ-19]], [[file:specs/quizzes.org::#quiz-20][QUIZ-20]], [[file:specs/quizzes.org::#quiz-21][QUIZ-21]], [[file:specs/quizzes.org::#quiz-22][QUIZ-22]], [[file:specs/quizzes.org::#quiz-23][QUIZ-23]], [[file:specs/quizzes.org::#quiz-24][QUIZ-24]], [[file:specs/validation.org::#val-45][VAL-45]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]]
+- Specs: [[file:specs/quizzes.org::#quiz-02][QUIZ-02]], [[file:specs/quizzes.org::#quiz-18][QUIZ-18]], [[file:specs/quizzes.org::#quiz-19][QUIZ-19]], [[file:specs/quizzes.org::#quiz-20][QUIZ-20]], [[file:specs/quizzes.org::#quiz-21][QUIZ-21]], [[file:specs/quizzes.org::#quiz-22][QUIZ-22]], [[file:specs/quizzes.org::#quiz-23][QUIZ-23]], [[file:specs/quizzes.org::#quiz-24][QUIZ-24]], [[file:specs/quizzes.org::#quiz-62][QUIZ-62]], [[file:specs/quizzes.org::#quiz-63][QUIZ-63]], [[file:specs/validation.org::#val-45][VAL-45]], [[file:specs/push-pipeline.org::#push-41][PUSH-41]], [[file:specs/push-pipeline.org::#push-42][PUSH-42]]
 - Manual: [[file:manual.org::*Accommodations for One Student][Accommodations for One Student]], [[file:manual.org::*quizzes.org][quizzes.org]], [[file:manual.org::*Scoping What a Collaborator May Write][Scoping What a Collaborator May Write]], [[file:manual.org::*Running from the Shell][Running from the Shell]]
 - Commands: =org-canvas-sync-quiz-accommodations=, =org-canvas-sync-quiz-accommodations-at-point=, =org-canvas-pull-quizzes=, =org-canvas-pull-at-point=, =org-canvas-validate=; shell =scripts/org-canvas pull quizzes=, =scripts/org-canvas validate=
 - Source: #230, #298, #509, #692
@@ -3790,7 +3790,7 @@ User goal: write a rubric in =rubrics.org=, attach it to the work it grades, cha
 The course owner.
 
 *** Stakeholders and interests
-- Course owner: one rubric can grade several assignments, and revising it keeps every link and assessment.
+- Course owner: one rubric can grade several assignments, and revising it keeps every link; a revision that would remove assessments already given is refused.
 - Graders: the assessments already entered stay readable after a revision.
 - Students: points do not move without the owner being told.
 
@@ -3810,8 +3810,8 @@ An assignment, discussion or New Quiz needs a rubric, or a rubric in use needs t
 *** Extensions and alternate flows
 - 1a. The rubric has no criterion heading: validation reports an error and the push fails for that rubric alone.
 - 1b. A criterion has no ratings table: it is sent with Full Marks and No Marks.
-- 4a. Attaching the rubric fails: the system warns, and the item still counts as synced.
-- 5a. Several assignments grade with the rubric: the system takes all but one association off for the update and puts them back afterwards, even when the update fails. One it cannot put back is an error naming the assignment to push again.
+- 4a. Attaching the rubric fails: the item counts as failed, with the reason, and the next sync sends it again.
+- 5a. Several assignments grade with the rubric: the system takes all but one association off for the update and puts them back afterwards, even when the update fails. One it cannot take off stops the update; one it cannot put back fails the rubric, and the next sync puts it back. When students of two or more of these assignments were already graded with the rubric, the system sends nothing and names them: she writes a new rubric, or runs =org-canvas-force-sync-rubric-at-point= and types yes, which removes the rubric scores and comments on all but one.
 - 5b. The new total moves the points of assignments graded by the rubric: the system warns with the old and new totals and changes no =POINTS= in Org.
 - 5c. The rubric was edited in the web UI: a push of a changed heading overwrites it, since Canvas gives no time a rubric last changed.
 - 5d. Canvas answers with a different rubric id: the heading takes it, and a warning says how to move the assignments or go back.
@@ -3983,17 +3983,17 @@ Sections meet on different days, or a group or a student needs other dates.
 5. The system matches each row to the override Canvas holds for the same target, creates or updates what differs, and leaves matching rows alone.
 
 *** Extensions and alternate flows
-- 2a. A row names someone who does not resolve: the push skips that row with a warning, and the other rows go on.
-- 4a. Canvas holds an override no row claims: a push of one heading asks before deleting it, and keeps it when run in batch. =org-canvas-sync-overrides= and =org-canvas-sync= ask once for the whole file, naming who loses what, and keep it on no, in batch and under a dry run.
+- 2a. A row names someone who does not resolve, or a date or column title cannot be read: nothing in the table is sent, and the heading counts as failed.
+- 4a. Canvas holds an override no row claims, or one with a later due or lock date than its row: a push of one heading asks before deleting or moving it, and keeps it when run in batch. =org-canvas-sync-overrides= and =org-canvas-sync= ask once for the whole file, naming who loses what, and keep it on no, in batch and under a dry run.
 - 4b. Extensions may have been given in the web UI: she pulls the assignments first, or reads the Assignment Overrides section of =org-canvas-diff=.
 - 5a. The overrides cannot be read: that heading's reconcile stops before any write, and the assignment itself still counts as synced.
 - 5b. The heading has no table: no override is touched, whatever Canvas holds.
 
 *** Success guarantee
-Every row of the table is on Canvas; an override no row claims is gone only when she agreed to delete it.
+Every row of the table is on Canvas; an override is gone, or ends earlier, only when she agreed to it.
 
 *** Minimal guarantee
-A list that could not be read deletes nothing, and a row that did not resolve is named.
+A list that could not be read deletes nothing, and a row that did not resolve is named and holds its table back.
 
 *** Traceability
 - Stories: [[file:user-stories.org::story-author-overrides][story-author-overrides]] [[file:user-stories.org::story-author-content-types][story-author-content-types]]
@@ -4037,7 +4037,7 @@ The course needs a discussion, or its points or dates change.
 5. She pushes with =org-canvas-sync-discussions=. The system sends the topic, then sets the checkpoints, and attaches the rubric.
 
 *** Extensions and alternate flows
-- 1a. The discussion is for some sections only: =SPECIFIC_SECTIONS= names them, and a name that does not resolve is left out with a warning.
+- 1a. The discussion is for some sections only: =SPECIFIC_SECTIONS= names them, and a name that does not resolve holds the discussion back.
 - 2a. It has neither points nor checkpoints: it is sent ungraded, with its closing date on the topic.
 - 3a. =POINTS= is left out: the discussion is graded out of the two checkpoints added together.
 - 5a. Canvas refuses the checkpoints, for example because the feature is off: that heading fails with Canvas's message, though the topic itself was sent, and the next sync tries again.

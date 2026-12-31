@@ -16,6 +16,8 @@
 (require 'url-util)
 (require 'auth-source)
 (require 'org-canvas-core-config)
+(declare-function org-canvas--bad-value "org-canvas-core-org" (value property expected))
+(defvar org-canvas--strict-values)
 
 ;;;; 3. API Layer
 ;;
@@ -1354,15 +1356,17 @@ command starts and when the settings push changes the policy."
 
 (defun org-canvas--associate-rubric (item-id rubric-id association-type &optional flags)
   "Associate RUBRIC-ID with ITEM-ID on Canvas.
-ASSOCIATION-TYPE is \"Assignment\" or \"Discussion\".  FLAGS is a plist
-whose :use-for-grading and :hide-score-total, when non-nil, travel as
-the association's `use_for_grading' and `hide_score_total' (t or
-`:json-false'); a nil flag is not sent, so Canvas keeps its value.
-Canvas updates the existing association for the pair, so sending the
-flags on every push keeps Org the source of truth (issue #118).
-Returns t when the association was written, nil when it failed —
-the caller reports the write so the item's baseline can be re-read
-from Canvas afterwards (issue #124)."
+ASSOCIATION-TYPE is \"Assignment\"; a graded discussion is named by its
+assignment, since Canvas answers \"Discussion\" with a server error.
+FLAGS is a plist whose :use-for-grading and :hide-score-total, when
+non-nil, travel as the association's `use_for_grading' and
+`hide_score_total' (t or `:json-false'); a nil flag is not sent, so
+Canvas keeps its value.  Canvas updates the existing association for
+the pair, so sending the flags on every push keeps Org the source of
+truth (issue #118).  Returns t, so the caller can report the write and
+have the item's baseline re-read (issue #124).  A failure signals
+`org-canvas-api-error': the heading then fails and is pushed again,
+where it used to be stamped as synced without its rubric."
   (org-canvas--log-info org-canvas--logger "[Rubric] Associating rubric %s with %s %s"
              rubric-id (downcase association-type) item-id)
   (let* ((endpoint (org-canvas-api-course-endpoint "rubric_associations"))
@@ -1385,10 +1389,9 @@ from Canvas afterwards (issue #124)."
           (org-canvas--log-info org-canvas--logger "[Rubric] Association created")
           t)
       (error
-       (org-canvas--log-warning org-canvas--logger "[Rubric] Association failed: %s" (error-message-string err))
-       (org-canvas--user-message "WARNING: Rubric association failed for %s: %s"
-         item-id (error-message-string err))
-       nil))))
+       (org-canvas--signal 'org-canvas-api-error
+         "rubric %s could not be attached: %s"
+         rubric-id (error-message-string err))))))
 
 ;;;; 3c. File Upload Infrastructure
 ;;
