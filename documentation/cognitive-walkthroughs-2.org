@@ -10,7 +10,7 @@ Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked aga
 - *It is an expert inspection, not user testing.* Four Claude agents walked it, one per group, driving the real commands against a stub of Canvas. No instructor was watched.
 - *Finding ids* start with E, F, G and HW for the groups A, B, C and D. An id such as H-A6 is a hazard in [[file:hazards.org][hazards.org]].
 - *"Checked: run"* means seen against the stub. F-F1 and F-F2 were afterwards also seen on a sandbox course, for an assignment (both) and a page (F-F2), and so was the refused rubric of HW-F4: see [[file:sandbox-runs.org][sandbox-runs.org]].
-- *Some findings are one problem met twice.* The two questions about overwriting headings at every sync are F-F4, G-F11 and HW-F6; dates in UTC beside local ones are F-F5 and HW-F3.
+- *Some findings are one problem met twice.* The two questions about overwriting headings at every sync are E-F2, F-F4, G-F11 and HW-F6; the dry run that writes files is E-F3 and HW-F7; the table of contents in a body with sub-headings is E-F14 and F-F9; dates in UTC beside local ones are F-F5 and HW-F3.
 - *The scripts* named in the findings were throwaway and are not kept.
 
 * Blockers
@@ -25,6 +25,16 @@ Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked aga
 
 | Finding | What happens |
 |---------+--------------|
+| [[#e-f1][E-F1]] | A content type that fails as a whole ends as "0 failed" |
+| [[#e-f2][E-F2]] | Every sync stops in the middle to ask about overwriting sections.org and grading-periods.org |
+| [[#e-f3][E-F3]] | A dry run writes sections.org and creates grading-periods.org |
+| [[#e-f4][E-F4]] | With no course loaded, validate says "passed" and a one-type sync says the file is missing |
+| [[#e-f5][E-F5]] | A course list set in the init file, as the guides show, hides courses registered later |
+| [[#e-f6][E-F6]] | Loading a course with load-file keeps the last course's name, token, allowlist and read-only mark |
+| [[#e-f7][E-F7]] | From another course's file, a one-type or full sync pushes the active course and does not say which |
+| [[#e-f8][E-F8]] | Assignment groups written at the top level are ignored, and everything says it worked |
+| [[#e-f9][E-F9]] | The rollover accepts any course ID, last semester's included |
+| [[#e-f10][E-F10]] | After a forced re-upload removed the file's module links, the message is only "Re-uploaded" |
 | [[#f-f3][F-F3]] | Force push leaves the very edits it promises to overwrite |
 | [[#f-f4][F-F4]] | Every whole sync asks a routine question, and the one that deletes an extension follows it |
 | [[#f-f5][F-F5]] | Local time and UTC stand side by side, so two different days look the same |
@@ -51,6 +61,14 @@ Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked aga
 
 | Finding | What happens |
 |---------+--------------|
+| [[#e-f11][E-F11]] | The re-upload question is hard to read and comes before the checks |
+| [[#e-f12][E-F12]] | Nothing leads from "Canvas has the wrong file" to the command |
+| [[#e-f13][E-F13]] | One cause is reported once per heading, and the last line does not name it |
+| [[#e-f14][E-F14]] | An item with sub-headings gets a table of contents and numbered headings on Canvas |
+| [[#e-f15][E-F15]] | Several statements in the guides do not match the code |
+| [[#e-f16][E-F16]] | Most at-point commands refuse another course's file without saying why |
+| [[#e-f17][E-F17]] | Setting the announcements aside breaks module items that link to one |
+| [[#e-f18][E-F18]] | Warnings are not counted in the last line of a sync |
 | [[#f-f8][F-F8]] | After "skip" on a repeated title the message tells you to do what is refused |
 | [[#f-f9][F-F9]] | A sub-heading in a body puts a table of contents and numbers on the student's page |
 | [[#f-f10][F-F10]] | A no to A's only question still changes the heading, and the row says it was not asked |
@@ -69,6 +87,337 @@ Every journey of the [[file:cognitive-walkthroughs.org][first round]] walked aga
 | [[#hw-f14][HW-F14]] | The delete and force-push questions still differ in what they say |
 | [[#hw-f15][HW-F15]] | Ratings written without brackets become part of the description |
 | [[#hw-f16][HW-F16]] | Nothing tells the user what to do about an item the teammate deleted |
+
+* Group A: Semester Setup
+
+** CW2-A1 New course from scratch (UC-01 start, UC-06)
+
+| Step | What the user does                                                       | Q1 | Q2                                  | Q3                                                                          | Q4                                                                                                          |
+|------+--------------------------------------------------------------------------+----+-------------------------------------+-----------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------|
+|    1 | Paste a =use-package= form from the readme (=:vc= form, Emacs 30)        | y  | y                                   | y                                                                           | y: installed from a local clone on 30.2, and the commands exist                                             |
+|    2 | Make the empty course on Canvas and a directory, =git init=, get a token | y  | y                                   | y                                                                           | y: the guides now say so first                                                                              |
+|    3 | =M-x org-canvas-init=, answer directory, address, token, course ID       | y  | y                                   | partly: "Course ID" also takes the whole address, and only the 404 shows it | y: "Connected to: NAME"                                                                                     |
+|    4 | Own the course: y; =.gitignore=: y; skeleton files: y; a name            | y  | y                                   | y                                                                           | y: 15 files                                                                                                 |
+|    5 | Fill =assignment-groups.org= and =settings.org= from the examples        | y  | y                                   | partly: groups go at level 2, everything else at level 1 (E-F8)             | n: a group at level 1 is ignored without a word                                                             |
+|    6 | Paste the readme's "Lab 1" assignment                                    | y  | y                                   | y                                                                           | partly: Canvas shows a "Table of Contents" and numbered headings nobody wrote (E-F14)                       |
+|    7 | =M-x org-canvas-validate=                                                | y  | y                                   | y                                                                           | y                                                                                                           |
+|    8 | =M-x org-canvas-sync-dry-run=                                            | y  | y                                   | partly: a preview asks to overwrite =sections.org= (E-F2)                   | n: it writes =sections.org= and creates =grading-periods.org= (E-F3)                                        |
+|    9 | =M-x org-canvas-sync=                                                    | y  | y                                   | partly: the same questions in the middle of the run (E-F2)                  | partly: a type that fails as a whole ends as "0 failed" (E-F1); a slow create may be sent four times (H-L2) |
+|   10 | =git add '*.org' .gitignore=, commit                                     | y  | y                                   | y                                                                           | y: the student files stay out. =org-canvas.log= shows as untracked (H-G19)                                  |
+|   11 | Next day: open Emacs, edit, =M-x org-canvas-validate=                    | y  | n: nothing says no course is loaded | y                                                                           | n: "Validation passed: no issues found" after reading no file (E-F4)                                        |
+|   12 | =M-x org-canvas-activate-course=, sync                                   | y  | y: =org-canvas-sync= names it first | y                                                                           | y, unless =org-canvas-courses= is also set by hand (E-F5)                                                   |
+
+Questions asked: 11 (wizard 8, of which 3 are y/n; dry run 1; first sync 2, since the dry run made the second file). Every later sync asks 2.
+
+** CW2-A2 Import a course the user owns
+
+| Step | What the user does                                    | Q1 | Q2 | Q3                             | Q4                                                                                                          |
+|------+-------------------------------------------------------+----+----+--------------------------------+-------------------------------------------------------------------------------------------------------------|
+|    1 | =git init=, then the wizard with skeleton: n          | y  | y  | y                              | partly: the last message names =org-canvas-status=, not =org-canvas-pull-all=                               |
+|    2 | =M-x org-canvas-pull-all=                             | y  | y  | y                              | y                                                                                                           |
+|    3 | Review the files, commit                              | y  | y  | y                              | y: even with the =.gitignore= offer declined, the pull added the student files and the commit left them out |
+|    4 | Edit one heading, =M-x org-canvas-sync-page-at-point= | y  | y  | y                              | y: one PUT, "Page 'Intro' synced."                                                                          |
+|    5 | Later, the first full =M-x org-canvas-sync=           | y  | y  | y: the guides say what it does | partly: two overwrite questions (E-F2). With no text in =settings.org= it blanks the syllabus (H-A23)       |
+
+Questions asked: 10 (wizard 8, pull 0, push at point 0, first full sync 2).
+
+** CW2-A3 Mirror a course the user does not own (UC-02, UC-07)
+
+| Step | What the user does                                      | Q1 | Q2 | Q3 | Q4                                                                                                                            |
+|------+---------------------------------------------------------+----+----+----+-------------------------------------------------------------------------------------------------------------------------------|
+|    1 | Wizard, "a course you own": n                           | y  | y  | y  | y: "(read-only: pull, status and diff only)"                                                                                  |
+|    2 | =M-x org-canvas-pull-all=, then stop, as the guide says | y  | y  | y  | y                                                                                                                             |
+|    3 | =M-x org-canvas-validate=, =M-x org-canvas-diff=        | y  | y  | y  | y                                                                                                                             |
+|    4 | Open a heading on Canvas from the menu (=b=)            | y  | y  | y  | y                                                                                                                             |
+|    5 | Sync anyway                                             | n  | y  | y  | partly: nothing is sent, but the run goes to the end, asks 2 questions and prints a 388-character refusal per heading (E-F13) |
+|    6 | Pull again next week                                    | y  | y  | y  | y: "Pull will overwrite 3 existing local headings." It does not say whether any hold unpushed writing (H-L5)                  |
+|    7 | Switch to the user's own course                         | y  | y  | y  | y with =org-canvas-activate-course=; n with =load-file= (E-F6)                                                                |
+
+Questions asked: 8 (all wizard); 1 at each later pull, plus 1 per unsaved file.
+
+** CW2-A4 Copy last semester's course (UC-08, first half)
+
+| Step | What the user does                                            | Q1 | Q2                                                                       | Q3                                                                                                                   | Q4                                                                                                                                           |
+|------+---------------------------------------------------------------+----+--------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------|
+|    1 | =cp -r fall spring=                                           | y  | y                                                                        | y                                                                                                                    | y                                                                                                                                            |
+|    2 | =M-x org-canvas-new-semester=, name the copy                  | y  | y                                                                        | y: the prompt starts in the parent directory; RET there is refused with a clear message                              | y                                                                                                                                            |
+|    3 | Give the new course ID                                        | y  | y                                                                        | partly                                                                                                               | n: any text is accepted, last semester's ID included, and nothing is checked with Canvas (E-F9)                                              |
+|    4 | Read the report, answer yes                                   | y  | y                                                                        | y: the question names the directory                                                                                  | partly: released modules and past =PUBLISH_AT= dates are not named (H-A18); stopped halfway, the copy still points at the old course (H-L10) |
+|    5 | Set the announcements aside: y; register a name               | y  | y                                                                        | y                                                                                                                    | y: "New semester ready"; the status screen names Spring                                                                                      |
+|    6 | Copy back an announcement, delete the student data, fix dates | y  | partly: the last message names dates and sections, not the student files | y                                                                                                                    | partly: a module item that links to an announcement now fails validation (E-F17)                                                             |
+|    7 | Validate, sync                                                | y  | y                                                                        | y                                                                                                                    | y: only the announcement copied back was posted                                                                                              |
+|    8 | Notice the course ID was wrong and run it again               | y  | y                                                                        | n: the warning says this "is your registered course, not a new copy", and the guide says to answer no to that (E-F9) | y if the user answers yes                                                                                                                    |
+|    9 | Come back to Spring after a restart                           | y  | y                                                                        | y                                                                                                                    | y, or n when =org-canvas-courses= is set in the init file as the guides show (E-F5)                                                          |
+
+Questions asked: 5 in the rollover (3 before the fixes), then up to 2 in the first sync.
+
+** CW2-A5 Switch between two courses (UC-08, second half)
+
+| Step | What the user does                                                  | Q1 | Q2 | Q3 | Q4                                                                                                       |
+|------+---------------------------------------------------------------------+----+----+----+----------------------------------------------------------------------------------------------------------|
+|    1 | Forget to switch, open Y's =pages.org=, push at point               | y  | y  | y  | y: refused; the message names both directories and the command to run                                    |
+|    2 | Forget to switch, open Y's =pages.org=, =M-x org-canvas-sync-pages= | y  | y  | y  | n: X's pages are pushed and the message is "Pages sync: 1 success" (E-F7)                                |
+|    3 | The same with pull, publish or browse at point                      | y  | y  | y  | partly: refused, but the messages do not say which course is active, and one contradicts itself (E-F16)  |
+|    4 | =M-x org-canvas-activate-course=, choose Y, push at point           | y  | y  | y  | y: "Activated course: Y (ID: 222 at ...)". A copied credentials file can still name X's directory (H-L9) |
+
+Questions asked: 1 (which course).
+
+** CW2-A6 Repair a file Canvas has wrong (UC-15, first walk)
+
+| Step | What the user does                                                | Q1                                    | Q2                                                                                        | Q3                                                                                            | Q4                                                                                                                            |
+|------+-------------------------------------------------------------------+---------------------------------------+-------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------|
+|    1 | See that students get a bad copy; run =M-x org-canvas-sync-files= | y                                     | y                                                                                         | y                                                                                             | partly: "0 success, 2 skipped" for one file, since the folder heading counts too; nothing says how to force it (E-F11, E-F12) |
+|    2 | Look for the way to force it                                      | y                                     | partly: the menu has it (=F=, =z=); the FAQ, workflows and pitfalls guides do not (E-F12) | y                                                                                             | y                                                                                                                             |
+|    3 | Point on the file, =M-x org-canvas-force-reupload-file-at-point=  | y                                     | y                                                                                         | partly: "Re-upload '[[file:a.pdf][Lecture 1]]' regardless of content, minting new Canvas file id(s)?" (E-F11) | y when the file stayed in its folder                                                                                          |
+|    4 | The same for a file that is in another folder on Canvas           | y                                     | y                                                                                         | n: the question does not mention a delete                                                     | n: the file is deleted first (H-L8), its module items go, and the message is "Re-uploaded" (E-F10)                            |
+|    5 | Every file: =M-x org-canvas-files-force-reupload=                 | y                                     | y                                                                                         | partly: it does not say how many files                                                        | partly: "1 success, 1 skipped"                                                                                                |
+|    6 | Point on a folder heading, or in =pages.org=                      | y                                     | y                                                                                         | y                                                                                             | y: refused, but only after the question is answered (E-F11)                                                                   |
+|    7 | Run a modules sync, look at the file on Canvas                    | n: only the manual and the log say so | n                                                                                         | y                                                                                             | y                                                                                                                             |
+
+Questions asked: 1.
+
+** CW2-A7 Survive a long sync (UC-16, first walk)
+
+| Step | What the user does                         | Q1     | Q2                                   | Q3 | Q4                                                                                                                    |
+|------+--------------------------------------------+--------+--------------------------------------+----+-----------------------------------------------------------------------------------------------------------------------|
+|    1 | =M-x org-canvas-sync=, then leave the desk | y      | y                                    | y  | n: the run stops partway for =sections.org=, for =grading-periods.org=, and for each file with unsaved changes (E-F2) |
+|    2 | Watch it: "Pages [3/40] Synced ..."        | y      | y                                    | y  | y                                                                                                                     |
+|    3 | Canvas refuses one type (403)              | n/a    | y                                    | y  | y: "2 refused by Canvas (a role refusal or a disabled feature)"                                                       |
+|    4 | One heading fails                          | n/a    | y                                    | y  | y: "WARNING: Sync complete: ... 1 failed", and the titles are at the end of the log                                   |
+|    5 | One type fails as a whole                  | n/a    | n                                    | n  | n: "Sync complete: ... 0 failed", exit code 0 (E-F1)                                                                  |
+|    6 | The token expires halfway                  | n/a    | partly                               | n  | partly: the run does not stop; one failure per heading, and the last line does not name the token (E-F13)             |
+|    7 | =C-g=, then sync again                     | y      | y                                    | y  | y: the pushed headings were skipped and the rest were created once                                                    |
+|    8 | Look for warnings afterwards               | partly | n: the last line does not count them | y  | n: 407 log lines for 18 headings (E-F18)                                                                              |
+
+Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run with three such files), plus conflicts and duplicate titles.
+
+** The first round's fixes (group A)
+
+| Finding | Holds?                                                                                                                                          | How checked            |
+|---------+-------------------------------------------------------------------------------------------------------------------------------------------------+------------------------|
+| A-F1    | Partly. A push or delete at point from another course's file is refused. The one-type and whole-course commands are not covered (E-F7)          | run                    |
+| A-F2    | Yes, in the documents: one PUT for the one edited heading                                                                                       | run                    |
+| A-F3    | Yes: the readme's form (with a local address) installs and loads on Emacs 30.2                                                                  | run                    |
+| A-F4    | Yes in the session. After a restart the new course can be missing from the list (E-F5)                                                          | run                    |
+| A-F5    | Yes: RET on the offered directory is refused, and naming the original gives a WARNING                                                           | run                    |
+| A-F6    | Yes: no old announcement was posted. New side effect: E-F17                                                                                     | run                    |
+| A-F7    | Partly. =org-canvas-sync=, =org-canvas-diff= and =org-canvas-pull-all= name the way back; validate, status and the one-type syncs do not (E-F4) | run                    |
+| A-F8    | Yes: no default address, an empty one is refused, both 401 messages name the address                                                            | run                    |
+| A-F9    | Yes, also when the =.gitignore= offer is declined                                                                                               | run                    |
+| A-F10   | Yes with =org-canvas-activate-course=. No with =load-file=, which the same guides offer (E-F6)                                                  | run                    |
+| A-F11   | Yes                                                                                                                                             | read                   |
+| A-F12   | Yes                                                                                                                                             | read; the prompt run   |
+| A-F13   | Yes: 15 files                                                                                                                                   | run                    |
+| A-F14   | Yes: both entries are in the Tools group, and the command works on a read-only course                                                           | menu read, command run |
+| A-F15   | Yes with =org-canvas-activate-course=. No with =load-file= (E-F6)                                                                               | run                    |
+
+** Findings (group A)
+
+*** E-F1 A content type that fails as a whole ends as "0 failed"
+:PROPERTIES:
+:CUSTOM_ID: e-f1
+:END:
+
+- Severity: major
+- Where: CW2-A7 step 5, CW2-A1 step 9. The last branch of =org-canvas--safe-sync= in =lisp/org-canvas.el=.
+- What happens: when a type stops before its first heading, the error goes to the log and is not counted. With a refused folder create no file was uploaded, yet the last line was "Sync complete: 16 synced, 0 skipped, 0 failed." with no WARNING, the table in the log had no row for Files, and the shell command's sync returned exit code 0. UC-15 (3a) says this counts as the files type failing.
+- Checked: run, in the editor and through the function behind =scripts/org-canvas sync=.
+- Smallest fix: in that branch, record =:fail 1= for the type, with the title "whole type: MESSAGE".
+
+*** E-F2 Every sync stops in the middle to ask about overwriting sections.org and grading-periods.org
+:PROPERTIES:
+:CUSTOM_ID: e-f2
+:END:
+
+- Severity: major
+- Where: CW2-A1 steps 8 and 9, CW2-A7 step 1. =org-canvas--pull-confirm-overwrite= in =lisp/org-canvas-core-pull.el=, called by the two pulls inside =org-canvas-sync=.
+- What happens: "sections.org already exists.  Pull will overwrite headings.  Continue?" comes up during a push, after the settings have gone out. The wizard's skeleton creates the first file and the sync itself creates the second, so nearly every user gets both questions on every sync and dry run. The words sound like lost work, and the right answer is always y, which teaches people to press y. A careful n skips the pull, and the last line does not say so. A user who left the desk finds the run waiting. "FILE has unsaved changes.  Save before syncing?" also comes one file at a time during the run.
+- Checked: run (2 questions from the second sync on; answer n; three unsaved files gave three questions).
+- Smallest fix: bind =org-canvas--pull-overwrite-asked= to t in =org-canvas-sync=, as =org-canvas-pull-all= does. Ask about unsaved files once, before the first request.
+
+*** E-F3 A dry run writes sections.org and creates grading-periods.org
+:PROPERTIES:
+:CUSTOM_ID: e-f3
+:END:
+
+- Severity: major
+- Where: CW2-A1 step 8. =org-canvas-pull-sections= and =org-canvas-pull-grading-periods= in =org-canvas--sync-tiers=.
+- What happens: the FAQ and the manual say that a dry run leaves the Org files untouched, and PUSH-10 says every course file stays byte-identical. A dry run on a course with two sections wrote both, with their ids, into =sections.org= and made a new =grading-periods.org=. Nothing on Canvas changed.
+- Checked: run (checksums before and after).
+- Smallest fix: under =org-canvas--dry-run=, skip the two pulls and log that they would run.
+
+*** E-F4 With no course loaded, validate says "passed" and a one-type sync says the file is missing
+:PROPERTIES:
+:CUSTOM_ID: e-f4
+:END:
+
+- Severity: major
+- Where: CW2-A1 step 11. =org-canvas-validate=, =org-canvas-status=, the generated =org-canvas-sync-TYPE= commands.
+- What happens: on the second day the user edits =pages.org= and validates. The answer is "Validation passed: no issues found"; only the last line of the report says "across 0 file(s)". Status lists every type as "file not found, skipped". =org-canvas-sync-pages= says "PAGES file not found: .../pages.org" for a file in the default Org directory. None says that no course is loaded. The first round fixed this for the shell's validate (D-F8), not for the command people use in Emacs.
+- Checked: run.
+- Smallest fix: when no file was checked, say "Nothing validated: no course file in DIRECTORY.  Load a course with M-x org-canvas-activate-course", and add that hint to the status screen and the file-not-found error when =org-canvas-directory= is empty.
+
+*** E-F5 A course list set in the init file, as the guides show, hides courses registered later
+:PROPERTIES:
+:CUSTOM_ID: e-f5
+:END:
+
+- Severity: major
+- Where: CW2-A4 step 9. The readme ("Coming Back Tomorrow"), the FAQ and the manual give =(setq org-canvas-courses ...)=; =org-canvas--offer-register-course= saves through Customize.
+- What happens: the wizard and the rollover save the list in the =custom-set-variables= block. If the =setq= from the guide comes after that block, it wins at the next start: a course registered as "DS 101 Spring" was gone after a restart and only "DS 101 Fall" was offered. If the block comes last, later edits to the =setq= do nothing.
+- Checked: run for the first case (two real Emacs sessions with one init file); the second was read.
+- Smallest fix: in the guides, replace the =setq= with a command that registers the course. =org-canvas-activate-course= could offer to register a directory when the list is empty.
+
+*** E-F6 Loading a course with load-file keeps the last course's name, token, allowlist and read-only mark
+:PROPERTIES:
+:CUSTOM_ID: e-f6
+:END:
+
+- Severity: major
+- Where: CW2-A3 step 7. The readme, FAQ, manual, the "API token not configured" message and the message of =org-canvas-activate-course= all offer =M-x load-file= on =org-canvas-credentials.el=.
+- What happens: =load-file= runs only the file's own lines. After course X, loading Y's file gave a status screen with "Course: 222" above "Active course: X". X's token stayed in use when Y's file had none, X's read-only mark refused Y's writes with no word on where it came from, and X's allowlist refused Y's =assignments.org=. The fixes for A-F10 and A-F15 are only in =org-canvas-activate-course=. In a fresh Emacs the route is fine.
+- Checked: run.
+- Smallest fix: let =org-canvas-activate-course= take a directory that is not registered, and name that command wherever =load-file= stands now.
+
+*** E-F7 From another course's file, a one-type or full sync pushes the active course and does not say which
+:PROPERTIES:
+:CUSTOM_ID: e-f7
+:END:
+
+- Severity: major
+- Where: CW2-A5 step 2. The generated =org-canvas-sync-TYPE= commands and =org-canvas-sync=.
+- What happens: with X active and Y's =pages.org= on the screen, =org-canvas-sync-pages= posted X's page and ended "Pages sync: 1 success, 0 skipped, 0 failed." The user believes Y is up to date, and pending edits in X have gone live. =org-canvas-validate= answered for X in the same way. The content is not mixed up, which is why this is not a blocker.
+- Checked: run (pages, validate); read for the full sync, whose last line names no course either.
+- Smallest fix: name the course in the closing line ("Pages sync (Fall 2026): ..."), and ask when the current buffer is an Org file next to another =org-canvas-credentials.el=.
+
+*** E-F8 Assignment groups written at the top level are ignored, and everything says it worked
+:PROPERTIES:
+:CUSTOM_ID: e-f8
+:END:
+
+- Severity: major
+- Where: CW2-A1 step 5. =lisp/org-canvas-assignment-groups.el= reads level 2 only; the skeleton file does not say so.
+- What happens: every other content file has its items at level 1. With =* Homework= and =WEIGHT: 100=, validation said "passed" with that file alone; with an assignment linking to it, it said "1 link(s) pending first sync". The sync said "Assignment-Groups sync: 0 success, 0 skipped, 0 failed" and "Sync complete: 1 synced, 0 failed". The assignment went out with no group and no weight, and validation still said "pending first sync" afterwards. Wrong weights show up at the end of the term.
+- Checked: run.
+- Smallest fix: a validation error for a level-1 heading in =assignment-groups.org= that has =WEIGHT=, and one comment line in the skeleton.
+
+*** E-F9 The rollover accepts any course ID, last semester's included
+:PROPERTIES:
+:CUSTOM_ID: e-f9
+:END:
+
+- Severity: major
+- Where: CW2-A4 steps 3 and 8. =org-canvas-new-semester= in =lisp/org-canvas-new-semester.el=.
+- What happens: the wizard proves the connection and prints the course's name; the rollover sends nothing and prints nothing. "111" (the old course), a whole web address and "99 9" were all accepted, with "New semester ready". With the old ID, the next sync asks "'Week 1' already exists on Canvas ... [a]dopt"; the manual calls adopt the usual answer, and it wrote the new text over last semester's page. Correcting the ID means a second rollover, and that one warns that the directory is a registered course and "not a new copy", which the guide says to answer with no.
+- Checked: run.
+- Smallest fix: refuse an ID equal to the one in the copy's credentials file and one that is not a number; read the course and put its name in the question. When the credentials file already names that directory, say "rolled over before" in place of the warning.
+
+*** E-F10 After a forced re-upload removed the file's module links, the message is only "Re-uploaded"
+:PROPERTIES:
+:CUSTOM_ID: e-f10
+:END:
+
+- Severity: major
+- Where: CW2-A6 step 4. =org-canvas-force-reupload-file-at-point= and =org-canvas--file-warn-recreated-ids= in =lisp/org-canvas-files.el=.
+- What happens: when the file is in another folder on Canvas, it is deleted and uploaded again (H-L8 covers the order), and its module items go with it. The warning is one line in the log. The echo area shows "Re-uploaded '...'" or "Files sync: 1 success, 1 skipped, 0 failed." The user came to repair a file and leaves with it missing from the week's module.
+- Checked: run (DELETE, POST, upload, PUT, and the texts); that Canvas drops the items is the package's own record.
+- Smallest fix: put it in the closing message: "its module links were removed; run M-x org-canvas-sync-modules".
+
+*** E-F11 The re-upload question is hard to read and comes before the checks
+:PROPERTIES:
+:CUSTOM_ID: e-f11
+:END:
+
+- Severity: minor
+- Where: CW2-A6 steps 1, 3, 5 and 6. =org-canvas--file-force-confirm=.
+- What happens: the question shows the raw link and "minting new Canvas file id(s)", which means nothing to an instructor, and it is 92 characters with a short file name. It does not say that a newer copy on Canvas is overwritten without a conflict check. On a folder heading or in =pages.org= the user answers it and is then refused. A folder heading counts as "skipped", so "re-upload every file" ends with "1 skipped".
+- Checked: run; the missing conflict check is from UC-15 step 4 (read).
+- Smallest fix: check the heading first, then ask "Upload 'Lecture 1' again and replace the copy on Canvas?". Leave folder headings out of the skipped count.
+
+*** E-F12 Nothing leads from "Canvas has the wrong file" to the command
+:PROPERTIES:
+:CUSTOM_ID: e-f12
+:END:
+
+- Severity: minor
+- Where: CW2-A6 steps 1 and 2. =documentation/faq.org= (Files), =workflows.org=, =pitfalls.org=.
+- What happens: the ordinary sync says "Skipping 'Lecture 1'". The command is in the menu, the cheat sheet and a section of the manual, not in the three guides people search by symptom.
+- Checked: read (searched all of them); the skip run.
+- Smallest fix: a FAQ entry, "Students get an old or broken copy of a file".
+
+*** E-F13 One cause is reported once per heading, and the last line does not name it
+:PROPERTIES:
+:CUSTOM_ID: e-f13
+:END:
+
+- Severity: minor
+- Where: CW2-A7 step 6, CW2-A3 step 5. =org-canvas-sync=.
+- What happens: UC-16 (1b) says an expired token stops the run. It does not: all 15 remaining pushes failed one by one, later headings were reported as "not created: the list ... could not be read ... Sync again", and the last line says "15 failed. Check *canvas-log*". A read-only course gets a 388-character refusal for each heading. Nothing wrong is sent.
+- Checked: run.
+- Smallest fix: stop the run at the first credentials error or read-only refusal, with that error as the last message. Check the read-only mark before the first request.
+
+*** E-F14 An item with sub-headings gets a table of contents and numbered headings on Canvas
+:PROPERTIES:
+:CUSTOM_ID: e-f14
+:END:
+
+- Severity: minor
+- Where: CW2-A1 step 6. The body export in =lisp/org-canvas-core-html.el=; the readme's own "Lab 1" example.
+- What happens: with Org's default settings the description starts with "Table of Contents / 1. Requirements", and the heading becomes "1. Requirements". =#+OPTIONS: toc:nil num:nil= at the top of the file has no effect, and no guide mentions this. The export of the course settings already avoids it.
+- Checked: run (the payload, with and without the option line).
+- Smallest fix: bind =org-export-with-toc= and =org-export-with-section-numbers= to nil in =org-canvas--with-body-export-settings=. This changes the stored hash of such items once.
+
+*** E-F15 Several statements in the guides do not match the code
+:PROPERTIES:
+:CUSTOM_ID: e-f15
+:END:
+
+- Severity: minor
+- Where: =readme.org=, =documentation/faq.org=, =documentation/manual.org=.
+- What happens: the readme calls the dry run "(no API calls)", though it reads from Canvas. The readme shows a =LAST_SYNCED= on the heading after a sync; the code writes =CANVAS_UPDATED_AT= and =PAYLOAD_HASH= there and no =LAST_SYNCED=. The FAQ says of a timeout "Nothing is created twice" (see H-L2). The manual gives the log's defaults as buffer and info; the code has both and debug, so a log file appears in the course directory unasked. The FAQ's advice for a stuck sync is to set the level to debug, which it already is.
+- Checked: read; the properties, the log file and the debug lines run.
+- Smallest fix: correct the five places.
+
+*** E-F16 Most at-point commands refuse another course's file without saying why
+:PROPERTIES:
+:CUSTOM_ID: e-f16
+:END:
+
+- Severity: minor
+- Where: CW2-A5 step 3. =org-canvas-pull-at-point=, =org-canvas-show-at-point=, =org-canvas-adopt-at-point=, =org-canvas-browse-at-point=, =org-canvas-publish-at-point=.
+- What happens: the push names both directories and the command to switch. The others say "pages.org is not one of this course's Canvas files", or, for publish, "pages.org is not a file whose headings publish one at a time (assignments, quizzes, discussions and pages)", which contradicts itself.
+- Checked: run.
+- Smallest fix: call =org-canvas--check-active-course-file= first in each.
+
+*** E-F17 Setting the announcements aside breaks module items that link to one
+:PROPERTIES:
+:CUSTOM_ID: e-f17
+:END:
+
+- Severity: minor
+- Where: CW2-A4 step 6. =org-canvas--semester-set-aside=.
+- What happens: the whole file is renamed, so a module item for the welcome announcement gives "error: Module item links to missing file: announcements.org". If the user syncs anyway, the item is left out and the last line says only "1 skipped". This comes from the fix for A-F6.
+- Checked: run.
+- Smallest fix: leave an =announcements.org= with the title line behind, and name in the report the module items that link into the old file.
+
+*** E-F18 Warnings are not counted in the last line of a sync
+:PROPERTIES:
+:CUSTOM_ID: e-f18
+:END:
+
+- Severity: minor
+- Where: CW2-A7 step 8. =org-canvas--sync-report-global-counters=.
+- What happens: the default level is debug, so 18 headings made 407 log lines and 53 messages. Warnings about failed items are repeated at the end of the log. The others, such as the link that did not resolve in E-F8 or the removed module links in E-F10, sit in the middle, and the last line reads the same as after a clean run.
+- Checked: run.
+- Smallest fix: count the warnings and end with "3 warning(s) in *canvas-log*"; make info the default level, as the manual says.
+
+** Works well (group A)
+- The rollover: its report, a question that names the directory, and the warning for the original. Naming the original and answering no changed nothing.
+- A push at point from another course's file is refused before any request, with the way out in the message.
+- =C-g= during a sync is safe: the next run created only what was missing.
+- The import keeps student files out of git even when the wizard's offer was declined.
+- A role refusal is named and counted in the last line.
+- The drift report says in words that a change is the user's own and what a sync will do with it.
 
 * Group B: Weekly and Daily Work
 
