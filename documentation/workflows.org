@@ -331,7 +331,7 @@ If a TA or co-instructor edited something in Canvas:
 3. Choose: *push* (your version wins), *pull* (Canvas version wins), or *skip* (deal with it later).
 4. Use capital letters (*P*, *L*, *S*) to apply the same choice to all remaining conflicts of that content type.
 
-If you're certain your local files should always win: =M-x org-canvas-force-push=.  It overwrites every edit made on Canvas to the headings it sends, and asks once, naming the course, before it starts.
+If you're certain your local files should always win: =M-x org-canvas-force-push=.  It sends every heading, also those you did not change, overwrites every edit made on Canvas to them, and asks once, naming the course, before it starts.
 
 * Per-Assignment Workflow
 
@@ -612,7 +612,7 @@ Rubric rows, late statuses, comments) is its own feature, so
 they can grade the columns =assignments.org= declares without being
 able to push the file itself.  Reads are never refused, so everyone can
 still pull, run status and diff the whole course; =M-x org-canvas-sync=
-skips a refused file with a warning instead of aborting, so a
+passes over a refused file with a warning instead of aborting, so a
 collaborator's sync pushes their own files and names the rest.  An
 absent allowlist changes nothing — the course owner needs none.
 

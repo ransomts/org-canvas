@@ -149,7 +149,7 @@ A write outside the list is refused before a push starts — a sync, a
 push at point, a delete, a prune, an orphan cleanup, a publish, a
 grading push — with a message naming the file and where to grant it:
 add it to =org-canvas-write-allowlist= in =org-canvas-credentials.el=.
-=M-x org-canvas-sync= skips a refused file with a warning and carries
+=M-x org-canvas-sync= passes over a refused file with a warning, names it in its closing line and carries
 the run on, so a scoped collaborator's sync pushes their files and
 names the rest.  Reads are never refused: pull, status, diff, validate
 and the grading pulls all work unchanged.
@@ -815,7 +815,7 @@ All syncable headings support these properties:
 | =CANVAS_ROOT_GROUP=   | boolean   | Set by a pull on the course's root outcome group, which a push never sends |
 | =PUBLISHED=           | boolean   | Whether item is visible (default: true)   |
 
-=CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
+=CANVAS_UPDATED_AT= is saved after each successful push and is the baseline conflict detection compares the remote =updated_at= against.  Announcements, discussions and classic quizzes have no such time on Canvas; =CANVAS_HASH=, a digest of what Canvas held, takes its place there.  =CANVAS_CREATING= stands on a heading only while its first push is under way.  See [[*Conflict Detection][Conflict Detection]].  =CANVAS_DELETED= marks a heading whose item was deleted on Canvas; a push skips it.  See [[*Items Deleted on Canvas][Items Deleted on Canvas]].
 
 A boolean property is =true= or =false= in any letter case: =PUBLISHED: FALSE= is read as false by the push, as it is by =org-canvas-validate=, which reports any other value as an error (#693).
 
@@ -3649,6 +3649,8 @@ differs from the server's, and it exists on courses that are only ever pushed.
 Entries synced before it existed fall back to the file-level =#+LAST_SYNCED=
 header.
 
+Canvas gives no such time for announcements, discussions and classic quizzes. For these, a push and a pull store =CANVAS_HASH= on the heading, a short digest of what Canvas holds in each field the heading owns, and a field that later holds something else is a conflict like any other; the log names the field. Changes Canvas makes to a text by itself do not count. An entry synced before the digest existed gets it at the next sync that finds the two sides equal; until then a change made on Canvas cannot be told from yours, and the log says where the two differ. The questions of a classic quiz are not part of the digest, and modules, assignment groups and group categories have neither a time nor a digest.
+
 That header is written after every pull, and advanced after any successful
 push into the file -- a full sync, or a single heading synced at point.  It
 used to move only on the full-sync path, so a file maintained by at-point
@@ -3711,10 +3713,10 @@ A push of one heading -- at point, by title, or through =org-canvas-sync-heading
 When a conflict is detected, org-canvas opens a =*canvas-conflict*= buffer showing a side-by-side comparison of the local and remote versions:
 
 - Timestamps (the local baseline -- =CANVAS_UPDATED_AT=, or the file-level
-  =#+LAST_SYNCED= when the entry has none -- vs remote =updated_at=)
+  =#+LAST_SYNCED= when the entry has none -- vs remote =updated_at=), in the course's time zone
 - Title differences (if the title changed remotely)
 - Every property that differs, such as the due date, points or publish state, with both values
-- The differences in the text, or a line saying the text is the same
+- The differences in the text, compared as words, one paragraph to a line, or a line saying the text is the same
 
 You then choose an action with a single keypress.  =p= pushes here; in the drift report the same key pulls, and both prompts name the direction:
 
@@ -3767,8 +3769,8 @@ this, a remote-modified entry killed the run outright: =read-char-choice= in a
 batch Emacs signals an end-of-file rather than taking a default.
 
 Note that =org-canvas-force-push= is not the same thing.  It disables conflict
-detection entirely and overwrites every remote edit without looking, after
-asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
+detection entirely, sends every heading, also one you did not change, and
+overwrites every remote edit without looking, after asking once and naming the course (batch and =org-canvas-assume-yes= answer yes);
 =org-canvas-conflict-strategy= still detects the conflict and applies your
 standing answer to it.
 
@@ -3789,14 +3791,16 @@ a hit it asks:
 
 - *Adopt* stamps the heading with the existing id and its =updated_at=, then
   updates that item instead of creating a second.  This is the usual answer.
-- *Skip* leaves the heading alone; it is named among the skipped in the sync
-  summary so the number of pushes does not quietly shrink.
+- *Skip* leaves the heading alone; the sync summary names it and counts it as
+  a duplicate, apart from the skipped, so the number of pushes does not quietly shrink.
 - *Create anyway* does what the sync used to do.  Titles are not unique on
   Canvas, so this remains available -- as the explicit choice, not the default.
 
 An item that another heading of the file is already stamped with is never
 adopted: two weekly announcements may share a title, and adopting would
 overwrite the earlier one.  The prompt then offers only skip and create.
+
+When Emacs ends in the middle of a create, the item may be on Canvas and its id not in your file. The heading then keeps =CANVAS_CREATING=, written just before the request, and the next push takes the item without asking, but only when exactly one item has the title, it was not there before the create, and it says exactly what the heading says. Anything else may be a colleague's, and gets the question above.
 
 When Canvas's list cannot be read, a sync creates nothing in that run: the new
 headings are counted as failed and the next sync tries them again.  Updates go
@@ -3818,8 +3822,11 @@ item list is read once, and only when a child lacks a stamp.  A New Quiz asks
 the same adopt/skip/create question as any other top-level item, listing the
 course's New Quizzes for it, and is skipped with the ids named when several carry its title (#692).  An outcome or outcome group is looked up under
 its parent before it is created.  And when an update finds its stamped id
-gone (a 404), the recovery looks the title up before it creates again, and
-updates the item that still carries it.  Classic quiz question groups are
+gone (a 404, or a classic quiz or page that was deleted and still takes an
+update), the recovery looks the title up before it creates again. An item that
+still carries it, and is no other heading's, is updated only when you answer
+adopt; a batch run without a strategy leaves the heading alone and reports it
+as a duplicate.  Classic quiz question groups are
 listed through the route the quiz pull reads, which Canvas answers though its
 published API leaves it out (#692).
 
@@ -3828,7 +3835,7 @@ published API leaves it out (#692).
 | Command                | Description                                  |
 |------------------------+----------------------------------------------|
 | =org-canvas-sync=        | Sync with conflict detection (default)       |
-| =org-canvas-force-push=  | Sync without conflict detection (overwrites; asks first) |
+| =org-canvas-force-push=  | Send every heading without conflict detection (overwrites; asks first) |
 
 ** Scope
 
@@ -5501,7 +5508,7 @@ Each content type can be pulled individually:
 | =org-canvas-pull-files=               | Pull file metadata and download files |
 | =org-canvas-pull-calendar-events=      | Pull calendar events                  |
 
-Each of them, and each pull of one heading, works as =org-canvas-pull-all= does in three ways.  It runs the preflight check (see [[*Preflight Check][Preflight Check]]) before it reads anything.  A pull of a whole file asks before overwriting a file that already holds content (classic quizzes, New Quizzes, modules, outcomes and files included); in batch, or with =org-canvas-assume-yes=, the answer is yes, and inside =org-canvas-pull-all= the one question it asks covers every type.  And it keeps its own pull summary: anything it skipped or could not write, and any heading it found deleted on Canvas, is printed at the end into =*org-canvas-pull-summary*= (to standard output in batch), not only named in the closing line.  A pull also resets the push baseline of each heading it writes: =CANVAS_UPDATED_AT= takes Canvas's =updated_at= and =PAYLOAD_HASH= is dropped, so the next push raises no conflict about a change the file already holds.  An item whose description or body Canvas holds empty empties the heading's text; only an item that does not carry the field at all leaves the text alone.
+Each of them, and each pull of one heading, works as =org-canvas-pull-all= does in three ways.  It runs the preflight check (see [[*Preflight Check][Preflight Check]]) before it reads anything.  A pull of a whole file asks before overwriting a file that already holds content (classic quizzes, New Quizzes, modules, outcomes and files included); the question names the headings you edited since their last push.  In batch, or with =org-canvas-assume-yes=, the answer is yes, but those headings are left as they are and listed in the pull summary, unless =org-canvas-pull-overwrite-unpushed= is set.  A heading you pulled and have not pushed since is not recognised as edited.  A sub-heading tagged =:noexport:= is kept.  Inside =org-canvas-pull-all= the one question it asks covers every type.  And it keeps its own pull summary: anything it skipped or could not write, and any heading it found deleted on Canvas, is printed at the end into =*org-canvas-pull-summary*= (to standard output in batch), not only named in the closing line.  A pull also resets the push baseline of each heading it writes: =CANVAS_UPDATED_AT= takes Canvas's =updated_at= and =PAYLOAD_HASH= is dropped, so the next push raises no conflict about a change the file already holds.  An item whose description or body Canvas holds empty empties the heading's text; only an item that does not carry the field at all leaves the text alone.
 
 ** Pulling One Heading
 
@@ -6532,11 +6539,11 @@ Day-to-day workflow for an instructor maintaining a live course.
 
 When multiple people edit content -- some via Org files, others via the Canvas web UI.
 
-1. *Enable conflict detection.*  This is on by default (=org-canvas-detect-conflicts= is =t=).  Before each update, org-canvas compares the remote =updated_at= against the baseline recorded at the last sync -- the heading's =CANVAS_UPDATED_AT=, or the file-level =#+LAST_SYNCED= header for entries synced before that property existed.
+1. *Enable conflict detection.*  This is on by default (=org-canvas-detect-conflicts= is =t=).  Before each update, org-canvas compares the remote =updated_at= against the baseline recorded at the last sync -- the heading's =CANVAS_UPDATED_AT=, or the file-level =#+LAST_SYNCED= header for entries synced before that property existed.  Announcements, discussions and classic quizzes are compared by their content instead.
 
 2. *Resolve conflicts interactively.*  If a TA edited an assignment in Canvas and you modified the same heading locally, =org-canvas-sync= opens a diff buffer showing both versions and prompts you to *push* (overwrite Canvas), *pull* (accept the TA's changes into your Org file), or *skip* (leave both untouched for now).  Use capital letters (=P=, =L=, =S=) to apply the same choice to all remaining conflicts.
 
-3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to bypass conflict detection entirely.  It asks once before it overwrites anything.
+3. *Force push when needed.*  If you're confident your local version should always win, use =M-x org-canvas-force-push= to send every heading and bypass conflict detection entirely.  It asks once before it overwrites anything.
 
 4. *Divide responsibilities.*  Consider splitting ownership -- the instructor manages content via Org files, TAs handle grading and student-facing interactions in Canvas.  Conflict detection prevents accidental overwrites in the overlap.
 
@@ -6762,6 +6769,7 @@ Set =org-canvas-assume-yes= to =t= to get the same behavior in an interactive Em
 | Variable                 | Default | Description                                      |
 |--------------------------+---------+--------------------------------------------------|
 | =org-canvas-assume-yes=    | =nil=     | Answer yes to non-destructive confirmations      |
+| =org-canvas-pull-overwrite-unpushed= | =nil= | Let such a pull replace headings edited since their last push |
 
 This covers prompts that merely confirm the operation you already asked for, such as "sections.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
 
@@ -6826,7 +6834,7 @@ Additional logging variables:
 
 | Variable                        | Description                      |
 |---------------------------------+----------------------------------|
-| =org-canvas-log-level=            | Minimum log level (default: info)|
+| =org-canvas-log-level=            | Minimum log level (default: debug)|
 | =org-canvas-log-destination=      | Where to log (default: buffer)   |
 | =org-canvas-log-file=             | Log file path                    |
 | =org-canvas-log-request-bodies=   | Log full request/response bodies |

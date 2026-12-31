@@ -355,6 +355,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: UC-16 (1b) says an expired token stops the run. It does not: all 15 remaining pushes failed one by one, later headings were reported as "not created: the list ... could not be read ... Sync again", and the last line says "15 failed. Check *canvas-log*". A read-only course gets a 388-character refusal for each heading. Nothing wrong is sent.
 - Checked: run.
 - Smallest fix: stop the run at the first credentials error or read-only refusal, with that error as the last message. Check the read-only mark before the first request.
+- Status: fixed on 2026-12-31, the first expired token or read-only refusal stops the run and is its last message (PUSH-62)
 
 *** E-F14 An item with sub-headings gets a table of contents and numbered headings on Canvas
 :PROPERTIES:
@@ -410,6 +411,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the default level is debug, so 18 headings made 407 log lines and 53 messages. Warnings about failed items are repeated at the end of the log. The others, such as the link that did not resolve in E-F8 or the removed module links in E-F10, sit in the middle, and the last line reads the same as after a clean run.
 - Checked: run.
 - Smallest fix: count the warnings and end with "3 warning(s) in *canvas-log*"; make info the default level, as the manual says.
+- Status: fixed on 2026-12-31, the closing line counts the warnings; debug stays the default level, and the manual now says so (PUSH-52)
 
 ** Works well (group A)
 - The rollover: its report, a question that names the directory, and the warning for the original. Naming the original and answering no changed nothing.
@@ -620,6 +622,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: A TA moved the due date of HW 5, and the dates and points of HW 6. The instructor runs force push, because "your local files should always win", and says yes to "overwriting any edits made on Canvas to the headings it sends". Result: "Skipping 'HW 5' (unchanged)", "Skipping 'HW 6' (unchanged)", "Sync complete: 1 synced, 3 skipped, 0 failed." The TA's dates stay. Turning conflict detection off also turns off the check that takes such headings off the "unchanged" path, so only headings also edited in Org are sent. The manual says it "overwrites every remote edit without looking".
 - Checked: run (b9.el)
 - Smallest fix: in a force push do not skip on a matching hash. A docs-only fix: say that it sends only headings changed in Org, and to use =P= at the conflict prompt for the rest.
+- Status: fixed on 2026-12-31, a force push sends every heading, changed here or not (PUSH-63)
 
 *** F-F4 Every whole sync asks a routine question, and the one that deletes an extension follows it
 :PROPERTIES:
@@ -642,6 +645,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: A due date moved from Wednesday to Thursday shows as "DUE_AT org: <2027-09-16 Thu 23:59> canvas: 2027-09-16T03:59:00Z". Both say the 16th; Canvas holds Wednesday the 15th, 23:59. =A= asks "Replace it with Canvas's value (DUE_AT: <2027-09-16 Thu 23:59> -> 2027-09-16T03:59:00Z)?". The conflict screen and the override question do the same ("due 2027-09-30T03:59:00Z" is the 29th). Every 23:59 deadline is hit, in any zone west of UTC, on the screens the first round's fixes added so that dates could be compared. The EXTRA rows already show local time.
 - Checked: run (b4.el, b9.el, b10.el)
 - Smallest fix: format Canvas's date as the pull writes it, in all four places.
+- Status: fixed on 2026-12-31, on the conflict screen: Canvas times are shown in the course's zone (PUSH-23); the drift report and the override question are fixed apart from this
 
 *** F-F6 The conflict screen marks every paragraph as changed
 :PROPERTIES:
@@ -653,6 +657,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: The screen compares raw HTML. The push writes =<p>=, a line break and the text; a web edit is stored as =<p>text</p>=. With one word changed in the fifth of eight paragraphs, the screen showed 30 red lines and 8 green ones and nothing pointed at the word. The drift report on the same page showed exactly the place: "…t chapter 5. Paragraph 6" against "…t chapter 6. Paragraph 6".
 - Checked: run (c1.el); that Canvas's editor stores paragraphs in that form is an assumption
 - Smallest fix: compare the two texts as the drift report normalizes them, one paragraph per line, and drop the "diff -u ..." and "Diff finished" lines.
+- Status: fixed on 2026-12-31, the conflict screen compares the words, one paragraph per line, without the command lines of diff (PUSH-23)
 
 *** F-F7 Hiding a week with PUBLISHED: false on the module leaves its content public
 :PROPERTIES:
@@ -675,6 +680,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: The prompt says that another heading owns the item, and offers skip or create. After =s=: "not pushed — Canvas already holds this title; adopt it with M-x org-canvas-adopt-at-point or rename." Doing that gives "Nothing on Canvas is titled 'O' (id 110 is already claimed by another heading)", which contradicts itself. The way to post it, push again and press =c=, is not mentioned.
 - Checked: run (c21.el)
 - Smallest fix: when the item is owned, say "push again and press c to post it as a new item, or rename it".
+- Status: fixed on 2026-12-31, for a title another heading owns the message says to push again and press c, or rename
 
 *** F-F9 A sub-heading in a body puts a table of contents and numbers on the student's page
 :PROPERTIES:
@@ -1172,6 +1178,7 @@ Questions asked: 0.
 - What happens: "Outcome 'Control Flow' unchanged — skipped, but Canvas no longer has it: delete the heading, or remove its id to create it again." The check reads =outcome_groups/909=, but 909 is the outcome's id, not a group's, so the answer is a 404. =M-x org-canvas-diff-at-point= says "MISSING (id 909 is not in this course)" for the same reason. It happens for every unchanged outcome pushed at point. The whole-file sync is right: its check leaves this type out on purpose. Removing the id is harmless, since the push then finds the outcome by title; deleting the heading loses the text.
 - Checked: run, with the requests recorded. That Canvas answers 404 there is judgement.
 - Smallest fix: skip the check when the feature has a =:list-query= and the heading is not one of its headings, as =org-canvas--sync-item-gone-p= does; or give level-2 headings their own item URL, =outcomes/ID=. The same in =org-canvas-diff-at-point=.
+- Status: fixed on 2026-12-31, a push at point asks only for items the type's list holds; org-canvas-diff-at-point is fixed apart from this
 
 *** HW-F2 Prune deletes what the orphan cleanup holds back, and the workflow says it does not
 :PROPERTIES:
@@ -1194,6 +1201,7 @@ Questions asked: 0.
 - What happens: the TA moved a deadline from 23:59 to 18:59 on the same day. The screen shows "Local: <2027-01-05 Tue 23:59>" and "Canvas: 2027-01-05T23:59:00Z". They look the same and are five hours apart. The user concludes that nothing changed and presses =p=, which is what D-F5 was about. For an evening deadline the Canvas day is also one ahead. EXTRA rows of the same report do show local time.
 - Checked: run, in New York time
 - Smallest fix: print a timestamp property's Canvas value as an Org timestamp in the course's zone, as the EXTRA rows do.
+- Status: fixed on 2026-12-31, on the conflict screen: Canvas times are shown in the course's zone (PUSH-23); the drift report is fixed apart from this
 
 *** HW-F4 A rubric on a discussion never attaches, and the sync counts the discussion as synced
 :PROPERTIES:
@@ -1249,6 +1257,7 @@ Questions asked: 0.
 - What happens: with that as the only problem, =sync= ends "0 synced, 1 skipped, 0 failed", exit 0, every night. =push "assignment:Essay 2"= says "not pushed — Canvas already holds this title" and "1 stopped", exit 0. The first round saw this case together with a conflict, and only the conflict was fixed. It is what a colleague who did not get the stamps meets.
 - Checked: run
 - Smallest fix: count a duplicate as its own number in the closing line and exit 1, as for a conflict.
+- Status: fixed on 2026-12-31, a title already on Canvas has its own count in the closing line (PUSH-29); the exit status of the shell is fixed apart from this
 
 *** HW-F9 The preview of =extend= does not say which date it read, and dates that cannot exist are taken
 :PROPERTIES:
@@ -1271,6 +1280,7 @@ Questions asked: 0.
 - What happens: an edited heading whose item the TA deleted shows as "Would update 'Essay 3'". The sync then creates it, published, under a new id. The user finds out afterwards, when the only way back is to delete it.
 - Checked: run
 - Smallest fix: when the listing the dry run has already read lacks the id, say "Would create again: deleted on Canvas".
+- Status: fixed on 2026-12-31, the dry run says "Would CREATE AGAIN ... (deleted on Canvas)" (PUSH-12)
 
 *** HW-F11 Files refused by the allowlist are only "skipped" in the closing line
 :PROPERTIES:
@@ -1282,6 +1292,7 @@ Questions asked: 0.
 - What happens: a TA allowed only pages.org who also edited assignments.org reads "Sync complete: 0 synced, 16 skipped, 0 failed." and exits 0 in the shell. "Skipped" is also the word for unchanged headings, and 14 of the 16 files do not even exist. The names are in the log, among 32 warnings.
 - Checked: run
 - Smallest fix: "N file(s) not yours to push: assignments.org" in the closing line, counting only files that exist.
+- Status: fixed on 2026-12-31, the closing line names the files the allowlist leaves out, only those that exist (PUSH-42)
 
 *** HW-F12 Taking the grading or the checkpoints off a discussion says "synced" and sends nothing about it
 :PROPERTIES:
