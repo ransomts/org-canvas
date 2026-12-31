@@ -1506,7 +1506,7 @@ a heading the parser declines answers :skip, as the runner would count it."
                  (lambda () (setq forced-during-run org-canvas--file-force-upload))))
         (org-canvas-files-force-reupload)
         (expect forced-during-run :to-be t)
-        (expect asked :to-match "new Canvas file id")
+        (expect asked :to-match "Upload every file in files.org again, replacing what Canvas holds even if")
         ;; and the flag does not outlive the run
         (expect org-canvas--file-force-upload :to-be nil))))
 
@@ -1522,7 +1522,7 @@ a heading the parser declines answers :skip, as the runner would count it."
   (it "forces just the entry at point"
     (let ((forced-during-run nil))
       (with-temp-org-buffer
-       "* doc.pdf
+       "* [[file:content/doc.pdf][doc.pdf]]
 :PROPERTIES:
 :CANVAS_ID: 42
 :END:
@@ -1540,7 +1540,7 @@ a heading the parser declines answers :skip, as the runner would count it."
   (it "warns when the forced upload had to recreate the file"
     (let ((warnings nil))
       (with-temp-org-buffer
-       "* doc.pdf
+       "* [[file:content/doc.pdf][doc.pdf]]
 :PROPERTIES:
 :CANVAS_ID: 42
 :END:
@@ -1557,18 +1557,57 @@ a heading the parser declines answers :skip, as the runner would count it."
                     (push (apply #'format fmt args) warnings)))
                  ((symbol-function 'message) #'ignore))
          (org-canvas-force-reupload-file-at-point)
-         (expect (car warnings) :to-match "moved folders")))))
+         (expect (car warnings) :to-match "moved to another folder")))))
 
   (it "does nothing when the confirmation is declined"
     (let ((synced nil))
       (with-temp-org-buffer
-       "* doc.pdf\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\n"
+       "* [[file:content/doc.pdf][doc.pdf]]\n:PROPERTIES:\n:CANVAS_ID: 42\n:END:\n"
        (org-back-to-heading)
        (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) nil))
                  ((symbol-function 'org-canvas-sync-file-at-point)
                   (lambda () (setq synced t) (org-canvas--sync-make-ctx))))
          (org-canvas-force-reupload-file-at-point)
-         (expect synced :to-be nil))))))
+         (expect synced :to-be nil)))))
+
+  (it "refuses a folder heading, or another file's, before it asks"
+    (let ((asked nil))
+      (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) (setq asked t))))
+        (with-temp-org-buffer "* Week 1\n"
+          (org-back-to-heading)
+          (expect (org-canvas-force-reupload-file-at-point) :to-throw 'user-error))
+        (with-test-course (dir :files '(("pages.org" . "* A page\n") ("files.org" . "")))
+          (with-current-buffer (find-file-noselect (expand-file-name "pages.org" dir))
+            (goto-char (point-min))
+            (expect (org-canvas-force-reupload-file-at-point) :to-throw 'user-error))))
+      (expect asked :to-be nil)))
+
+  (it "says that the module links are gone and what restores them"
+    (let ((said nil))
+      (with-temp-org-buffer "* [[file:content/doc.pdf][Lecture 1]]\n"
+        (org-back-to-heading)
+        (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) t))
+                  ((symbol-function 'org-canvas-sync-file-at-point)
+                   (lambda ()
+                     (let ((ctx (org-canvas--sync-make-ctx)))
+                       (org-canvas--ctx-push ctx :file-recreated-ids "Lecture 1")
+                       ctx)))
+                  ((symbol-function 'org-canvas--log-warning) #'ignore)
+                  ((symbol-function 'message)
+                   (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+          (org-canvas-force-reupload-file-at-point)))
+      (expect said :to-match "\\`Re-uploaded 'Lecture 1'\\.  .*removed the module links to it; run M-x org-canvas-sync-modules")))
+
+  (it "does not say it was re-uploaded when it was not"
+    (let ((said nil))
+      (with-temp-org-buffer "* [[file:content/doc.pdf][Lecture 1]]\n"
+        (org-back-to-heading)
+        (cl-letf (((symbol-function 'org-canvas--confirm) (lambda (_) t))
+                  ((symbol-function 'org-canvas-sync-file-at-point)
+                   (lambda () (org-canvas--sync-make-ctx :outcome 'duplicate)))
+                  ((symbol-function 'message) (lambda (&rest _) (setq said t))))
+          (org-canvas-force-reupload-file-at-point)))
+      (expect said :to-be nil))))
 
 ;;;; Overwrite in place instead of delete-and-upload (issue #77)
 
@@ -1579,9 +1618,8 @@ a heading the parser declines answers :skip, as the runner would count it."
                  (lambda (_l fmt &rest args)
                    (setq warned (apply #'format fmt args)))))
         (org-canvas--file-warn-recreated-ids '("lecture.pdf"))
-        (expect warned :to-match "moved folders")
-        (expect warned :to-match "'lecture.pdf'")
-        (expect warned :to-match "modules sync restores them")))))
+        (expect warned :to-match "'lecture.pdf' moved to another folder")
+        (expect warned :to-match "run M-x org-canvas-sync-modules")))))
 
 (describe "org-canvas--file-warn-changed-ids"
   (before-each (test-org-canvas-reset-file-caches)
@@ -3092,7 +3130,7 @@ MORE is passed on to `org-canvas--sync-make-ctx'."
 
   (it "is named bare in the forced upload's prompt and closing line"
     (let ((asked nil) (said nil))
-      (with-temp-org-buffer "* TODO [#A] COMMENT doc.pdf :draft:\n"
+      (with-temp-org-buffer "* TODO [#A] COMMENT [[file:content/doc.pdf][doc.pdf]] :draft:\n"
         (goto-char (point-min))
         (cl-letf (((symbol-function 'org-canvas--file-force-confirm)
                    (lambda (what) (setq asked what) t))

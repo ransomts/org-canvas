@@ -44,19 +44,82 @@ check makes."
 SIZE is used for logging and to decide staleness; may be nil.  With
 FORCE, overwrite the local file whatever its size — that is what
 resolving a conflict by pulling means, and the user chose it at the
-diff prompt."
+diff prompt.  The download lands beside LOCAL-PATH and takes its place
+once it is whole, so a broken one leaves the old file."
   (when (and download-url
              (or force (org-canvas--file-pull-stale-p local-path size)))
-    (condition-case err
-        (progn
-          (make-directory (file-name-directory local-path) t)
-          (org-canvas--log-info org-canvas--logger
-            "[Download] %s (%s bytes)" display-name (or size "?"))
-          (url-copy-file download-url local-path t))
-      (error
-       (org-canvas--log-warning org-canvas--logger
-         "[Download] Failed for %s: %s"
-         display-name (error-message-string err))))))
+    (let ((partial (concat local-path ".part")))
+      (condition-case err
+          (progn
+            (make-directory (file-name-directory local-path) t)
+            (org-canvas--log-info org-canvas--logger
+              "[Download] %s (%s bytes)" display-name (or size "?"))
+            (url-copy-file download-url partial t)
+            (rename-file partial local-path t))
+        (error
+         (ignore-errors (delete-file partial))
+         (org-canvas--log-warning org-canvas--logger
+           "[Download] Failed for %s: %s"
+           display-name (error-message-string err)))))))
+
+(defvar org-canvas--file-pull-kept nil
+  "Names of the local files the running files pull did not overwrite.")
+
+(defun org-canvas--file-pull-edited-p (pos local-path size)
+  "Return non-nil when the pull of SIZE bytes would lose LOCAL-PATH.
+That is an existing file of another size which is not what the heading
+at POS last recorded: neither the bytes its last push sent
+\(PAYLOAD_HASH) nor, with none, the size its last pull wrote (SIZE).
+Read before the heading is stamped anew."
+  (and (file-exists-p local-path)
+       (org-canvas--file-pull-stale-p local-path size)
+       (let ((parts (org-canvas--file-hash-parts
+                     (org-entry-get pos org-canvas--prop-payload-hash)))
+             (pulled (org-entry-get pos "SIZE")))
+         (if parts
+             (not (equal (car parts)
+                         (org-canvas--file-bytes-hash (list :local-path local-path))))
+           (not (equal pulled
+                       (number-to-string
+                        (file-attribute-size (file-attributes local-path)))))))))
+
+(defun org-canvas--file-pull-stamp-and-fetch (pos item local-path)
+  "Stamp the heading at POS from ITEM, a Canvas file, and fetch its bytes.
+They go to LOCAL-PATH unless it holds work Canvas has not
+\(`org-canvas--file-pull-edited-p').  Such a file is kept and named, and
+the heading keeps its baseline, so that a push still sees that Canvas's
+copy is another one and asks.  It keeps it as well when the download
+failed, or the next pull would take the old file for an edited one."
+  (let* ((name (alist-get 'display_name item))
+         (size (alist-get 'size item))
+         (edited (org-canvas--file-pull-edited-p pos local-path size))
+         (before (mapcar (lambda (property)
+                           (cons property (org-entry-get pos property)))
+                         (list "CANVAS_UPDATED_AT" "SIZE"
+                               org-canvas--prop-payload-hash))))
+    (org-canvas-org-save-sync-state pos (alist-get 'id item))
+    (org-canvas--file-pull-set-properties pos item)
+    (unless edited
+      (org-canvas--file-pull-download name (alist-get 'url item) local-path size))
+    (when (and (file-exists-p local-path)
+               (org-canvas--file-pull-stale-p local-path size))
+      (pcase-dolist (`(,property . ,value) before)
+        (when value
+          (org-canvas-org-set-property pos property value))))
+    (when edited
+      (push name org-canvas--file-pull-kept)
+      (org-canvas--log-warning org-canvas--logger
+        "[Download] '%s' was changed here since its last sync, so it was kept and Canvas's copy not downloaded.  To take that one, rename %s and pull again"
+        name local-path))))
+
+(defun org-canvas--file-pull-kept-note ()
+  "Return the closing line's tail naming the local files a pull kept."
+  (if (null org-canvas--file-pull-kept)
+      ""
+    (format ", %d kept as changed here (%s)"
+            (length org-canvas--file-pull-kept)
+            (mapconcat (lambda (name) (format "'%s'" name))
+                       (reverse org-canvas--file-pull-kept) ", "))))
 
 (defun org-canvas--file-pull-folder-relative-path (full-name)
   "Return FULL-NAME with the Canvas \"course files\" prefix stripped.
@@ -143,9 +206,7 @@ emitted so far."
   "Emit a heading + properties for ITEM at DEPTH under REL-PATH.
 CONTEXT is the pull's `org-canvas--file-pull-context': it counts the
 file and is asked to download it to CONTENT-DIR/REL-PATH/DISPLAY_NAME."
-  (let* ((id (alist-get 'id item))
-         (display-name (alist-get 'display_name item))
-         (download-url (alist-get 'url item))
+  (let* ((display-name (alist-get 'display_name item))
          (local-rel (if (string-empty-p rel-path)
                         display-name
                       (concat rel-path "/" display-name)))
@@ -158,14 +219,11 @@ file and is asked to download it to CONTENT-DIR/REL-PATH/DISPLAY_NAME."
          (local-path (org-canvas--file-safe-local-path
                       local-rel (org-canvas--file-pull-context-content-dir context))))
     (insert (make-string depth ?*) " " heading-text "\n")
-    (let ((pos (save-excursion (forward-line -1) (point))))
-      (org-canvas-org-save-sync-state pos id)
-      (org-canvas--file-pull-set-properties pos item))
     (setcar counter (1+ (car counter)))
     (message "Files [%d/%d] Pulling '%s'..." (car counter)
              (org-canvas--file-pull-context-total context) display-name)
-    (org-canvas--file-pull-download
-     display-name download-url local-path (alist-get 'size item))))
+    (org-canvas--file-pull-stamp-and-fetch
+     (save-excursion (forward-line -1) (point)) item local-path)))
 
 (defun org-canvas--file-pull-common-prefix-len (a b)
   "Return the count of leading elements shared between lists A and B."
@@ -352,10 +410,7 @@ REL-PATH places the download under CONTENT-DIR."
                         display-name
                       (concat rel-path "/" display-name)))
          (local-path (org-canvas--file-safe-local-path local-rel content-dir)))
-    (org-canvas-org-save-sync-state (point) (alist-get 'id item))
-    (org-canvas--file-pull-set-properties (point) item)
-    (org-canvas--file-pull-download
-     display-name (alist-get 'url item) local-path (alist-get 'size item))))
+    (org-canvas--file-pull-stamp-and-fetch (point) item local-path)))
 
 (defun org-canvas--file-pull-refresh-at (pos item rel-path content-dir)
   "Refresh the heading at POS in place from ITEM under REL-PATH.
@@ -434,7 +489,6 @@ Preserves existing CANVAS_ID matches in place; new files are appended."
       (cl-incf count)
       (let* ((id (alist-get 'id item))
              (display-name (alist-get 'display_name item))
-             (download-url (alist-get 'url item))
              (local-path (org-canvas--file-safe-local-path display-name content-dir))
              (heading-text (org-link-make-string
                             (format "file:content/%s" display-name)
@@ -443,10 +497,7 @@ Preserves existing CANVAS_ID matches in place; new files are appended."
              (pos (org-canvas--pull-upsert-heading file id heading-text)))
         (message "Files [%d/%d] Pulling '%s'..." count total display-name)
         (goto-char pos)
-        (org-canvas-org-save-sync-state pos id)
-        (org-canvas--file-pull-set-properties pos item)
-        (org-canvas--file-pull-download
-         display-name download-url local-path (alist-get 'size item))))
+        (org-canvas--file-pull-stamp-and-fetch pos item local-path)))
     count))
 
 (defun org-canvas--file-pull-mark-unlisted (file remote)
@@ -504,7 +555,8 @@ is marked CANVAS_DELETED, so a push skips it (issue #399).
 
 A file whose local copy is already the right size is not downloaded
 again, so refreshing a large course costs one listing rather than every
-byte."
+byte.  A local copy you changed since its last sync is never
+overwritten: it is kept and named in the closing line."
   (interactive)
   (org-canvas--start-operation "PULLING FILES")
   (org-canvas--pull-run #'org-canvas--files-pull-run))
@@ -512,7 +564,8 @@ byte."
 (defun org-canvas--files-pull-run ()
   "Pull the course's files, inside the pull command's run."
   (org-canvas--pull-preflight)
-  (let* ((file (expand-file-name org-canvas-files-file))
+  (let* ((org-canvas--file-pull-kept nil)
+         (file (expand-file-name org-canvas-files-file))
          (content-dir (expand-file-name
                        "content" (file-name-directory file)))
          (folder-map (condition-case err
@@ -540,7 +593,8 @@ byte."
                   (added (plist-get stats :added))
                   (moved (plist-get stats :moved))
                   (updated (plist-get stats :updated))
-                  (note (org-canvas--file-pull-mark-unlisted file remote)))
+                  (note (concat (org-canvas--file-pull-mark-unlisted file remote)
+                                (org-canvas--file-pull-kept-note))))
              (org-canvas--pull-write-file-header)
              (org-canvas--save-buffer)
              (org-canvas--log-info org-canvas--logger
@@ -556,13 +610,15 @@ byte."
              (org-canvas--save-buffer)
              (org-canvas--log-info org-canvas--logger
                "Files pull complete (fresh tree): %d files" emitted)
-             (message "Files pull complete: %d files." emitted)))
+             (message "Files pull complete: %d files%s." emitted
+                      (org-canvas--file-pull-kept-note))))
           ('flat
            (org-canvas--log-info org-canvas--logger
              "[Files] Existing flat files.org detected; running flat upsert. Delete files.org and re-pull to rebuild folder hierarchy.")
            (let* ((emitted
                    (org-canvas--file-pull-emit-flat file remote content-dir))
-                  (note (org-canvas--file-pull-mark-unlisted file remote)))
+                  (note (concat (org-canvas--file-pull-mark-unlisted file remote)
+                                (org-canvas--file-pull-kept-note))))
              (org-canvas--pull-write-file-header)
              (org-canvas--save-buffer)
              (org-canvas--log-info org-canvas--logger

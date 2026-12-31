@@ -32,7 +32,7 @@
                      (lambda (_url path &rest _args)
                        (setq downloaded path))))
             (org-canvas--file-pull-download "test.pdf" "https://example.com/test.pdf" local-path 1024)
-            (expect downloaded :to-equal local-path))
+            (expect downloaded :to-equal (concat local-path ".part")))
         (delete-directory temp-dir t))))
 
   (it "skips when the local copy is already the right size (issue #158)"
@@ -92,6 +92,23 @@
             (org-canvas--file-pull-download "fail.pdf" "https://example.com/f" local-path nil))
         (delete-directory temp-dir t))))
 
+  (it "leaves the old copy whole when the download breaks off"
+    (let* ((temp-dir (make-temp-file "file-pull-test" t))
+           (local-path (expand-file-name "a.txt" temp-dir)))
+      (unwind-protect
+          (progn
+            (with-temp-file local-path (insert "old"))
+            (cl-letf (((symbol-function 'url-copy-file)
+                       (lambda (_url path &rest _)
+                         (with-temp-file path (insert "ha"))
+                         (error "Connection lost")))
+                      ((symbol-function 'org-canvas--log-warning) #'ignore))
+              (org-canvas--file-pull-download "a.txt" "https://example.com/a" local-path 9))
+            (expect (directory-files temp-dir nil "a") :to-equal '("a.txt"))
+            (expect (with-temp-buffer (insert-file-contents local-path) (buffer-string))
+                    :to-equal "old"))
+        (delete-directory temp-dir t))))
+
   (it "skips when download-url is nil"
     (let* ((temp-dir (make-temp-file "file-pull-test" t))
            (local-path (expand-file-name "nourl.pdf" temp-dir))
@@ -114,11 +131,70 @@
                        (with-temp-file path (insert "x")))))
             (org-canvas--file-pull-download
              "lab.pdf" "https://example.com/lab.pdf" nested-path 1)
-            (expect downloaded :to-equal nested-path)
+            (expect (directory-files (file-name-directory nested-path) nil "lab")
+                    :to-equal '("lab.pdf"))
             (expect (file-directory-p
                      (expand-file-name "Labs/Week 1" temp-dir))
                     :to-be-truthy))
         (delete-directory temp-dir t)))))
+
+(describe "a files pull and a local file changed since (H-L6)"
+  (before-each (test-org-canvas-reset-file-caches))
+
+  (let ((pull
+         (lambda (drawer local &optional broken)
+           (with-test-course (dir :files (list (cons "files.org"
+                                                     (format "* [[file:content/a.txt][a.txt]]\n:PROPERTIES:\n:CANVAS_ID: 5\n:CANVAS_UPDATED_AT: 2026-01-01T00:00:00Z\n%s:END:\n" drawer))))
+             (let ((path (expand-file-name "content/a.txt" dir))
+                   (org-canvas-assume-yes t)
+                   (said nil))
+               (make-directory (file-name-directory path) t)
+               (with-temp-file path (insert local))
+               (with-org-canvas-test-config
+                 (cl-letf (((symbol-function 'org-canvas-api-request)
+                            (lambda (_m url &rest _)
+                              (when (string-match-p "/files\\'" url)
+                                (vector '((id . 5) (display_name . "a.txt") (size . 3)
+                                          (url . "https://x/a") (folder_id . 1)
+                                          (updated_at . "2026-02-02T00:00:00Z"))))))
+                           ((symbol-function 'org-canvas--pull-preflight) #'ignore)
+                           ((symbol-function 'url-copy-file)
+                            (lambda (_url to &rest _)
+                              (when broken (error "Connection lost"))
+                              (with-temp-file to (insert "old"))))
+                           ((symbol-function 'org-canvas--log-warning) #'ignore)
+                           ((symbol-function 'message)
+                            (lambda (fmt &rest args)
+                              (when (stringp fmt) (push (apply #'format fmt args) said)))))
+                   (org-canvas-pull-files)))
+               (list (with-temp-buffer (insert-file-contents path) (buffer-string))
+                     (cl-some (lambda (line) (string-match-p "1 kept as changed here ('a.txt')" line))
+                              said)
+                     (with-temp-buffer
+                       (insert-file-contents (expand-file-name "files.org" dir))
+                       (buffer-string))))))))
+    (it "keeps it, says so, and leaves the baseline for the next push"
+      (dolist (drawer (list "" ":SIZE: 4\n" (format ":PAYLOAD_HASH: %s:abc\n" (md5 "sent"))))
+        (let ((result (funcall pull drawer "my newer, longer text")))
+          (expect (car result) :to-equal "my newer, longer text")
+          (expect (nth 1 result) :to-be-truthy)
+          (expect (nth 2 result) :to-match "CANVAS_UPDATED_AT: +2026-01-01")
+          (when (string-match-p "PAYLOAD" drawer)
+            (expect (nth 2 result) :to-match "PAYLOAD_HASH")))))
+
+    (it "is fetched by the next pull when the download failed"
+      (let ((result (funcall pull ":SIZE: 4\n" "sent" t)))
+        (expect (car result) :to-equal "sent")
+        (expect (nth 1 result) :to-be nil)
+        (expect (nth 2 result) :to-match ":SIZE: +4$")
+        (expect (nth 2 result) :to-match "CANVAS_UPDATED_AT: +2026-01-01")))
+
+    (it "replaces what the last push sent or the last pull wrote"
+      (dolist (drawer (list ":SIZE: 4\n" (format ":PAYLOAD_HASH: %s:abc\n" (md5 "sent"))))
+        (let ((result (funcall pull drawer "sent")))
+          (expect (car result) :to-equal "old")
+          (expect (nth 1 result) :to-be nil)
+          (expect (nth 2 result) :to-match "CANVAS_UPDATED_AT: +2026-02-02"))))))
 
 (describe "org-canvas-pull-files"
   (before-each (test-org-canvas-reset-file-caches))
@@ -775,7 +851,7 @@
                   (expect body :to-match ":SIZE: +2048")))
               (expect (length downloads) :to-equal 2)
               (expect (cl-some (lambda (p)
-                                 (string-suffix-p "content/syllabus.pdf" p))
+                                 (string-suffix-p "content/syllabus.pdf.part" p))
                                downloads)
                       :to-be-truthy)))
         (let ((buf (find-buffer-visiting files-file)))
