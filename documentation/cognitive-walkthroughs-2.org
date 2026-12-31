@@ -300,6 +300,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: every other content file has its items at level 1. With =* Homework= and =WEIGHT: 100=, validation said "passed" with that file alone; with an assignment linking to it, it said "1 link(s) pending first sync". The sync said "Assignment-Groups sync: 0 success, 0 skipped, 0 failed" and "Sync complete: 1 synced, 0 failed". The assignment went out with no group and no weight, and validation still said "pending first sync" afterwards. Wrong weights show up at the end of the term.
 - Checked: run.
 - Smallest fix: a validation error for a level-1 heading in =assignment-groups.org= that has =WEIGHT=, and one comment line in the skeleton.
+- Status: fixed on 2026-12-31, a validation error for a level-1 group, and a comment line in the skeleton (VAL-76)
 
 *** E-F9 The rollover accepts any course ID, last semester's included
 :PROPERTIES:
@@ -322,6 +323,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: when the file is in another folder on Canvas, it is deleted and uploaded again (H-L8 covers the order), and its module items go with it. The warning is one line in the log. The echo area shows "Re-uploaded '...'" or "Files sync: 1 success, 1 skipped, 0 failed." The user came to repair a file and leaves with it missing from the week's module.
 - Checked: run (DELETE, POST, upload, PUT, and the texts); that Canvas drops the items is the package's own record.
 - Smallest fix: put it in the closing message: "its module links were removed; run M-x org-canvas-sync-modules".
+- Status: fixed on 2026-12-31, the last message names the files whose module links went and the command that restores them (FILE-27)
 
 *** E-F11 The re-upload question is hard to read and comes before the checks
 :PROPERTIES:
@@ -333,6 +335,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the question shows the raw link and "minting new Canvas file id(s)", which means nothing to an instructor, and it is 92 characters with a short file name. It does not say that a newer copy on Canvas is overwritten without a conflict check. On a folder heading or in =pages.org= the user answers it and is then refused. A folder heading counts as "skipped", so "re-upload every file" ends with "1 skipped".
 - Checked: run; the missing conflict check is from UC-15 step 4 (read).
 - Smallest fix: check the heading first, then ask "Upload 'Lecture 1' again and replace the copy on Canvas?". Leave folder headings out of the skipped count.
+- Status: fixed on 2026-12-31, the question names the file and what is replaced, a wrong heading is refused before it, and folder headings are not counted (FILE-28, FILE-30)
 
 *** E-F12 Nothing leads from "Canvas has the wrong file" to the command
 :PROPERTIES:
@@ -344,6 +347,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the ordinary sync says "Skipping 'Lecture 1'". The command is in the menu, the cheat sheet and a section of the manual, not in the three guides people search by symptom.
 - Checked: read (searched all of them); the skip run.
 - Smallest fix: a FAQ entry, "Students get an old or broken copy of a file".
+- Status: fixed on 2026-12-31, a FAQ entry under that name
 
 *** E-F13 One cause is reported once per heading, and the last line does not name it
 :PROPERTIES:
@@ -366,6 +370,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: with Org's default settings the description starts with "Table of Contents / 1. Requirements", and the heading becomes "1. Requirements". =#+OPTIONS: toc:nil num:nil= at the top of the file has no effect, and no guide mentions this. The export of the course settings already avoids it.
 - Checked: run (the payload, with and without the option line).
 - Smallest fix: bind =org-export-with-toc= and =org-export-with-section-numbers= to nil in =org-canvas--with-body-export-settings=. This changes the stored hash of such items once.
+- Status: fixed on 2026-12-31, no table of contents and no numbers unless the file's options line asks (PUSH-82)
 
 *** E-F15 Several statements in the guides do not match the code
 :PROPERTIES:
@@ -686,6 +691,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: A body with =** Requirements=, as in the readme's own example, is sent with a "Table of Contents" block and the heading "1. Requirements". It applies to assignments, pages, discussions and announcements. These are Org's export defaults and no guide mentions them. By the code, two people with different export settings in their init files send different HTML for one heading.
 - Checked: run (c21.el); the init file effect read
 - Smallest fix: bind =org-export-with-toc= and =org-export-with-section-numbers= to nil in the body export unless the file asks for them.
+- Status: fixed on 2026-12-31, no table of contents and no numbers unless the file's options line asks (PUSH-82)
 
 *** F-F10 A no to A's only question still changes the heading, and the row says it was not asked
 :PROPERTIES:
@@ -730,6 +736,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: Correct new work gives "Validation: 3 warning(s), no errors" in the echo area; the buffer explains "3 link(s) pending first sync". It teaches people to ignore the number.
 - Checked: run (b1.el)
 - Smallest fix: leave pending links out of the warning count and name them apart.
+- Status: fixed on 2026-12-31, pending links are counted apart from the warnings (VAL-08)
 
 ** Works well (group B)
 - The conflict keys, the closing line of a sync ("3 not pushed: changed on Canvas too") and the direction of =p= are now clear in both places.
@@ -952,6 +959,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: in a classic quiz the heading goes as =question_name= and only the text under it as =question_text=. In both examples the question is in the heading with nothing under it, so "What is 2 + 2?" was sent with =question_text= "". As far as I know, Canvas shows students "Question 1" and the text, not the name, so they would see answers to a blank question. =demo-course/quizzes.org= does it right. In =new-quizzes.org= the heading is part of the question, which makes the mistake likelier. Validation says nothing.
 - Checked: run for the payload (the manual's example, copied by script); what a student sees is judgement and needs one look in Student View.
 - Smallest fix: when there is no text under the heading, send the heading as the text; correct both examples; add a validation warning.
+- Status: fixed on 2026-12-31, a question with no text sends its heading as the text, and both examples have their text (QUIZ-03)
 
 *** G-F8 A question with no right answer marked passes validation and is published
 :PROPERTIES:
@@ -963,6 +971,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: a multiple-choice question whose choices are all =[ ]= gives "Validation passed: no issues found", and the sync sends every answer with weight 0 and publishes. Every student would be marked wrong. The same holds for a =choice= question in a New Quiz.
 - Checked: run (both quiz kinds).
 - Smallest fix: a validation error for a question of a type that needs a right answer and has none.
+- Status: fixed on 2026-12-31, a validation error for a question with no right answer (VAL-74)
 
 *** G-F9 P does not say that typed scores have not been sent
 :PROPERTIES:
@@ -1007,6 +1016,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: when a question group fails, the quiz stays unpublished; when a question fails, the quiz is published without it, on the first push too. UC-60 names "the quiz opens complete" as the students' interest. The message says "1 failed" and not that the quiz is open.
 - Checked: run (a misspelled TYPE, which validation would have caught).
 - Smallest fix: leave a new quiz unpublished when any question failed, as for a group, and say so.
+- Status: fixed on 2026-12-31, a new quiz with a failed question stays unpublished until it is whole (QUIZ-07)
 
 *** G-F13 A grading scheme that no setting names is pushed and never used, without a word
 :PROPERTIES:
@@ -1326,6 +1336,7 @@ Questions asked: 0.
 - What happens: "- 5 Exceeds" is sent as a bullet of the description and is no rating. Validate says nothing, nor about =MASTERY_POINTS: 9= above the highest rating.
 - Checked: run
 - Smallest fix: two validate warnings: an outcome with no rating, and mastery points above the highest one.
+- Status: fixed on 2026-12-31, two validation warnings, for no rating and for mastery above the highest one (VAL-77)
 
 *** HW-F16 Nothing tells the user what to do about an item the teammate deleted
 :PROPERTIES:

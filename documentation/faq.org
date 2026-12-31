@@ -168,11 +168,13 @@ In =quizzes.org=, add a sub-heading under the quiz:
 :TIME_LIMIT: 30
 :END:
 
-,** What is 2 + 2?
+,** Addition
 :PROPERTIES:
 :TYPE: multiple_choice_question
 :POINTS: 5
 :END:
+
+What is 2 + 2?
 
 - [X] 4
 - [ ] 3
@@ -180,7 +182,7 @@ In =quizzes.org=, add a sub-heading under the quiz:
 - [ ] 22
 #+end_src
 
-Use =[X]= to mark the correct answer.
+Use =[X]= to mark the correct answer.  Write the question under the heading: students see that text, not the heading.
 
 ** How do I create other question types?
 
@@ -345,6 +347,10 @@ This creates =Course Materials/Slides/= and =Course Materials/Labs/= as nested f
 ** What file types can I upload?
 
 Any file type that Canvas accepts.  The MIME type is detected automatically from the file extension.
+
+** Students get an old or broken copy of a file.  How do I replace it?
+
+Put point on the file's heading in =files.org= and run =M-x org-canvas-force-reupload-file-at-point=.  An ordinary sync says "Skipping" for that file, because your copy has not changed since the last upload; the command uploads it all the same and replaces the copy on Canvas, one changed there since included.  Links to the file keep working.  =M-x org-canvas-files-force-reupload= does it for every file in =files.org=.
 
 * Discussions and Announcements
 

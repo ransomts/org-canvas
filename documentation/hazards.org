@@ -447,6 +447,7 @@ One student at a time, often one with a documented need, during a timed exam or 
 - How it happens: students may not submit any more; the instructor deletes the =LOCK_AT= line and pushes. The line is not sent, Canvas keeps the lock, and the reply that still shows the lock is not remarked on. The reverse also holds: =DUE_AT= removed keeps the old due date. On a module the opposite rule applies (H-A11).
 - Checked: run (t7.el): PUT without =lock_at=, Canvas's reply carried one, message "1 success". That absence is no opinion was decided on 2026-12-14 (ASGN-05); the silence was not.
 - Smallest fix: keep the rule; when the reply holds a due, unlock or lock date the heading does not write, print one line: "'Essay': Canvas still locks it on ...; clear it in the web UI".
+- Status: fixed on 2026-12-31, for quizzes and files: a push names the dates Canvas still holds that the heading does not write (QUIZ-09, FILE-48)
 
 *** H-A8 Editing a web-made override with an empty "Until" brings the class lock back
 :PROPERTIES:
@@ -555,6 +556,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: =:DELAYED_POST:= for =DELAYED_POST_AT=, =:SPECIFIC_SECTION:= for the plural, =:UNLOCK:=, =:PUBLISH:=. The announcement goes out at once to everyone; the assignment has no unlock date. The same slip on =ONLY_VISIBLE_TO_OVERRIDES= shows a make-up exam to the class.
 - Checked: run (t1.el): an announcement with =DELAYED_POST= (2027) and =SPECIFIC_SECTION= was posted immediately to all, no warning; validation of =DELAYED_POST= reported nothing.
 - Smallest fix: a validation warning for a drawer property that no registry, stamp or Org itself knows, with the nearest known name; and the same line from the push of an announcement.
+- Status: fixed on 2026-12-31, validation reports every property nobody reads, with the nearest name, and a push of any type warns of a likely slip (VAL-73, PUSH-81)
 
 *** H-A16 A number that is not a number is sent anyway
 :PROPERTIES:
@@ -566,6 +568,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: =TIME_LIMIT: 1:30= becomes a one-minute exam; =ALLOWED_ATTEMPTS: unlimited= and =MAX_ATTEMPTS: unlimited= become 0; =POINTS: 1,000= becomes 1; =LATE_SUBMISSION_DEDUCTION: ten= becomes 0.
 - Checked: run (t3.el): all five were sent with those values and counted as success; the warning is in the log only. Validation reports them as errors. What Canvas does with 0 attempts was not measured.
 - Smallest fix: treat it as an enum typo is treated: send nothing for the field and say so on the screen.
+- Status: fixed on 2026-12-31, a push holds back the heading whose number it cannot read; the last readers (question points, numerical answers, NEVER_DROP, CALCULATION_METHOD) follow
 
 *** H-A17 A file meant to stay hidden is open between its upload and its lock
 :PROPERTIES:
@@ -578,6 +581,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - Checked: run (t6.el): upload done, the PUT failed, heading stamped with the id, "Files sync: 0 success, 1 failed". That a fresh upload is visible is from the code comments and issue #50; what a re-upload over a locked file starts as is unknown.
 - Smallest fix: for a hidden file try the PUT again at once, then say in the closing line "may be visible to students"; or upload into a hidden folder first.
 - Multi-request?: yes, POST folder/files, upload, confirm, PUT lock, PUT usage rights
+- Status: fixed on 2026-12-31, the hiding is sent again at once, and a second failure says that students may see the file (FILE-47)
 
 *** H-A18 The first sync of a new semester releases last semester's whole course
 :PROPERTIES:
@@ -600,6 +604,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: the first section has taken the quiz; the instructor turns correct answers off in Canvas, or unpublishes the quiz. The heading is silent on both. Any later push of the heading sends =show_correct_answers: true= and publishes. The manual says a quiz boolean the heading leaves out is not sent (#692); these two are the exceptions, and a quiz has no change time to stop on.
 - Checked: run (t3.el) for =show_correct_answers= (sent true by a heading that never mentions it); read for the publish.
 - Smallest fix: leave =show_correct_answers= out when the heading does. For the publish, compare Canvas's =published= from the run's list when the heading writes none, and warn.
+- Status: fixed on 2026-12-31, a silent heading sends no show_correct_answers and leaves a quiz unpublished on Canvas unpublished (QUIZ-05, QUIZ-07)
 
 *** H-A20 Dates and PUBLISHED on a New Quiz are ignored without a word
 :PROPERTIES:
@@ -611,6 +616,7 @@ An exam or its solutions seen early cannot be taken back; the exam has to be rew
 - How it happens: "Final" in new-quizzes.org has =DUE_AT=, =UNLOCK_AT= and =PUBLISHED: false=. None is sent. The instructor believes the final is scheduled; it has no dates and whatever publish state Canvas chose. If it is published later by hand it is open at once.
 - Checked: run (t3.el): the POST held the title and the time limit; "Synced"; validation clean. The manual says in the module scheduling section that the publish state is not sent; it does not say it for dates there.
 - Smallest fix: a validation error for these properties in new-quizzes.org that names the assignments.org heading or the web UI as the place, and one push warning.
+- Status: fixed on 2026-12-31, validation reports them as an error and a push warns, saying where to set them (VAL-75, QUIZ-61)
 
 Works: a heading with no =PUBLISHED= waits for its module's date; =skip_content_tags= keeps a module push from publishing its content; a deleted announcement whose heading is unchanged is not posted again (run, t4.el); a timed-out announcement create is looked for before it is sent again; the front page is refused by unpublish; a page with =PUBLISH_AT= is refused by the publish commands.
 
@@ -786,6 +792,7 @@ Students lose submissions, replies, group membership or a copy of the item they 
 - Checked: run. With the upload answering 403, the order was GET, DELETE, POST (refused). The file is gone, the stamp stays, and the log says it was "recreated", which is false. By reading, the next files sync gets 404 and uploads it fresh, and a modules sync restores the items.
 - Smallest fix: Upload to the new folder first and delete the old object after the confirm. Until then, say "deleted and not replaced" when the upload fails.
 - Multi-request?: yes, see the stop list.
+- Status: fixed on 2026-12-31, the old copy is deleted only after the new one is on Canvas (FILE-26)
 
 *** Working controls
 - Every single delete, prune and orphan delete writes its snapshot before the DELETE (run).
@@ -829,6 +836,7 @@ The instructor loses hours of writing; nobody is told, and without git there is 
 - Checked: run. The local text "my newer, longer local text" became "old". Nothing was said about that file beyond "Pulling 'a.txt'...".
 - Smallest fix: When a local file exists and its bytes do not match the stored hash, or the heading has no hash, keep it and warn, or download beside it. Download to a temporary file and rename, so a broken download does not leave half a file.
 - Multi-request?: yes: list, then one download per file, after the stamps are written.
+- Status: fixed on 2026-12-31, a files pull keeps a local file changed since its last sync and names it (PULL-44)
 
 *** H-L10 A rollover stopped halfway leaves unstamped files that still point at the old course
 :PROPERTIES:
