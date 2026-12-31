@@ -144,9 +144,10 @@ A warning whose only fault is that a link's target has no Canvas id yet (pending
 :CUSTOM_ID: val-11
 :END:
 
-=org-canvas-validate-batch= must exit with status 1 when the report holds at least one error and 0 otherwise. Warnings and notes must never make it fail.
+=org-canvas-validate-batch= must exit with status 1 when the report holds at least one error, with 3 and a message naming the directory when none of the course's files exists, since then nothing was checked, and with 0 otherwise. =scripts/org-canvas validate= must do the same. Warnings and notes must never make it fail.
 
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas-validate-batch (issue #169)"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 3 when validate finds no course file, naming the directory"
 - Verified: =test/org-canvas-validate-test.el= › "org-canvas--validate-module-coverage (issue #413)" › "reports notes last, counts them apart, and fails no batch run"
 - Source: #169, #413; [[file:../architecture/decisions/pulls-and-batch.org::*A Report Command Describes Itself in Batch (issues #155, #169)][pulls and batch decisions, "A Report Command Describes Itself in Batch"]]
 

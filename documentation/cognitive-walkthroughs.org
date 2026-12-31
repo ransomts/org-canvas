@@ -585,6 +585,7 @@ Ordered by severity, so the numbers are out of sequence. Line numbers are at com
 - Severity: blocker. A student loses a granted deadline, and the message does not say who.
 - Confidence: verified by running for =org-canvas-sync-overrides=; =org-canvas-sync= from the use case and code. The manual (line 2639) and UC-62 document this as intended; =workflows.org= does not mention it.
 - Suggested change (code): ask in the whole-file pass too, once, listing who loses what. At least (docs): point =workflows.org= to the at-point push, and correct the report row and manual line 4164.
+- Status: fixed: the whole-file overrides pass and =org-canvas-sync= ask once, naming who loses which override, and an unattended or dry run keeps them and says so.
 
 *** B-F7 A module scheduled with PUBLISH_AT is published on the first sync
 :PROPERTIES:
@@ -1001,6 +1002,7 @@ Actor: P1. Start: final grades are in. Goal: a tagged record, a copy ready for n
 - Severity: blocker, since the harm is to a live course, though two yes-or-no questions stand in the way and the new course can be pushed again from Org.
 - Confidence: verified in code for the order, the session change and the prompt.
 - Suggested change: docs, put the clean-up before the rollover or add =M-x org-canvas-activate-course= as its first step. Code, name the course and its directory in the question. The section should also say that deleting assignments takes their submissions and grades with them, and that the snapshot holds the items and not the student work (the effect on Canvas is judgement).
+- Status: fixed: workflows.org empties the old course before the rollover and activates it first, and both delete-all questions name the course by title and id.
 
 *** C-F11 The archive step can commit names, accommodations and messages
 :PROPERTIES:
@@ -1145,6 +1147,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Confidence: verified by running
 - Suggested change: code. Accept =-n= / =--dry-run= anywhere for every command, in =org-canvas-batch-parse-args=, and make any other leftover word starting with =-= a usage error. That also settles D-F2 and the exit-2 refusals.
 - Same pattern, by reading only: =push-comments FILE --dry-run= sends FILE's comment edits before it fails on the second word (=lisp/org-canvas-batch.el:482-488=).
+- Status: fixed: =--dry-run= and =-n= count wherever they stand after a command that has a dry run, and any other leftover word starting with =-=, or a dry run on a command without one, is a usage error (exit 2).
 
 *** D-F2 =extend ... --dry-run= sends an override that locks the student out now
 :PROPERTIES:
@@ -1157,6 +1160,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: blocker (harms a live course)
 - Confidence: verified by running
 - Suggested change: code. The fix for D-F1, plus refuse a DUE or LOCK that is not a date, and a LOCK before DUE.
+- Status: fixed: =extend= takes =--dry-run= anywhere, and refuses a DUE or LOCK that is no date and a lock before the due time.
 
 *** D-F3 Orphan cleanup offers to delete the teammate's work and unlinked items as leftovers
 :PROPERTIES:
@@ -1170,6 +1174,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: blocker (deletes a teammate's items and student work)
 - Confidence: verified by running (listing, same-title case, delete); acknowledged items from the manual
 - Suggested change: code. In the report, define the word in one line, mark same-titled headings "unlinked, not deleted", mark assignments with submissions, hold both back from the bulk delete, and point to =k= in =org-canvas-diff= for single rows. Docs: a warning in both workflows.org sections, and drop "after a semester copy".
+- Status: fixed: the report says what an orphan is, and the bulk delete holds back items whose heading only lost its id and items with student work, each with its reason; both workflows.org sections warn.
 
 *** D-F4 The delete prompts do not say that student work goes, or whose items
 :PROPERTIES:
@@ -1182,6 +1187,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: blocker (permanent loss of student work on a wrong yes)
 - Confidence: verified by running (prompts, count, deletion)
 - Suggested change: code. Name the course by title, say "every item on Canvas, including those made in the web UI, with their submissions and grades", and count what Canvas lists. For a single assignment, reuse the drift report's check.
+- Status: fixed: the delete questions name the course by title and id, say that web-UI items and student work go too, and count what Canvas lists or the submissions on the one item.
 
 *** D-F5 The conflict buffer hides a changed due date
 :PROPERTIES:
@@ -1218,6 +1224,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified by running
 - Suggested change: code. Count conflicts in the closing line and exit 1 on any, as =push= does.
+- Status: fixed: =scripts/org-canvas sync= exits 1 when it left a conflict unpushed; the closing line is changed under B-F13.
 
 *** D-F8 =validate= passes when it checked no files
 :PROPERTIES:
@@ -1230,6 +1237,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified by running
 - Suggested change: code. Exit 3 with "no course files in DIR" when nothing was checked.
+- Status: fixed: =validate= exits 3 and names the directory when it holds no course file.
 
 *** D-F9 The shared-repository journey never says to commit after a sync
 :PROPERTIES:
@@ -1242,6 +1250,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: major
 - Confidence: verified in the document; consequences by reading the code
 - Suggested change: docs only. Add "Commit and push the Org files after every sync; the stamps in them are shared state."
+- Status: fixed: workflows.org says to commit and push the Org files after every sync, in both sections.
 
 *** D-F10 "Force push (skip conflicts)" overwrites without asking
 :PROPERTIES:
@@ -1266,6 +1275,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: minor (nothing is lost, but the check is falsely clean)
 - Confidence: verified by running
 - Suggested change: code. Name the unread types as the missing-file types are named, and exit 1.
+- Status: fixed: the types Canvas did not list are named as not checked, and the command exits 1.
 
 *** D-F12 The help misstates =--dry-run=
 :PROPERTIES:
@@ -1278,6 +1288,7 @@ Expert inspection against the code at commit a434b3d; no user was observed. "Ver
 - Severity: minor beside D-F1
 - Confidence: verified by running
 - Suggested change: help text listing the commands it covers; a usage error where it does nothing.
+- Status: fixed: the help names the commands that have a dry run, and the others refuse it.
 
 ** Works well (group D)
 - The drift report: named fields, a key line in the buffer, writes nothing, and an unread section never passes as clean.

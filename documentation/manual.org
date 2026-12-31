@@ -220,9 +220,9 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =publish FEATURE:TITLE...=    | =org-canvas-set-published= for each, sending only the flag | any heading was refused or failed |
 | =unpublish FEATURE:TITLE...=  | the same, unpublishing                             | any heading was refused or failed |
 | =delete --yes FEATURE:TITLE...= | =org-canvas-delete-headings= (=-n=: prints what would go, sends nothing) | any heading failed |
-| =cleanup-orphans [--yes]= | =org-canvas-cleanup-orphans=: the orphan report on stdout; =--yes= deletes what it lists, =-n= or no =--yes= the report alone | a delete failed |
+| =cleanup-orphans [--yes]= | =org-canvas-cleanup-orphans=: the orphan report on stdout; =--yes= deletes what it lists and does not hold back, =-n= or no =--yes= the report alone | a delete failed, or a type could not be read |
 | =push-comments ASSIGNMENT...= | =org-canvas-push-submission-comment-edits= for each | a change not sent  |
-| =push-grades ASSIGNMENT [--only ID,ID] [--dry-run]= | =org-canvas-push-submission-grades=, never posting | anything left behind |
+| =push-grades ASSIGNMENT [--only ID,ID]= | =org-canvas-push-submission-grades=, never posting | anything left behind |
 | =push-preview [FILE...]= | =org-canvas-submissions-push-preview=: what a grade push would send from every grading file, or those named; no request, nothing written (#707) |   |
 | =post ASSIGNMENT...= | =org-canvas-post-grades=, no grading file needed (=--queue=: every column the queue marks =post=) | a column was not posted |
 | =take FILE USER-ID...= | =org-canvas-submissions-resolve-conflicts=, taking Canvas's grade | an id had no heading or no =CONFLICT= |
@@ -238,15 +238,15 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =excuse [--all] [--overwrite] FILE= | =org-canvas-submissions-excuse= (=--all=: every student, not only those with no submission; =--overwrite=: graded ones too; =-n=: a dry run) |   |
 | =import-grades [--posted] FILE IN= | =org-canvas-submissions-import-grades= (=-n=: a dry run) | a key matched nothing or a change was kept back |
 | =extend ASSIGNMENT STUDENT DUE [LOCK]= | =org-canvas-extend-student-named=: the student's row written, that override alone sent (=-n=: a dry run) | the override was not sent |
-| =quiz-regrade QUIZ QUESTION-TEXT [--score N] [--dry-run]= | =org-canvas-quiz-regrade=: every attempt that drew the question scored with N (the default =full=, the question's points) and read back | an attempt failed to send or read back at another score |
+| =quiz-regrade QUIZ QUESTION-TEXT [--score N]= | =org-canvas-quiz-regrade=: every attempt that drew the question scored with N (the default =full=, the question's points) and read back | an attempt failed to send or read back at another score |
 | =diff=                        | =org-canvas-diff= (=--json=: one JSON object)      | anything drifted   |
 | =diff FEATURE:TITLE...=       | =org-canvas-diff-headings=: only the named headings, one read each, writing nothing (=--json=: one JSON object) | a named heading drifted or could not be checked |
 | =adopt [--body] [--overrides] --all= or =adopt ... FEATURE:TITLE...= | =org-canvas-diff-adopt-drifts= (=-n=: a dry run), nothing sent | a row was held back, not found or failed |
 | =show FEATURE:TITLE...=       | =org-canvas-show-headings=, writing nothing        |                    |
 | =search REGEXP= | =org-canvas-search-live=: every match of REGEXP in the live course's text, with its object, field and context |   |
 | =search-dates= | =org-canvas-search-live-dates=: every date the live course's text and date fields say, by object |   |
-| =validate [--all]=            | =org-canvas-validate= (=--all=: hold nothing back; =--json=: one JSON object) | an error was found |
-| =sync=                        | =org-canvas-sync=                                  | any item failed    |
+| =validate [--all]=            | =org-canvas-validate= (=--all=: hold nothing back; =--json=: one JSON object) | an error was found (no course file at all exits 3) |
+| =sync=                        | =org-canvas-sync=                                  | any item failed, or was left unpushed at a conflict |
 | =check=                       | =org-canvas-connection-info=: reads the token's user and the course, GETs only | a read failed (a 401 exits 3) |
 | =version= (=--version=, =-V=) | the version, commit and directory loaded           |                    |
 
@@ -282,12 +282,13 @@ closing line names (see [[*Searching the Live Course][Searching the
 Live Course]]).  =cleanup-orphans= scans for Canvas items no Org
 heading claims and prints the orphan report (see [[*Orphan
 Cleanup][Orphan Cleanup]]); =--yes= (=-y=) deletes what the report
-lists — answering the orphan confirmation and nothing else — and a
+lists — answering the orphan confirmation and nothing else, and leaving what
+it holds back — and a
 =--dry-run=, or a run without =--yes=, prints the report alone.
-=--dry-run= (=-n=)
-before the command makes =push=, =publish=, =unpublish=, =delete=,
-=push-comments= and =sync= send nothing, =adopt= write nothing, and
-=extend= neither.  =push --conflict STRATEGY= (or =--conflict=STRATEGY=, anywhere
+
+=--dry-run= (=-n=) may stand before the command or anywhere after it.  Every command that can send or write something for you takes it and then sends nothing: =sync=, =push=, =publish=, =unpublish=, =delete=, =cleanup-orphans=, =extend=, =post=, =push-grades=, =push-comments=, =import-grades=, =import-comments=, =draft-late-notes=, =apply-ruling=, =excuse=, =quiz-regrade= and =adopt=; =--help= marks them.  Any other command given =--dry-run= is refused with exit status 2 rather than run as if it had not been said, and so is any word starting with =-= that the command does not know.  To pass such a word as a name, put =--= before it: every word after =--= is taken as it stands.
+
+=push --conflict STRATEGY= (or =--conflict=STRATEGY=, anywhere
 among its arguments) sets =org-canvas-conflict-strategy= for that run
 alone: =push= overwrites Canvas, =pull= overwrites the heading, and
 =skip= leaves the entry alone and names it, which is also what a batch
@@ -304,7 +305,7 @@ name, and sends only their rewritten and deleted sent comments (see
 one grading file, by assignment id or name, and sends what =S= would,
 or with =--only 5001,5002= only those students' rows (see
 [[*Pushing Some Rows][Pushing Some Rows]]); it never posts.  Its
-=--dry-run= may also follow the command, and prints one line per
+=--dry-run= prints one line per
 student with the fields that would be sent.  It exits 1 when a grade
 did not land, a row was held as a conflict, a sent-comment change was
 not sent, or an =--only= id had no row or nothing to send.  =post=
@@ -2604,7 +2605,7 @@ exist.  The sync reconciles the table against Canvas: a section row is
 matched by section, a group row by group, a student row by its exact
 set of students; matched overrides are updated, new rows created, and
 overrides no row matches are deleted, an extension given in the web UI
-included.  Pull the assignments first, so the table carries every
+included, once you have said yes to a question that names them.  Pull the assignments first, so the table carries every
 override Canvas holds, and remove a row when you mean to remove the
 override.  A changed set of students is a new override and the old one
 is deleted.  An override write moves the assignment's =updated_at=, so the
@@ -2635,8 +2636,9 @@ rows of its *Assignment Overrides* section beforehand, saying a push
 keeps each one and naming =--prune-overrides= and =p=; =p= on one pulls
 the table (see [[*Drift Report][Drift Report]]).  A =--dry-run= asks
 nothing and reports what the same batch push would do, the kept
-overrides counted as kept, not deleted (#566).  The whole-file
-=org-canvas-sync-overrides= deletes them without asking, as before.
+overrides counted as kept, not deleted (#566).
+
+The whole-file =org-canvas-sync-overrides=, and =org-canvas-sync= which runs it, asks too: it reads every table and what Canvas holds before the first write, then asks one question naming each assignment, who would lose an override there and its due date.  A no keeps them all.  With nobody to ask (=emacs --batch=, =scripts/org-canvas sync=) or under a dry run it keeps them all, logs a warning naming each, and says =N kept that the tables lack= in its closing line.  To delete one unattended, name its heading: =scripts/org-canvas push --prune-overrides assignment:TITLE=.
 
 When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.
 
@@ -2681,12 +2683,12 @@ heading that had already drifted keeps its stamp and its next push
 reports the conflict.  When the write fails the row stays in the
 table, and the next push of the heading or =org-canvas-sync-overrides=
 sends it.  A dry run writes no row and sends nothing; a read-only
-course refuses.
+course refuses.  A lock time before the due time is refused, since it would lock the student out early.
 
 From Lisp or a script, =(org-canvas-extend-student-named ASSIGNMENT
 STUDENT DUE &optional LOCK)= does the same without asking: the
 assignment by exact title or =#CANVAS_ID=, the student by =people.org=
-title or =#USER_ID=, the times as =org-read-date= reads them.  It
+title or =#USER_ID=, the times as =org-read-date= reads them.  A due or lock time holding no date (a stray word, or an hour alone) is refused before anything is read, written or sent.  It
 returns =created=, =updated=, =unchanged=, =dry-run=, or nil when the
 write failed.  The batch command line runs it as =extend=:
 
@@ -3737,7 +3739,7 @@ A scheduled sync has no one to answer the prompt.  Set
 Under =emacs --batch= a nil setting behaves as =skip= rather than blocking, and
 every entry resolved this way is named in the log with the reason.  From the
 shell, =scripts/org-canvas push --conflict STRATEGY FEATURE:TITLE...= sets the
-strategy for one push (see [[*Running from the Shell][Running from the Shell]]).  Before
+strategy for one push (see [[*Running from the Shell][Running from the Shell]]).  =scripts/org-canvas sync= exits 1 when it left an entry unpushed at a conflict, so a scheduled run reports it.  Before
 this, a remote-modified entry killed the run outright: =read-char-choice= in a
 batch Emacs signals an end-of-file rather than taking a default.
 
@@ -4161,7 +4163,7 @@ come with the assignment list (=include[]=overrides=), so the section costs
 no request.  A row is paired with an override the way the sync claims one:
 a section row by its section, a group row by its group, a student row by
 the same set of students.  An override no row claims is EXTRA, and the row
-says so: the next push of that heading deletes it, which is what an
+says so: a push keeps it unless you agree to delete it, and it is what an
 extension given in the web UI looks like before it is copied into the
 table.  A row Canvas lacks is MISSING, which the next push creates; a
 claimed override whose dates differ is CHANGED, with the dates.  An EXTRA
@@ -4672,8 +4674,8 @@ loaded for you (see [[*Running from the Shell][Running from the Shell]]).
 
 =org-canvas-validate-batch= is its offline twin, and the cheaper of the two:
 validation contacts no API and so needs no token, which makes it the natural
-pre-commit hook or CI step over a course directory.  It exits non-zero when
-the report holds any *error* — warnings and notes alone are not a failure.
+pre-commit hook or CI step over a course directory.  It exits 1 when
+the report holds any *error* — warnings and notes alone are not a failure — and 3 when the directory holds no course file, so a wrong path never passes as a clean course.
 
 The report has three levels.  An *error* is a push that would fail or
 send something wrong.  A *warning* is the file or the course out of step
@@ -5838,6 +5840,8 @@ After pulling, cross-file links are reconstructed where possible:
 
 When you remove a heading from an Org file, the corresponding Canvas item is not automatically deleted.  The orphan cleanup command finds these stranded items.
 
+Read the report before you answer.  An orphan is only an item whose Canvas id no heading of this course's Org files carries.  It may be left over from a heading you deleted; it may as well be an item someone made in the Canvas web UI, or one a colleague pushed without committing the Org files.  To take one item at a time, press =k= on its row in the drift report (see [[*Drift Report][Drift Report]]).
+
 ** Usage
 
 #+begin_src elisp
@@ -5849,17 +5853,18 @@ This command:
 1. Scans all pushable content types (assignments, pages, quizzes, new quizzes, discussions, announcements, files, rubrics, assignment groups, outcomes, modules, group categories)
 2. For each type, fetches all items from Canvas and compares them against the ids of the headings the type's sync reads (its registered heading query, so the assignment groups under their container count as local, as =org-canvas-status= counts them; #695)
 3. Items on Canvas with no corresponding Org heading are reported as orphans; a type whose Org file does not exist is skipped, its items never read, and named in the report (=Skipped, no file: Pages.=), since with no file every item would read as an orphan (#695)
-4. Displays an orphan report in a =*canvas-orphans*= buffer
-5. Prompts whether to delete the orphaned items from Canvas
-6. Before the first DELETE, writes each type's orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, as a delete-all does, and closes with a message counting only what Canvas deleted and naming any orphans left because the credentials file's write allowlist does not name their file (#695)
+4. Displays an orphan report in a =*canvas-orphans*= buffer, which says what an orphan is and names any type Canvas did not list (=Could not be read, so not checked: Pages.=)
+5. Holds back, with the reason under the item, an orphan with the title of a heading that has no Canvas id ("unlinked, not deleted": =M-x org-canvas-adopt-at-point= links the two), one with student work on it (submissions, grades, replies, or the assignments in a group), and one whose student work could not be checked
+6. Asks once whether to delete the rest, naming the course by title and id, how many would go and how many are held back
+7. Before the first DELETE, writes each type's orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory=, as a delete-all does, and closes with a message counting only what Canvas deleted and naming any orphans left because the credentials file's write allowlist does not name their file (#695)
 
 Under a dry run (=org-canvas--dry-run=) it asks nothing and logs each orphan it would delete, sending nothing.
 
 From the shell, =scripts/org-canvas cleanup-orphans= prints the same
 report on standard output and deletes nothing; =--yes= (=-y=) deletes
-what the report lists, answering the orphan confirmation and nothing
+what the report lists and does not hold back, answering the orphan confirmation and nothing
 else, and a =--dry-run=, before the command or after it, prints the
-report alone whatever =--yes= says.  It exits 1 when a delete failed,
+report alone whatever =--yes= says.  It exits 1 when a type could not be read, and when a delete failed,
 each failure logged and the next item still tried, while a feature
 outside the credentials file's write allowlist is left alone, named,
 and does not fail the run.  In a batch Emacs there is nobody to ask,
@@ -6137,7 +6142,7 @@ rather than the report.
 Deleting a heading from an org file does not delete the item on Canvas —
 sync only warns about the orphaned =CANVAS_ID=.  Prune commands close
 that gap: they list the Canvas items whose ID appears nowhere in the
-org file (i.e. headings you deleted locally), show you their names, and
+org file (a heading you deleted, but also an item made in the web UI), show you their names, say which have student work on them, name the course, and
 delete them only after you confirm.  Items still present in the file
 are never touched.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
 
@@ -6475,7 +6480,7 @@ Deleting items that are no longer needed.
 *** Deleting a Single Item
 
 1. Navigate to the heading in the =.org= file.
-2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).
+2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).  The question says what of the students' would go with the item: =Delete 'Essay 1' from Canvas, although the assignment has 3 submission(s) and 2 score(s)?=, a discussion's or an announcement's replies, or the assignments an assignment group holds.  If Canvas could not say, the question says that.  Student work deleted this way does not come back; the snapshot below holds the item only.
 3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again, and saves the file (#695).
 4. Optionally remove the heading from the Org file, and any =modules.org= item linking to it: Canvas removes the module item with the item it points at, and nothing removes the Org side for you.
 
@@ -6508,9 +6513,9 @@ scripts/org-canvas delete --yes "assignment:Journal 06" "assignment#2497507"
 *** Deleting All Items of a Type
 
 1. Run =M-x org-canvas-delete-all-assignments= (or the equivalent for another type).
-2. Confirm the deletion.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
+2. Confirm the deletion.  The question names the course by title and id and says that every item of the type goes, those made in the web UI included, with the submissions, grades or replies on them.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
 
-The completion message names the snapshot's path.  =M-x org-canvas-delete-all=, which deletes every type in reverse dependency order after its two confirmations, writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
+The completion message names the snapshot's path.  =M-x org-canvas-delete-all= deletes every type in reverse dependency order after two confirmations.  Both name the course by title and id, and the first counts what Canvas lists, by type; check the title, since after =org-canvas-new-semester= the session is on the new course.  It writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
 
 Under a dry run (=org-canvas--dry-run=) a delete-all, the course-wide delete and every prune ask nothing, read their listings and log each item they would delete (=[DRY-RUN] Would delete …=), and send no DELETE, write no snapshot and clear no stamp; the rubric delete-all does not dissociate its rubrics either (#695).
 
@@ -6519,8 +6524,8 @@ Under a dry run (=org-canvas--dry-run=) a delete-all, the course-wide delete and
 When you delete a heading from an Org file but forget to delete it from Canvas:
 
 1. Run =M-x org-canvas-cleanup-orphans=.
-2. Review the orphan report in the =*canvas-orphans*= buffer.
-3. Confirm deletion to remove stale Canvas items.
+2. Review the orphan report in the =*canvas-orphans*= buffer.  It also lists what others made in the web UI, and holds back items with student work and items a heading only lost its link to.
+3. Confirm deletion to remove the rest from Canvas.
 
 ** Per-Section Date Overrides
 
@@ -6548,7 +6553,7 @@ Setting different due dates for different course sections.
 
 3. *Sync.*  Run =M-x org-canvas-sync=.  Sections are synced first (Tier 0), then assignments (Tier 1), then overrides (Tier 1.75).
 
-4. *Modify overrides.*  Edit dates in the table, add new rows, or remove rows.  The override sync reconciles against Canvas: new rows are created, changed rows are updated, unchanged rows are left alone, and removed rows are deleted.  For one assignment, push its heading (=M-x org-canvas-sync-assignment-at-point=): the table under it goes with it.
+4. *Modify overrides.*  Edit dates in the table, add new rows, or remove rows.  The override sync reconciles against Canvas: new rows are created, changed rows are updated, unchanged rows are left alone, and the overrides of removed rows are deleted after one question naming them.  For one assignment, push its heading (=M-x org-canvas-sync-assignment-at-point=): the table under it goes with it.
 
 5. *Give one student an extension.*  Pull the roster once (=M-x org-canvas-pull-people=), then add a row naming them; a group's own dates work the same way through =groups.org=:
 
@@ -6557,7 +6562,7 @@ Setting different due dates for different course sections.
    | Group: Team A                                | <2026-09-22 Mon 23:59> |                        |         |
    #+end_src
 
-   =Students: #1234= names a student by Canvas id instead, which keeps the name out of the course repository.  Pull the assignments before editing a table by hand, so extensions given in the web UI are in it and survive the sync; =M-x org-canvas-diff= lists any the table lacks under *Assignment Overrides*, and a push of one heading asks before deleting them.
+   =Students: #1234= names a student by Canvas id instead, which keeps the name out of the course repository.  Pull the assignments before editing a table by hand, so extensions given in the web UI are in it; =M-x org-canvas-diff= lists any the table lacks under *Assignment Overrides*, and a sync or a push asks before deleting them.
 
    Or let =M-x org-canvas-extend-student= write the row and send that override alone: see [[*One Student's New Deadline][One Student's New Deadline]].
 
@@ -6573,7 +6578,7 @@ A final review workflow before making the course visible to students.
 
 4. *Check status.*  Run =M-x org-canvas-status= to see a summary of synced items per module and any issues.
 
-5. *Clean up orphans.*  Run =M-x org-canvas-cleanup-orphans= to remove any leftover items from earlier drafts.
+5. *Clean up orphans.*  Run =M-x org-canvas-cleanup-orphans= to find leftover items from earlier drafts; read the list before you say yes, since it also holds items made in the web UI.
 
 6. *Review in Canvas.*  Open the course in a browser, walk through the modules, and verify everything renders correctly.
 
