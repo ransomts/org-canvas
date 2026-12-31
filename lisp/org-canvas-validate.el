@@ -847,6 +847,13 @@ does not read as a `compilation-mode' error, warning or note."
     (insert (format "%d finding(s) accepted with a reason (VALIDATE_ACCEPT, Accept cells); M-x org-canvas-validate-all lists them\n"
                     count)))))
 
+(defun org-canvas--validate-nothing-read ()
+  "Return the words for a validation that found no course file to read.
+That is no pass, and most often means that no course is loaded."
+  (format "Nothing validated: no course file in %s.%s"
+          (file-name-directory (org-canvas--path "settings.org"))
+          (org-canvas--no-course-hint)))
+
 (defun org-canvas--validate-insert-report (listed pending verbose stats
                                                   &optional accepted)
   "Insert the validation report into the current buffer.
@@ -877,7 +884,9 @@ course-copy residue (issue #172)."
                 (insert "\n"))
             (insert (format "%d link(s) pending first sync (targets have no CANVAS_ID yet); C-u M-x org-canvas-validate lists them\n"
                             (length pending))))))
-    (insert "No issues found.\n"))
+    (insert (if (eql (plist-get stats :checked) 0)
+                (concat (org-canvas--validate-nothing-read) "\n")
+              "No issues found.\n")))
   (when-let* ((cross (org-canvas--validate-cross-course-summary
                       (append listed pending))))
     (insert cross)
@@ -1010,6 +1019,7 @@ keeps them, which is what `org-canvas-validate-all' passes (issue
 Returns the number of errors reported, so a batch caller can act on
 it; see `org-canvas-validate-batch'."
   (interactive "P")
+  (org-canvas--check-buffer-course "this validation")
   (let* ((data (org-canvas--validate-collect all))
          (all-issues (plist-get data :issues))
          (pending-issues (cl-remove-if-not
@@ -1027,8 +1037,11 @@ it; see `org-canvas-validate-batch'."
         listed-issues pending-issues verbose stats
         (and all (plist-get data :accepted))))
      #'org-canvas-validate-mode)
-    (message "%s" (org-canvas--validate-format-summary
-                   error-count warning-count note-count))
+    (message "%s" (if (eql (plist-get stats :checked) 0)
+                      (org-canvas--validate-nothing-read)
+                    (org-canvas--with-course
+                     (org-canvas--validate-format-summary
+                      error-count warning-count note-count))))
     error-count))
 
 ;;;###autoload

@@ -1347,6 +1347,7 @@ calls this before its first write: a one-type sync, a push at point
 and a push by title stop with one message saying what to fix rather
 than failing at each heading (issue #686)."
   (unless org-canvas--preflight-passed
+    (org-canvas--check-buffer-course "this sync")
     (org-canvas--preflight-check)))
 
 (defun org-canvas--preflight-check ()

@@ -68,14 +68,6 @@ autoloaded-with-core-only case."
             (push (list (plist-get entry :name) file-var id-prop) rows))))
       (sort rows (lambda (a b) (string-lessp (car a) (car b)))))))
 
-;;;; Naming the Course
-
-(defun org-canvas--course-label ()
-  "Return how a question names the active course: its name and id, or its id."
-  (if org-canvas--active-course-name
-      (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
-    (format "course %s" org-canvas-course-id)))
-
 ;;;; Status Overview
 
 (defun org-canvas--status-count-entries (file id-prop query
@@ -162,6 +154,8 @@ not what Canvas currently holds.  Use `org-canvas-diff' for that."
         (insert (format "Course: %s | %s\n" org-canvas-course-id org-canvas-base-url))
         (when org-canvas--active-course-name
           (insert (format "Active course: %s\n" org-canvas--active-course-name)))
+        (unless (org-canvas--nonempty-string-p org-canvas-directory)
+          (insert (string-trim (org-canvas--no-course-hint)) "\n"))
         (insert (make-string 60 ?=))
         (insert "\n")
         (dolist (entry (org-canvas--status-content-types))

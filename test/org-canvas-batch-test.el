@@ -865,7 +865,18 @@
                    (list :success 1 :skip 1 :fail 0 :conflict conflict))))
         (expect (test-batch--run '("sync")) :to-equal 0)
         (setq conflict 1)
-        (expect (test-batch--run '("sync")) :to-equal 1)))))
+        (expect (test-batch--run '("sync")) :to-equal 1))))
+
+  (it "exits 1 when a sync or push held an edit back for another reason"
+    (dolist (key '(:duplicate :not-yours-edited))
+      (cl-letf (((symbol-function 'org-canvas-sync)
+                 (lambda () (list :success 1 :fail 0 key 1))))
+        (expect (test-batch--run '("sync")) :to-equal 1)))
+    (dolist (case '((synced . 0) (unchanged . 0) (duplicate . 1) (fragment . 1)))
+      (cl-letf (((symbol-function 'org-canvas-sync-headings)
+                 (lambda (_) (list (list :outcome (car case))))))
+        (expect (test-batch--run '("push" "assignment:Essay 2"))
+                :to-equal (cdr case))))))
 
 (describe "options after the command"
   (it "sets the dry run wherever --dry-run stands, for every command that has one"

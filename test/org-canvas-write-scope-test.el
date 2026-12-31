@@ -441,7 +441,7 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
 ;;;; Sync-all and delete-all: skip, do not abort
 
 (describe "org-canvas--safe-sync write scope"
-  (it "skips a refused file with a warning and a skip, not a failure"
+  (it "skips a refused file with a warning, not a failure"
     (let* ((org-canvas--sync-global-counters
             (list :success 0 :skip 0 :fail 0 :dry-run 0 :deferred 0))
            (org-canvas--sync-global-feature-stats nil)
@@ -454,12 +454,11 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
                    (org-canvas--signal 'org-canvas-write-scope-error "mocked refusal"))
                  "Pages")
                 :to-be nil))
-      (expect (plist-get org-canvas--sync-global-counters :skip) :to-equal 1)
+      ;; Not a skip either: that is the word for an unchanged heading.
+      (expect (plist-get org-canvas--sync-global-counters :skip) :to-equal 0)
       (expect (plist-get org-canvas--sync-global-counters :fail) :to-equal 0)
       (expect (car warnings) :to-match "\\[Skip\\] Pages:")
-      (expect (car warnings) :to-match "mocked refusal")
-      (expect (plist-get (car org-canvas--sync-global-feature-stats) :label)
-              :to-equal "Pages"))))
+      (expect (car warnings) :to-match "mocked refusal"))))
 
 (describe "org-canvas-sync write scope"
   (it "skips a refused file and carries the run on"
@@ -477,7 +476,7 @@ The buffer's file is FILENAME, so a spec can name it in an allowlist."
             (expect (member 'pages call-order) :to-be nil)
             (expect (member 'settings call-order) :to-be-truthy)
             (expect (member 'modules call-order) :to-be-truthy)
-            (expect (plist-get counters :skip) :to-equal 1))))))
+            (expect (plist-get counters :fail) :to-equal 0))))))
 
   (it "deletes nothing but completes when every file is refused"
     (let ((warnings nil))

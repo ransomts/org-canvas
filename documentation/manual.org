@@ -150,8 +150,9 @@ push at point, a delete, a prune, an orphan cleanup, a publish, a
 grading push — with a message naming the file and where to grant it:
 add it to =org-canvas-write-allowlist= in =org-canvas-credentials.el=.
 =M-x org-canvas-sync= skips a refused file with a warning and carries
-the run on, so a scoped collaborator's sync pushes their files and
-names the rest.  Reads are never refused: pull, status, diff, validate
+the run on, so a scoped collaborator's sync pushes their files; its
+last line names the existing files that are not theirs to push, with a
+WARNING when one of them holds an edit no push has sent.  Reads are never refused: pull, status, diff, validate
 and the grading pulls all work unchanged.
 
 An empty or absent list scopes nothing — every write is allowed and
@@ -237,7 +238,7 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =reports [--save]=            | =org-canvas-submissions-reports= (=--save=: also to a dated file) |                    |
 | =pull FEATURE or FEATURE:TITLE...= | a bare feature: its =org-canvas-pull-<feature>=, adopting Canvas-made items; =FEATURE:TITLE=: =org-canvas-pull-headings= | any pull failed |
 | =pull-all=                    | =org-canvas-pull-all=, the summary on stdout       | a type or an item failed |
-| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, or was skipped at a conflict |
+| =push [--conflict STRATEGY] [--prune-overrides] FEATURE:TITLE...= | =org-canvas-sync-headings= (=STRATEGY=: =push=, =pull= or =skip=; =--prune-overrides=: drop overrides the table lacks, #566) | any heading failed, was skipped at a conflict, or was held back because Canvas already holds its title |
 | =publish FEATURE:TITLE...=    | =org-canvas-set-published= for each, sending only the flag | any heading was refused or failed |
 | =unpublish FEATURE:TITLE...=  | the same, unpublishing                             | any heading was refused or failed |
 | =delete --yes FEATURE:TITLE...= | =org-canvas-delete-headings= (=-n=: prints what would go, sends nothing) | any heading failed |
@@ -267,7 +268,7 @@ ARGS=, which is also the line to use without it.  =--json= before
 | =search REGEXP= | =org-canvas-search-live=: every match of REGEXP in the live course's text, with its object, field and context |   |
 | =search-dates= | =org-canvas-search-live-dates=: every date the live course's text and date fields say, by object |   |
 | =validate [--all]=            | =org-canvas-validate= (=--all=: hold nothing back; =--json=: one JSON object) | an error was found (no course file at all exits 3) |
-| =sync=                        | =org-canvas-sync=                                  | any item failed, or was left unpushed at a conflict |
+| =sync=                        | =org-canvas-sync=                                  | an edit did not reach Canvas: a failure, a conflict, a title Canvas already holds, or an edited file outside the allowlist |
 | =check=                       | =org-canvas-connection-info=: reads the token's user and the course, GETs only | a read failed (a 401 exits 3) |
 | =version= (=--version=, =-V=) | the version, commit and directory loaded           |                    |
 
@@ -6378,7 +6379,7 @@ Never part of a sync; see [[*messages.org][messages.org]].
 | =org-canvas-validate=             | Validate all Org files offline (no API calls) |
 | =org-canvas-validate-batch=       | As above, exiting non-zero when there are errors (Lisp and batch) |
 | =org-canvas-validate-all=         | Validate without suppressing push-only findings on a read-only course |
-| =org-canvas-sync-dry-run=         | Preview what would be synced (no API calls)   |
+| =org-canvas-sync-dry-run=         | Preview what would be synced (reads Canvas, sends nothing) |
 | =org-canvas-cleanup-orphans=      | Find and delete orphaned Canvas items         |
 | =org-canvas-search-live=          | Search the live course's text for a regexp and list every match in context (read-only; see [[*Searching the Live Course][Searching the Live Course]]) |
 | =org-canvas-search-live-dates=    | List every date the live course says, by object (read-only) |
@@ -6763,7 +6764,7 @@ Set =org-canvas-assume-yes= to =t= to get the same behavior in an interactive Em
 |--------------------------+---------+--------------------------------------------------|
 | =org-canvas-assume-yes=    | =nil=     | Answer yes to non-destructive confirmations      |
 
-This covers prompts that merely confirm the operation you already asked for, such as "sections.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
+This covers prompts that merely confirm the operation you already asked for, such as "pages.org already exists, pull will overwrite headings" or "buffer has unsaved changes, save first".  Prompts guarding mass deletion (=org-canvas-delete-all-*=, =org-canvas-prune-*=) still ask.
 
 *** Pushing a Heading from Lisp
 

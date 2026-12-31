@@ -712,15 +712,27 @@ The numbers start at 60 to leave room for the sections above.
 - Verified: =test/org-canvas-batch-test.el= › "options after the command" › "names in the help every command that has a dry run"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f1][cognitive walkthroughs, D-F1]]; hard rule 1
 
-*** LIFE-61 A course sync that left a conflict unpushed fails from the shell
+*** LIFE-61 A sync or push that left an edit unpushed fails from the shell
 :PROPERTIES:
 :CUSTOM_ID: life-61
 :END:
 
-=scripts/org-canvas sync= must exit 1 when any item failed or was left unpushed at a conflict, as =push= does, and 0 otherwise.
+=scripts/org-canvas sync= must exit 1 when an edit did not reach Canvas, as [[file:push-pipeline.org::#push-73][PUSH-73]] lists the cases, and 0 otherwise. =push= must exit 1 when a named heading failed, stopped at a conflict, was held back because Canvas already holds its title, or was refused as a fragment.
 
 - Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync left a conflict unpushed"
+- Verified: =test/org-canvas-batch-test.el= › "org-canvas-batch-main" › "exits 1 when a sync or push held an edit back for another reason"
 - Source: [[file:../cognitive-walkthroughs.org::#d-f7][cognitive walkthroughs, D-F7]]
+
+*** LIFE-62 A command run with no course loaded says that none is
+:PROPERTIES:
+:CUSTOM_ID: life-62
+:END:
+
+With =org-canvas-directory= empty, validation that found no course file, the status screen and a one-type sync whose file is missing must each say that no course is loaded and name =org-canvas-activate-course=. Validation that read no course file must never report a pass, whatever is loaded.
+
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "says so, where it used to pass or to miss a file"
+- Verified: =test/org-canvas-course-sync-test.el= › "a command run before any course is loaded" › "leaves a validation of an empty course to say only what it read"
+- Source: [[file:../cognitive-walkthroughs-2.org::#e-f4][cognitive walkthroughs 2, E-F4]]
 
 * Left Open
 

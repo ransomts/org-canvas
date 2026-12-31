@@ -496,6 +496,47 @@ Each DIRECTORY must contain an org-canvas-credentials.el file."
 (defvar org-canvas--active-course-name nil
   "Name of the currently active course, or nil for single-course mode.")
 
+(defun org-canvas--course-label ()
+  "Return how a question names the active course: its name and id, or its id."
+  (if org-canvas--active-course-name
+      (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
+    (format "course %s" org-canvas-course-id)))
+
+(defun org-canvas--with-course (text)
+  "Return TEXT followed by the active course's name, or its id, in brackets.
+For a closing line, so that a push of another course than the one on
+the screen does not read as a push of this one."
+  (format "%s (%s)" text
+          (or org-canvas--active-course-name
+              (format "course %s" org-canvas-course-id))))
+
+(defun org-canvas--no-course-hint ()
+  "Return the sentence to end a message with when no course is loaded, or \"\".
+A command run before any course is loaded looks in the default Org
+directory, and \"file not found\" there says nothing of the cause."
+  (if (org-canvas--nonempty-string-p org-canvas-directory)
+      ""
+    "  No course is loaded: M-x org-canvas-activate-course loads one"))
+
+(defun org-canvas--check-buffer-course (what)
+  "Refuse WHAT when this buffer's file belongs to another course.
+A command that works on whole files works on the active course's,
+whatever is on the screen, so with another course's file there the
+user means that course.  A file belongs to the nearest directory above
+it that holds a credentials file.  Nothing is refused in batch, nor in
+a buffer that visits no file."
+  (when-let* ((file (and (not noninteractive)
+                         (buffer-file-name (buffer-base-buffer))))
+              (dir (locate-dominating-file file "org-canvas-credentials.el")))
+    (unless (and (org-canvas--nonempty-string-p org-canvas-directory)
+                 (file-in-directory-p org-canvas-directory dir))
+      (user-error "%s belongs to the course in %s, but %s, so %s was refused.  Load that course with M-x org-canvas-activate-course, or run the command from another buffer"
+                  (file-name-nondirectory file) (abbreviate-file-name dir)
+                  (if (org-canvas--nonempty-string-p org-canvas-directory)
+                      (format "the active course is %s" (org-canvas--course-label))
+                    "no course is loaded")
+                  what))))
+
 (defun org-canvas--registered-course-name (directory)
   "Return the name `org-canvas-courses' gives DIRECTORY, or nil."
   (car (seq-find (lambda (entry) (file-equal-p (cdr entry) directory))

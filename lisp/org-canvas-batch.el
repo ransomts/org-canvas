@@ -250,7 +250,7 @@ copy silently.  Return the credentials file loaded, or nil."
     ("validate" org-canvas-batch--cmd-validate 0 1 "[--all]"
      "Validate the Org files offline; exit 1 on errors, 3 if there are none." json)
     ("sync" org-canvas-batch--cmd-sync 0 0 ""
-     "Push every enabled feature; exit 1 if an item failed or conflicted." dry-run)
+     "Push every enabled feature; exit 1 if an edit did not reach Canvas." dry-run)
     ("check" org-canvas-batch--cmd-check 0 0 ""
      "Read the token's user and the course; exit 3 on a 401 (#532).")
     ("version" org-canvas-batch--cmd-version 0 0 ""
@@ -306,7 +306,7 @@ options SYNOPSIS spells are the only ones the command is given
    "its exact title (assignment:Essay 1);\n"
    "FEATURE#ID names it by its Canvas id (assignment#2563805).\n"
    "A word after -- is never read as an option (search -- -5).\n"
-   "Exit status: 0 done, 1 drift, errors or a failed item, 2 usage, 3 error.\n"))
+   "Exit status: 0 done, 1 drift, errors or an edit not pushed, 2 usage, 3 error.\n"))
 
 (defun org-canvas-batch--parse-option (arg rest parsed)
   "Read the global option ARG, REST the arguments after it, into PARSED.
@@ -888,7 +888,9 @@ heading is a usage error."
     (cons strategy (cons prune (nreverse headings)))))
 
 (defun org-canvas-batch--cmd-push (parsed)
-  "Push the headings PARSED names; return 1 if any failed or conflicted.
+  "Push the headings PARSED names; return 1 if any did not reach Canvas.
+That is a failure, a conflict, a title Canvas already holds, or a
+fragment left by an old pull.
 A --conflict among the arguments binds `org-canvas-conflict-strategy'
 for this run: push overwrites Canvas, pull the heading, and skip
 leaves the entry alone, as a batch Emacs does without it (#470), and
@@ -904,7 +906,8 @@ otherwise keeps (#566)."
                                          org-canvas--override-prune))
          (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run))))
-    (if (cl-some (lambda (r) (memq (plist-get r :outcome) '(failed conflict)))
+    (if (cl-some (lambda (r) (memq (plist-get r :outcome)
+                                   '(failed conflict duplicate fragment)))
                  (org-canvas-sync-headings entries))
         1 0)))
 
@@ -1158,16 +1161,13 @@ that read nothing has not passed."
 
 (defun org-canvas-batch--cmd-sync (parsed)
   "Push every enabled feature, a dry run if PARSED asked for --dry-run.
-Return 1 if any item failed or was left unpushed at a conflict, as
-`push' does: nobody watches an unattended run, and its Org edit has
-not reached Canvas."
+Return 1 if an edit did not reach Canvas
+\(`org-canvas--sync-counters-bad-p'), as `push' does: nobody watches an
+unattended run."
   (let* ((org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run)))
          (counters (org-canvas-sync)))
-    (if (> (+ (or (plist-get counters :fail) 0)
-              (or (plist-get counters :conflict) 0))
-           0)
-        1 0)))
+    (if (org-canvas--sync-counters-bad-p counters) 1 0)))
 
 ;;;; Connection Check
 

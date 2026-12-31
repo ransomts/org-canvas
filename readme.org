@@ -153,7 +153,7 @@ M-x org-canvas-status
 ;; Validate all org files (offline, no API calls)
 M-x org-canvas-validate
 
-;; Preview what would be synced (no API calls)
+;; Preview what would be synced (reads Canvas, sends nothing)
 M-x org-canvas-sync-dry-run
 
 ;; Sync everything (respects dependencies, detects conflicts)

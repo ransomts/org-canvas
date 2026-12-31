@@ -223,6 +223,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: when a type stops before its first heading, the error goes to the log and is not counted. With a refused folder create no file was uploaded, yet the last line was "Sync complete: 16 synced, 0 skipped, 0 failed." with no WARNING, the table in the log had no row for Files, and the shell command's sync returned exit code 0. UC-15 (3a) says this counts as the files type failing.
 - Checked: run, in the editor and through the function behind =scripts/org-canvas sync=.
 - Smallest fix: in that branch, record =:fail 1= for the type, with the title "whole type: MESSAGE".
+- Status: fixed on 2026-12-31, counted as a failure of the run with the title "whole type: MESSAGE", so the last line warns and the shell exits 1
 
 *** E-F2 Every sync stops in the middle to ask about overwriting sections.org and grading-periods.org
 :PROPERTIES:
@@ -234,6 +235,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: "sections.org already exists.  Pull will overwrite headings.  Continue?" comes up during a push, after the settings have gone out. The wizard's skeleton creates the first file and the sync itself creates the second, so nearly every user gets both questions on every sync and dry run. The words sound like lost work, and the right answer is always y, which teaches people to press y. A careful n skips the pull, and the last line does not say so. A user who left the desk finds the run waiting. "FILE has unsaved changes.  Save before syncing?" also comes one file at a time during the run.
 - Checked: run (2 questions from the second sync on; answer n; three unsaved files gave three questions).
 - Smallest fix: bind =org-canvas--pull-overwrite-asked= to t in =org-canvas-sync=, as =org-canvas-pull-all= does. Ask about unsaved files once, before the first request.
+- Status: fixed on 2026-12-31, a course sync no longer asks about its own pulls, and asks once about unsaved files before the first request
 
 *** E-F3 A dry run writes sections.org and creates grading-periods.org
 :PROPERTIES:
@@ -245,6 +247,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: the FAQ and the manual say that a dry run leaves the Org files untouched, and PUSH-10 says every course file stays byte-identical. A dry run on a course with two sections wrote both, with their ids, into =sections.org= and made a new =grading-periods.org=. Nothing on Canvas changed.
 - Checked: run (checksums before and after).
 - Smallest fix: under =org-canvas--dry-run=, skip the two pulls and log that they would run.
+- Status: fixed on 2026-12-31, a dry run leaves out the two pulls and logs that they would run
 
 *** E-F4 With no course loaded, validate says "passed" and a one-type sync says the file is missing
 :PROPERTIES:
@@ -256,6 +259,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: on the second day the user edits =pages.org= and validates. The answer is "Validation passed: no issues found"; only the last line of the report says "across 0 file(s)". Status lists every type as "file not found, skipped". =org-canvas-sync-pages= says "PAGES file not found: .../pages.org" for a file in the default Org directory. None says that no course is loaded. The first round fixed this for the shell's validate (D-F8), not for the command people use in Emacs.
 - Checked: run.
 - Smallest fix: when no file was checked, say "Nothing validated: no course file in DIRECTORY.  Load a course with M-x org-canvas-activate-course", and add that hint to the status screen and the file-not-found error when =org-canvas-directory= is empty.
+- Status: fixed on 2026-12-31, validation says "Nothing validated", and it, the status screen and the missing-file error name org-canvas-activate-course when no course is loaded
 
 *** E-F5 A course list set in the init file, as the guides show, hides courses registered later
 :PROPERTIES:
@@ -289,6 +293,7 @@ Questions asked: 2, plus 1 for each file with unsaved changes (3 more in the run
 - What happens: with X active and Y's =pages.org= on the screen, =org-canvas-sync-pages= posted X's page and ended "Pages sync: 1 success, 0 skipped, 0 failed." The user believes Y is up to date, and pending edits in X have gone live. =org-canvas-validate= answered for X in the same way. The content is not mixed up, which is why this is not a blocker.
 - Checked: run (pages, validate); read for the full sync, whose last line names no course either.
 - Smallest fix: name the course in the closing line ("Pages sync (Fall 2026): ..."), and ask when the current buffer is an Org file next to another =org-canvas-credentials.el=.
+- Status: fixed on 2026-12-31, the closing lines name the course, and a sync or validation started from a file of another course is refused
 
 *** E-F8 Assignment groups written at the top level are ignored, and everything says it worked
 :PROPERTIES:
@@ -631,6 +636,7 @@ Questions asked: 0 for the adoption, 1 for the pull that ought to follow. Letter
 - What happens: From the second sync on, each =org-canvas-sync=, force push and "sync all now" asks "sections.org already exists. Pull will overwrite headings. Continue?", although the user asked for a push and section names are kept. The answer is always y. The next y-or-n question in the same run is "Canvas holds 1 override(s) the tables lack ... Delete them ...?", where y takes a student's extension away. It comes back on every sync until the row is pulled. This wears down the fix of B-F6. A no to the first question logs an ERROR, "[FAILED] Sections", while the closing line says "0 failed". A dry run asks it too, and then writes =sections.org= ("Section pull: 1 created, 1 updated"), although the cheat sheet says "reads, never writes".
 - Checked: run (b4.el, c1.el)
 - Smallest fix: do not ask inside =org-canvas-sync=; have a dry run write nothing; ask the deletion with =yes-or-no-p=.
+- Status: fixed on 2026-12-31, the overwrite question is gone from a course sync, whose dry run writes no file; the wording of the deletion question belongs to the overrides
 
 *** F-F5 Local time and UTC stand side by side, so two different days look the same
 :PROPERTIES:
@@ -996,6 +1002,7 @@ Questions asked: 0 on the first sync, 2 on every later one.
 - What happens: the sync pulls sections and grading periods, so once those files exist each =M-x org-canvas-sync= asks "sections.org already exists. Pull will overwrite headings. Continue?" and the same for =grading-periods.org=. The user asked for a push. The only useful answer is y, twice, every time, which teaches people to press y without reading. After n the log has two ERROR lines, "[FAILED] Sections" and "[FAILED] Grading Periods", and the closing line says "0 failed".
 - Checked: run (three syncs in a row).
 - Smallest fix: do not ask inside =org-canvas-sync=; both files are pull-only.
+- Status: fixed on 2026-12-31, a course sync no longer asks about its own pulls, and asks once about unsaved files before the first request
 
 *** G-F12 A quiz with a failed question is still published
 :PROPERTIES:
@@ -1227,6 +1234,7 @@ Questions asked: 0.
 - What happens: =M-x org-canvas-sync= opens with "sections.org already exists.  Pull will overwrite headings.  Continue?" and the same for grading-periods.org, although the first sync wrote both files itself. The dry run asks them too. The words "pull" and "overwrite" do not fit a push, and either answer lets the sync go on. A user who syncs daily learns to press =y= twice, just before the conflict question that matters.
 - Checked: run (first and second sync, dry run, both answers)
 - Smallest fix: bind =org-canvas--pull-overwrite-asked= around the two pulls inside a sync. They match by id and keep the user's heading titles.
+- Status: fixed on 2026-12-31, a course sync no longer asks about its own pulls, and asks once about unsaved files before the first request
 
 *** HW-F7 The dry run of a sync rewrites sections.org
 :PROPERTIES:
@@ -1238,6 +1246,7 @@ Questions asked: 0.
 - What happens: =sync -n= added a new "Section B" heading, a property and a =#+LAST_SYNCED= line to sections.org, and it creates the file where there is none. The help says "send nothing to Canvas and change no Org file", and the manual's table says "read-only". Line 6381 of the manual says "no API calls", which is wrong too.
 - Checked: run
 - Smallest fix: skip the two pulls under a dry run, or read without writing.
+- Status: fixed on 2026-12-31, a dry run leaves out the two pulls and logs that they would run
 
 *** HW-F8 An edit kept back because its title is already on Canvas exits 0
 :PROPERTIES:
@@ -1249,6 +1258,7 @@ Questions asked: 0.
 - What happens: with that as the only problem, =sync= ends "0 synced, 1 skipped, 0 failed", exit 0, every night. =push "assignment:Essay 2"= says "not pushed — Canvas already holds this title" and "1 stopped", exit 0. The first round saw this case together with a conflict, and only the conflict was fixed. It is what a colleague who did not get the stamps meets.
 - Checked: run
 - Smallest fix: count a duplicate as its own number in the closing line and exit 1, as for a conflict.
+- Status: fixed on 2026-12-31, counted apart in the last line, and sync and push exit 1
 
 *** HW-F9 The preview of =extend= does not say which date it read, and dates that cannot exist are taken
 :PROPERTIES:
@@ -1282,6 +1292,7 @@ Questions asked: 0.
 - What happens: a TA allowed only pages.org who also edited assignments.org reads "Sync complete: 0 synced, 16 skipped, 0 failed." and exits 0 in the shell. "Skipped" is also the word for unchanged headings, and 14 of the 16 files do not even exist. The names are in the log, among 32 warnings.
 - Checked: run
 - Smallest fix: "N file(s) not yours to push: assignments.org" in the closing line, counting only files that exist.
+- Status: fixed on 2026-12-31, the last line names the existing files that are not yours to push, and warns with exit 1 when one holds an unsent edit
 
 *** HW-F12 Taking the grading or the checkpoints off a discussion says "synced" and sends nothing about it
 :PROPERTIES:
