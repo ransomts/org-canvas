@@ -425,7 +425,7 @@ Reply below.
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request-all-pages)
                            (lambda (_method _url &optional _params)
                              '(((id . 111) (title . "Announcement")))))

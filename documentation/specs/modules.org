@@ -389,8 +389,10 @@ When the retry pass of MOD-13 cannot read the module's list for an unstamped ite
 :CUSTOM_ID: mod-28
 :END:
 
-=org-canvas-prune-module-items= must read the items of every module heading that carries a =CANVAS_ID=, call unclaimed each item whose id no level-2 heading anywhere in =modules.org= carries, name them, and ask once, listing their titles, before deleting them. It must delete nothing when the answer is no, ask nothing when every item is claimed, skip a module whose list cannot be read, delete nothing under a dry run, go on past a failed delete, and return the number deleted. Without =modules.org= it must be a =user-error=.
+=org-canvas-prune-module-items= must read the items of every module heading that carries a =CANVAS_ID=, call unclaimed each item whose id no level-2 heading anywhere in =modules.org= carries, name them, and ask once, naming the course and listing their titles, before deleting them. Before its first DELETE it must write the items to =<time>-module-items-orphans.json=, as a prune of a type does ([[file:course-lifecycle.org::#life-41][LIFE-41]]), and a =modules.org= the write allowlist does not name must be refused before any request. It must delete nothing when the answer is no, ask nothing when every item is claimed, skip a module whose list cannot be read, ask, write and delete nothing under a dry run, go on past a failed delete, and return the number deleted. Without =modules.org= it must be a =user-error=.
 
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas-prune-module-items (issues #177, #179)" › "names the course and snapshots the items first (H-L11)"
+- Verified: =test/org-canvas-module-items-test.el= › "org-canvas-prune-module-items (issues #177, #179)" › "is refused when the allowlist does not name modules.org (H-L11)"
 - Verified: =test/org-canvas-module-items-test.el= › "org-canvas-prune-module-items (issues #177, #179)"
 - Source: hard rule 16; #177, #179; [[file:../architecture/decisions/push-and-publish.org::*Module Items Adopt a Twin Before Creating, and the Drift Report Sees Them (issues #177, #179)][push decisions, "Module Items Adopt a Twin Before Creating"]]
 

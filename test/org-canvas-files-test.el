@@ -694,7 +694,7 @@
     (setq org-canvas--file-folder-cache nil))
 
   (it "aborts when user declines confirmation"
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) nil)))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) nil)))
       (expect (org-canvas-delete-all-files) :to-throw 'user-error)))
 
   (it "deletes all files and folders when confirmed"
@@ -714,7 +714,7 @@
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (method url &rest _args)
                              (cond
@@ -742,7 +742,7 @@
     (with-org-canvas-test-config
       (with-delete-snapshot-dir
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method url &rest _args)
                        (when (and (eq method 'GET)
@@ -782,7 +782,7 @@
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (method url &rest _args)
                              (cond
@@ -812,7 +812,7 @@
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (method url &rest _args)
                              (cond
@@ -846,7 +846,7 @@
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (method url &rest _args)
                              (cond
@@ -2432,7 +2432,7 @@ or :fail to signal.  Returns (COUNTERS . FINAL-MESSAGE)."
             (let ((files-file (expand-file-name "files.org" dir)))
               (with-temp-file files-file (insert "* Files\n"))
               (let ((org-canvas-files-file files-file))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ;; The snapshot's path is pinned so the message
                           ;; below can stay a full equality (issue #555).
                           ((symbol-function 'org-canvas--delete-all-snapshot)
@@ -3282,7 +3282,7 @@ The upload's second and third steps answer file 77777."
       (with-org-canvas-test-config
         (let ((org-canvas-write-allowlist '("files.org")))
           (with-sync-test-env
-            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                       ((symbol-function 'org-canvas-api-request)
                        (lambda (method url &rest _)
                          (push (list method url) requests)

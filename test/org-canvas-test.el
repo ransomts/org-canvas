@@ -1929,9 +1929,12 @@ PANDOC non-nil pretends pandoc is installed.  Return the prompts asked."
     (let ((noninteractive nil) (asked nil)
           (org-canvas-course-id "77") (org-canvas--active-course-name nil))
       (cl-letf (((symbol-function 'y-or-n-p)
-                 (lambda (prompt) (setq asked prompt) nil)))
+                 (lambda (prompt) (setq asked prompt) nil))
+                ;; No activated course to name, so Canvas is asked.
+                ((symbol-function 'org-canvas-api-request)
+                 (lambda (&rest _) '((name . "DS 101")))))
         (org-canvas--publish-offer-sync)
-        (expect asked :to-match "Sync all of course 77 to Canvas now, every unpushed edit"))))
+        (expect asked :to-match "Sync all of course 'DS 101' (id 77) to Canvas now, every unpushed edit"))))
 
   (it "does not sync when the user declines"
     (let ((noninteractive nil))

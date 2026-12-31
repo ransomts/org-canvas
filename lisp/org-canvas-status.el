@@ -71,10 +71,11 @@ autoloaded-with-core-only case."
 ;;;; Naming the Course
 
 (defun org-canvas--course-label ()
-  "Return how a question names the active course: its name and id, or its id."
+  "Return how a question names the active course: by its name and its id.
+A course no `org-canvas-activate-course' named is asked for its title."
   (if org-canvas--active-course-name
       (format "%s (course %s)" org-canvas--active-course-name org-canvas-course-id)
-    (format "course %s" org-canvas-course-id)))
+    (concat "course " (org-canvas--delete-course-label))))
 
 ;;;; Status Overview
 

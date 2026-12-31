@@ -1529,8 +1529,10 @@ Lists the items of every module the file has synced, names the ones no
 item heading anywhere in the file claims, and asks once before deleting
 them.  The sync never does this on its own — children are not pruned
 unasked (issue #105) — so this is the command for the twin a lost stamp
-left behind (issues #177, #179).  Returns the number deleted."
+left behind (issues #177, #179).  The items are written to a snapshot
+file first.  Returns the number deleted."
   (interactive)
+  (org-canvas--check-write-scope org-canvas-modules-file "a prune")
   (let ((file (expand-file-name org-canvas-modules-file)))
     (unless (file-exists-p file)
       (user-error "Cannot prune without %s — every item would count as unclaimed" file))
@@ -1547,17 +1549,26 @@ left behind (issues #177, #179).  Returns the number deleted."
        ((null orphans)
         (message "No unclaimed module items on Canvas.")
         0)
-       ((not (y-or-n-p (format "Prune %d unclaimed module item(s) from Canvas (%s)? "
-                               (length orphans)
-                               (mapconcat (lambda (o)
-                                            (format "'%s'" (alist-get 'title (plist-get o :item))))
-                                          orphans ", "))))
+       ((not (or org-canvas--dry-run
+                 (y-or-n-p
+                  (format "Prune %d unclaimed module item(s) from Canvas course %s (%s)? "
+                          (length orphans)
+                          (org-canvas--delete-course-label)
+                          (mapconcat (lambda (o)
+                                       (format "'%s'" (alist-get 'title (plist-get o :item))))
+                                     orphans ", ")))))
         (message "Prune aborted.")
         0)
        (t
         (display-buffer (get-buffer-create org-canvas--log-buffer-name))
-        (let ((deleted (org-canvas--module-delete-unclaimed-items orphans)))
-          (message "Pruned %d unclaimed module item(s) from Canvas." deleted)
+        (let* ((snapshot (and (not org-canvas--dry-run)
+                              (org-canvas--delete-all-snapshot
+                               "module-items"
+                               (mapcar (lambda (o) (plist-get o :item)) orphans)
+                               "orphans")))
+               (deleted (org-canvas--module-delete-unclaimed-items orphans)))
+          (message "Pruned %d unclaimed module item(s) from Canvas%s."
+                   deleted (org-canvas--delete-snapshot-note snapshot))
           deleted))))))
 
 ;;;; Pull (Items)

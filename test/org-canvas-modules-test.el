@@ -522,7 +522,7 @@
             (setq org-canvas-modules-file temp-file)
             (with-org-canvas-test-config
               (let ((deleted-ids nil))
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas-api-request)
                            (lambda (_method _url &rest _args)
                              [((id . 1) (name . "Module 1"))
@@ -539,7 +539,7 @@
           (delete-file temp-file)))))
 
   (it "aborts when user cancels"
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
       (expect (org-canvas-delete-all-modules) :to-throw 'user-error))))
 
 ;;;; Delete Module at Point Tests
@@ -767,7 +767,7 @@
                   (delete-attempts 0))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (_method _url &rest _args)
                                [((id . 1) (name . "M1")) ((id . 2) (name . "M2"))]))
@@ -794,7 +794,7 @@
             (let ((org-canvas-modules-file temp-file))
               (with-org-canvas-test-config
                 (with-sync-test-env
-                  (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                  (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                             ((symbol-function 'org-canvas-api-request)
                              (lambda (method _url &rest _args)
                                (cond

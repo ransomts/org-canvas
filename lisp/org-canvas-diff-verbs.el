@@ -209,21 +209,24 @@ the ownership check does not apply to.")
 (defun org-canvas--diff-delete-inspect (row entry)
   "Read the object ENTRY of ROW names; return (OBJECT . REASON).
 REASON says why the object should not be deleted, or is nil: the
-feature's guard (`org-canvas--diff-delete-guards'), or an empty reply,
-which leaves nothing to snapshot.  A module item has no guard."
+feature's guard (`org-canvas--diff-delete-guards'), for a type without
+one the check a prune makes (`org-canvas--delete-item-loss'), or an
+empty reply, which leaves nothing to snapshot.  A module item or a New
+Quiz item is no feature's own and has no check."
   (let* ((params (org-canvas--diff-delete-read-params row entry))
          (object (apply #'org-canvas-api-request 'GET
                         (car (org-canvas--diff-delete-target row entry))
                         (and params (list :params params))))
-         (guard (and (not (plist-get entry :module-id))
-                     (alist-get (org-canvas--diff-normalize-name
-                                 (plist-get row :feature))
-                                org-canvas--diff-delete-guards
-                                nil nil #'string=))))
+         (name (plist-get row :feature))
+         (guard (alist-get (org-canvas--diff-normalize-name name)
+                           org-canvas--diff-delete-guards nil nil #'string=)))
     (cons object
-          (if (null object)
-              "Canvas returned nothing to snapshot"
-            (and guard (funcall guard entry object))))))
+          (cond
+           ((null object) "Canvas returned nothing to snapshot")
+           ((or (plist-get entry :module-id) (plist-get entry :quiz-id)) nil)
+           (guard (funcall guard entry object))
+           (t (org-canvas--delete-item-loss
+               object (org-canvas--delete-loss-kind name)))))))
 
 (defun org-canvas--diff-delete-scope-file (row entry)
   "Return the Org file whose allowlist entry governs deleting ROW's ENTRY.
@@ -263,9 +266,11 @@ the row's feature file (issue #550)."
 
 (defun org-canvas--diff-delete-question (name entry reason)
   "Return the question `k' asks before deleting ENTRY of feature NAME.
-REASON, when non-nil, is what the safety check found."
-  (format "Delete %s '%s' (id %s) from Canvas%s? "
+It names the course.  REASON, when non-nil, is what the safety check
+found."
+  (format "Delete %s '%s' (id %s) from Canvas course %s%s? "
           name (plist-get entry :title) (plist-get entry :id)
+          (org-canvas--delete-course-label)
           (if reason (format ", although %s" reason) "")))
 
 (defun org-canvas--diff-delete-dry-run (name entry reason)

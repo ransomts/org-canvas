@@ -4097,7 +4097,7 @@ another module's heading claims is a pending move, not an extra.  The row's
 verbs work as elsewhere: =k= deletes the item from its module, and =a=
 acknowledges it under ="module-items"= in =org-canvas-diff-known-extras=;
 =org-canvas-prune-module-items= removes every such item at once, after
-confirming.
+confirming, with a JSON snapshot written first.
 
 An extra item is then paired, one to one, with an unstamped item heading,
 the way the sync would adopt it (#294, #299): the heading's link is resolved
@@ -4353,7 +4353,7 @@ The detail, key by key:
 | =a=       | EXTRA, UNCLAIMED, MOVED | Acknowledge the id in =org-canvas-diff-known-extras=, with an optional note |
 | =a=       | STALE-ACK               | Drop the acknowledgment                                             |
 | =a=       | CHANGED, no compared property differing | Adopt the Canvas timestamp as the heading's baseline (=org-canvas-diff-adopt-stamp=); refused when a property differs |
-| =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names an assignment's submissions and scores or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
+| =k=       | EXTRA, UNCLAIMED, MOVED | Delete the remote object, after confirming; the question names the course and what the students would lose (an assignment's submissions and scores, a discussion's replies, a group category's groups), or a rubric's assignments, and the object's JSON is saved first (see [[*Deleting Rows in Batch][Deleting Rows in Batch]]) |
 | =p=       | CHANGED                 | Pull the Canvas version over the heading (=org-canvas-pull-at-point=, which asks first); on a no the row stays as it was |
 | =A=       | CHANGED                 | Write what Canvas holds of the fields the row names into the heading, and nothing else (=org-canvas-diff-adopt-drift=); asks first when the heading may hold an edit you have not pushed; a body only if you say so; sends nothing |
 | =A=       | EXTRA (an override)     | Append the override to the heading's overrides table, the other rows untouched; sends nothing |
@@ -4632,7 +4632,7 @@ object is deleted at the URL =k= would use.  The rules:
   (deleting it deletes or breaks the owner, which the reason names, so
   it is refused even before anyone submits -- #366), and a rubric an
   assignment grades with (read with =include[]=associations=), are
-  =refused=, naming why.  =:force t= deletes them anyway.  =k= runs the same checks and names
+  =refused=, naming why.  So are a graded quiz students submitted to, a survey or practice quiz they answered, a discussion with replies, an assignment group that holds assignments and a group category that holds groups.  =:force t= deletes them anyway.  =k= runs the same checks and names
   what they find in its question instead of refusing.
 - *Snapshot first.*  Before each DELETE the object's JSON, as Canvas
   returned it, is written to =<time>-<feature>-<id>.json= under
@@ -6199,9 +6199,9 @@ rather than the report.
 Deleting a heading from an org file does not delete the item on Canvas —
 sync only warns about the orphaned =CANVAS_ID=.  Prune commands close
 that gap: they list the Canvas items whose ID appears nowhere in the
-org file (a heading you deleted, but also an item made in the web UI), show you their names, say which have student work on them, name the course, and
+org file (a heading you deleted, but also an item made in the web UI), show you their names, name the course, and
 delete them only after you confirm.  Items still present in the file
-are never touched.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
+are never touched.  Two kinds are named but never deleted, as in the orphan cleanup: an item with student work on it, and one with the title of a heading that has no Canvas id (=M-x org-canvas-adopt-at-point= links the two).  To delete such an item, press =k= on its row in =M-x org-canvas-diff=.  Before the first DELETE a prune writes the orphans as Canvas listed them to =<time>-<type>-orphans.json= under =org-canvas-diff-delete-snapshot-directory= and names it in its closing message; under a dry run it asks nothing and logs each orphan it would delete, sending nothing (#695).
 
 | Command                                | Description                      |
 |----------------------------------------+----------------------------------|
@@ -6545,7 +6545,7 @@ Deleting items that are no longer needed.
 *** Deleting a Single Item
 
 1. Navigate to the heading in the =.org= file.
-2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).  The question says what of the students' would go with the item: =Delete 'Essay 1' from Canvas, although the assignment has 3 submission(s) and 2 score(s)?=, a discussion's or an announcement's replies, or the assignments an assignment group holds.  If Canvas could not say, the question says that.  Student work deleted this way does not come back; the snapshot below holds the item only.
+2. Run the delete-at-point command (e.g., =M-x org-canvas-delete-assignment-at-point=).  The question says what of the students' would go with the item: =Delete 'Essay 1' from Canvas course 'CPSC 2150' (id 12345), although the assignment has 3 submission(s) and 2 score(s)?=, a discussion's or an announcement's replies, a quiz's attempts, the assignments an assignment group holds, or the groups in a group category.  If Canvas could not say, the question says that.  Student work deleted this way does not come back; the snapshot below holds the item only.
 3. This reads the item and writes its JSON, as Canvas returns it, to =<time>-<feature>-<id>.json= (the feature as the drift report names its own files, =assignments= or =calendar-events=) under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the directory the drift report's and delete-all's snapshots go to (#669); if the read comes back empty or the file cannot be written, nothing is deleted.  A course marked =org-canvas-read-only= is refused before the read, and a dry run reads and writes nothing.  It then deletes the item from Canvas and clears sync properties from the heading and every heading below it, the id stamps modules write beside =CANVAS_ID= included (=CANVAS_ASSIGNMENT_ID=, =CANVAS_ITEM_ID=, =CANVAS_CRITERION_ID=), so the next sync creates the item again, and saves the file (#695).
 4. Optionally remove the heading from the Org file, and any =modules.org= item linking to it: Canvas removes the module item with the item it points at, and nothing removes the Org side for you.
 
@@ -6578,7 +6578,7 @@ scripts/org-canvas delete --yes "assignment:Journal 06" "assignment#2497507"
 *** Deleting All Items of a Type
 
 1. Run =M-x org-canvas-delete-all-assignments= (or the equivalent for another type).
-2. Confirm the deletion.  The question names the course by title and id and says that every item of the type goes, those made in the web UI included, with the submissions, grades or replies on them.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
+2. Confirm the deletion with a typed =yes=.  The question names the course by title and id, says how many items would go, and says that every item of the type goes, those made in the web UI included, with the submissions, grades or replies on them.  Before the first DELETE goes out, a JSON snapshot of the items about to go is written — =<time>-<type>-all.json= under =org-canvas-diff-delete-snapshot-directory= (default =canvas-snapshots/= in the course directory), the same file the drift report's batch delete writes (#345) — holding each item as Canvas's listing returned it, an item no Org heading claims included, since that is the half a re-push cannot rebuild.  All items of that type are then removed from Canvas and sync properties are cleared.  An item left on Canvas -- the front page, one a skip rule protects (such as a quiz's or a graded discussion's assignment), one whose DELETE failed -- keeps its stamps, is kept out of the snapshot, and the log names the reason beside each.  A scoped identity refused the file's write, a read-only course, or an empty listing writes no snapshot: no file claims a delete that did not happen.
 
 The completion message names the snapshot's path.  =M-x org-canvas-delete-all= deletes every type in reverse dependency order after two confirmations.  Both name the course by title and id, and the first counts what Canvas lists, by type; check the title, since after =org-canvas-new-semester= the session is on the new course.  It writes one snapshot per type it actually deletes and names the directory they are under in its completion message; a type its identity was refused for writes none.  A type that fails for any other reason stops the run, leaving the later types on Canvas, and the closing message names the type, its error and every type not reached (#695).
 

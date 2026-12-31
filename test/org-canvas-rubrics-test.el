@@ -1260,7 +1260,7 @@ WARNINGS), DELETED the association ids sent, in order."
                   (org-canvas-api-token "test-token")
                   (org-canvas-course-id "99999"))
               (with-sync-test-env
-                (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+                (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                           ((symbol-function 'org-canvas--rubric-dissociate-all)
                            (lambda (_) (setq dissociate-called t) 0))
                           ((symbol-function 'org-canvas-api-request)
@@ -1280,7 +1280,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (with-delete-snapshot-dir
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
@@ -1301,7 +1301,7 @@ WARNINGS), DELETED the association ids sent, in order."
       (with-delete-snapshot-dir
         (with-sync-test-env
           (let ((gone nil) (said nil))
-            (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+            (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                       ((symbol-function 'message)
                        (lambda (fmt &rest args) (push (apply #'format fmt args) said)))
                       ((symbol-function 'org-canvas-api-request)
@@ -1329,7 +1329,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (let ((diagnostics-called nil))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
@@ -1356,7 +1356,7 @@ WARNINGS), DELETED the association ids sent, in order."
     (with-org-canvas-test-config
       (let ((diagnostics-called nil))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas--rubric-log-diagnostics)
@@ -1732,7 +1732,7 @@ Keep this body
     (with-org-canvas-test-config
       (let ((org-canvas-rubrics-file org-file))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) t))
                     ((symbol-function 'org-canvas--rubric-dissociate-all)
                      (lambda (_) 0))
                     ((symbol-function 'org-canvas-api-request)
@@ -1766,7 +1766,7 @@ Keep this body
 
 (describe "org-canvas-delete-all-rubrics confirmation"
   (it "aborts when user declines"
-    (cl-letf (((symbol-function 'y-or-n-p) (lambda (_) nil)))
+    (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_) nil)))
       (expect (org-canvas-delete-all-rubrics) :to-throw 'user-error))))
 
 ;;;; Custom-rating Builds (new format: ratings come from criterion plist)

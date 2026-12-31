@@ -1821,7 +1821,7 @@ first, as (METHOD URL)."
 (describe "org-canvas-delete-all-quizzes (mocked)"
   (it "aborts when user declines"
     (let ((delete-called nil))
-      (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) nil)))
+      (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) nil)))
         (expect (org-canvas-delete-all-quizzes) :to-throw 'user-error))))
 
   (it "deletes all quizzes when confirmed"
@@ -1836,7 +1836,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_method _url &rest _args)
                        [((id . 111) (title . "Quiz 1"))
@@ -1869,7 +1869,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (method url &rest _args)
                        (cond
@@ -1891,7 +1891,7 @@ first, as (METHOD URL)."
             (org-canvas-api-token "test-token")
             (org-canvas-course-id "99999"))
         (with-sync-test-env
-          (cl-letf (((symbol-function 'y-or-n-p) (lambda (_prompt) t))
+          (cl-letf (((symbol-function 'yes-or-no-p) (lambda (_prompt) t))
                     ((symbol-function 'org-canvas-api-request)
                      (lambda (_method _url &rest _args)
                        [((id . 1) (title . "Q1"))

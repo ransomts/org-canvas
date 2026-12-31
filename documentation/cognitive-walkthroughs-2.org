@@ -1184,6 +1184,7 @@ Questions asked: 0.
 - What happens: on the same course, =cleanup-orphans= held back "Old lab" (students have submitted) and "Essay 2" (its heading only lost its id). =org-canvas-prune-assignments= deleted both after one =y=. Its question does say "'Old lab', although students have submitted work to it", but nothing marks Essay 2. The Canvas-only section warns about "=cleanup-orphans= or a prune" and then says "Items with student work are held back", which is false for a prune.
 - Checked: run
 - Smallest fix: give prune the same hold-backs (=org-canvas--orphan-hold-reason=). At the least correct the sentence and ask with a typed yes when student work goes.
+- Status: fixed on 2026-12-31, a prune holds back what the orphan cleanup holds back and names it
 
 *** HW-F3 The conflict screen and the drift report show the Canvas date in UTC beside a local date
 :PROPERTIES:
@@ -1317,6 +1318,7 @@ Questions asked: 0.
 - What happens: one item: "Delete 'Essay 1' from Canvas, although Canvas says the assignment has submissions?" does not name the course. One type names it but gives no count, and a single =y= deletes every assignment, where =delete-all= and the orphan cleanup want a typed yes. Force push says "all of course 12345", without the title, even after a successful connection test. Deleting an item that is already gone ends with "Failed to delete assignment. Check logs."
 - Checked: run
 - Smallest fix: use =org-canvas--delete-course-label= in all of them, a count and a typed yes for one type, and "already gone from Canvas" for the last.
+- Status: fixed on 2026-12-31, every question names the course, one type wants a typed yes and says how many, a missing item is "already gone from Canvas"
 
 *** HW-F15 Ratings written without brackets become part of the description
 :PROPERTIES:

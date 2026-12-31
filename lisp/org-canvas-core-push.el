@@ -1186,8 +1186,9 @@ Returns nil to go ahead and create, `skip' to leave the heading
 alone, `pulled' when a heading with nothing to send was adopted and
 filled from Canvas instead (`org-canvas--adopt-fill-for-push'), or the
 adopted id — DATA and its heading updated — to PUT instead.  Not
-consulted when `org-canvas-duplicate-title-strategy' is `create', when DATA has no :pom to stamp, or when nothing on Canvas
-carries TITLE.  ID-KEY, FIND-FN and CTX are as for
+consulted when `org-canvas-duplicate-title-strategy' is `create',
+when DATA has no :pom to stamp, or when nothing on Canvas carries
+TITLE.  ID-KEY, FIND-FN and CTX are as for
 `org-canvas--push-to-api'.  An item another heading of the file owns is
 never adopted: its text would be replaced by this heading's."
   (unless (or (eq org-canvas-duplicate-title-strategy 'create)

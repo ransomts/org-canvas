@@ -374,9 +374,11 @@ read of one object (the root outcome group, an assignment an orphan is
 checked by) the item itself."
   (apply #'org-canvas-dry-run--record method url args)
   (when (eq method 'GET)
-    (if (string-match-p "root_outcome_group\\|/assignments/[0-9]+\\'\\|/assignment_groups/[0-9]+\\'" url)
-        org-canvas-dry-run--remote-item
-      (vector org-canvas-dry-run--remote-item))))
+    (cond ((string-match-p "root_outcome_group\\|/\\(assignments\\|assignment_groups\\|rubrics\\)/[0-9]+\\'" url)
+           org-canvas-dry-run--remote-item)
+          ;; A group category nobody is in, so nothing holds it back.
+          ((string-match-p "/group_categories/[0-9]+/groups\\'" url) [])
+          (t (vector org-canvas-dry-run--remote-item)))))
 
 (defun org-canvas-dry-run--delete-commands-defined ()
   "Return every bulk-delete command defined, sorted."

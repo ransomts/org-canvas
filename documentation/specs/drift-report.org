@@ -640,7 +640,7 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-50
 :END:
 
-=k= must refuse any row but EXTRA, UNCLAIMED or MOVED. It must read the object first, run the same checks as DIFF-52, and ask once, its question naming what a check found; on no it must send nothing and write no snapshot; on yes it must snapshot and delete as DIFF-53 says. Under a dry run it must read and check, then ask nothing, write no snapshot, send no DELETE, and name the delete with what a check found. A module item must be deleted from its module (for a MOVED row, the copy in the old module) and a New Quiz item from its quiz at the quiz service.
+=k= must refuse any row but EXTRA, UNCLAIMED or MOVED. It must read the object first, run the same checks as DIFF-52, and ask once, its question naming the course by title and id and what a check found; on no it must send nothing and write no snapshot; on yes it must snapshot and delete as DIFF-53 says. Under a dry run it must read and check, then ask nothing, write no snapshot, send no DELETE, and name the delete with what a check found. A module item must be deleted from its module (for a MOVED row, the copy in the old module) and a New Quiz item from its quiz at the quiz service.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete (issue #103)"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "the drift report's writing verbs under a dry run (issue #694)" › "k reads and checks, then names the delete without asking, a snapshot or a DELETE"
@@ -670,7 +670,7 @@ Rendering the report, moving between rows (=TAB=, =S-TAB=), visiting (=RET=), br
 :CUSTOM_ID: diff-52
 :END:
 
-Before any delete the object must be read at the URL the delete goes to. An assignment another object owns (a graded discussion, a classic quiz, a New Quiz) must be refused naming its owner; an assignment, or a New Quiz, with a submission turned in or a score, or that Canvas flags as submitted to, must be refused naming the counts; a rubric must be checked as [[file:rubrics.org::#rub-32][RUB-32]] says; an empty reply must be refused, since there is nothing to snapshot. =org-canvas-diff-delete-rows= with =:force= must delete a refused object, keeping the reason in its outcome.
+Before any delete the object must be read at the URL the delete goes to. An assignment another object owns (a graded discussion, a classic quiz, a New Quiz) must be refused naming its owner; an assignment, or a New Quiz, with a submission turned in or a score, or that Canvas flags as submitted to, must be refused naming the counts; a rubric must be checked as [[file:rubrics.org::#rub-32][RUB-32]] says; an object of any other type must be refused for what a delete at point names ([[file:course-lifecycle.org::#life-27][LIFE-27]]: a graded quiz's submissions, a discussion's replies, an assignment group's assignments, a group category's groups); an empty reply must be refused, since there is nothing to snapshot. =org-canvas-diff-delete-rows= with =:force= must delete a refused object, keeping the reason in its outcome.
 
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment with a submission or a score, naming why"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an assignment Canvas flags as submitted to even when the list shows none"
@@ -678,6 +678,8 @@ Before any delete the object must be read at the URL the delete goes to. An assi
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "refuses an object Canvas returned nothing for, with nothing to snapshot"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows (issue #345)" › "deletes a refused object under :force, keeping the reason"
 - Verified: =test/org-canvas-diff-verbs-test.el= › "org-canvas-diff-delete-rows on an owned assignment (issue #366)"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "deleting an EXTRA row of a type without a guard of its own (H-L1)" › "is refused in batch, naming what the students would lose"
+- Verified: =test/org-canvas-diff-verbs-test.el= › "deleting an EXTRA row of a type without a guard of its own (H-L1)" › "is named in the question k asks, with the course"
 - Source: hard rule 7; #345, #366; [[file:../architecture/decisions/drift-report.org::*The Drift Report Deletes Rows in Batch, After Checks and a Snapshot (issue #345)][drift decisions, "The Drift Report Deletes Rows in Batch, After Checks and a Snapshot"]]
 
 *** DIFF-53 A delete writes a snapshot first, and a guarded course writes none
