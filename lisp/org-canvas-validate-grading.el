@@ -162,7 +162,7 @@ LOC is a (:file :line :heading) plist.  Says nothing when the heading
 has no DUE_AT, when no grading periods have been pulled, or when the
 date sits inside a period, bounds included."
   (let* ((raw (org-entry-get (point) "DUE_AT"))
-         (due (org-canvas--validate-safe-parse-timestamp raw))
+         (due (org-canvas--validate-safe-parse-timestamp raw "DUE_AT"))
          (periods (and due (org-canvas--validate-grading-period-bounds))))
     (when (and periods
                (not (cl-some (lambda (period)
@@ -581,7 +581,7 @@ once the column is past due, since a column that has closed is a
 record and not a push to come; a closed column is not asked for an
 unlock date at all, since it opened as it ran.  LOC locates the
 column and PREFIX starts each message."
-  (when-let* ((due-iso (org-canvas--validate-safe-parse-timestamp due)))
+  (when-let* ((due-iso (org-canvas--validate-safe-parse-timestamp due "DUE_AT")))
     (let* ((prefix (or prefix ""))
            (past (string< due-iso (org-canvas-current-iso8601-timestamp)))
            (issues (delq nil

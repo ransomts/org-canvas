@@ -128,7 +128,8 @@ when it returns rather than applied to every later push at point
   (org-canvas--check-write-scope (buffer-file-name) "a push at point")
   (org-canvas--sync-preflight)
   (display-buffer (get-buffer-create org-canvas--log-buffer-name))
-  (let* ((feature-name (plist-get spec :feature))
+  (let* ((org-canvas--strict-values t)
+         (feature-name (plist-get spec :feature))
          ;; Advances past the #+LAST_SYNCED header finalize may insert
          ;; above a file's first heading, where point would stay behind.
          (heading (copy-marker (point) t))
@@ -177,6 +178,7 @@ when it returns rather than applied to every later push at point
           (plist-put ctx :outcome 'unchanged)
           (org-canvas--log-info org-canvas--logger "[Skip] '%s' unchanged" title)
           (org-canvas--push-at-point-say-unchanged feature-name title ctx))
+      (org-canvas--sync-refuse-copied (org-canvas--ctx-feature ctx))
       (org-canvas--log-info org-canvas--logger "[Stage 3: Push] '%s' (%s)"
         title (if canvas-id "UPDATE" "CREATE"))
       (let ((response (if (org-canvas--sync-refuse-fragment-p canvas-id title)

@@ -449,6 +449,43 @@ that can fail (issue #178)."
 (defconst org-canvas--api-transient-http-statuses '(502 503 504)
   "HTTP status codes treated as transient (gateway/service errors).")
 
+;; A request that adds something, sent twice, adds it twice: one new
+;; assignment became four on a slow Canvas.  Only a failure that proves
+;; the request never reached Canvas is safe to repeat then.
+
+(defconst org-canvas--api-unreached-errors '(7 503)
+  "Curl codes and HTTP statuses after which Canvas did not act.
+Curl 7 never connected; 503 is refused at the door.")
+
+(defvar org-canvas--request-repeatable 'by-method
+  "Whether the transport may send the current request a second time.
+`by-method' means every method but POST.  Bind it to nil around a PUT
+that adds something, such as a submission comment, and to t around a
+POST that only reads, such as a GraphQL query.")
+
+(defun org-canvas--api-repeat-safe-p (plz-method plz-err)
+  "Return non-nil when a PLZ-METHOD request that met PLZ-ERR may be repeated."
+  (let ((curl-err (and (plz-error-p plz-err) (plz-error-curl-error plz-err)))
+        (response (and (plz-error-p plz-err) (plz-error-response plz-err))))
+    (or (if (eq org-canvas--request-repeatable 'by-method)
+            (not (eq plz-method 'post))
+          org-canvas--request-repeatable)
+        (memq (or (car curl-err) (and response (plz-response-status response)))
+              org-canvas--api-unreached-errors))))
+
+(defun org-canvas--api-signal-unanswered (err)
+  "Signal that the request behind ERR got no answer and was not repeated.
+The message keeps the word \"timeout\": `org-canvas--timeout-error-p'
+keys off it, and the push then looks for what the request made."
+  (let* ((parts (org-canvas--api-plz-response-parts err))
+         (status (nth 2 parts))
+         (curl-err (nth 4 parts)))
+    (org-canvas--signal 'org-canvas-api-error
+      "No answer from Canvas (timeout: %s).  It may have carried the request out, so it was not sent again"
+      (cond (curl-err (cdr curl-err))
+            (status (format "HTTP %s" status))
+            (t "unknown error")))))
+
 (defun org-canvas--api-transient-error-p (plz-err)
   "Return non-nil when PLZ-ERR represents a transient failure."
   (let* ((curl-err (and (plz-error-p plz-err) (plz-error-curl-error plz-err)))
@@ -853,6 +890,8 @@ and never shows plz's own, whose arguments hold the header."
 (defun org-canvas--api-execute-with-retry (plz-method full-url json-payload actual-timeout
                                                       &optional as)
   "Execute PLZ-METHOD request to FULL-URL with retry on rate-limit or transient.
+A request that must not be sent twice (`org-canvas--api-repeat-safe-p')
+fails at once when its answer is lost.
 JSON-PAYLOAD and ACTUAL-TIMEOUT configure the request; AS is passed to
 `org-canvas--api-execute-request'.  The headers are not an argument by
 design: this frame is on the backtrace of every error that escapes,
@@ -875,6 +914,9 @@ and the token must not be (issue #178)."
             (setq rate-retry-count
                   (org-canvas--api-handle-rate-retry err rate-retry-count)))
            (:retry-transient
+            (unless (org-canvas--api-repeat-safe-p
+                     plz-method (org-canvas--api-error-datum err))
+              (org-canvas--api-signal-unanswered err))
             (setq transient-retry-index
                   (org-canvas--api-handle-transient-retry err transient-retry-index)))))))
     result))
@@ -1190,7 +1232,8 @@ before anything is sent.  Mutations go through
   (when (org-canvas--graphql-mutation-p document)
     (org-canvas--signal 'org-canvas-api-error
       "org-canvas--graphql-query was handed a mutation; use org-canvas--graphql-mutate"))
-  (let ((org-canvas-read-only nil))
+  (let ((org-canvas-read-only nil)
+        (org-canvas--request-repeatable t))
     (org-canvas--graphql-send document variables)))
 
 (defun org-canvas--alist-get-non-null (key alist)

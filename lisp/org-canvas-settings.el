@@ -194,7 +194,7 @@ passes through as its own key."
     (list (org-canvas--settings-transform-key (nth 1 spec))
           (pcase (nth 3 spec)
             ('enum (org-canvas--validate-property value (nth 4 spec) (nth 0 spec)))
-            ('timestamp (org-canvas-org-parse-timestamp value))
+            ('timestamp (org-canvas-org-parse-timestamp value (nth 0 spec)))
             (_ value)))))
 
 (defun org-canvas--settings-transform-props (raw)

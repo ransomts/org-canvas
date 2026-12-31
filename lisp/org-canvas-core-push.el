@@ -1550,6 +1550,12 @@ at push time, not at the next drift report (issue #349)."
         title (nth 0 m) (nth 1 m) (nth 2 m)))
     mismatches))
 
+(defun org-canvas--finalize-save-stamp (pom)
+  "Save the file POM points into, when it is a file."
+  (with-current-buffer (if (markerp pom) (marker-buffer pom) (current-buffer))
+    (when buffer-file-name
+      (org-canvas--save-buffer))))
+
 (defun org-canvas--finalize-item (data response &optional options)
   "Finalize sync by saving Canvas ID and LAST_SYNCED.
 
@@ -1604,6 +1610,9 @@ Save the Canvas ID and LAST_SYNCED timestamp to the Org entry."
               (org-canvas-org-set-property pom "CANVAS_UPDATED_AT"
                                            (format "%s" updated-at))))
           (when post-fn
+            ;; Saved before more requests follow: an Emacs that ends
+            ;; among them must leave a file that knows the item.
+            (org-canvas--finalize-save-stamp pom)
             (org-canvas--finalize-run-post-fn
              post-fn data response
              (org-canvas--restamp-options

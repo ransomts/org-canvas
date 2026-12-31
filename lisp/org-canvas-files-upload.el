@@ -102,7 +102,7 @@ Pure function — no buffer access."
         :published (org-canvas--interpret-boolean (plist-get raw :published-raw) t)
         :hidden (org-canvas--interpret-boolean (plist-get raw :hidden-raw))
         :unlock-at (org-canvas-org-parse-timestamp (plist-get raw :unlock-at-raw))
-        :lock-at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw))
+        :lock-at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw) "LOCK_AT")
         :use-justification (plist-get raw :use-justification)
         :usage-license (plist-get raw :usage-license)
         :copyright (plist-get raw :copyright)))

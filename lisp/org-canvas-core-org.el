@@ -13,6 +13,7 @@
 
 (require 'cl-lib)
 (require 'org)
+(require 'calendar)
 (require 'subr-x)
 (require 'org-canvas-core-config)
 (require 'org-canvas-core-api)
@@ -23,27 +24,82 @@
   "Get Org PROPERTY at POM (point or marker)."
   (org-entry-get pom property))
 
-(defun org-canvas--interpret-boolean (value &optional default-true)
-  "Interpret string VALUE as a boolean (pure, no buffer access).
-If DEFAULT-TRUE is non-nil, returns t unless VALUE is \"false\".
-Otherwise returns t only if VALUE is \"true\".  Letter case is
-ignored, as validation ignores it: PUBLISHED: FALSE is false (issue
-#693).  VALUE may be nil (property not set)."
-  (let ((value (and value (downcase value))))
-    (if default-true
-        (not (string-equal "false" value))
-      (string-equal "true" value))))
+;; A push reads the drawer with `org-canvas--strict-values' bound, so a
+;; value it cannot read fails the heading before any request.  Reading it
+;; as something else is what published work marked "PUBLISHED: no".
 
-(defun org-canvas--interpret-tristate (value)
-  "Return t for \"true\", `:json-false' for \"false\", else nil.
+(defvar org-canvas--strict-values nil
+  "Non-nil while a push reads a heading.
+A property value that cannot be read then signals an
+`org-canvas-validation-error', which holds that heading back and counts
+it as failed; at any other time it is only warned about.")
+
+(defun org-canvas--property-holding (value)
+  "Return the name of the property at point whose value is VALUE, or nil."
+  (and (derived-mode-p 'org-mode)
+       (not (org-before-first-heading-p))
+       (car (rassoc value (org-entry-properties nil 'standard)))))
+
+(defun org-canvas--bad-value (value property expected)
+  "Refuse VALUE, which PROPERTY cannot hold; EXPECTED says what it can.
+PROPERTY is nil when the caller does not know the name; it is then
+looked for in the drawer at point.  Signals under
+`org-canvas--strict-values', else logs a warning and returns nil."
+  (let ((text (format "%s: '%s' is not %s"
+                      (or property (org-canvas--property-holding value) "A property")
+                      value expected)))
+    (if org-canvas--strict-values
+        (org-canvas--signal 'org-canvas-validation-error
+          "%s; the heading was held back" text)
+      (when (boundp 'org-canvas--logger)
+        (org-canvas--log-warning org-canvas--logger "[Parse] %s" text))
+      nil)))
+
+(defconst org-canvas--true-words '("true" "yes" "on" "t" "1")
+  "What a property may say for true, in lower case.")
+
+(defconst org-canvas--false-words '("false" "no" "off" "nil" "0")
+  "What a property may say for false, in lower case.")
+
+(defun org-canvas--boolean-word (value)
+  "Return `true', `false' or nil for the string VALUE.
+Letter case and surrounding blanks are ignored (issue #693)."
+  (let ((word (and value (downcase (string-trim value)))))
+    (cond ((member word org-canvas--true-words) 'true)
+          ((member word org-canvas--false-words) 'false))))
+
+(defun org-canvas--boolean-unread-p (value)
+  "Return non-nil when VALUE is written and is neither true nor false."
+  (and value
+       (not (string-blank-p value))
+       (not (org-canvas--boolean-word value))))
+
+(defun org-canvas--interpret-boolean (value &optional default-true property)
+  "Interpret string VALUE as a boolean.
+If DEFAULT-TRUE is non-nil, returns t unless VALUE says false.
+Otherwise returns t only if VALUE says true.  \"yes\" and \"no\" are read
+as \"true\" and \"false\" are (`org-canvas--true-words').  VALUE may be
+nil (property not set).  Any other word is refused through
+`org-canvas--bad-value', which names PROPERTY."
+  (when (and org-canvas--strict-values (org-canvas--boolean-unread-p value))
+    (org-canvas--bad-value value property "true or false"))
+  (let ((word (org-canvas--boolean-word value)))
+    (if default-true
+        (not (eq word 'false))
+      (eq word 'true))))
+
+(defun org-canvas--interpret-tristate (value &optional property)
+  "Return t when VALUE says true, `:json-false' when it says false, else nil.
 VALUE is a property string, nil when the property is not set.  An
 optional flag reads through this rather than a plain boolean so that
 one written false is sent as false while one left out of the drawer
-is not sent at all (issue #711).  Letter case is ignored, as
-`org-canvas--interpret-boolean' ignores it (issue #693)."
-  (pcase (and value (downcase value))
-    ("true" t)
-    ("false" :json-false)))
+is not sent at all (issue #711).  Any other word is refused through
+`org-canvas--bad-value', which names PROPERTY."
+  (when (and org-canvas--strict-values (org-canvas--boolean-unread-p value))
+    (org-canvas--bad-value value property "true or false"))
+  (pcase (org-canvas--boolean-word value)
+    ('true t)
+    ('false :json-false)))
 
 (defun org-canvas--interpret-number (value &optional default)
   "Interpret string VALUE as a number (pure, no buffer access).
@@ -65,27 +121,32 @@ Warn if the value is non-numeric."
         (org-canvas--safe-string-to-number val property)
       (or default 0))))
 
+(defun org-canvas--number-string-p (value)
+  "Return non-nil when the string VALUE is a plain decimal number."
+  (and (string-match-p "\\`[ \t]*[-+]?\\(?:[0-9]+\\.?[0-9]*\\|\\.[0-9]+\\)[ \t]*\\'" value)
+       t))
+
 (defun org-canvas--safe-string-to-number (val property)
-  "Convert VAL to a number, warn if it is non-numeric.
-PROPERTY is the property name, used in the warning message.
-Returns the result of `string-to-number'."
-  (when (and val
-             (not (string-match-p "\\`-?[0-9]*\\.?[0-9]+\\'" val))
-             (boundp 'org-canvas--logger))
-    (org-canvas--log-warning org-canvas--logger
-      "[Parse] Property %s has non-numeric value \"%s\", treating as %s"
-      property val (string-to-number val)))
+  "Convert VAL to a number.
+PROPERTY is the property name.  A VAL that is not a number is refused
+through `org-canvas--bad-value'; when that only warns, the result is
+that of `string-to-number'."
+  (when (and val (not (org-canvas--number-string-p val)))
+    (org-canvas--bad-value val property "a number"))
   (string-to-number val))
 
 (defun org-canvas--validate-property (value allowed property-name &optional default)
   "Validate VALUE is in ALLOWED list for PROPERTY-NAME.
-Returns VALUE if valid and DEFAULT if VALUE is nil.  A VALUE outside
-ALLOWED is warned about and returns nil, so nothing is sent for the
-field and Canvas keeps what it holds: a typo never substitutes another
-value (issues #730, #732)."
+Returns VALUE if valid and DEFAULT if VALUE is nil.  A typo never
+substitutes another value (issues #730, #732): a push holds the heading
+back (`org-canvas--bad-value'), and outside one a VALUE that is not
+ALLOWED is warned about and returns nil."
   (cond
    ((null value) default)
    ((member value allowed) value)
+   (org-canvas--strict-values
+    (org-canvas--bad-value value property-name
+                           (format "one of: %s" (string-join allowed ", "))))
    (t (when (boundp 'org-canvas--logger)
         (org-canvas--log-warning org-canvas--logger
           "[Validate] %s: '%s' is not valid (expected: %s); nothing is sent for it"
@@ -464,17 +525,75 @@ like a span (issue #93)."
         (b (org-canvas--org-timestamp-date end)))
     (and a b (not (string= a b)))))
 
-(defun org-canvas-org-parse-timestamp (ts-string)
+(defconst org-canvas--closing-date-properties
+  '("DUE_AT" "LOCK_AT" "PEER_REVIEW_DUE_AT"
+    "CHECKPOINT_TOPIC_DUE_AT" "CHECKPOINT_REPLY_DUE_AT")
+  "Properties whose date closes something for students.
+Written without a time, such a date means the end of that day; every
+other one means its start.")
+
+(defconst org-canvas--timestamp-regexp
+  (concat "\\`[ \t]*[[<]?"
+          "\\([0-9]\\{4\\}\\)-\\([0-9]\\{2\\}\\)-\\([0-9]\\{2\\}\\)"
+          ;; Day name.
+          "\\(?:[ \t]+[^]\n>0-9 \t+-]+\\)?"
+          ;; Time, an optional half of the day, an optional end time.
+          "\\(?:[ \t]+\\([0-9]\\{1,2\\}\\):\\([0-9]\\{2\\}\\)"
+          "[ \t]*\\([aApP]\\.?[mM]\\.?\\)?"
+          "\\(?:-[0-9]\\{1,2\\}:[0-9]\\{2\\}\\)?\\)?"
+          ;; Repeater and delay.
+          "\\(?:[ \t]+[.+-]?[+-][0-9]+[hdwmy]\\(?:/[0-9]+[hdwmy]\\)?\\)*"
+          "[ \t]*[]>]?[ \t]*"
+          ;; The end of a range, which only a calendar event reads.
+          "\\(?:--[[<].*\\)?\\'")
+  "What a timestamp a push reads may look like.
+Groups: year, month, day, hour, minute, am or pm.")
+
+(defun org-canvas--timestamp-clock (hour minute half)
+  "Return (HOUR MINUTE) on a 24-hour clock, or nil when there is no such time.
+HALF is \"am\" or \"pm\" in any spelling, or nil."
+  (let ((pm (and half (eq (downcase (aref half 0)) ?p))))
+    (cond ((> minute 59) nil)
+          ((null half) (and (< hour 24) (list hour minute)))
+          ((<= 1 hour 12) (list (+ (mod hour 12) (if pm 12 0)) minute)))))
+
+(defun org-canvas--timestamp-parts (ts-string closing)
+  "Return (MINUTE HOUR DAY MONTH YEAR) as TS-STRING writes them, or nil.
+CLOSING non-nil makes a date without a time the end of its day.  Nil
+means that TS-STRING is no timestamp, or names a day or a time that
+does not exist."
+  (save-match-data
+    (when (string-match org-canvas--timestamp-regexp ts-string)
+      (let* ((num (lambda (n) (string-to-number (match-string n ts-string))))
+             (year (funcall num 1)) (month (funcall num 2)) (day (funcall num 3))
+             (clock (if (match-string 4 ts-string)
+                        (org-canvas--timestamp-clock (funcall num 4) (funcall num 5)
+                                                     (match-string 6 ts-string))
+                      (if closing '(23 59) '(0 0)))))
+        (and clock
+             (<= 1 month 12)
+             (<= 1 day (calendar-last-day-of-month month year))
+             (list (cadr clock) (car clock) day month year))))))
+
+(defun org-canvas-org-parse-timestamp (ts-string &optional property)
   "Transform an Org timestamp TS-STRING into a Canvas ISO8601 string.
 The timestamp is read in `org-canvas--time-zone', the same zone the
 pull side writes in, so a deadline survives a round trip (issue #136).
-A timestamp that names no time is midnight in that zone."
-  (when ts-string
-    (let ((decoded (org-parse-time-string ts-string))
+Written without a time it is the end of its day when PROPERTY is one of
+`org-canvas--closing-date-properties', else the start.  \"11:59pm\" is
+read as 23:59.  Text that is no timestamp, or names a day or a time
+that does not exist, is refused through `org-canvas--bad-value'."
+  (when (and ts-string (not (string-blank-p ts-string)))
+    (let ((parts (org-canvas--timestamp-parts
+                  ts-string
+                  (member property org-canvas--closing-date-properties)))
           (zone (org-canvas--time-zone)))
-      (when zone
-        (setf (nth 8 decoded) zone))
-      (format-time-string "%Y-%m-%dT%H:%M:%SZ" (encode-time decoded) t))))
+      (if parts
+          (format-time-string
+           "%Y-%m-%dT%H:%M:%SZ"
+           (encode-time (append '(0) parts (list nil -1 zone))) t)
+        (org-canvas--bad-value ts-string property
+                               "a date Org can read, such as <2027-01-05 Tue 23:59>")))))
 
 (defun org-canvas-current-iso8601-timestamp ()
   "Return the current time as a Canvas ISO8601 string."

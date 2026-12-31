@@ -314,11 +314,13 @@ REST payload's dates go through."
       (list :topic-points (and topic-points
                                (org-canvas--safe-string-to-number
                                 topic-points "CHECKPOINT_TOPIC_POINTS"))
-            :topic-due-at (org-canvas-org-parse-timestamp topic-due-at)
+            :topic-due-at (org-canvas-org-parse-timestamp
+                           topic-due-at "CHECKPOINT_TOPIC_DUE_AT")
             :reply-points (and reply-points
                                (org-canvas--safe-string-to-number
                                 reply-points "CHECKPOINT_REPLY_POINTS"))
-            :reply-due-at (org-canvas-org-parse-timestamp reply-due-at)
+            :reply-due-at (org-canvas-org-parse-timestamp
+                           reply-due-at "CHECKPOINT_REPLY_DUE_AT")
             :replies-required (if required
                                   (org-canvas--safe-string-to-number
                                    required "CHECKPOINT_REPLIES_REQUIRED")
@@ -354,8 +356,8 @@ payload still carries the assignment Canvas hangs the checkpoints on."
           :pinned (org-canvas--interpret-tristate (plist-get raw :pinned-raw))
           :delayed_post_at (org-canvas-org-parse-timestamp
                             (plist-get raw :available-from-raw))
-          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw))
-          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw))
+          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw) "DUE_AT")
+          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw) "LOCK_AT")
           :assignment_group_id (when agid (string-to-number agid))
           :allow_rating (org-canvas--interpret-tristate (plist-get raw :allow-rating-raw))
           :only_graders_can_rate (org-canvas--interpret-tristate

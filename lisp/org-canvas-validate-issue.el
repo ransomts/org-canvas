@@ -198,9 +198,9 @@ a reason has spaces in it; so each drawer line is read as one value."
 ;; Each returns nil (valid) or an issue plist.
 
 (defun org-canvas--validate-check-boolean (value property loc)
-  "Check that VALUE is \"true\", \"false\", or absent.
+  "Check that VALUE says true or false, or is absent.
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
-  (when (and value (not (member (downcase value) '("true" "false"))))
+  (when (and value (org-canvas--boolean-unread-p value))
     (org-canvas--validate-make-issue
      'error loc property
      (format "%s: '%s' is not a valid boolean (expected true/false)" property value))))
@@ -209,7 +209,7 @@ PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   "Check that VALUE is a valid number.
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   (when (and value (not (string-empty-p value))
-            (not (string-match-p "\\`-?[0-9]*\\.?[0-9]+\\'" value)))
+            (not (org-canvas--number-string-p value)))
     (org-canvas--validate-make-issue
      'error loc property
      (format "%s: '%s' is not a valid number" property value))))
@@ -297,9 +297,8 @@ and by default only on a heading no push has created (issue #208).
 PROPERTY names the property.  LOC is a (:file :line :heading) plist."
   (when value
     (condition-case nil
-        (let* ((parsed (org-parse-time-string value))
-               (encoded (encode-time parsed))
-               (iso (format-time-string "%Y-%m-%dT%H:%M:%SZ" encoded t))
+        (let* ((iso (let ((org-canvas--strict-values t))
+                      (org-canvas-org-parse-timestamp value property)))
                (now (format-time-string "%Y-%m-%dT%H:%M:%SZ" (current-time) t)))
           (when (and (string< iso now)
                      (org-canvas--validate-past-timestamp-matters-p pull-only))
@@ -384,10 +383,11 @@ LOC is a (:file :line :heading) plist."
 
 ;;;; 4. Date Ordering Check
 
-(defun org-canvas--validate-safe-parse-timestamp (value)
-  "Parse VALUE as an Org timestamp, returning ISO string or nil on error."
+(defun org-canvas--validate-safe-parse-timestamp (value &optional property)
+  "Parse VALUE, written in PROPERTY, as an Org timestamp.
+Returns an ISO string, or nil when it cannot be read."
   (and value (condition-case nil
-                 (org-canvas-org-parse-timestamp value)
+                 (org-canvas-org-parse-timestamp value property)
                (error nil))))
 
 (defun org-canvas--validate-date-sequence (dates loc &optional prefix)
@@ -430,7 +430,7 @@ Returns a list of warning issues."
               (mapcar (lambda (prop)
                         (let ((value (org-entry-get (point) prop)))
                           (list prop value
-                                (org-canvas--validate-safe-parse-timestamp value))))
+                                (org-canvas--validate-safe-parse-timestamp value prop))))
                       triple)
               loc))
            date-triples)

@@ -270,6 +270,39 @@ dirty the module."
   (md5 (concat (json-encode payload)
                (when hash-extra-fn (funcall hash-extra-fn data)))))
 
+;; A heading copied with its drawer carries the id of the one it came
+;; from, and pushing it rewrote that item in place of making a new one.
+
+(defun org-canvas--sync-same-id-title (id-property)
+  "Return the title of another heading holding this heading's ID-PROPERTY.
+Nil when the id at point is this heading's alone, or there is none."
+  (let ((id (org-entry-get (point) id-property))
+        (here (save-excursion (org-back-to-heading t) (point))))
+    (when (and id (not (string-blank-p id)))
+      (save-excursion
+        (goto-char (point-min))
+        (cl-loop while (re-search-forward
+                        (format "^[ \t]*:%s:[ \t]+%s[ \t]*$"
+                                (regexp-quote id-property) (regexp-quote id))
+                        nil t)
+                 for found = (save-excursion
+                               (org-back-to-heading t)
+                               (unless (= (point) here) (org-get-heading t t t t)))
+                 when found return found)))))
+
+(defun org-canvas--sync-refuse-copied (feature)
+  "Signal when the heading at point shares its Canvas id with another one.
+FEATURE is the registry entry, which says what property holds the id.
+Neither heading can be told from its copy, so any of them that changed
+is held back until one gives the id up."
+  (let* ((id-property (or (plist-get feature :id-property)
+                          "CANVAS_ID"))
+         (other (org-canvas--sync-same-id-title id-property)))
+    (when other
+      (org-canvas--signal 'org-canvas-validation-error
+        "'%s' has the same %s, so this push would overwrite one item with the other.  In the heading that is a copy, delete %s and PAYLOAD_HASH to create a new item"
+        other id-property id-property))))
+
 (defun org-canvas--sync-execute-pipeline (data payload ctx)
   "Execute the skip/dry-run/push pipeline for a single entry.
 DATA is the parsed entry, PAYLOAD is the built API payload.
@@ -300,6 +333,7 @@ CTX is the sync context plist (see `org-canvas--sync-process-entry')."
        canvas-id title ctx (format "%s [%d/%d]" cap-feature progress total-count)))
      ((org-canvas--sync-refuse-fragment-p canvas-id title)
       (org-canvas--sync-count-fragment title ctx progress))
+     ((org-canvas--sync-refuse-copied (org-canvas--ctx-feature ctx)))
      ((and org-canvas--dry-run (not (org-canvas--ctx-get ctx :dry-run-in-push)))
       (org-canvas--sync-dry-run-entry canvas-id title ctx)
       (org-canvas--sync-dry-run-preview data ctx))
@@ -552,7 +586,8 @@ MARKER is the position of the entry.  CTX is the run context from
 pipeline functions, :feature-name and :feature-upper for the log,
 :total-count, :counters and :synced-ids mutated in place, and
 :title-key, the plist key of the display name (default :title)."
-  (let ((parse-fn (org-canvas--ctx-get ctx :parse-fn))
+  (let ((org-canvas--strict-values t)
+        (parse-fn (org-canvas--ctx-get ctx :parse-fn))
         (build-fn (org-canvas--ctx-get ctx :build-fn))
         (feature-upper (org-canvas--ctx-get ctx :feature-upper))
         (feature-name (org-canvas--ctx-get ctx :feature-name))

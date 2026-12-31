@@ -737,6 +737,49 @@ Each needs the user's decision. Until then the statement it names says what the 
 
 OQ-2 (child twins adopt the earliest by position, top-level twins are skipped) was settled as intended on 2026-12-02; PUSH-28 now says so. OQ-1 (a refusal on a push is counted as refused), OQ-3 (every push runs the preflight check) and OQ-4 (a push at point whose hash matches reads Canvas) were decided on 2026-12-02 and built in #686; PUSH-40, PUSH-50, PUSH-15 and PUSH-16 now say so.
 
+*** PUSH-55 A request that adds something is sent once
+:PROPERTIES:
+:CUSTOM_ID: push-55
+:END:
+
+When the answer to a POST is lost (a timeout, a dropped connection, HTTP 502 or 504), the transport must not send it again; it must fail with a message that the push takes for a timeout, so that PUSH-34 looks for what the request made. A caller of a PUT that adds something, such as a comment, must be able to ask for the same. A request that never reached Canvas (no connection, HTTP 503), and one that only reads or sets, may be repeated.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is not sent again when it creates something"
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is sent again when it never reached Canvas"
+- Verified: =test/org-canvas-held-back-test.el= › "a request whose answer is lost" › "is sent once when its caller says that it adds something"
+
+*** PUSH-56 A value that cannot be read holds its heading back
+:PROPERTIES:
+:CUSTOM_ID: push-56
+:END:
+
+When a property of a heading holds a value of the wrong kind (a boolean that is neither true nor false in any known spelling, a number that is no number, a date or time that does not exist, a word outside its list), the push must send nothing for that heading, count it as failed and name the property and the value. The other headings must still be pushed. The words yes, no, on and off, and times on a twelve-hour clock, must be read for what they say.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "holds the heading back before any write"
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "sends the other spellings of true and false for what they say"
+- Verified: =test/org-canvas-held-back-test.el= › "a value a push cannot read" › "names the property, the value and what was expected"
+- Verified: =test/org-canvas-held-back-test.el= › "a date a push reads" › "may use a twelve-hour clock"
+
+*** PUSH-57 A date without a time closes at the end of its day
+:PROPERTIES:
+:CUSTOM_ID: push-57
+:END:
+
+A due or lock date written without a time must be sent as 23:59 of that day in the course's time zone, and any other date as its start.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a date a push reads" › "without a time closes at the end of its day and opens at its start"
+
+*** PUSH-58 Two headings with one Canvas id are both held back
+:PROPERTIES:
+:CUSTOM_ID: push-58
+:END:
+
+When a heading that changed shares its Canvas id with another heading of its file, as a heading copied with its drawer does, the push must send nothing for it, count it as failed, name the other heading and say which properties to delete from the copy.
+
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is not pushed by a sync, nor is the heading it came from"
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is refused at point, with the way out"
+- Verified: =test/org-canvas-held-back-test.el= › "a heading copied with its Canvas id" › "is found by a page's address too"
+
 * Gaps
 
 Statements whose test is missing or partial. Each is a candidate for a follow-up issue.

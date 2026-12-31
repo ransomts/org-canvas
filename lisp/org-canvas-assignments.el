@@ -459,9 +459,9 @@ Pure function — no buffer access."
                          org-canvas--valid-grading-types
                          "GRADING_TYPE" "points")
           :published (org-canvas--interpret-boolean (plist-get raw :published-raw) t)
-          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw))
+          :due_at (org-canvas-org-parse-timestamp (plist-get raw :due-at-raw) "DUE_AT")
           :unlock_at (org-canvas-org-parse-timestamp (plist-get raw :unlock-at-raw))
-          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw))
+          :lock_at (org-canvas-org-parse-timestamp (plist-get raw :lock-at-raw) "LOCK_AT")
           :submission_types (org-canvas--assignment-parse-submission-types
                              (plist-get raw :submission-raw))
           :allowed_extensions (org-canvas--assignment-parse-extensions
@@ -479,7 +479,8 @@ Pure function — no buffer access."
           :peer_review_count (when peer-count
                                (org-canvas--safe-string-to-number peer-count "PEER_REVIEW_COUNT"))
           :peer_reviews_due_at (org-canvas-org-parse-timestamp
-                                (plist-get raw :peer-review-due-at-raw))
+                                (plist-get raw :peer-review-due-at-raw)
+                                "PEER_REVIEW_DUE_AT")
           :automatic_peer_reviews (org-canvas--assignment-tristate
                                    (plist-get raw :automatic-peer-reviews-raw))
           :omit_from_final_grade (org-canvas--assignment-tristate

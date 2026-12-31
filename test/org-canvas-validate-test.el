@@ -33,7 +33,7 @@
   (it "reports errors in compilation-compatible format"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (org-canvas-validate)
       (with-current-buffer "*canvas-validate*"
@@ -192,7 +192,7 @@
   (it "reports settings errors in full validation run"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "settings.org" dir)
-        (insert "* My Course\n:PROPERTIES:\n:IS_PUBLIC: yes\n:LICENSE: gpl\n:END:\n"))
+        (insert "* My Course\n:PROPERTIES:\n:IS_PUBLIC: maybe\n:LICENSE: gpl\n:END:\n"))
       (test-validate-create-empty-files dir '("settings.org"))
       (org-canvas-validate)
       (with-current-buffer "*canvas-validate*"
@@ -498,7 +498,7 @@ history and not a finding at all.")
   (it "keeps findings that describe the course, read-only or not"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (cl-letf (((symbol-function 'princ) #'ignore))
         (let ((org-canvas-read-only t))
@@ -568,7 +568,7 @@ history and not a finding at all.")
   (it "prints the whole report, not only the tally"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (let ((printed ""))
         (cl-letf (((symbol-function 'princ)
@@ -580,7 +580,7 @@ history and not a finding at all.")
   (it "returns the error count so a caller can act on it"
     (with-validate-test-dir dir
       (with-temp-file (expand-file-name "pages.org" dir)
-        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: yes\n:END:\n"))
+        (insert "* Bad Page\n:PROPERTIES:\n:PUBLISHED: maybe\n:END:\n"))
       (test-validate-create-empty-files dir '("pages.org"))
       (cl-letf (((symbol-function 'princ) #'ignore))
         (expect (org-canvas-validate) :to-equal 1))))

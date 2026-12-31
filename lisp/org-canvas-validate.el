@@ -679,7 +679,7 @@ prerequisites is a note, since its release is no date.  The findings
 are check `module-reach' and describe the course, so never push-only
 \(issue #675).  No request is made."
   (when-let* ((due (org-entry-get (point) "DUE_AT"))
-              (due-iso (org-canvas--validate-safe-parse-timestamp due))
+              (due-iso (org-canvas--validate-safe-parse-timestamp due "DUE_AT"))
               ((string< (org-canvas-current-iso8601-timestamp) due-iso))
               ((org-canvas--interpret-boolean
                 (org-entry-get (point) "PUBLISHED") t))

@@ -314,9 +314,9 @@ field alone; a written false is sent as false (issue #349)."
 	  :shuffle_answers (org-canvas--interpret-tristate (plist-get props :shuffle-raw))
 	  :allowed_attempts (when attempts-raw
 			      (org-canvas--safe-string-to-number attempts-raw "ALLOWED_ATTEMPTS"))
-	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw))
+	  :due_at (when due-at-raw (org-canvas-org-parse-timestamp due-at-raw "DUE_AT"))
 	  :unlock_at (when unlock-at-raw (org-canvas-org-parse-timestamp unlock-at-raw))
-	  :lock_at (when lock-at-raw (org-canvas-org-parse-timestamp lock-at-raw))
+	  :lock_at (when lock-at-raw (org-canvas-org-parse-timestamp lock-at-raw "LOCK_AT"))
 	  :access_code (plist-get props :access_code)
 	  :show_correct_answers (org-canvas--interpret-boolean (plist-get props :show-correct-raw) t)
 	  :show_correct_answers_at (when show-correct-at-raw

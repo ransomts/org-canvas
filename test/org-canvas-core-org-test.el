@@ -113,7 +113,7 @@
     (expect (org-canvas--interpret-tristate nil) :to-be nil))
 
   (it "reads any other value as unset, as a plain boolean reads it false"
-    (expect (org-canvas--interpret-tristate "yes") :to-be nil)
+    (expect (org-canvas--interpret-tristate "maybe") :to-be nil)
     (expect (org-canvas--interpret-tristate "") :to-be nil))
 
   (it "ignores letter case, as a plain boolean does (issue #693)"

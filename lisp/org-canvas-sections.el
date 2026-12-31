@@ -1806,9 +1806,9 @@ Return what the push returned, or `dry-run'."
                       (and lock-time (org-canvas--extend-timestamp lock-time))))
          (new-rows (org-canvas--extend-rows rows student dates))
          (override (list :student-ids (list (nth 1 student))
-                         :due-at (org-canvas-org-parse-timestamp (nth 0 dates))
+                         :due-at (org-canvas-org-parse-timestamp (nth 0 dates) "DUE_AT")
                          :unlock-at (org-canvas-org-parse-timestamp (nth 1 dates))
-                         :lock-at (org-canvas-org-parse-timestamp (nth 2 dates)))))
+                         :lock-at (org-canvas-org-parse-timestamp (nth 2 dates) "LOCK_AT"))))
     (unwind-protect
         (if org-canvas--dry-run
             (org-canvas--extend-dry-run pom heading student override)
