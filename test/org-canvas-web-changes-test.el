@@ -168,11 +168,23 @@ fail that read; MORE routes come first."
       (expect test-web--requests :to-be nil))))
 
 (describe "a rubric update that is cut short"
+  (it "takes an assignment whose removal got no answer for one that may be off"
+    (dolist (case '(("Request timed out" 1) ("HTTP 403" 0)))
+      (let ((off nil))
+        (cl-letf (((symbol-function 'org-canvas-api-request)
+                   (lambda (&rest _) (signal 'org-canvas-api-error (list (car case)))))
+                  ((symbol-function 'org-canvas-api-course-endpoint) #'format))
+          (expect (org-canvas--rubric-take-off '((id . 902)) "Essay Rubric"
+                                               (lambda (assoc) (push assoc off)))
+                  :to-throw 'org-canvas-api-error))
+        (expect (length off) :to-equal (cadr case)))))
+
   (it "is not sent when an assignment could not be taken off, and what was off goes back"
     (test-web--with (test-web--rubric-files)
         (test-web--rubric-routes nil '(DELETE "rubric_associations/902" "HTTP 403"))
       (org-canvas-sync-rubrics)
       (expect (test-web--sent 'PUT) :to-be nil)
+      (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")
       (expect (test-web--said-p "could not be taken off 'Report' first") :to-be-truthy)
       (expect (test-web--text "rubrics.org") :not :to-match "PAYLOAD_HASH")
       (expect (test-web--text "rubrics.org") :not :to-match "CANVAS_RUBRIC_OFF")))
@@ -594,6 +606,230 @@ fail that read; MORE routes come first."
                   :to-equal "Refused")
           (expect (org-entry-get (point) "CANVAS_UPDATED_AT") :to-equal "new")
           (expect (org-canvas--ctx-get ctx :remote-touched) :to-be nil))))))
+
+;;;; Overrides (H-A1, H-A4, H-A8, H-A26)
+
+(defconst test-web--roster
+  '(("sections.org" . "* Section 1\n:PROPERTIES:\n:CANVAS_ID: 777\n:END:\n* Section 10\n:PROPERTIES:\n:CANVAS_ID: 778\n:END:\n")
+    ("people.org" . "* Students\n** Diaz, Ana\n:PROPERTIES:\n:USER_ID: 5001\n:ROLE: student\n:END:\n"))
+  "Two sections and one student.")
+
+(defun test-web--essay (table &optional dates)
+  "Return course files whose assignment Essay holds the overrides TABLE.
+DATES is its drawer's date lines."
+  (cons (cons "assignments.org"
+              (concat "* Essay\n:PROPERTIES:\n:CANVAS_ID: 61\n:POINTS: 5\n"
+                      (or dates "") ":END:\n\nText.\n\n#+NAME: overrides\n" table))
+        test-web--roster))
+
+(defun test-web--overrides (overrides)
+  "Return routes for a Canvas that has OVERRIDES on Essay.
+A push of the heading reads them alone, the whole-file sync with the list."
+  `((GET "61/overrides\\'" ,overrides)
+    (GET "/assignments\\'" [((id . 61) (overrides . ,overrides))])))
+
+(defconst test-web--ana-table
+  "| Section | Due At | Lock At |\n|--+--+--|\n| Students: Diaz, Ana | <2030-10-05 Sat 12:00> | <2030-10-07 Mon 12:00> |\n"
+  "Ana's row: due October 5, lock October 7.")
+
+(defconst test-web--ana-later
+  '[((id . 7) (student_ids . [5001]) (due_at . "2030-10-20T12:00:00Z")
+     (lock_at . "2030-10-22T12:00:00Z"))]
+  "Canvas after a TA moved Ana to October 20.")
+
+(defmacro test-web--asking (answer &rest body)
+  "Run BODY in an Emacs that can ask, every question answered ANSWER.
+The questions are in `asked', newest first."
+  (declare (indent 1))
+  `(let ((noninteractive nil) (asked nil))
+     (cl-letf (((symbol-function 'y-or-n-p)
+                (lambda (prompt) (push prompt asked) ,answer)))
+       ,@body)))
+
+(describe "an extension changed on the Canvas website (H-A1)"
+  (it "is kept by a batch sync of the whole file, and named"
+    (test-web--with (test-web--essay test-web--ana-table)
+        (test-web--overrides test-web--ana-later)
+      (org-canvas-sync-overrides)
+      (expect (test-web--writes) :to-equal nil)
+      (expect (test-web--said-p "'Essay': Students: Diaz, Ana (due <2030-10-20 Sun 12:00> on Canvas, <2030-10-05 Sat 12:00> in the table")
+              :to-be-truthy)
+      (expect (test-web--said-p "1 left with Canvas's later date") :to-be-truthy)))
+
+  (it "is kept by a batch push of the heading, whose note says so"
+    (test-web--with (test-web--essay test-web--ana-table)
+        (test-web--overrides test-web--ana-later)
+      (let ((result (car (org-canvas-sync-headings '((assignment . "Essay"))))))
+        (expect (test-web--sent 'PUT "overrides") :to-equal nil)
+        (expect (plist-get result :note) :to-match "1 left with Canvas's later date"))))
+
+  (it "is asked about once, with the overrides the table lacks"
+    (let ((canvas (test-web--overrides
+                   (vconcat test-web--ana-later [((id . 8) (student_ids . [5002]))]))))
+      (test-web--with (test-web--essay test-web--ana-table) canvas
+        (test-web--asking nil
+          (org-canvas-sync-overrides)
+          (expect (length asked) :to-equal 1)
+          (expect (car asked) :to-match "holds 1 override(s) the tables lack: 'Essay': Students: #5002")
+          (expect (car asked) :to-match "1 override(s) on Canvas end later than the tables say: 'Essay': Students: Diaz, Ana (due")
+          (expect (test-web--writes) :to-equal nil)))
+      (test-web--with (test-web--essay test-web--ana-table) canvas
+        (test-web--asking t
+          (org-canvas-sync-headings '((assignment . "Essay")))
+          (expect (length asked) :to-equal 1)
+          (expect (length (test-web--sent 'PUT "overrides/7")) :to-equal 1)
+          (expect (length (test-web--sent 'DELETE "overrides/8")) :to-equal 1)))))
+
+  (it "is not covered by --prune-overrides, which only deletes"
+    (test-web--with (test-web--essay test-web--ana-table)
+        (test-web--overrides test-web--ana-later)
+      (let ((org-canvas--override-prune t))
+        (org-canvas-sync-overrides)
+        (expect (test-web--writes) :to-equal nil))))
+
+  (it "is not asked about when the table gives more time"
+    (test-web--with (test-web--essay test-web--ana-table)
+        (test-web--overrides '[((id . 7) (student_ids . [5001])
+                                   (due_at . "2030-10-01T12:00:00Z")
+                                   (lock_at . "2030-10-02T12:00:00Z"))])
+      (org-canvas-sync-overrides)
+      (expect (length (test-web--sent 'PUT "overrides/7")) :to-equal 1)))
+
+  (it "counts a date the row leaves blank as the assignment's"
+    (let ((table "| Section | Due At |\n|--+--|\n| Students: Diaz, Ana | <2030-10-20 Sun 12:00> |\n"))
+      ;; The class locks on the 7th, Ana on the 22nd: a PUT without a
+      ;; lock would give her the class's.
+      (test-web--with (test-web--essay table ":LOCK_AT: <2030-10-07 Mon 12:00>\n")
+          (test-web--overrides test-web--ana-later)
+        (org-canvas-sync-overrides)
+        (expect (test-web--writes) :to-equal nil)
+        (expect (test-web--said-p "lock <2030-10-22 Tue 12:00> on Canvas, the assignment's own in the table")
+                :to-be-truthy))
+      ;; The class locks later than she did: nobody loses anything.
+      (test-web--with (test-web--essay table ":LOCK_AT: <2030-12-10 Tue 12:00>\n")
+          (test-web--overrides test-web--ana-later)
+        (org-canvas-sync-overrides)
+        (expect (length (test-web--sent 'PUT "overrides/7")) :to-equal 1)))))
+
+(describe "an overrides table that cannot be read (H-A4, H-A26)"
+  (it "is held back whole and counted as failed, each reason named"
+    (test-web--with
+        (test-web--essay
+         (concat "| Section | Due Date | Lock At |\n|--+--+--|\n"
+                 "| Students: Diaz, Ana | <2030-10-05 Sat> | <2030-10-07 Mon> |\n"
+                 "| [[file:sections.org::*Lab 9][Lab 9]] | | next week |\n"
+                 "|  |  |  |\n"))
+        (test-web--overrides '[((id . 9) (course_section_id . 777))])
+      (test-web--asking t
+        (org-canvas-sync-overrides)
+        (expect asked :to-equal nil))
+      (expect (test-web--writes) :to-equal nil)
+      (expect (test-web--said-p "Override sync: 0 assignments, .*1 failed") :to-be-truthy)
+      (dolist (why '("column 'Due Date' is none of" "Lab 9.*names no section"
+                     "Lock At 'next week' is not a date"))
+        (expect (test-web--said-p why) :to-be-truthy))))
+
+  (it "fails a push of the heading, in the shell too"
+    (test-web--with (test-web--essay "| Section | Due At |\n|--+--|\n| Students: Nobody | <2030-10-05 Sat> |\n") nil
+      (let ((results (org-canvas-sync-headings '((assignment . "Essay")))))
+        (expect (plist-get (car results) :overrides) :to-be 'failed)
+        (expect (plist-get (car results) :note) :to-match "Students: Nobody"))
+      (expect (org-canvas-batch--cmd-push '(:args ("assignment:Essay"))) :to-equal 1)))
+
+  (it "is not one whose dates have no brackets, or whose titles are short"
+    (test-web--with
+        (test-web--essay (concat "| Section | Due | Unlock | Lock | Note |\n|--+--+--+--+--|\n"
+                                 "| #777 | 2030-10-05 | [2030-10-01 Tue] | 2030-10-07 23:00 | lab week |\n"))
+        nil
+      (org-canvas-sync-overrides)
+      (let ((sent (alist-get 'assignment_override (nth 2 (car (test-web--sent 'POST))))))
+        (expect (alist-get 'course_section_id sent) :to-equal 777)
+        (expect (alist-get 'due_at sent) :to-equal "2030-10-05T23:59:00Z")
+        (expect (alist-get 'unlock_at sent) :to-equal "2030-10-01T00:00:00Z")
+        (expect (alist-get 'lock_at sent) :to-equal "2030-10-07T23:00:00Z")))))
+
+(describe "a section row's link (H-A26)"
+  (it "is not answered by a section whose name only starts like it"
+    (test-web--with
+        (cons '("sections.org" . "* Section 10\n:PROPERTIES:\n:CANVAS_ID: 778\n:END:\n* Section 1 :lab:\n:PROPERTIES:\n:CANVAS_ID: 777\n:END:\n")
+              (test-web--essay "| Section | Due At |\n|--+--|\n| [[file:sections.org::*Section 1][Section 1]] | <2030-10-05 Sat> |\n"))
+        nil
+      (org-canvas-sync-overrides)
+      (expect (alist-get 'course_section_id
+                         (alist-get 'assignment_override (nth 2 (car (test-web--sent 'POST)))))
+              :to-equal 777))))
+
+(describe "an override Canvas refused (H-A26)"
+  (it "fails its heading, the other rows sent and the heading restamped"
+    (test-web--with
+        (test-web--essay (concat "| Section | Due At |\n|--+--|\n"
+                                 "| Students: Diaz, Ana | <2030-10-05 Sat> |\n| #777 | <2030-10-05 Sat> |\n"))
+        (list '(GET "61/overrides\\'" [])
+              (list 'POST "overrides"
+                    (lambda ()
+                      (if (assq 'student_ids (alist-get 'assignment_override
+                                                        (nth 2 (car test-web--requests))))
+                          (signal 'org-canvas-api-error '("boom"))
+                        '((id . 9))))))
+      (org-canvas-sync-overrides)
+      (expect (length (test-web--sent 'POST)) :to-equal 2)
+      (expect (test-web--said-p "1 of its overrides did not go through: students 5001 (.*boom") :to-be-truthy)
+      (expect (test-web--said-p "Override sync: 0 assignments, .*1 failed") :to-be-truthy))))
+
+(describe "an override with no lock at all (H-A8)"
+  (it "is pulled as none, and none goes back as null"
+    (with-temp-buffer
+      (org-canvas--override-emit-table
+       '(((id . 7) (course_section_id . 777) (due_at . "2030-10-05T12:00:00Z") (lock_at . nil)))
+       "2030-10-05T12:00:00Z" nil "2030-10-07T12:00:00Z")
+      (expect (buffer-string) :to-match "| Section | Due At | Lock At |")
+      (expect (buffer-string) :to-match "| none |"))
+    (test-web--with
+        (test-web--essay "| Section | Due At | Lock At |\n|--+--+--|\n| #777 | <2030-10-06 Sun> | none |\n")
+        (test-web--overrides '[((id . 7) (course_section_id . 777) (lock_at . nil))])
+      (test-web--asking t (org-canvas-sync-overrides))
+      (let ((sent (alist-get 'assignment_override (nth 2 (car (test-web--sent 'PUT))))))
+        (expect (assq 'lock_at sent) :to-equal '(lock_at))
+        (expect (assq 'unlock_at sent) :to-be nil))))
+
+  (it "keeps it when the row's cell is blank and another date moves"
+    (test-web--with
+        (test-web--essay "| Section | Due At | Lock At |\n|--+--+--|\n| #777 | <2030-10-06 Sun 12:00> | |\n"
+                         ":LOCK_AT: <2030-10-07 Mon>\n")
+        (test-web--overrides '[((id . 7) (course_section_id . 777)
+                                   (due_at . "2030-10-05T12:00:00Z") (lock_at . nil))])
+      (org-canvas-sync-overrides)
+      (expect (assq 'lock_at (alist-get 'assignment_override
+                                        (nth 2 (car (test-web--sent 'PUT)))))
+              :to-equal '(lock_at))))
+
+  (it "is settled once both say so, and set when only the row does"
+    (dolist (case '((((id . 7) (course_section_id . 777) (lock_at . nil)) 0)
+                    (((id . 7) (course_section_id . 777)) 1)))
+      (test-web--with (test-web--essay "| Section | Lock At |\n|--+--|\n| #777 | none |\n")
+          (test-web--overrides (vector (car case)))
+        (org-canvas-sync-overrides)
+        (expect (length (test-web--sent 'PUT "overrides/7")) :to-equal (cadr case))))))
+
+(describe "a pulled row for All Sections (H-A26)"
+  (it "is named so in the drift report"
+    (expect (org-canvas--diff-override-who
+             (list (org-canvas--override-target-field '(:everyone t))))
+            :to-equal "All Sections"))
+
+  (it "is Canvas's own: matched, never sent and never deleted"
+    (test-web--with (test-web--essay "| Section | Due At |\n|--+--|\n| All Sections | <2030-10-05 Sat 12:00> |\n")
+        (test-web--overrides '[((id . 7) (due_at . "2030-10-05T12:00:00Z"))])
+      (org-canvas-sync-overrides)
+      (expect (test-web--writes) :to-equal nil)
+      (expect (test-web--said-p "1 failed") :to-be nil)))
+
+  (it "fails when it was edited or typed by hand, saying where the date goes"
+    (test-web--with (test-web--essay "| Section | Due At |\n|--+--|\n| All Sections | <2030-10-06 Sun 12:00> |\n")
+        (test-web--overrides '[((id . 7) (due_at . "2030-10-05T12:00:00Z"))])
+      (org-canvas-sync-overrides)
+      (expect (test-web--writes) :to-equal nil)
+      (expect (test-web--said-p "go in the heading's own drawer") :to-be-truthy))))
 
 (provide 'org-canvas-web-changes-test)
 ;;; org-canvas-web-changes-test.el ends here

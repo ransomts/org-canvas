@@ -277,13 +277,13 @@ A quiz's accommodations are the first =#+NAME: accommodations= table anywhere un
 :CUSTOM_ID: quiz-19
 :END:
 
-=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. When the read fails, Canvas's extensions are unknown: every row must be sent and no student cleared.
+=org-canvas-sync-quiz-accommodations= must reconcile only quiz headings that have a =CANVAS_ID= and a table; a quiz without a table must send nothing, whatever Canvas holds. For each, it must read the extensions Canvas holds from the quiz's submissions, POST each row whose values differ from Canvas's (the three values absolute, the unlock a JSON boolean), and POST zeros for each student Canvas holds an extension for and no row names. A row equal to Canvas's must send nothing. What takes something from a student needs consent (QUIZ-60). When the read fails, Canvas's extensions are unknown: nothing must be sent for that quiz, which counts as failed.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends a row that differs, skips one that matches, and clears a student without a row"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-payload" › "sends the three values as absolutes, the unlock as a JSON boolean"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "walks every quiz heading with a CANVAS_ID and a table"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-fetch" › "records a failed read on the pull summary and answers unknown"
-- Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-sync-for-quiz" › "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "an accommodation given on the Canvas website (H-A2)" › "is unknown when it cannot be read: that quiz fails and sends nothing"
 - Source: #230, #509, #692; [[file:../architecture/decisions/quizzes.org::*A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two (issue #509)][quiz decisions, "A Table Under a Heading Reconciles Against a Canvas List in Two Places, and Stays Two"]]
 
 *** QUIZ-20 A row whose student cannot be found refuses the whole table
@@ -302,9 +302,10 @@ A row whose student resolves to no user must signal an =org-canvas-config-error=
 :CUSTOM_ID: quiz-21
 :END:
 
-A number cell that is neither blank nor a whole number must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz. The sync must log one error line naming the quiz and the reason, count the quiz as one =:fail=, and go on to the next quiz in the file. An unresolved student (QUIZ-20) is handled the same way.
+A number cell that is neither blank nor a whole number, and an Unlocked cell that is neither blank, yes (true, x) nor no, must signal an =org-canvas-config-error= naming the cell, and nothing must be sent for that quiz. The sync must log one error line naming the quiz and the reason, count the quiz as one =:fail=, and go on to the next quiz in the file. An unresolved student (QUIZ-20) is handled the same way.
 
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "refuses a cell that is not a whole number"
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "an accommodations table with a column no push reads (H-A3)" › "refuses an Unlocked cell that is neither yes nor no"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas-sync-quiz-accommodations" › "fails a quiz whose table is bad and goes on to the next (issue #692)"
 - Verified: =test/org-canvas-quiz-accommodations-test.el= › "org-canvas--accommodation-parse-table" › "sends nothing for a quiz whose table has an unresolved row (issue #692)"
 - Source: #230, #692
@@ -814,6 +815,26 @@ A pull must mark a question =ITEM_KIND: web-question= when its answers have no O
 - Verified: =test/org-canvas-new-quizzes-test.el= › "a New Quiz question Org cannot write whole (issue #765)"
 - Verified: manual, live course: 2026-12-22, a dropdown and a word bank question on a sandbox were unchanged after a pull, an edit elsewhere in the quiz and a push, and a categorization kept its extra choice.
 - Source: #765; [[file:../architecture/decisions/quizzes.org::*A Question Org Cannot Write Whole Is Mirrored, Not Reduced (issue #765)][quiz decisions, "A Question Org Cannot Write Whole Is Mirrored, Not Reduced"]]
+
+*** QUIZ-60 An accommodation is taken away or lowered only with consent
+:PROPERTIES:
+:CUSTOM_ID: quiz-60
+:END:
+
+Before its first request, =org-canvas-sync-quiz-accommodations= (and the course sync's step, and the push at point) must read every table and what Canvas holds, and ask one question naming each quiz and each student whose extension it would clear or whose attempts, minutes or unlock it would lower, with both values, whatever =org-canvas-assume-yes= says. A yes must send them all. A no, a batch Emacs and a dry run must leave those students' extensions as Canvas has them, log each in the last two cases, and count them in the closing line; every other row must still be sent.
+
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "an accommodation given on the Canvas website (H-A2)"
+- Source: [[file:../hazards.org::#h-a2][hazards, H-A2]]; the overrides table's rule is [[file:assignments.org::#asgn-32][ASGN-32]]
+
+*** QUIZ-61 A column title no push reads refuses the accommodations table
+:PROPERTIES:
+:CUSTOM_ID: quiz-61
+:END:
+
+A table with a column whose title is none of Extra attempts, Extra time, Unlocked and Note, or that has no title above a filled cell, must be refused as in QUIZ-21, the column named: read as absent it would be sent as zero for every student. The first column's title is free, and a row with nothing in any cell is passed over.
+
+- Verified: =test/org-canvas-quiz-accommodations-test.el= › "an accommodations table with a column no push reads (H-A3)"
+- Source: [[file:../hazards.org::#h-a3][hazards, H-A3]]; the validator's part is [[file:validation.org::#val-74][VAL-74]]
 
 * Left Open
 

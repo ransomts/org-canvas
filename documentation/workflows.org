@@ -237,7 +237,7 @@ Edit the =DUE_AT=, =UNLOCK_AT=, or =LOCK_AT= timestamps in =assignments.org=.  T
 M-x org-canvas-sync-assignment-at-point
 #+end_src
 
-For per-section date changes, update the override table under the assignment heading and push that heading the same way: the table goes with it.  An extension given in the web UI that the table lacks is deleted only if you say yes to a question naming the student; to keep it, answer no and pull the heading (=M-x org-canvas-pull-at-point=), which writes it into the table.
+For per-section date changes, update the override table under the assignment heading and push that heading the same way: the table goes with it.  An extension given in the web UI that the table lacks, or has with an earlier date, is changed only if you say yes to a question naming the student; to keep it, answer no and pull the heading (=M-x org-canvas-pull-at-point=), which writes it into the table.
 
 ** Publishing a Page or Announcement
 
@@ -402,7 +402,7 @@ If sections have different due dates, add an override table under the assignment
 | [[file:sections.org::*Section B][Section B]] | <2026-09-18 Thu 23:59> | <2026-09-01 Mon 00:00> |         |
 #+end_src
 
-Push the assignment heading with =M-x org-canvas-sync-assignment-at-point= to send its table.  =M-x org-canvas-sync-overrides= sends every table in the file.  Either one asks before it deletes an override Canvas holds that no row names, such as an extension given in the web UI.
+Push the assignment heading with =M-x org-canvas-sync-assignment-at-point= to send its table.  =M-x org-canvas-sync-overrides= sends every table in the file.  Either one asks before it deletes an override Canvas holds that no row names, or moves one to an earlier date, such as an extension given in the web UI.
 
 ** 6. Grade Submissions
 

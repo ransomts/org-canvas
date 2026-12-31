@@ -1263,6 +1263,7 @@ Questions asked: 0.
 - What happens: =extend ... "2027-13-45" -n= says "Would extend Adams, Alice on 'Essay 1' (dry run)", exit 0. The real run then sends 14 February 2028. A date in the past is taken as well, and one without a time gets the present time (H-A6). The preview also hides the lock two days later that the command adds by itself. The real run names both dates, but only after sending.
 - Checked: run
 - Smallest fix: put the due and lock times in the dry-run line; refuse a date that does not read back as typed and a due time in the past.
+- Status: fixed on 2026-12-31, the dry run says due and lock; an impossible or a past date is refused
 
 *** HW-F10 The dry run says "Would update" for an item the sync will create again
 :PROPERTIES:

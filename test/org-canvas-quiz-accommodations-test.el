@@ -115,8 +115,7 @@ Read the syllabus first.
         (insert "* Quiz\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n#+NAME: accommodations\n| Student | Extra time |\n|---+---|\n| Bob Renamed | 30 |\n| #9 | 5 |\n")
         (goto-char (point-min))
         (cl-letf (((symbol-function 'org-canvas--log-error) #'ignore))
-          (expect (org-canvas--accommodation-sync-entry)
-                  :to-equal '(:set 0 :cleared 0 :failed 1)))
+          (expect (org-canvas--accommodation-plan) :to-equal '(:title "Quiz" :failed t)))
         (expect test-accommodations--posts :to-be nil))))
 
   (it "falls back to positions 1, 2 and 3 when the header names no column"
@@ -149,29 +148,23 @@ Read the syllabus first.
       (expect (json-encode payload)
               :to-equal "{\"quiz_extensions\":[{\"user_id\":9,\"extra_attempts\":0,\"extra_time\":15,\"manually_unlocked\":false}]}"))))
 
-(describe "org-canvas--accommodation-sync-for-quiz"
-  (it "sends every row and clears no one when Canvas's extensions are unknown (issue #692)"
-    (test-accommodations--with-course nil
-      (cl-letf (((symbol-function 'org-canvas--accommodation-fetch)
-                 (lambda (_quiz-id) 'unknown)))
-        (expect (org-canvas--accommodation-sync-for-quiz
-                 "7" (org-canvas--accommodation-parse-table
-                      '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
-                        ("Adams, Alice" "1" "30" ""))))
-                :to-equal '(:set 1 :cleared 0 :failed 0))
-        (expect (length test-accommodations--posts) :to-equal 1))))
+(defun test-accommodations--reconcile (rows)
+  "Sync ROWS for quiz 7 against what the fake API holds, keeping nothing."
+  (org-canvas--accommodation-sync-for-quiz
+   "7" rows (org-canvas--accommodation-fetch "7") nil))
 
+(describe "org-canvas--accommodation-sync-for-quiz"
   (it "sends a row that differs, skips one that matches, and clears a student without a row"
     (test-accommodations--with-course
         (list (test-accommodations--submission 1 1 30 nil)   ; matches the table
               (test-accommodations--submission 3 0 45 nil)   ; extension, no row
               (test-accommodations--submission 4 0 0 nil))   ; nothing, no row
-      (let ((counts (org-canvas--accommodation-sync-for-quiz
-                     "7" (org-canvas--accommodation-parse-table
+      (let ((counts (test-accommodations--reconcile
+                     (org-canvas--accommodation-parse-table
                           '(("Student" "Extra attempts" "Extra time" "Unlocked") hline
                             ("Adams, Alice" "1" "30" "")
                             ("#9" "" "15" "yes"))))))
-        (expect counts :to-equal '(:set 1 :cleared 1 :failed 0))
+        (expect counts :to-equal '(:set 1 :cleared 1 :failed 0 :kept 0))
         (expect (length test-accommodations--posts) :to-equal 2)
         (expect (alist-get 'extra_time (test-accommodations--posted 9)) :to-equal 15)
         (expect (alist-get 'manually_unlocked (test-accommodations--posted 9)) :to-be t)
@@ -187,9 +180,9 @@ Read the syllabus first.
       (let ((org-canvas--dry-run t) (logged nil))
         (cl-letf (((symbol-function 'org-canvas--log-info)
                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) logged))))
-          (expect (org-canvas--accommodation-sync-for-quiz
-                   "7" '((:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked nil)))
-                  :to-equal '(:set 1 :cleared 1 :failed 0)))
+          (expect (test-accommodations--reconcile
+                   '((:user-id "9" :extra-attempts 0 :extra-time 15 :unlocked nil)))
+                  :to-equal '(:set 1 :cleared 1 :failed 0 :kept 0)))
         (expect test-accommodations--posts :to-be nil)
         (expect (cl-count-if (lambda (l) (string-match-p "\\[DRY-RUN\\] Would set" l)) logged)
                 :to-equal 1)
@@ -206,10 +199,10 @@ Read the syllabus first.
                      (if (eq method 'POST) (error "Boom") (test-accommodations--api method url))))
                   ((symbol-function 'org-canvas--log-error)
                    (lambda (_l fmt &rest args) (push (apply #'format fmt args) errors))))
-          (expect (org-canvas--accommodation-sync-for-quiz
-                   "7" '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil)
+          (expect (test-accommodations--reconcile
+                   '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil)
                          (:user-id "8" :extra-attempts 2 :extra-time 0 :unlocked nil)))
-                  :to-equal '(:set 0 :cleared 0 :failed 3)))
+                  :to-equal '(:set 0 :cleared 0 :failed 3 :kept 0)))
         (expect (length errors) :to-equal 3)))))
 
 (describe "org-canvas-sync-quiz-accommodations"
@@ -255,6 +248,109 @@ Read the syllabus first.
         (expect (org-canvas-sync-quiz-accommodations-at-point) :to-throw 'user-error))
       (with-temp-buffer
         (expect (org-canvas-sync-quiz-accommodations-at-point) :to-throw 'user-error)))))
+
+(cl-defun test-accommodations--run (answer table &key batch dry-run submissions refuse)
+  "Sync a quiz holding TABLE's rows against SUBMISSIONS; return the outcome.
+ANSWER is what a question gets.  BATCH and DRY-RUN set the run's mode;
+REFUSE fails the read of the submissions.  The value is (QUESTIONS
+POSTS LINES), LINES what was said and logged."
+  (let ((asked nil) (said nil))
+    (test-accommodations--with-course submissions
+      (with-temp-file org-canvas-quizzes-file
+        (insert "* Exam\n:PROPERTIES:\n:CANVAS_ID: 7\n:END:\n\n#+NAME: accommodations\n"
+                table "\n* Final\n:PROPERTIES:\n:CANVAS_ID: 8\n:END:\n\n#+NAME: accommodations\n"
+                "| Student | Extra time |\n|---+---|\n| Adams, Alice | 90 |\n"))
+      (let* ((noninteractive batch) (org-canvas--dry-run dry-run)
+             (note (lambda (_ fmt &rest args) (push (apply #'format fmt args) said))))
+        (cl-letf (((symbol-function 'y-or-n-p)
+                   (lambda (prompt) (push prompt asked) answer))
+                  ((symbol-function 'message) (lambda (&rest args) (apply note nil args)))
+                  ((symbol-function 'org-canvas--log-warning) note)
+                  ((symbol-function 'org-canvas--log-error) note))
+          (if refuse
+              (cl-letf (((symbol-function 'org-canvas-api-request)
+                         (lambda (method url &rest args)
+                           (if (string-match-p "quizzes/7/submissions" url)
+                               (signal 'org-canvas-api-error '("HTTP 500"))
+                             (apply #'test-accommodations--api method url args)))))
+                (org-canvas-sync-quiz-accommodations))
+            (org-canvas-sync-quiz-accommodations))))
+      (list asked test-accommodations--posts (string-join (nreverse said) "\n")))))
+
+(defconst test-accommodations--alice
+  "| Student | Extra attempts | Extra time |\n|---+---+---|\n| Adams, Alice | 1 | 90 |\n"
+  "Alice alone, with one attempt and 90 minutes.")
+
+(describe "an accommodation given on the Canvas website (H-A2)"
+  :var (web)
+  (before-each
+    ;; Bob was given 30 minutes on the website, and Alice a second attempt.
+    (setq web (list (test-accommodations--submission 1 2 90 nil)
+                    (test-accommodations--submission 2 0 30 nil))))
+
+  (it "is kept by a batch sync, which names the quiz and the student"
+    (let ((run (test-accommodations--run t test-accommodations--alice
+                                         :batch t :submissions web)))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (nth 1 run) :to-equal nil)
+      (expect (nth 2 run) :to-match "'Exam': Adams, Alice (2 extra attempt(s), 90 extra minutes on Canvas, 1 extra attempt(s), 90 extra minutes in the table); Beta, Bob (30 extra minutes on Canvas, nothing in the table)")
+      (expect (nth 2 run) :to-match "4 kept that Canvas holds")))
+
+  (it "is kept under a dry run, which asks nothing"
+    (let ((run (test-accommodations--run t test-accommodations--alice
+                                         :dry-run t :submissions web)))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (nth 1 run) :to-equal nil)))
+
+  (it "is asked about once for every quiz, and goes only on a yes"
+    (let ((no (test-accommodations--run nil test-accommodations--alice :submissions web))
+          (yes (test-accommodations--run t test-accommodations--alice :submissions web)))
+      (expect (length (nth 0 no)) :to-equal 1)
+      (expect (car (nth 0 no)) :to-match "'Exam': .*; 'Final': ")
+      (expect (nth 1 no) :to-equal nil)
+      (expect (length (nth 0 yes)) :to-equal 1)
+      (expect (length (nth 1 yes)) :to-equal 4)))
+
+  (it "asks nothing when the tables give everyone as much or more"
+    (let ((run (test-accommodations--run
+                nil test-accommodations--alice
+                :submissions (list (test-accommodations--submission 1 0 45 nil)))))
+      (expect (nth 0 run) :to-equal nil)
+      (expect (length (nth 1 run)) :to-equal 2)))
+
+  (it "counts a lost unlock as a loss"
+    (expect (org-canvas--accommodation-losses
+             '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked nil))
+             '((:user-id "9" :extra-attempts 1 :extra-time 0 :unlocked t)))
+            :to-equal
+            '(("9" . "#9 (1 extra attempt(s), unlocked on Canvas, 1 extra attempt(s) in the table)"))))
+
+  (it "is unknown when it cannot be read: that quiz fails and sends nothing"
+    (let ((run (test-accommodations--run t test-accommodations--alice :refuse t)))
+      (expect (length (nth 1 run)) :to-equal 1)
+      (expect (nth 2 run) :to-match "'Exam': .*could not be read")
+      (expect (nth 2 run) :to-match "1 failed"))))
+
+(describe "an accommodations table with a column no push reads (H-A3)"
+  (it "sends nothing for the quiz, naming the column"
+    (let ((run (test-accommodations--run
+                t "| Student | Extra attempts | Extra minutes | |\n|---+---+---+---|\n| Adams, Alice | 1 | 45 | x |\n"
+                :submissions (list (test-accommodations--submission 1 0 45 nil)))))
+      (expect (length (nth 1 run)) :to-equal 1)
+      (expect (nth 2 run) :to-match "'Exam': .*column 'Extra minutes' is none of")
+      (expect (nth 2 run) :to-match "column 4 has cells and no title")))
+
+  (it "takes a Note column and a row with nothing in it"
+    (test-accommodations--with-course nil
+      (expect (org-canvas--accommodation-parse-table
+               '(("Student" "Extra time" "Note") hline ("#9" "5" "letter on file") ("" "" "")))
+              :to-equal '((:user-id "9" :extra-attempts 0 :extra-time 5 :unlocked nil)))))
+
+  (it "refuses an Unlocked cell that is neither yes nor no"
+    (expect (mapcar #'org-canvas--accommodation-unlocked-cell '("yes" "X" "no" "-" "" nil))
+            :to-equal '(t t nil nil nil nil))
+    (expect (org-canvas--accommodation-unlocked-cell "until Friday")
+            :to-throw 'org-canvas-config-error)))
 
 (describe "the quiz pull writes the accommodations table"
   (it "emits the students who carry an extension, names through people.org, drops empty columns"

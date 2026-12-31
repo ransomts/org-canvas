@@ -3177,7 +3177,7 @@ overrides fail (issue #704)."
                         '(("assignments/456/overrides/10" . ((id . 10)))
                           ("assignments/456/overrides" .
                            [((id . 10) (course_section_id . 777)
-                             (due_at . "2026-09-28T18:15:00Z"))])
+                             (due_at . "2026-09-28T14:15:00Z"))])
                           ("assignments/456" .
                            ((id . 456) (name . "Attendance 02")
                             (updated_at . "2026-09-28T17:00:00Z")))))
@@ -3294,7 +3294,8 @@ TEXT is the file afterwards, CALLS the API calls made."
                         `(("assignments/456/overrides/11" . ((id . 11)))
                           ("assignments/456/overrides" .
                            [((id . 11) (student_ids . [279871])
-                             (due_at . "2026-09-29T18:00:00Z"))])
+                             (due_at . "2026-09-29T14:00:00Z")
+                             (lock_at . "2026-09-30T14:00:00Z"))])
                           ("assignments/456" .
                            ((id . 456) (name . "Attendance 02")
                             (points_possible . ,canvas-points)

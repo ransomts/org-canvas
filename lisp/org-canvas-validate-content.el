@@ -496,6 +496,31 @@ and so is whether a new survey says it is anonymous (issue #349)."
   "Split the table LINE into trimmed cells."
   (mapcar #'string-trim (split-string (string-trim line "|" "|") "|")))
 
+(declare-function org-canvas--accommodation-header-problems
+                  "org-canvas-quiz-accommodations" (header rows))
+
+(declare-function org-canvas--accommodation-unlocked-cell
+                  "org-canvas-quiz-accommodations" (cell))
+
+(defun org-canvas--validate-accommodation-unread (table header-loc)
+  "Return an error for each unknown title of the accommodations TABLE.
+HEADER-LOC locates its header.  A push refuses the table, since a
+column it cannot name would be sent as zero for everyone (H-A3)."
+  (mapcar (lambda (problem)
+            (org-canvas--validate-make-issue
+             'error header-loc nil (format "Accommodations table: %s" problem)))
+          (org-canvas--accommodation-header-problems (car table) (cdr table))))
+
+(defun org-canvas--validate-accommodation-unlocked (cells header row-loc)
+  "Return an error, in a list, when a row's Unlocked cell cannot be read.
+CELLS is the row, HEADER the table's titles and ROW-LOC the row's place."
+  (let ((col (cl-position "unlocked" header :key #'downcase :test #'equal)))
+    (condition-case err
+        (ignore (org-canvas--accommodation-unlocked-cell (and col (nth col cells))))
+      (org-canvas-config-error
+       (list (org-canvas--validate-make-issue
+              'error row-loc nil (error-message-string err)))))))
+
 (defun org-canvas--validate-accommodation-number-columns (header)
   "Return the indexes of the Extra attempts and Extra time cells in HEADER.
 HEADER is the table's first row, as cells.  A header naming neither
@@ -547,10 +572,14 @@ LOC is a (:file :line :heading) plist.  Nil without a table."
       (forward-line 1)
       (unless (looking-at "^|")
         (cl-return-from org-canvas--validate-quiz-accommodations nil))
-      (let ((columns (org-canvas--validate-accommodation-number-columns
-                      (org-canvas--validate-accommodation-cells
-                       (buffer-substring-no-properties
-                        (line-beginning-position) (line-end-position))))))
+      (let* ((header (org-canvas--validate-accommodation-cells
+                      (buffer-substring-no-properties
+                       (line-beginning-position) (line-end-position))))
+             (columns (org-canvas--validate-accommodation-number-columns header)))
+        (setq issues (org-canvas--validate-accommodation-unread
+                      (org-table-to-lisp)
+                      (list :file (plist-get loc :file) :line (line-number-at-pos)
+                            :heading (plist-get loc :heading))))
         (forward-line 1)
         (when (looking-at "^|-")
           (forward-line 1))
@@ -562,7 +591,9 @@ LOC is a (:file :line :heading) plist.  Nil without a table."
                         (buffer-substring-no-properties
                          (line-beginning-position) (line-end-position)))))
             (setq issues (nconc issues (org-canvas--validate-accommodation-row
-                                        cells columns row-loc))))
+                                        cells columns row-loc)
+                                (org-canvas--validate-accommodation-unlocked
+                                 cells header row-loc))))
           (forward-line 1))))
     issues))
 

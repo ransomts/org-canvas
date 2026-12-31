@@ -77,14 +77,14 @@ group heading in groups.org that Canvas has not deleted (see
 `org-canvas--validate-override-group') and `Students: <name>; <name>'
 person headings in people.org, unless written as a literal #id (issue
 #224).
-Push-only: a row that resolves to nothing is skipped by the sync and
+Push-only: a row that resolves to nothing holds the table back and
 touches nothing on Canvas.  ROW-LOC locates the row."
   (cond
    ((string-match "\\`Group:[ \t]*\\(.+?\\)[ \t]*\\'" target)
     (org-canvas--validate-override-group (match-string 1 target) row-loc))
    ((string-match "\\`Students?:[ \t]*\\(.+?\\)[ \t]*\\'" target)
     (org-canvas--validate-override-students (match-string 1 target) row-loc))
-   ((not (string-match "\\[\\[file:" target))
+   ((not (string-match "\\[\\[file:\\|\\`#?[0-9]+\\'\\|\\`All Sections\\'" target))
     (org-canvas--validate-make-issue
      'warning row-loc nil
      (format "Override row '%s' is not a section link, Group: or Students:" target)))))
@@ -354,37 +354,46 @@ is a (:file :line :heading) plist.  Nil without a table."
 
 (declare-function org-canvas--override-date-columns "org-canvas-sections" (header))
 
-(declare-function org-canvas--override-parse-timestamp-cell "org-canvas-sections" (cell))
+(declare-function org-canvas--override-parse-timestamp-cell "org-canvas-sections"
+                  (cell &optional property))
+
+(declare-function org-canvas--override-header-problems "org-canvas-sections" (table))
+
+(declare-function org-canvas--override-cell-problems "org-canvas-sections" (row columns))
+
+(declare-function org-canvas--override-blank-row-p "org-canvas-sections" (row))
 
 (declare-function org-canvas--override-accept-column "org-canvas-sections" (header))
 
-(defun org-canvas--validate-override-cell (row column)
+(defun org-canvas--validate-override-cell (row column property)
   "Return (VALUE . ISO) for the date cell at COLUMN of override ROW.
 VALUE is the trimmed text, nil when the cell is empty or absent; ISO
 is what the override push reads it as
 \(`org-canvas--override-parse-timestamp-cell', in the course zone), nil
-when it reads nothing."
+when it reads nothing and `none' when the row takes the date away.
+PROPERTY is the drawer property the column stands for."
   (let ((text (string-trim (or (and column (nth column row)) ""))))
     (unless (string-empty-p text)
       (cons text (ignore-errors
-                   (org-canvas--override-parse-timestamp-cell text))))))
+                   (org-canvas--override-parse-timestamp-cell text property))))))
 
 (defun org-canvas--validate-override-row-label (row)
   "Return the first cell of override ROW, a link shown as its description."
   (org-link-display-format (string-trim (or (nth 0 row) ""))))
 
-(defun org-canvas--validate-override-row-date (row column inherited)
+(defun org-canvas--validate-override-row-date (row column inherited property)
   "Return the (NAME VALUE ISO INHERITED) date of override ROW at COLUMN.
 The row's own date when the push reads one there, else INHERITED, the
 assignment's raw timestamp, marked as inherited: Canvas reads an
 override that omits a date as not overriding it, so the assignment's
-applies (issue #538)."
-  (let ((cell (org-canvas--validate-override-cell row column)))
-    (if (cdr cell)
-        (list (car cell) (cdr cell) nil)
-      (list (and inherited (format "%s (the assignment's)" inherited))
-            (org-canvas--validate-safe-parse-timestamp inherited)
-            t))))
+applies (issue #538).  A cell saying none leaves the row no date at
+all.  PROPERTY is the drawer property the column stands for."
+  (let ((cell (org-canvas--validate-override-cell row column property)))
+    (cond ((eq (cdr cell) 'none) (list nil nil nil))
+          ((cdr cell) (list (car cell) (cdr cell) nil))
+          (t (list (and inherited (format "%s (the assignment's)" inherited))
+                   (org-canvas--validate-safe-parse-timestamp inherited property)
+                   t)))))
 
 (defun org-canvas--validate-override-row-date-order (row columns row-loc
                                                          &optional dates)
@@ -396,12 +405,13 @@ or the push cannot read, is the assignment's, from DATES
 least one of its two dates, since the assignment's own order is its
 heading's to report (issues #534, #538).  ROW-LOC locates the row."
   (org-canvas--validate-date-sequence
-   (cl-mapcar (lambda (name column key)
+   (cl-mapcar (lambda (name column key property)
                 (cons name (org-canvas--validate-override-row-date
-                            row column (plist-get dates key))))
+                            row column (plist-get dates key) property)))
               '("Unlock At" "Due At" "Lock At")
               (list (nth 1 columns) (nth 0 columns) (nth 2 columns))
-              '(:unlock :due :lock))
+              '(:unlock :due :lock)
+              '("UNLOCK_AT" "DUE_AT" "LOCK_AT"))
    row-loc
    (format "Override row '%s': "
            (org-canvas--validate-override-row-label row))))
@@ -414,19 +424,20 @@ assignment's own (:due :unlock :lock), from
 not apply.  A row is checked only when it sets a due or a lock date of
 its own; a date it leaves empty, or one the push cannot read, is the
 assignment's, as on Canvas, where an override not setting a date
-keeps the assignment's (issue #536).  ROW-LOC locates the row."
+keeps the assignment's (issue #536), and one that says none is absent.
+ROW-LOC locates the row."
   (when defaults
-    (let* ((dates (mapcar (lambda (column)
-                            (let ((cell (org-canvas--validate-override-cell row column)))
-                              (and (cdr cell) (car cell))))
-                          columns))
-           (due (nth 0 dates))
-           (lock (nth 2 dates)))
-      (when (or due lock)
+    (let* ((cells (cl-mapcar (lambda (column property)
+                               (org-canvas--validate-override-cell row column property))
+                             columns '("DUE_AT" "UNLOCK_AT" "LOCK_AT")))
+           (date (lambda (n key)
+                   (let ((cell (nth n cells)))
+                     (cond ((eq (cdr cell) 'none) nil)
+                           ((cdr cell) (car cell))
+                           (t (plist-get defaults key)))))))
+      (when (or (cdr (nth 0 cells)) (cdr (nth 2 cells)))
         (org-canvas--validate-late-window
-         (or due (plist-get defaults :due))
-         (or lock (plist-get defaults :lock))
-         (or (nth 1 dates) (plist-get defaults :unlock))
+         (funcall date 0 :due) (funcall date 2 :lock) (funcall date 1 :unlock)
          row-loc
          (format "Override row '%s': "
                  (org-canvas--validate-override-row-label row)))))))
@@ -444,6 +455,29 @@ reason (issue #538).  ROW-LOC locates the row."
                            (org-canvas--validate-override-row-label row))))
       issues)))
 
+(defun org-canvas--validate-override-unread (table columns loc line)
+  "Return an error for each title or cell of the overrides TABLE not readable.
+COLUMNS are its date columns, LOC the assignment's plist and LINE the
+line of the header.  A push holds such a table back, and a date
+dropped from it would be dropped on Canvas (H-A4)."
+  (let ((at (lambda (n) (list :file (plist-get loc :file) :line (+ line n)
+                              :heading (plist-get loc :heading)))))
+    (append
+     (mapcar (lambda (problem)
+               (org-canvas--validate-make-issue
+                'error (funcall at 0) nil (format "Overrides table: %s" problem)))
+             (org-canvas--override-header-problems table))
+     (cl-loop for row in (cdr table)
+              for n from 1
+              unless (org-canvas--override-blank-row-p row)
+              nconc (mapcar
+                     (lambda (problem)
+                       (org-canvas--validate-make-issue
+                        'error (funcall at n) nil
+                        (format "Override row '%s': %s"
+                                (org-canvas--validate-override-row-label row) problem)))
+                     (org-canvas--override-cell-problems row columns))))))
+
 (defun org-canvas--validate-override-row-dates (loc &optional defaults dates)
   "Check the dates of each row of the override table at point.
 Point is on the table's first line, its header, which names the date
@@ -458,17 +492,19 @@ Accept cell applies to its findings (issue #538)."
          (table (org-table-to-lisp))
          (columns (org-canvas--override-date-columns (car table)))
          (accept (org-canvas--override-accept-column (car table))))
-    (cl-loop for row in (cdr table)
-             for line from (1+ start)
-             for row-loc = (list :file (plist-get loc :file) :line line
-                                 :heading (plist-get loc :heading))
-             unless (eq row 'hline)
-             nconc (org-canvas--validate-override-row-accepts
-                    (nconc (org-canvas--validate-override-row-date-order
-                            row columns row-loc dates)
-                           (org-canvas--validate-override-row-late-window
-                            row columns row-loc defaults))
-                    row accept row-loc))))
+    (nconc
+     (org-canvas--validate-override-unread table columns loc start)
+     (cl-loop for row in (cdr table)
+              for line from (1+ start)
+              for row-loc = (list :file (plist-get loc :file) :line line
+                                  :heading (plist-get loc :heading))
+              unless (eq row 'hline)
+              nconc (org-canvas--validate-override-row-accepts
+                     (nconc (org-canvas--validate-override-row-date-order
+                             row columns row-loc dates)
+                            (org-canvas--validate-override-row-late-window
+                             row columns row-loc defaults))
+                     row accept row-loc)))))
 
 ;;;; 4. A Course's Late Window (issue #536)
 

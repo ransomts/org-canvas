@@ -867,6 +867,18 @@ Inline @@html:<b>bold</b>@@ snippet.
                "/tmp/rubrics.org" (list :file "/tmp/rubrics.org" :line 1 :heading "Essay"))
               :to-be nil))))
 
+(describe "an accommodations table a push refuses (H-A3)"
+  (it "is an error for each unknown title and for an unreadable Unlocked cell"
+    (with-temp-org-buffer
+        "* Quiz\n#+NAME: accommodations\n| Student | Extra time | Extra minutes | Unlocked |\n|---+---+---+---|\n| #9 | 5 | 5 | maybe |\n| #8 | 5 | 5 | no |\n"
+      (org-back-to-heading t)
+      (let ((issues (org-canvas--validate-quiz-accommodations
+                     '(:file "quizzes.org" :line 1 :heading "Quiz"))))
+        (expect (mapcar (lambda (i) (list (plist-get i :severity) (plist-get i :line))) issues)
+                :to-equal '((error 3) (error 5)))
+        (expect (plist-get (nth 0 issues) :message) :to-match "'Extra minutes' is none of")
+        (expect (plist-get (nth 1 issues) :message) :to-match "'maybe' is neither yes nor no")))))
+
 (describe "the accommodations table under a quiz (issue #230)"
   (defmacro test-validate-accommodations-with-people (&rest body)
     "Run BODY with people.org holding Adams, Alice as USER_ID 1."

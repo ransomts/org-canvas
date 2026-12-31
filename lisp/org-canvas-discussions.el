@@ -593,7 +593,7 @@ the run."
              (org-canvas--alist-get-non-null 'id assignment)))))
 
 (defun org-canvas--discussion-warn-kept (data response)
-  "Say what Canvas keeps on DATA's topic that the heading no longer writes.
+  "Report what is left on DATA's topic that the heading no longer writes.
 RESPONSE is the reply to the push.  A push takes neither grading nor
 checkpoints off, nor a date (HW-F12, H-A7)."
   (let* ((title (plist-get data :title))

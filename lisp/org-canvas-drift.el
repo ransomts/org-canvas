@@ -60,6 +60,7 @@
 ;; sections module does; `org-canvas' loads it.
 (declare-function org-canvas--override-date-columns "org-canvas-sections" (header))
 (declare-function org-canvas--override-target-cell "org-canvas-sections" (ov))
+(declare-function org-canvas--override-remote-date "org-canvas-sections" (ov field))
 (declare-function org-canvas--override-format-cell "org-canvas-sections"
                   (iso8601))
 (declare-function org-canvas--override-emit-table "org-canvas-sections"
@@ -336,7 +337,7 @@ column would rewrite every row."
   (let ((cells (copy-sequence cells))
         (missing nil))
     (cl-mapc (lambda (field col title)
-               (let ((value (org-canvas--diff-normalize-remote (alist-get field ov))))
+               (let ((value (org-canvas--override-remote-date ov field)))
                  (cond ((and names (not (member title names))))
                        ((and col (< col (length cells)))
                         (setf (nth col cells) (org-canvas--override-format-cell value)))

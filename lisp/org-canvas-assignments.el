@@ -1110,27 +1110,27 @@ which also puts the heading's points back"
         (org-canvas--user-message "Assignment %s" text)))))
 
 (defun org-canvas--assignment-warn-kept-dates (data response)
-  "Say which dates Canvas keeps on DATA's assignment that the heading lacks.
+  "Report the dates left on DATA's assignment that the heading lacks.
 RESPONSE is the reply to the push.  With overrides its dates may be
 those of one student, so the class's own are read first."
-  (cl-flet ((dates (item)
-              (list (list 'due (alist-get 'due_at item) (plist-get data :due_at))
-                    (list 'unlock (alist-get 'unlock_at item) (plist-get data :unlock_at))
-                    (list 'lock (alist-get 'lock_at item) (plist-get data :lock_at)))))
-    (let ((item response))
-      (when (and (eq (alist-get 'has_overrides response) t)
-                 (cl-some (lambda (date) (and (stringp (nth 1 date)) (not (nth 2 date))))
-                          (dates response)))
-        (setq item (condition-case err
-                       (org-canvas-api-request 'GET
-                         (org-canvas-api-course-endpoint
-                          "assignments/%s" (alist-get 'id response))
-                         :params org-canvas--assignment-read-params)
-                     (org-canvas-api-error
-                      (ignore (org-canvas--log-warning org-canvas--logger
-                                "[Verify] Could not read the dates of '%s' (%s)"
-                                (plist-get data :title) (error-message-string err)))))))
-      (org-canvas--warn-kept-dates (plist-get data :title) (dates item)))))
+  (let ((dates (lambda (item)
+                 (list (list 'due (alist-get 'due_at item) (plist-get data :due_at))
+                       (list 'unlock (alist-get 'unlock_at item) (plist-get data :unlock_at))
+                       (list 'lock (alist-get 'lock_at item) (plist-get data :lock_at)))))
+        (item response))
+    (when (and (eq (alist-get 'has_overrides response) t)
+               (cl-some (lambda (date) (and (stringp (nth 1 date)) (not (nth 2 date))))
+                        (funcall dates response)))
+      (setq item (condition-case err
+                     (org-canvas-api-request 'GET
+                       (org-canvas-api-course-endpoint
+                        "assignments/%s" (alist-get 'id response))
+                       :params org-canvas--assignment-read-params)
+                   (org-canvas-api-error
+                    (ignore (org-canvas--log-warning org-canvas--logger
+                              "[Verify] Could not read the dates of '%s' (%s)"
+                              (plist-get data :title) (error-message-string err)))))))
+    (org-canvas--warn-kept-dates (plist-get data :title) (funcall dates item))))
 
 (defun org-canvas--assignment-post-finalize (data response &optional ctx)
   "Verify assignment properties and associate rubric.
@@ -1193,14 +1193,19 @@ none of them, so other headings keep their hash."
 (defun org-canvas--assignment-overrides-note (counts)
   "Describe the override reconcile COUNTS plist (:created :updated :deleted :kept).
 KEPT, the overrides Canvas holds that the table lacks and the push
-left alone (issue #411), is named only when there are any."
-  (format "overrides %d created, %d updated, %d deleted%s%s"
+left alone (issue #411), is named only when there are any, and so is
+:kept-dates, those left with a later date than the table's."
+  (format "overrides %d created, %d updated, %d deleted%s%s%s"
           (plist-get counts :created)
           (plist-get counts :updated)
           (plist-get counts :deleted)
           (let ((kept (or (plist-get counts :kept) 0)))
             (if (> kept 0)
                 (format ", %d kept that the table lacks" kept)
+              ""))
+          (let ((later (or (plist-get counts :kept-dates) 0)))
+            (if (> later 0)
+                (format ", %d left with Canvas's later date" later)
               ""))
           (if org-canvas--dry-run " (dry run)" "")))
 
@@ -1229,7 +1234,8 @@ than only by `org-canvas-sync-overrides' over the whole file (issue
 #380).  CTX's :heading-payload, when the runtime set it, lets the
 reconcile tell an override-only drift from a web-UI edit and restamp
 the former (issue #410); an override Canvas holds that the table
-lacks is deleted only after asking (issue #411).  Return nil when the
+lacks, or would end earlier, is touched only after asking (issue
+#411).  Return nil when the
 heading has no table or no CANVAS_ID, else a plist (:overrides COUNTS
 :note TEXT) for the by-heading result, COUNTS the symbol `failed'
 when the reconcile signalled: the assignment itself is pushed by

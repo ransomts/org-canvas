@@ -1466,14 +1466,14 @@ questions:
 Student is a person heading in =people.org= (pull people first) or a
 literal =#id=.  Extra time is in minutes.  Unlocked is =yes= for a
 manual unlock (the student may take the quiz while it is locked),
-blank otherwise.  The columns are found by their headers, so a pulled
-table that dropped an empty column still parses; a blank number is 0.
+blank or =no= otherwise.  The columns are found by their headers, so a pulled
+table that dropped an empty column still parses; a blank number is 0.  A =Note= column is yours and is not sent.
 
 =org-canvas-sync-quiz-accommodations= runs after the quizzes in the
 master sync (=org-canvas-sync-quiz-accommodations-at-point= for the
 quiz at point).  The values are *absolute*: Canvas replaces what it
 holds, so a row is sent only when it differs from Canvas, and a
-student who has an extension on Canvas but no row is sent zeros.  The
+student who has an extension on Canvas but no row is sent zeros.  Before the first request, one question names every quiz and student who would lose something Canvas holds, such as time given on the website an hour before the exam; a no keeps it, and so does a batch Emacs or a dry run, which asks nothing and logs a warning.  The
 table is the whole set, as the overrides table is: pull the quizzes
 first so it carries every extension Canvas holds, and remove a row
 when you mean to remove the accommodation.  The dry run lists what it
@@ -1485,10 +1485,10 @@ the heading, never between the drawer and that text.  The table never
 reaches the quiz description, wherever it sits: above or below inline
 text, or inside a =** Description= child.
 
-A table with a student =people.org= does not hold, or a number cell that is not a whole number, is refused whole: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
+A table with a student =people.org= does not hold, a number cell that is not a whole number, an Unlocked cell that is neither yes nor no, or a column title other than those above is refused whole, and so is one whose extensions on Canvas cannot be read: nothing is sent for that quiz, so a renamed or misspelled student never has an extension Canvas holds cleared to zero.  The quiz counts as failed, with one error line naming it, and the sync goes on to the next quiz; a request Canvas refuses counts as failed too, and the closing line and the sync summary give the failures (#692).
 
 =org-canvas-validate= warns, push-only, about a student =people.org=
-does not hold and errors on a number cell that is not a whole number.
+does not hold and errors on a cell or a column title that would have the table refused.
 
 A student's name in =quizzes.org= travels with the course repository.
 Where the repository is shared, write =#id= instead; a pull writes
@@ -2614,13 +2614,10 @@ The first cell says who the override is for, in one of three forms:
   (pull people first), separated by =;= since sortable names carry
   commas.  This is an extension for one student, or a few.
 
-In the last two a literal =#id= stands in for a title (=Group: #55=,
-=Students: #1234=), so a row can name someone who is not in the pulled
-files.  A row that resolves to nothing is skipped with a warning and
-=org-canvas-validate= reports it beforehand, as it does a row naming a
-group the groups pull marked =CANVAS_DELETED= (#736).  The date
-columns are found by their headers, so a pulled table that dropped an empty column
-still parses; empty date cells are omitted from the override.
+In the last two a literal =#id= stands in for a title (=Group: #55=, =Students: #1234=), so a row can name someone who is not in the pulled files.  A row that resolves to nothing holds the whole table back: nothing in it is sent or deleted, and its heading counts as failed.  =org-canvas-validate= reports such a row beforehand, as it does a row naming a group the groups pull marked =CANVAS_DELETED= (#736).
+
+The date columns are found by their headers (Due At, Unlock At and Lock At, or Due, Unlock and Lock), so a pulled table that dropped an empty column still parses.  A date is written as in a drawer, and a due or lock date without a time is the end of that day.  An empty cell leaves those students the assignment's date; =none= gives them no such date, which is what Canvas means by an override with an empty Until, and a pull writes it.  A =Note= or =Reason= column is yours and is not sent.  Any other column title, or a cell that is no date, holds the table back too and is a validation error, since Canvas drops a date that is not sent.  A pull may write a row for =All Sections=, an override Canvas gives everyone: leave it as it is, for it cannot be sent.
+
 =org-canvas-validate= checks each row's dates as it checks a heading's,
 reading them as the push does: a row whose Unlock At comes after its
 Due At, or whose Due At comes after its Lock At, is a warning on that
@@ -2643,7 +2640,7 @@ exist.  The sync reconciles the table against Canvas: a section row is
 matched by section, a group row by group, a student row by its exact
 set of students; matched overrides are updated, new rows created, and
 overrides no row matches are deleted, an extension given in the web UI
-included, once you have said yes to a question that names them.  Pull the assignments first, so the table carries every
+included, once you have said yes to a question that names them.  The same question names each student whose due or lock date on Canvas is later than the table's, with both dates.  Pull the assignments first, so the table carries every
 override Canvas holds, and remove a row when you mean to remove the
 override.  A changed set of students is a new override and the old one
 is deleted.  An override write moves the assignment's =updated_at=, so the
@@ -2666,9 +2663,9 @@ edit to the heading's due time and to one section's row is then a
 single push; =org-canvas-sync-overrides= remains the command for every
 table in the file.  Before deleting an override Canvas holds that the
 table lacks -- an extension given in the web UI that was never copied
-into the table -- a push of one heading asks, naming who loses what; in
+into the table -- or giving one an earlier date, a push of one heading asks, naming who loses what; in
 a batch Emacs it keeps them and its closing line says =N kept that the
-table lacks=.  A =push --prune-overrides= is the consent, deleting them
+table lacks= or =N left with Canvas's later date=.  A =push --prune-overrides= is the consent for the deletions alone, made
 without asking (#566).  The drift report names such overrides as EXTRA
 rows of its *Assignment Overrides* section beforehand, saying a push
 keeps each one and naming =--prune-overrides= and =p=; =p= on one pulls
@@ -2676,9 +2673,9 @@ the table (see [[*Drift Report][Drift Report]]).  A =--dry-run= asks
 nothing and reports what the same batch push would do, the kept
 overrides counted as kept, not deleted (#566).
 
-The whole-file =org-canvas-sync-overrides=, and =org-canvas-sync= which runs it, asks too: it reads every table and what Canvas holds before the first write, then asks one question naming each assignment, who would lose an override there and its due date.  A no keeps them all.  With nobody to ask (=emacs --batch=, =scripts/org-canvas sync=) or under a dry run it keeps them all, logs a warning naming each, and says =N kept that the tables lack= in its closing line.  To delete one unattended, name its heading: =scripts/org-canvas push --prune-overrides assignment:TITLE=.
+The whole-file =org-canvas-sync-overrides=, and =org-canvas-sync= which runs it, asks too: it reads every table and what Canvas holds before the first write, then asks one question naming each assignment, who would lose an override there or have it end earlier, and the dates.  A no keeps them all.  With nobody to ask (=emacs --batch=, =scripts/org-canvas sync=) or under a dry run it keeps them all, logs a warning naming each, and says =N kept that the tables lack= and =N left with Canvas's later date= in its closing line.  To delete one unattended, name its heading: =scripts/org-canvas push --prune-overrides assignment:TITLE=.
 
-When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.
+When the overrides Canvas holds for an assignment cannot be read, nothing is sent for that heading's table: the reconcile stops with an error naming the assignment, rather than taking Canvas to hold none and creating every row again (#704).  A push of one heading reports its overrides as failed while the assignment itself still counts as synced; =org-canvas-sync-overrides= names the heading, counts it as failed and goes on to the next.  A row or a deletion that Canvas refuses fails its heading the same way, after the other rows were sent, and =scripts/org-canvas push= then exits 1.
 
 An extension never reads as the assignment's own date.  Canvas answers
 a teacher's read of an assignment with the most lenient override's
@@ -2700,7 +2697,7 @@ under it) gives one student a new deadline without editing the table
 by hand (#526).  It asks for a student among =people.org='s students
 (pull the roster first), a due time, and a lock time, offering the due
 time plus =org-canvas-extend-student-late-hours= (default 48; 0 locks
-at the due time).  The unlock is the student's own row's when there is
+at the due time), or the lock the student has now when that is later.  When nothing locks the assignment for them it asks for no lock and gives none.  A lock earlier than the one they have is sent, and the closing line says so.  The unlock is the student's own row's when there is
 one, else the row of the section =people.org= puts them in, else the
 heading's =UNLOCK_AT=.
 
@@ -2721,12 +2718,12 @@ heading that had already drifted keeps its stamp and its next push
 reports the conflict.  When the write fails the row stays in the
 table, and the next push of the heading or =org-canvas-sync-overrides=
 sends it.  A dry run writes no row and sends nothing; a read-only
-course refuses.  A lock time before the due time is refused, since it would lock the student out early.
+course refuses.  A lock time before the due time is refused, since it would lock the student out early, and so are a due time in the past and a write allowlist that does not name =assignments.org=.
 
 From Lisp or a script, =(org-canvas-extend-student-named ASSIGNMENT
 STUDENT DUE &optional LOCK)= does the same without asking: the
 assignment by exact title or =#CANVAS_ID=, the student by =people.org=
-title or =#USER_ID=, the times as =org-read-date= reads them.  A due or lock time holding no date (a stray word, or an hour alone) is refused before anything is read, written or sent.  It
+title or =#USER_ID=, the times as =org-read-date= reads them.  A day without a time is the end of that day, and =none= for LOCK gives no lock.  A due or lock time holding no date (a stray word, or an hour alone), or one that does not exist (=2027-13-45=), is refused before anything is read, written or sent.  The dry run says the due and the lock time it would send.  It
 returns =created=, =updated=, =unchanged=, =dry-run=, or nil when the
 write failed.  The batch command line runs it as =extend=:
 

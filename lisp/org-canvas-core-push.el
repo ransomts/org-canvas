@@ -1436,7 +1436,7 @@ and no other."
       (plist-put ctx :remote-touched nil))))
 
 (defun org-canvas--warn-kept-dates (title dates)
-  "Say which of DATES Canvas keeps on TITLE although the heading has none.
+  "Report the DATES left on TITLE at Canvas that the heading does not have.
 Each of DATES is (KIND CANVAS-DATE WRITTEN): KIND is `due', `unlock' or
 `lock', CANVAS-DATE what the reply to the push carries, and WRITTEN
 non-nil when the heading writes one.  A push does not send a date that

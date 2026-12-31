@@ -243,7 +243,7 @@ Sent empty they would clear what was set on the Canvas website."
       (remhash (cdr setting) module))))
 
 (defun org-canvas--module-settings-tell (data response)
-  "Name in one line the settings RESPONSE holds that DATA never wrote."
+  "Name in one line the settings of RESPONSE that DATA never wrote."
   (let ((held (cl-remove-if-not
                (lambda (setting)
                  (let ((value (org-canvas--registry-normalize-remote

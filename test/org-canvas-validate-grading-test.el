@@ -128,11 +128,31 @@ severity, line, property and message."
       (expect (length issues) :to-equal 1)
       (expect (nth 1 (car issues)) :to-equal 9)))
 
-  (it "passes over a cell that is not a timestamp"
+  (it "reports a cell that is not a date as an error, and compares it with nothing"
+    (let ((issues (test-validate--override-issues
+                   (concat "| Section | Due At | Unlock At | Lock At |\n"
+                           "|---+---+---+---|\n"
+                           "| Group: #1 | soon | <2099-03-15 Sun 00:00> | |\n"))))
+      (expect (length issues) :to-equal 1)
+      (expect (car (car issues)) :to-be 'error)
+      (expect (nth 3 (car issues)) :to-match "row 'Group: #1': Due At 'soon' is not a date")
+      (expect (nth 1 (car issues)) :to-equal 8)))
+
+  (it "reports a column title no push reads as an error on the header's line"
+    (let ((issues (test-validate--override-issues
+                   (concat "| Section | Due Date | Lock At | |\n"
+                           "|---+---+---+---|\n"
+                           "| Group: #1 | <2099-03-15 Sun> | | x |\n"))))
+      (expect (mapcar #'car issues) :to-equal '(error error))
+      (expect (nth 3 (nth 0 issues)) :to-match "column 'Due Date' is none of")
+      (expect (nth 3 (nth 1 issues)) :to-match "column 4 has cells and no title")))
+
+  (it "takes a cell that says none for a date taken away"
     (expect (test-validate--override-issues
-             (concat "| Section | Due At | Unlock At | Lock At |\n"
-                     "|---+---+---+---|\n"
-                     "| Group: #1 | soon | <2099-03-15 Sun 00:00> | |\n"))
+             (concat "| Section | Due | Lock |\n|---+---+---|\n"
+                     "| 777 | <2099-03-15 Sun> | none |\n"
+                     "| All Sections | <2099-03-15 Sun> | none |\n")
+             ":DUE_AT: <2099-03-10 Tue 23:59>\n:LOCK_AT: <2099-03-12 Thu 23:59>\n")
             :to-be nil)))
 
 (defun test-validate--late-window-messages (props &optional table)

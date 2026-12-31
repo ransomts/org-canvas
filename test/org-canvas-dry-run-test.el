@@ -297,7 +297,7 @@ record what it is handed through `org-canvas-dry-run--record'."
         (let* ((result (org-canvas-dry-run--exercise
                         (lambda ()
                           (org-canvas-extend-student-named
-                           "Midterm Exam" "Adams, Alice" "2026-10-23 16:00"))
+                           "Midterm Exam" "Adams, Alice" "2037-10-23 16:00"))
                         dir))
                (dry-lines (seq-filter (lambda (l) (string-match-p "\\[DRY-RUN\\]" l))
                                       (plist-get result :log))))

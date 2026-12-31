@@ -904,7 +904,8 @@ otherwise keeps (#566)."
                                          org-canvas--override-prune))
          (org-canvas--dry-run (or org-canvas--dry-run
                                   (plist-get parsed :dry-run))))
-    (if (cl-some (lambda (r) (memq (plist-get r :outcome) '(failed conflict)))
+    (if (cl-some (lambda (r) (or (memq (plist-get r :outcome) '(failed conflict))
+                                 (eq (plist-get r :overrides) 'failed)))
                  (org-canvas-sync-headings entries))
         1 0)))
 
