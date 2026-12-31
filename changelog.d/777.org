@@ -1,0 +1,29 @@
+* Added
+- #777 Random-history tests, a Lean model of the push with its proofs (=formal/=), and cognitive walkthroughs of the documented journeys.
+- #777 An allowlist word, =posting=, for releasing grades and sending final grade overrides.
+- #777 The new-semester rollover registers the new course under a name you give, offers to set last semester's announcements aside, and names student data that came along in the copy.
+- #777 Pushed and Posted columns in a grading file's summary.
+* Changed
+- #777 =submissions= in =org-canvas-write-allowlist= no longer permits posting grades or final grade overrides; add =posting= for whoever should.
+- #777 A module or item whose =PUBLISH_AT= is still ahead, and the content it links, is sent unpublished unless =PUBLISHED= is written.
+- #777 An update that times out counts as sent only when Canvas shows the item changed; otherwise it fails and the next sync sends it again.
+- #777 Nothing new is created in a run that could not read Canvas's list. Turning conflict detection off no longer turns the duplicate-title guard off.
+- #777 A sync names an unchanged heading whose item is gone from Canvas, and counts items it created again.
+- #777 A push, delete, detach or accommodations sync at point refuses a file of another course or content type.
+- #777 The conflict screen lists every property that differs. Force push asks first, naming the course.
+- #777 Override syncs ask once before deleting overrides the tables lack; an unattended run keeps them.
+- #777 Delete, prune and orphan questions name the course and the student work at stake; orphan cleanup holds back unlinked items and items with student work.
+- #777 Grading file keys act only at the start of a heading line. Posting grades asks first and waits for Canvas's job.
+- #777 =scripts/org-canvas=: =sync= exits 1 on an unpushed conflict, =validate= exits 3 when it finds no course file, =cleanup-orphans= exits 1 when a type could not be read.
+- #777 The setup wizard offers no default Canvas URL. Final grade overrides moved to =!= in the menu.
+* Fixed
+- #777 The main menu opens again.
+- #777 Lowercase =p=, =l= and =s= answer the conflict prompt.
+- #777 A body with a sub-heading exports the same way each time, so an unchanged heading is skipped instead of sent again on every sync.
+- #777 A push from a sub-heading pushes the heading that owns it instead of creating a second item.
+- #777 =--dry-run= works anywhere on the =scripts/org-canvas= line; =post --dry-run= used to post grades. An unknown option is refused.
+- #777 =extend= refuses a time that is not a date and a lock before the due time.
+- #777 Refreshing or pushing a narrowed grading file no longer loses or skips other students' work.
+- #777 =org-canvas-sync-final-grade-overrides= sends when run from the keyboard; a misspelled name in its table clears nobody.
+- #777 Activating a course no longer keeps the previous course's token.
+- #777 The readme's =:vc= install works on Emacs 30.
